@@ -145,9 +145,8 @@ CORPUS_FILE_TARGETS = ('python_sample.py', 'cpp_sample.cpp', 'ttcn_sample.ttcn3'
 # mutation of that decision was checked to leave the goldens green without it.
 # They sit exactly where the planned helpers will be cut out.
 #   worker.py
-#   * 'from worker.plugins ...': a reference whose stem is the analyzed file
-#     itself. File mode keeps the target out of its own lookup (it becomes the
-#     external 'worker'); directory mode drops the self edge.
+#   * 'from worker.plugins ...': a reference whose first name is the analyzed
+#     file itself, which is no package: it is the external 'worker'.
 #   * the two comments in column 0: neither the owner walk nor the
 #     end-of-function walk may treat a comment as a dedent.
 #   * inner(): indented, but below a line that closed both class scopes.
@@ -157,7 +156,7 @@ CORPUS_FILE_TARGETS = ('python_sample.py', 'cpp_sample.cpp', 'ttcn_sample.ttcn3'
 #   * rebase(): the owner-by-name rule is a substring test, and 'base' is in
 #     'rebase', so today this function is a method of Base.
 #   helpers.py
-#   * 'import util': reaches package/util.py through its bare stem only.
+#   * 'import util': reaches package/util.py from any source root only (probable).
 #   package/util.py
 #   * analyzed in file mode too: the only target whose relative path has a
 #     folder, so the project root really is the root that was passed in.
@@ -170,7 +169,7 @@ CORPUS_FILE_TARGETS = ('python_sample.py', 'cpp_sample.cpp', 'ttcn_sample.ttcn3'
 #   * 'Match(size)': call keywords are compared in lower case, so this is the
 #     keyword 'match' and not a call.
 #   tasks.pl
-#   * 'package::util': '::' is a path separator when a reference is resolved.
+#   * 'package::util': there is a package/util.py, which Perl cannot import.
 PROJECT_FILES = {
     'worker.py': (
         'import os\n'
@@ -373,7 +372,16 @@ def record_candidate_lookups(engine, seen):
         seen.append(reference)
         return original(reference)
 
-    with mock.patch.object(engine, '_normalize_reference', recorded):
+    # An include or an import does not go through those keys: it is looked up here.
+    named_files = sys.modules['named_files'].NamedFiles
+    find = named_files.find
+
+    def recorded_find(self, reference, importer):
+        seen.append(reference)
+        return find(self, reference, importer)
+
+    with mock.patch.object(engine, '_normalize_reference', recorded), \
+            mock.patch.object(named_files, 'find', recorded_find):
         yield
 
 
@@ -396,8 +404,11 @@ def fake_structured_parser():
             raise LookupError(f'no grammar for {config.language}')
         if any(marker in text for marker in FAKE_PARSER_REJECTED_TEXTS):
             raise ValueError('the fake parser rejects this file')
+        # As each language writes it: a module of JavaScript or Go is a quoted name; Rust has `use`.
+        quote = {'javascript': "'", 'typescript': "'", 'vue': "'", 'go': '"'}.get(config.language, '')
+        word, end = ('use', ';') if config.language == 'rust' else ('import', '')
         source = (
-            f'import structured_{config.language}\n'
+            f'{word} {quote}structured_{config.language}{quote}{end}\n'
             'class StructuredOnly extends StructuredBase {}\n'
             'structured_only_call()\n'
         )
@@ -743,9 +754,9 @@ class DependencyGoldenTests(unittest.TestCase):
         self.assertEqual([], find_leaked_paths(_build.documents, _build.roots))
 
     def test_the_lookup_recorder_is_on_the_resolution_path_of_both_modes(self):
-        # If resolution stops going through engine._normalize_reference the
-        # recorder is dead and this file no longer sees what it pins.
-        # 'shared.h' is the reference whose candidates resolve to two files.
+        # If resolution stops going through engine._normalize_reference and
+        # NamedFiles.find the recorder is dead and this file no longer sees what it pins.
+        # 'shared.h' has the first name of eight files of the corpus.
         self.assertIn('shared.h', _build.candidate_lookups['directory'])
         self.assertIn('shared.h', _build.candidate_lookups['file'])
 

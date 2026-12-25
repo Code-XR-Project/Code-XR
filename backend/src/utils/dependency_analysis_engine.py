@@ -19,7 +19,7 @@ from bisect import bisect_left
 from collections import defaultdict
 from itertools import accumulate
 from pathlib import Path
-from typing import Iterable, Iterator, Tuple
+from typing import Iterable, Iterator, Sequence, Tuple
 
 TOOLS_DIR = Path(__file__).resolve().parent.parent / "tools"
 if str(TOOLS_DIR) not in sys.path:
@@ -28,8 +28,11 @@ if str(TOOLS_DIR) not in sys.path:
 from directory_scan_utils import MAX_ANALYZED_FILES, is_analyzable_file_path, scan_directory_files_for_analysis
 from import_resolution import ProjectImports
 from metric_language_contract import get_metric_language, get_metric_language_names
+from named_files import is_file_name, language_family
 from parallel_analysis import map_in_order
 from progress_logger import emit_file_limit
+from python_imports import python_code, python_imports
+from rust_imports import rust_imports
 from source_text import read_source_text
 from source_text import source_lines as split_lines
 from tree_sitter_parsers import grammar_for
@@ -39,7 +42,8 @@ RELATIONS = ("import", "include", "require", "inheritance", "implementation", "c
 # 4: inheritance targets no longer carry generic constraints, Python `class X: pass`
 # bodies or C++ access specifiers (#110), so a version-3 cache holds stale targets.
 # 5: keywords (`import static`, `using namespace`) and words of comments are no modules.
-CACHE_VERSION = 5
+# 6: a Python import carries the names it takes (`shop:cart`), and strings and comments import nothing.
+CACHE_VERSION = 6
 
 CAPABILITIES = {
     language: {
@@ -196,7 +200,7 @@ def _extract_structured_targets(language: str, text: str) -> tuple[bool, list[tu
             source = str(getattr(import_info, "source", "") or "")
             structured.extend(
                 target
-                for target in _extract_targets(source)
+                for target in _extract_targets(source, language)
                 if target[0] in {"import", "include", "require"}
             )
         return True, structured
@@ -204,17 +208,19 @@ def _extract_structured_targets(language: str, text: str) -> tuple[bool, list[tu
         return False, []
 
 
+_REQUIRE_PATTERN = IMPORT_PATTERNS[3]
 # Forms that only mean an import in their own language.
 _JS_IMPORTS = [
+    ("import", re.compile(
+        r'(?m)^[ \t]*import\s*(?:(?:type\s+)?[\w$*{](?:[^\'"`;()=/]|/\*[^*]*\*/|//[^\n]*)*?\bfrom\s*)?[\'"]([^\'"\n]+)[\'"]')),
     # Re-exports (`export * from './cart'`, every index.ts) and `import('./page')`.
     ("import", re.compile(
         r'(?m)^[ \t]*export\s+(?:type\s+)?(?:\*(?:\s+as\s+[\w$]+)?|\{[^{}]*\})\s*from\s*[\'"]([^\'"\n]+)[\'"]')),
-    ("import", re.compile(r'(?<![\w$.])import\s*\(\s*[\'"]([^\'"\n]+)[\'"]\s*\)')),
+    ("import", re.compile(r'(?<![\w$.])import\s*\(\s*(?:/\*[^*]*\*/\s*)*[\'"]([^\'"\n]+)[\'"]\s*\)')),
+    _REQUIRE_PATTERN,
 ]
+_SCRIPT_LANGUAGES = {"JavaScript", "TypeScript", "Vue"}
 _LANGUAGE_IMPORTS = {
-    "JavaScript": _JS_IMPORTS,
-    "TypeScript": _JS_IMPORTS,
-    "Vue": _JS_IMPORTS,
     "PHP": [
         # `require_once 'a.php'`, `include __DIR__ . '/a.php'`; a bare `require 'a.php'` is read for every language.
         ("require", re.compile(
@@ -225,11 +231,9 @@ _LANGUAGE_IMPORTS = {
     "Ruby": [("require", re.compile(r'(?m)^[ \t]*require_relative[ \t(]+[\'"]([^\'"\n]+)[\'"]'))],
     "Dart": [("import", re.compile(r'(?m)^[ \t]*(?:export|part)[ \t]+[\'"]([^\'"\n]+)[\'"]'))],
 }
-# Python: what follows the first name of `import os, sys`.
-_PYTHON_MORE_IMPORTS = re.compile(r'(?m)^[ \t]*import[ \t]+[\w.]+(?:[ \t]+as[ \t]+\w+)?[ \t]*,([\w., \t]+)')
-
 # Go: `import (` ... `)` with one quoted path per line, an alias before it and a comment after it at most.
 _GO_IMPORT_BLOCK = re.compile(r'(?ms)^import[ \t]*\((.*?)^[ \t]*\)')
+_GO_ONE_IMPORT = re.compile(r'(?m)^import[ \t]+(?:[\w.]+[ \t]+)?"([^"\n]+)"')
 _GO_IMPORT_LINE = re.compile(r'(?m)^[ \t]*(?:[\w.]+[ \t]+)?"([^"\n]+)"')
 
 
@@ -244,19 +248,30 @@ def _iter_raw_targets(text: str, language: str = "") -> Iterator[tuple[str, str,
     if language == "Go":
         for value, offset in _iter_go_block_imports(text):
             yield "import", value, "exact", offset
-    if language == "Python":
-        for match in _PYTHON_MORE_IMPORTS.finditer(text):
-            for name in match.group(1).split(","):
-                if name.strip():
-                    yield "import", name.split()[0], "exact", match.start(1)
-    for kind, pattern in _LANGUAGE_IMPORTS.get(language, []) + IMPORT_PATTERNS + INHERITANCE_PATTERNS:
+        for match in _GO_ONE_IMPORT.finditer(text):     # `import v1 "k8s.io/api"`
+            yield "import", match.group(1), "exact", match.start(1)
+        imports = []
+    elif language == "Python":
+        for value, offset in python_imports(text):
+            yield "import", value, "exact", offset
+        text = python_code(text)
+        imports = []
+    elif language == "Rust":
+        for value, offset in rust_imports(text):
+            yield "import", value, "exact", offset
+        imports = []
+    elif language in _SCRIPT_LANGUAGES:
+        imports = _JS_IMPORTS
+    else:
+        imports = _LANGUAGE_IMPORTS.get(language, []) + IMPORT_PATTERNS
+    for kind, pattern in imports + INHERITANCE_PATTERNS:
         if pattern is _COLON_BASE_PATTERN and language in _NO_COLON_BASES:
             continue
         if pattern is _IMPLEMENTS_PATTERN and language not in _IMPLEMENTS_LANGUAGES:
             continue
-        declares_type = kind in {"inheritance", "implementation"}
+        skips_comments = kind in {"inheritance", "implementation"} or imports is _JS_IMPORTS
         for match in pattern.finditer(text):
-            if declares_type and _COMMENTED.search(text[text.rfind("\n", 0, match.start()) + 1:match.start()]):
+            if skips_comments and _COMMENTED.search(text[text.rfind("\n", 0, match.start()) + 1:match.start()]):
                 continue
             value = next((group for group in match.groups() if group), "")
             for part in re.split(r"\s*,\s*", value):
@@ -534,7 +549,8 @@ def _ensure_external_node(
 
     The node is appended to ``nodes`` the first time its (case-folded) name is seen.
     """
-    external_key = re.split(r"[/.:\\]", reference.strip())[0] or reference.strip()
+    reference = re.sub(r"^package:", "", reference)     # Dart: `package:flutter/material.dart` is flutter
+    external_key = re.split(r"[/.:\\]", reference.strip())[0] or reference.strip().split(":", 1)[0]
     target_id = external_nodes.get(external_key.lower())
     if not target_id:
         target_id = _node_id("external", external_key.lower())
@@ -634,29 +650,16 @@ def _add_function_symbols(
     return function_ranges
 
 
-def _project_file_lookup(root: str, target: str) -> tuple[dict[str, str], dict[str, str], dict[str, str]]:
-    """(candidate key -> file node id, file node id -> relative path, full-path key -> file node id)
-    for the project's other files."""
-    local_lookup: dict[str, str] = {}
-    exact_lookup: dict[str, str] = {}
-    local_paths: dict[str, str] = {}
+def _project_file_paths(root: str, target: str) -> dict[str, str]:
+    """File node id -> relative path of the project's other files."""
     try:
         project_files = scan_directory_files_for_analysis(
             root, recursive=True, max_total_files=MAX_ANALYZED_FILES,
         )
     except Exception:
         project_files = []
-    for candidate in project_files:
-        candidate_relative = _portable_relative(root, candidate)
-        if os.path.realpath(candidate) == target:
-            continue
-        candidate_id = _node_id("file", candidate_relative)
-        local_paths[candidate_id] = candidate_relative
-        for key in _candidate_keys(candidate_relative):
-            local_lookup.setdefault(key, candidate_id)
-        for key in _path_keys(candidate_relative):
-            exact_lookup.setdefault(key, candidate_id)
-    return local_lookup, local_paths, exact_lookup
+    relatives = [_portable_relative(root, path) for path in project_files if os.path.realpath(path) != target]
+    return {_node_id("file", relative): relative for relative in relatives}
 
 
 def _resolve_file_edge_counts(
@@ -664,13 +667,11 @@ def _resolve_file_edge_counts(
     module_id: str,
     function_ranges: list[tuple[int, int, str]],
     symbol_lookup: dict[str, str],
-    local_lookup: dict[str, str],
     local_paths: dict[str, str],
     nodes: list[dict[str, object]],
-    importer_relative: str = "",
-    exact_lookup: dict[str, str] | None = None,
-    language: str = "",
-    project: ProjectImports | None = None,
+    importer_relative: str,
+    language: str,
+    project: ProjectImports,
 ) -> tuple[dict[tuple[str, str, str, str], int], dict[str, dict[str, object]]]:
     """Edge counts for one file, plus the project files it reaches.
 
@@ -685,22 +686,19 @@ def _resolve_file_edge_counts(
     for start, end, symbol_id in function_ranges:
         for line in range(start, end + 1):
             enclosing.setdefault(line, symbol_id)
-    for relation, reference, confidence, line in _extract_targets_with_lines(text, language):
+    found = _extract_targets_with_lines(text, language)
+    resolved = _resolve_targets(found, module_id, importer_relative, project, _names_by_family(local_paths))
+    for (relation, reference, confidence, line), (targets, beside_importer) in zip(found, resolved):
         if relation == "call":
             source_id = enclosing.get(line, module_id)
             target_id = _first_match(reference, symbol_lookup)
-            if not target_id:
-                continue
-        else:
-            source_id = module_id
-            target_id, beside_importer = _resolve_import(
-                relation, reference, importer_relative, local_lookup, exact_lookup or {}, project,
-            )
-            if target_id and not beside_importer and confidence == "exact":
-                confidence = "probable"
-            if not target_id:
-                target_id = _ensure_external_node(reference, external_nodes, nodes)
-            elif target_id not in local_nodes:
+            if target_id and source_id != target_id:
+                edge_counts[(source_id, target_id, relation, confidence)] += 1
+            continue
+        if targets and not beside_importer and confidence == "exact":
+            confidence = "probable"
+        for target_id in targets or [_ensure_external_node(reference, external_nodes, nodes)]:
+            if targets and target_id != module_id and target_id not in local_nodes:
                 local_relative = local_paths.get(target_id, reference)
                 local_nodes[target_id] = {
                     "id": target_id, "kind": "file",
@@ -708,8 +706,8 @@ def _resolve_file_edge_counts(
                     "relativePath": local_relative,
                     "external": False, "metrics": _empty_metrics(),
                 }
-        if source_id != target_id:
-            edge_counts[(source_id, target_id, relation, confidence)] += 1
+            if target_id != module_id:
+                edge_counts[(module_id, target_id, relation, confidence)] += 1
     return edge_counts, local_nodes
 
 
@@ -754,10 +752,10 @@ def analyze_file_dependencies(
         snapshot.get("functions", []), classes, class_ids, source_lines,
         relative, language, module_id, nodes, edges, symbol_lookup,
     )
-    local_lookup, local_paths, exact_lookup = _project_file_lookup(root, target)
+    local_paths = _project_file_paths(root, target)
     edge_counts, local_nodes = _resolve_file_edge_counts(
-        text, module_id, function_ranges, symbol_lookup, local_lookup, local_paths, nodes,
-        relative, exact_lookup, language, ProjectImports(root, {**local_paths, module_id: relative}),
+        text, module_id, function_ranges, symbol_lookup, local_paths, nodes,
+        relative, language, ProjectImports(root, {**local_paths, module_id: relative}),
     )
     nodes.extend(local_nodes.values())
     edges.extend(_build_edges(edge_counts))
@@ -787,12 +785,6 @@ def _candidate_keys(relative_path: str) -> set[str]:
     }
 
 
-def _path_keys(relative_path: str) -> list[str]:
-    """The full-path keys of a file: with and without its suffix."""
-    portable = relative_path.replace("\\", "/").lower()
-    return list(dict.fromkeys([portable, portable.rsplit(".", 1)[0] if "." in posixpath.basename(portable) else portable]))
-
-
 def _normalize_reference(reference: str) -> list[str]:
     """Lookup keys for ``reference``, most specific first, in a fixed order.
 
@@ -812,70 +804,68 @@ def _normalize_reference(reference: str) -> list[str]:
     ]))
 
 
-def _relative_reference_keys(reference: str, importer_relative: str) -> list[str] | None:
-    """Lookup keys for a relative specifier joined to the importer's folder.
+_IMPORT_RELATIONS = {"import", "include", "require"}
+# Languages where a file only calls or extends what it imports by name.
+_IMPORTS_WHAT_IT_USES = {"Python", "JavaScript", "TypeScript", "Vue", "Go", "Rust", "Dart"}
+# Files that are known by the name of their folder.
+_FOLDER_FILES = {"__init__", "index", "mod", "lib"}
 
-    ``./util``, ``../x/util`` (JS/TS and the like) and ``.models``, ``..pkg.mod``
-    (Python) name a file next to the importer, not any file with that stem.
-    None when ``reference`` is not relative.
+
+def _names_by_family(relative_by_node: dict[str, str]) -> dict[str, dict[str, str]]:
+    """The keys a call or a base type can match, for each group of languages that can use each other's files."""
+    names: dict[str, dict[str, str]] = defaultdict(dict)
+    for node_id, relative in sorted(relative_by_node.items(), key=lambda item: item[1]):
+        for key in _candidate_keys(relative):
+            names[language_family(relative)].setdefault(key, node_id)
+    return names
+
+
+def _names_of_imported(files: Iterable[str], relative_by_node: dict[str, str]) -> dict[str, str]:
+    names: dict[str, str] = {}
+    for node_id in files:
+        relative = relative_by_node.get(node_id, "")
+        for key in _candidate_keys(relative):
+            names.setdefault(key, node_id)
+        if Path(relative).stem in _FOLDER_FILES or relative.endswith(".go"):
+            names.setdefault(posixpath.basename(posixpath.dirname(relative)).lower(), node_id)
+    return names
+
+
+def _resolve_targets(
+    targets: Sequence[tuple],
+    source_id: str,
+    importer: str,
+    project: ProjectImports,
+    names_by_family: dict[str, dict[str, str]],
+) -> list[tuple[list[str], bool]]:
+    """(the files each target of one file reaches, whether that is certain).
+
+    What the rules of its language say of an import is final. A call or a base type is only
+    a name: it is the file with that name among the imported ones, or among those of the
+    language where nothing has to be imported (Java's own package, C).
     """
-    value = reference.strip().replace("\\", "/")
-    folder = posixpath.dirname(importer_relative)
-    if value.startswith(("./", "../")) or value in {".", ".."}:
-        joined = posixpath.normpath(posixpath.join(folder, value))
+    imported = {
+        reference: project.files_of(reference, importer)
+        for relation, reference, *_rest in targets if relation in _IMPORT_RELATIONS
+    }
+    language = get_metric_language(importer)
+    # A script without a single import shares its names with the page's other scripts.
+    if language in _IMPORTS_WHAT_IT_USES and (imported or language != "JavaScript"):
+        reached = dict.fromkeys(node_id for files, _certain in imported.values() for node_id in files)
+        reached.pop(source_id, None)
+        names = _names_of_imported(reached, project.path_by_node)
     else:
-        python = re.match(r"^(\.+)([\w.]*)$", value)
-        if not python:
-            return None
-        for _level in range(len(python.group(1)) - 1):
-            folder = posixpath.dirname(folder)
-        joined = posixpath.normpath(posixpath.join(folder, python.group(2).replace(".", "/")))
-    if joined.startswith("../") or joined == "..":
-        return []
-    joined = "" if joined == "." else joined
-    base = joined.lower()
-    stripped = base.rsplit(".", 1)[0] if "." in posixpath.basename(base) else base
-    keys = [base, stripped]
-    for index_name in ("index", "__init__", "mod"):
-        keys.append(posixpath.join(base, index_name) if base else index_name)
-    return list(dict.fromkeys(key for key in keys if key))
-
-
-def _resolve_reference(
-    reference: str,
-    importer_relative: str,
-    lookup: dict[str, str],
-    exact_lookup: dict[str, str],
-) -> tuple[str | None, bool]:
-    """(node id, resolved next to the importer) for one reference.
-
-    A relative specifier is first looked up among full paths only; a miss falls
-    back to the old project-wide key lookup, reported as not exact.
-    """
-    relative_keys = _relative_reference_keys(reference, importer_relative)
-    if relative_keys is not None:
-        target = next((exact_lookup[key] for key in relative_keys if key in exact_lookup), None)
-        if target:
-            return target, True
-        return _first_match(reference, lookup), False
-    return _first_match(reference, lookup), True
-
-
-def _resolve_import(
-    relation: str,
-    reference: str,
-    importer_relative: str,
-    lookup: dict[str, str],
-    exact_lookup: dict[str, str],
-    project: ProjectImports | None,
-) -> tuple[str | None, bool]:
-    """`_resolve_reference`, with what only the whole project tells about an import."""
-    if project is not None and relation == "import" and importer_relative.endswith(".go") and project.go_modules():
-        return project.go_package(reference), True
-    target, beside_importer = _resolve_reference(reference, importer_relative, lookup, exact_lookup)
-    if target is None and project is not None and relation in {"import", "require"} and not reference.startswith("."):
-        return project.by_ending(reference), False
-    return target, beside_importer
+        names = names_by_family.get(language_family(importer), {})
+    resolved: list[tuple[list[str], bool]] = []
+    for relation, reference, *_rest in targets:
+        if relation in _IMPORT_RELATIONS:
+            resolved.append(imported[reference])
+        elif relation != "call" and is_file_name(reference, importer):     # GDScript: extends "res://base.gd"
+            resolved.append(project.files_of(reference, importer))
+        else:
+            target_id = _first_match(reference, names)
+            resolved.append(([target_id] if target_id else [], True))
+    return resolved
 
 
 def _tarjan(nodes: Iterable[str], adjacency: dict[str, set[str]]) -> list[list[str]]:
@@ -1067,38 +1057,30 @@ def _file_node(node_id: str, relative: str, language: str, total_lines: int) -> 
 def _resolve_edge_counts(
     parsed: list[str],
     extracted_by_node: dict[str, list[TargetTuple]],
-    lookup: dict[str, str],
     nodes: list[dict[str, object]],
-    exact_lookup: dict[str, str] | None = None,
-    relative_by_node: dict[str, str] | None = None,
-    project: ProjectImports | None = None,
+    project: ProjectImports,
 ) -> dict[tuple[str, str, str, str], int]:
     """Resolve every target to a file node or an external node (appended to ``nodes``).
 
-    Self-references are dropped. A relative specifier resolves against the
-    importer's folder first (DEPGRAPH-3). A call that names no project file is
+    Self-references are dropped. A call that names no project file is
     dropped, as in file scope: ``this(``, ``String(`` or a local helper is not an
     external package (DEPGRAPH-2).
     """
     edge_counts: dict[tuple[str, str, str, str], int] = defaultdict(int)
     external_nodes: dict[str, str] = {}
-    exact_lookup = exact_lookup or {}
-    relative_by_node = relative_by_node or {}
+    names_by_family = _names_by_family(project.path_by_node)
     for source_id in parsed:
-        importer = relative_by_node.get(source_id, "")
-        for relation, reference, confidence in extracted_by_node[source_id]:
-            target_id, beside_importer = _resolve_import(
-                relation, reference, importer, lookup, exact_lookup, project,
-            )
-            if target_id == source_id:
-                continue
-            if not target_id:
-                if relation == "call":
-                    continue
-                target_id = _ensure_external_node(reference, external_nodes, nodes)
+        targets_of_file = extracted_by_node[source_id]
+        resolved = _resolve_targets(
+            targets_of_file, source_id, project.path_by_node[source_id], project, names_by_family)
+        for (relation, reference, confidence), (targets, beside_importer) in zip(targets_of_file, resolved):
+            if not targets and relation != "call":
+                targets = [_ensure_external_node(reference, external_nodes, nodes)]
             elif not beside_importer and confidence == "exact":
                 confidence = "probable"
-            edge_counts[(source_id, target_id, relation, confidence)] += 1
+            for target_id in targets:
+                if target_id != source_id:
+                    edge_counts[(source_id, target_id, relation, confidence)] += 1
     return edge_counts
 
 
@@ -1138,14 +1120,12 @@ def analyze_dependencies(
     refresh = _load_refresh_request(root, refresh_request_path)
     nodes: list[dict[str, object]] = []
     warnings: list[str] = []
-    lookup: dict[str, str] = {}
     parsed: list[str] = []
     parser_availability: dict[str, bool] = {}
     cache = _load_cache(cache_path)
     cached_files = cache["files"] if cache.get("root") == root else {}
     next_cached_files: dict[str, object] = {}
     extracted_by_node: dict[str, list[TargetTuple]] = {}
-    exact_lookup: dict[str, str] = {}
     relative_by_node: dict[str, str] = {}
     files_by_relative, refresh_relative = _resolve_scan_set(root, recursive, refresh, cached_files)
 
@@ -1180,16 +1160,11 @@ def analyze_dependencies(
             "totalLines": total_lines,
         }
         nodes.append(_file_node(node_id, relative, language, total_lines))
-        for key in _candidate_keys(relative):
-            lookup.setdefault(key, node_id)
-        for key in _path_keys(relative):
-            exact_lookup.setdefault(key, node_id)
         relative_by_node[node_id] = relative
         parsed.append(node_id)
 
     edges = _build_edges(_resolve_edge_counts(
-        parsed, extracted_by_node, lookup, nodes, exact_lookup, relative_by_node,
-        ProjectImports(root, relative_by_node),
+        parsed, extracted_by_node, nodes, ProjectImports(root, relative_by_node),
     ))
     _add_graph_metrics(nodes, edges)
 

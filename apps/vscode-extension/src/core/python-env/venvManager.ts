@@ -313,8 +313,11 @@ export class VenvManager {
                 title: 'Deleting Python Virtual Environment',
                 cancellable: false,
             }, async (progress) => {
-                progress.report({ increment: 50, message: 'Removing environment files...' });
-                await this.storage.deleteEnvironment();
+                const waiting = () => progress.report({ message: 'Waiting for the set-up in progress to end...' });
+                await withSetupLock(this.setupFolder(), waiting, async () => {
+                    progress.report({ increment: 50, message: 'Removing environment files...' });
+                    await this.storage.deleteEnvironment();
+                });
                 progress.report({ increment: 50, message: 'Environment deleted successfully!' });
             });
 
@@ -531,6 +534,8 @@ export class VenvManager {
             PythonEnvUtils.ensureDirectoryExists(cwd);
             const child = cp.spawn(command.executable, command.args, {
                 cwd,
+                // A pip set to `user = true` refuses to install inside an environment.
+                env: { ...process.env, PIP_USER: '0' },
                 windowsHide: true,
                 stdio: ['ignore', 'pipe', 'pipe'],
                 shell: false,

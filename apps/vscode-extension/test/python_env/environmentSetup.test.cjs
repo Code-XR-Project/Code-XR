@@ -208,6 +208,47 @@ test('a set-up lock left by a window that crashed does not stop the next one', a
     });
 });
 
+test('deleting the environment waits for the set-up in progress', async () => {
+    let installed;
+    const building = new Promise((resolve) => { installed = resolve; });
+    let release;
+    const slow = new Promise((resolve) => { release = resolve; });
+    const answer = async (line) => {
+        if (/python3 --version|py -3 --version/.test(line)) { return ok('Python 3.12.1'); }
+        if (/ -m venv /.test(line)) { installed(); await slow; }
+        return undefined;
+    };
+    await withManager(answer, async ({ manager, venv, fake }) => {
+        writeVenv(venv, '3.12.1');
+        fake.vscode.window.showWarningMessage = async () => 'Delete Environment';
+        const created = manager.createEnvironment();
+        await building;
+        const deleted = manager.deleteEnvironment();
+        await new Promise((resolve) => setTimeout(resolve, 50));
+        assert.ok(fs.existsSync(venv), 'the folder is there while it is being filled');
+        release();
+        await Promise.all([created, deleted]);
+        assert.ok(!fs.existsSync(venv));
+    });
+});
+
+test('a pip set to install for the user still installs into the environment', async () => {
+    const context = fakeExtensionContext();
+    const before = process.env.PIP_USER;
+    process.env.PIP_USER = '1';
+    try {
+        await withFakeVscode(createFakeVscode(), async ({ requireOut }) => {
+            const { VenvManager } = requireOut('core/python-env/venvManager.js');
+            const manager = new VenvManager(context);
+            const { stdout } = await manager.executeCommand({ executable: process.execPath, args: ['-p', 'process.env.PIP_USER'] });
+            assert.equal(stdout, '0', 'pip refuses a user install inside an environment');
+        });
+    } finally {
+        if (before === undefined) { delete process.env.PIP_USER; } else { process.env.PIP_USER = before; }
+        context.cleanup?.();
+    }
+});
+
 test('building and installing are given minutes, not the time of a version check', async () => {
     const answer = (line) => (/python3 --version|py -3 --version/.test(line) ? ok('Python 3.12.1') : undefined);
     await withManager(answer, async ({ manager }) => {

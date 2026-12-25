@@ -120,7 +120,7 @@ class SourceRootTests(ImportFormsCase):
 
     def test_one_edge_when_a_file_is_imported_in_two_ways(self):
         with tempfile.TemporaryDirectory() as folder:
-            for name, text in {"lib/money.js": "", "app/a.js": "import x from 'lib/money';\nimport y from './money';\n"}.items():
+            for name, text in {"lib/money.js": "", "app/a.js": "import x from 'lib/money';\nimport y from '../lib/money';\n"}.items():
                 Path(folder, name).parent.mkdir()
                 Path(folder, name).write_text(text, encoding="utf-8")
             edges = analyze_dependencies(folder, recursive=True)["edges"]
@@ -153,6 +153,166 @@ class OtherFormsTests(ImportFormsCase):
                                       "main.g.dart"), {"cart.dart", "main.g.dart"})
         self.assertEqual(self.targets("main.py", "import os, cart as c, sys  # and, more\n", "cart.py"),
                          {"os", "cart.py", "sys"})
+
+
+class ModuleNameTests(ImportFormsCase):
+    """An import is resolved by the rules of its language, never by a file that happens to have the name."""
+
+    def edges_to(self, files, source):
+        """What `source` reaches, the same in the graph of the folder and in its own."""
+        whole = {target for origin, target in self.graph(files)[0] if origin == source}
+        alone = {target for _origin, target in self.graph(files, source)[0]}
+        self.assertEqual(whole, alone)
+        return whole
+
+    def test_a_python_package_is_not_a_file_with_its_last_or_first_name(self):
+        files = {
+            "shop/__init__.py": "", "shop/http/__init__.py": "", "shop/db/__init__.py": "",
+            "shop/template/__init__.py": "", "shop/template/backends/__init__.py": "",
+            "shop/template/backends/shop.py": "", "shop/serializers/__init__.py": "", "shop/serializers/json.py": "",
+            "shop/views.py": "import json\nimport copy, collections.abc\nfrom shop.http import Response\nimport shop.db\n",
+        }
+        self.assertEqual(self.edges_to(files, "shop/views.py"),
+                         {"json", "copy", "collections", "shop/http/__init__.py", "shop/db/__init__.py"})
+
+    def test_a_python_module_imported_from_its_package(self):
+        files = {
+            "app/__init__.py": "", "app/urls.py": "from . import views, forms as f\nfrom .api import (\n    Error,  # a class\n"
+                                                  "    users,\n)\nfrom app import settings\n",
+            "app/views.py": "", "app/forms.py": "", "app/settings.py": "", "app/api/__init__.py": "", "app/api/users.py": "",
+        }
+        self.assertEqual(self.edges_to(files, "app/urls.py"),
+                         {"app/views.py", "app/forms.py", "app/settings.py", "app/api/__init__.py", "app/api/users.py"})
+
+    def test_python_source_roots_scripts_and_a_folder_inside_a_package(self):
+        self.assertEqual(self.edges_to({
+            "src/shop/__init__.py": "", "src/shop/cart.py": "", "tests/helpers.py": "",
+            "tests/test_cart.py": "import helpers\nfrom shop import cart\nfrom shop.cart import Cart\n",
+        }, "tests/test_cart.py"), {"tests/helpers.py", "src/shop/cart.py"})
+        with tempfile.TemporaryDirectory() as folder:
+            for name, text in {"shop/__init__.py": "", "shop/db/__init__.py": "", "shop/db/json.py": "",
+                               "shop/db/models.py": "import json\nfrom shop.db import fields\nfrom shop.http import x\n",
+                               "shop/db/fields.py": ""}.items():
+                Path(folder, name).parent.mkdir(parents=True, exist_ok=True)
+                Path(folder, name).write_text(text, encoding="utf-8")
+            result = analyze_dependencies(str(Path(folder, "shop", "db")), recursive=True)
+        names = {node["id"]: node.get("relativePath") or node["label"] for node in result["nodes"]}
+        self.assertEqual({names[edge["target"]] for edge in result["edges"]}, {"json", "fields.py", "shop"})
+
+    def test_python_text_is_not_an_import(self):
+        self.assertEqual(self.graph({"a.py": '"""\nimport os\nfrom the shop import a cart\n"""\nimport re\n'
+                                             "CODE = '''\nimport sys\n'''\n"})[1], {"re"})
+
+    def test_a_scoped_package_is_not_a_file_with_its_last_name(self):
+        files = {
+            "ui/Sidebar/common.ts": "", "ui/react.ts": "", "ui/path.ts": "", "ui/fs/promises.ts": "",
+            "ui/App.ts": ("import a from '@acme/common';\nimport React from 'react';\nimport path from 'path';\n"
+                          "import { readFile } from 'fs/promises';\nimport './missing/common';\n"),
+        }
+        self.assertEqual(self.edges_to(files, "ui/App.ts"), {"@acme", "react", "path", "fs", "./missing/common"})
+
+    def test_aliases_of_tsconfig_and_packages_of_the_repository(self):
+        files = {
+            "tsconfig.base.json": '{ // the aliases\n "compilerOptions": {"paths": {"@lib/*": ["./packages/lib/src/*"],},},}',
+            "packages/web/tsconfig.json": '{"extends": "../../tsconfig.base.json"}',
+            "packages/lib/package.json": '{"name": "@acme/lib", "main": "./dist/index.js"}',
+            "packages/lib/src/index.ts": "", "packages/lib/src/money.ts": "", "packages/lib/src/tax.ts": "",
+            "packages/web/src/lib/cart/index.tsx": "",
+            "packages/web/src/main.ts": ("import '@lib/money';\nimport { a } from '@acme/lib';\nimport '@acme/lib/tax';\n"
+                                         "import { b } from '@/lib/cart';\nimport './late.js';\n"
+                                         "const c = import(/* webpackChunkName: \"c\" */ './chunk');\n"),
+            "packages/web/src/late.ts": "", "packages/web/src/late.css": "", "packages/web/src/chunk.ts": "",
+        }
+        self.assertEqual(self.edges_to(files, "packages/web/src/main.ts"), {
+            "packages/lib/src/money.ts", "packages/lib/src/index.ts", "packages/lib/src/tax.ts",
+            "packages/web/src/lib/cart/index.tsx", "packages/web/src/late.ts", "packages/web/src/chunk.ts"})
+
+    def test_an_include_reaches_the_header_and_not_the_source_beside_it(self):
+        files = {
+            "src/server.c": '#include "sds.h"\n#include "util.h"\n#include "config.h"\n#include <string.h>\n#include <vector>\n',
+            "src/sds.c": "", "src/sds.h": "", "src/util.c": "", "deps/lib/util.h": "", "deps/lua/util.h": "",
+            "src/config.c": "", "src/util.sh": "", "deps/lib/string.h": "", "src/vector.c": "",
+        }
+        self.assertEqual(self.edges_to(files, "src/server.c"),
+                         {"src/sds.h", "deps/lib/util.h", "config", "string", "vector"})
+
+    def test_a_file_is_only_reached_from_its_own_language(self):
+        others = {"lib/shared.gd": "", "lib/shared.lua": "", "lib/helper.py": "", "lib/cart.sh": "", "lib/json.rb": ""}
+        self.assertEqual(self.edges_to({"main.lua": 'local a = require("shared")\nlocal b = require("helper")\n', **others},
+                                       "main.lua"), {"lib/shared.lua", "helper"})
+        self.assertEqual(self.edges_to({"main.sh": '. "$DIR/lib/cart.sh"\n', **others}, "main.sh"), {"lib/cart.sh"})
+
+    def test_a_dotted_import_is_not_a_file_with_its_first_or_last_word(self):
+        self.assertEqual(self.edges_to({
+            "app/Main.kt": "import okio.Buffer\nimport kotlin.jvm.JvmName\nimport okio.Sink\n",
+            "lib/okio/Okio.kt": "", "lib/okio/Sink.kt": "", "build/jvm.kt": "",
+        }, "app/Main.kt"), {"okio", "kotlin", "lib/okio/Sink.kt"})
+
+    def test_rust_paths(self):
+        source = ("use std::path::Path;\npub use crate::{\n    error::Error, // why\n    glob::{Glob as G, set::Set},\n};\n"
+                  "use super::walk;\nuse my_matcher::Matcher;\nfn use_it() { let used = 1; }\n")
+        files = {
+            "crates/app/src/lib.rs": "", "crates/app/src/path.rs": "", "crates/app/src/error.rs": "",
+            "crates/app/src/walk.rs": "", "crates/app/src/glob/mod.rs": "", "crates/app/src/glob/set.rs": "",
+            "crates/app/src/cli.rs": source, "crates/matcher/src/lib.rs": "",
+            "crates/matcher/Cargo.toml": '[package]\nversion = "1"\nname = "my-matcher"\n',
+        }
+        self.assertEqual(self.edges_to(files, "crates/app/src/cli.rs"), {
+            "std", "crates/app/src/error.rs", "crates/app/src/glob/mod.rs", "crates/app/src/glob/set.rs",
+            "crates/app/src/walk.rs", "crates/matcher/src/lib.rs"})
+
+    def test_dart_and_ruby_packages(self):
+        self.assertEqual(self.edges_to({
+            "pubspec.yaml": "name: shop\n", "lib/cart.dart": "", "lib/material.dart": "", "lib/http.cpp": "",
+            "tool/main.dart": "import 'package:shop/cart.dart';\nimport 'package:flutter/material.dart';\n",
+        }, "tool/main.dart"), {"lib/cart.dart", "flutter"})
+        self.assertEqual(self.edges_to({
+            "lib/shop.rb": "require 'json'\nrequire 'shop/cart'\n", "lib/shop/cart.rb": "", "lib/shop/json.rb": "",
+        }, "lib/shop.rb"), {"json", "lib/shop/cart.rb"})
+
+    def test_a_go_import_on_one_line_may_have_an_alias(self):
+        self.assertEqual(self.edges_to({
+            "go.mod": "module example.com/shop\n", "stock/take.go": "", "main.go": 'package main\n\nimport s "example.com/shop/stock"\n',
+        }, "main.go"), {"stock/take.go"})
+
+
+class NameTests(ImportFormsCase):
+    """A call or a base type is only a name: it reaches a file the source can use, not any file called so."""
+
+    def named(self, files):
+        with tempfile.TemporaryDirectory() as folder:
+            for name, text in files.items():
+                target = Path(folder, name)
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_text(text, encoding="utf-8")
+            result = analyze_dependencies(folder, recursive=True)
+        names = {node["id"]: node.get("relativePath") or node["label"] for node in result["nodes"]}
+        return {(names[edge["source"]], names[edge["target"]], edge["kind"]) for edge in result["edges"]
+                if edge["kind"] in ("call", "inheritance")}
+
+    def test_a_call_only_reaches_an_imported_file(self):
+        self.assertEqual(self.named({
+            "admin/models.py": "", "generic/list.py": "", "run.sh": "", "shop/__init__.py": "", "shop/models.py": "",
+            "shop/db/__init__.py": "",
+            "shop/views.py": "from . import models, db\nmodels.Cart()\ndb.connect()\nlist(run())\n",
+        }), {("shop/views.py", "shop/models.py", "call"), ("shop/views.py", "shop/db/__init__.py", "call")})
+        self.assertEqual(self.named({
+            "lib/error.ts": "", "lib/base.ts": "", "lib/path.ts": "",
+            "app.ts": "import { Base } from './lib/base';\nimport path from 'path';\nclass A extends Base {}\n"
+                      "class B extends Error {}\npath.join('a');\n",
+        }), {("app.ts", "lib/base.ts", "inheritance"), ("app.ts", "Error", "inheritance")})
+
+    def test_a_language_without_imports_between_neighbours_still_uses_names(self):
+        self.assertEqual(self.named({"Cart.java": "class Cart {}\n", "cart.sh": "", "A.java": "class A { void f() { Cart.total(); } }\n"}),
+                         {("A.java", "Cart.java", "call")})
+        self.assertEqual(self.named({"js/slug.js": "function slug(s) {}\n", "js/form.js": "slug('a');\n"}),
+                         {("js/form.js", "js/slug.js", "call")})
+        self.assertEqual(self.named({"base/actor.gd": "extends Node\n", "hero.gd": 'extends "res://base/actor.gd"\n'}),
+                         {("hero.gd", "base/actor.gd", "inheritance"), ("base/actor.gd", "Node", "inheritance")})
+
+    def test_a_class_named_like_an_extension_is_not_a_file_name(self):
+        self.assertEqual(self.graph({"app/shop/R.java": "", "Main.java": "import app.shop.R;\nimport app.shop.C;\n",
+                                     "app/shop.c": ""})[0], {("Main.java", "app/shop/R.java"), ("Main.java", "app")})
 
 
 if __name__ == "__main__":

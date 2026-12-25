@@ -332,6 +332,30 @@ test('availability is the Git service answer with each mode\'s own reason', asyn
     }
 });
 
+test('a repository that Git refuses, or a computer without Git, is not reported as a folder outside Git', async (t) => {
+    const names = ['GIT_TEST_ASSUME_DIFFERENT_OWNER', 'PATH'];
+    const before = names.map((name) => process.env[name]);
+    const restore = () => names.forEach((name, index) => {
+        if (before[index] === undefined) { delete process.env[name]; } else { process.env[name] = before[index]; }
+    });
+    t.after(restore);
+    const session = makeSession({ id: 'in' });
+    await withServices({ sessions: [session] }, async ({ HistoricalComparisonService, context }) => {
+        const service = new HistoricalComparisonService(context, session.id, session.staticRoot, createCatalog());
+        // Git's own switch to treat every repository as the one of another person.
+        process.env.GIT_TEST_ASSUME_DIFFERENT_OWNER = '1';
+        const refused = await service.getAvailability();
+        restore();
+        process.env.PATH = path.join(os.tmpdir(), 'codexr-no-programs-here');
+        const missing = await service.getAvailability();
+        restore();
+        await service.dispose();
+        assert.equal(refused.enabled, false);
+        assert.match(refused.reason, /belongs to another user.*git config --global --add safe\.directory/);
+        assert.deepEqual(missing, { enabled: false, reason: 'Git was not found on this computer. Install it to see the history of the project.' });
+    });
+});
+
 // ------------------------------------------------------------------ historical comparison
 
 test('historical getReferences runs the Git listing through the catalogue and reports the last successful request', async () => {

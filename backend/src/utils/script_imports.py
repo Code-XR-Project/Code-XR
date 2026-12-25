@@ -1,0 +1,224 @@
+"""Which project file an import of JavaScript, TypeScript or Vue names.
+
+A relative path is looked up as the TypeScript compiler does (`./cart` is cart.ts or cart/index.ts, and
+`./cart.js` may be cart.ts). Any other name is a package from outside unless the project says it is its own:
+the `paths` and `baseUrl` of a tsconfig.json, the name in a package.json of the project, or a path from a
+source folder such as `@/lib/cart`. `import x from '@acme/common'` is never some file called common.ts.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import posixpath
+import re
+
+SCRIPT_SUFFIXES = (".ts", ".tsx", ".d.ts", ".js", ".jsx", ".mjs", ".cjs", ".mts", ".cts", ".vue")
+_COMPILED_FROM = {
+    ".js": (".ts", ".tsx", ".d.ts"), ".jsx": (".tsx",), ".mjs": (".mts", ".d.mts"), ".cjs": (".cts", ".d.cts"),
+}
+_NODE_MODULES = {
+    "assert", "async_hooks", "buffer", "child_process", "cluster", "console", "crypto", "dns", "events", "fs", "http",
+    "http2", "https", "inspector", "module", "net", "os", "path", "perf_hooks", "process", "querystring", "readline",
+    "repl", "stream", "string_decoder", "sys", "test", "timers", "tls", "tty", "url", "util", "v8", "vm",
+    "worker_threads", "zlib",
+}
+_JSON_NOISE = re.compile(r'"(?:[^"\\\n]|\\.)*"|//[^\n]*|/\*.*?\*/', re.S)
+_TRAILING_COMMA = re.compile(r'"(?:[^"\\\n]|\\.)*"|,(?=\s*[}\]])')
+_CONFIG_NAMES = ("tsconfig.json", "jsconfig.json")
+_MAX_CONFIGS = 8     # of a chain of `extends`, or of folders above the analysed one
+
+
+def _keep_strings(found: re.Match) -> str:
+    return found.group() if found.group()[0] == '"' else ""
+
+
+def _read_json(path: str) -> dict:
+    """A JSON file with comments and trailing commas, as tsconfig.json allows; {} when it cannot be read."""
+    try:
+        with open(path, encoding="utf-8-sig", errors="replace") as file:
+            value = json.loads(_TRAILING_COMMA.sub(_keep_strings, _JSON_NOISE.sub(_keep_strings, file.read(1_000_000))))
+    except (OSError, ValueError, RecursionError):
+        return {}
+    return value if isinstance(value, dict) else {}
+
+
+def _strings(value: object) -> list[str]:
+    """Every string inside `value`, in order: the files an `exports` entry may lead to."""
+    if isinstance(value, str):
+        return [value]
+    if isinstance(value, dict):
+        value = list(value.values())
+    return [text for item in value for text in _strings(item)] if isinstance(value, list) else []
+
+
+class ScriptImports:
+    """Looks an import up among the project's files (path relative to `root` -> node id)."""
+
+    def __init__(self, root: str, node_by_path: dict[str, str]):
+        self._root = os.path.abspath(root).replace("\\", "/").rstrip("/")
+        self._nodes = {path: node for path, node in node_by_path.items() if path.endswith(SCRIPT_SUFFIXES)}
+        self._any_case: dict[str, str] = {}
+        for path in sorted(self._nodes):
+            self._any_case.setdefault(path.lower(), self._nodes[path])
+        self._aliases: dict[str, list[tuple[str, list[str]]]] = {}
+        self._packages: dict[str, tuple[str, dict] | None] | None = None
+        self._endings: dict[str, str | None] | None = None
+
+    def resolve(self, reference: str, importer: str) -> tuple[str | None, bool]:
+        """(the file, whether that is certain); no file for a package from outside."""
+        name = reference.split("?", 1)[0].replace("\\", "/")
+        folder = posixpath.dirname(importer)
+        if name.startswith(("./", "../")) or name in (".", ".."):
+            return self._file(f"{self._root}/{folder}/{name}"), True
+        for pattern, targets in self._aliases_for(folder):
+            middle = self._middle(pattern, name)
+            for target in targets if middle is not None else ():
+                found = self._file(target.replace("*", middle, 1))
+                if found:
+                    return found, True
+        found = self._own_package(name)
+        if found or name.startswith("node:") or name.split("/", 1)[0] in _NODE_MODULES:
+            return found, True
+        path = re.sub(r"^[@~]?/", "", name)
+        if "/" not in path and path == name:
+            return None, True
+        found = self._file(f"{self._root}/{path}")
+        if found or "/" not in path or name.startswith("@") and path == name:
+            return found, False
+        return self._by_ending(path), False
+
+    def _file(self, path: str) -> str | None:
+        """The file a path without its suffix, or with the one of its compiled form, stands for."""
+        path = posixpath.normpath(path)
+        if path == self._root:
+            path = ""
+        elif path.startswith(self._root + "/"):
+            path = path[len(self._root) + 1:]
+        else:
+            return None
+        stem, suffix = posixpath.splitext(path)
+        candidates = [path, *(stem + source for source in _COMPILED_FROM.get(suffix, ()))] if path else []
+        candidates += [path + suffix for suffix in SCRIPT_SUFFIXES] if path else []
+        candidates += [posixpath.join(path, "index" + suffix) for suffix in SCRIPT_SUFFIXES]
+        return next((self._nodes[candidate] for candidate in candidates if candidate in self._nodes), None) or next(
+            (self._any_case[candidate.lower()] for candidate in candidates if candidate.lower() in self._any_case), None)
+
+    @staticmethod
+    def _middle(pattern: str, name: str) -> str | None:
+        """What the `*` of `pattern` stands for in `name`; None when it does not match."""
+        start, star, end = pattern.partition("*")
+        if not star:
+            return "" if name == pattern else None
+        matches = name.startswith(start) and name.endswith(end) and len(name) >= len(start) + len(end)
+        return name[len(start):len(name) - len(end)] if matches else None
+
+    # The aliases of a tsconfig.json
+
+    def _aliases_for(self, folder: str) -> list[tuple[str, list[str]]]:
+        """(pattern, absolute targets) of the nearest tsconfig.json with aliases, the most specific pattern first."""
+        if folder not in self._aliases:
+            here = f"{self._root}/{folder}" if folder else self._root
+            found = next((found for name in _CONFIG_NAMES
+                          for found in [self._read_aliases(f"{here}/{name}")] if found), [])
+            if not found:
+                found = self._aliases_for(posixpath.dirname(folder)) if folder else self._aliases_above()
+            self._aliases[folder] = found
+        return self._aliases[folder]
+
+    def _aliases_above(self) -> list[tuple[str, list[str]]]:
+        """Those of the project the analysed folder is a part of: `src` has its tsconfig.json beside it."""
+        folder = self._root
+        for _level in range(_MAX_CONFIGS):
+            if os.path.exists(f"{folder}/.git") or posixpath.dirname(folder) == folder:
+                break
+            folder = posixpath.dirname(folder)
+            for name in _CONFIG_NAMES:
+                found = self._read_aliases(f"{folder}/{name}")
+                if found:
+                    return found
+        return []
+
+    def _read_aliases(self, path: str, depth: int = 0) -> list[tuple[str, list[str]]]:
+        config = _read_json(path) if depth < _MAX_CONFIGS and os.path.isfile(path) else {}
+        folder = posixpath.dirname(path)
+        options = config.get("compilerOptions")
+        options = options if isinstance(options, dict) else {}
+        base = options.get("baseUrl")
+        base_folder = posixpath.join(folder, base) if isinstance(base, str) else folder
+        aliases: list[tuple[str, list[str]]] = []
+        paths = options.get("paths")
+        for pattern, targets in paths.items() if isinstance(paths, dict) else ():
+            aliases.append((pattern, [posixpath.join(base_folder, target) for target in _strings(targets)]))
+        aliases.sort(key=lambda alias: ("*" in alias[0], -len(alias[0].partition("*")[0])))
+        if isinstance(base, str):
+            aliases.append(("*", [posixpath.join(base_folder, "*")]))
+        if not isinstance(paths, dict):
+            references = config.get("references")
+            others = [*_strings(config.get("extends")), *(
+                str(item.get("path", "")) for item in (references if isinstance(references, list) else [])
+                if isinstance(item, dict))]
+            for other in others:
+                if other.startswith("."):
+                    target = posixpath.normpath(posixpath.join(folder, other))
+                    if not target.endswith(".json"):
+                        target = f"{target}/tsconfig.json" if os.path.isdir(target) else f"{target}.json"
+                    aliases.extend(self._read_aliases(target, depth + 1))
+        return aliases
+
+    # The packages of the project itself
+
+    def _own_package(self, name: str) -> str | None:
+        """The file a package of the same repository gives for `name`."""
+        if self._packages is None:
+            self._packages = self._read_packages()
+        parts = name.split("/")
+        length = 2 if name.startswith("@") else 1
+        package = self._packages.get("/".join(parts[:length]))
+        if not package:
+            return None
+        folder, manifest = package
+        inside = "/".join(parts[length:])
+        exports = manifest.get("exports")
+        entries = []
+        if isinstance(exports, dict) and any(key.startswith(".") for key in exports):
+            entries = _strings(exports.get(f"./{inside}" if inside else "."))
+        elif not inside:
+            entries = _strings(exports)
+        if inside:
+            entries += [inside, f"src/{inside}"]
+        else:
+            entries += [value for key in ("source", "module", "main", "types") for value in _strings(manifest.get(key))]
+            entries += ["src/index", "index", "lib/index"]
+        return next((found for entry in entries for found in [self._file(f"{self._root}/{folder}/{entry}")] if found), None)
+
+    def _read_packages(self) -> dict[str, tuple[str, dict] | None]:
+        """Package name -> (its folder, its package.json); None when two folders have the name."""
+        folders = {""}
+        for path in self._nodes:
+            folder = posixpath.dirname(path)
+            while folder not in folders:
+                folders.add(folder)
+                folder = posixpath.dirname(folder)
+        packages: dict[str, tuple[str, dict] | None] = {}
+        for folder in sorted(folders):
+            path = f"{self._root}/{folder}/package.json"
+            manifest = _read_json(path) if os.path.isfile(path) else {}
+            name = manifest.get("name")
+            if isinstance(name, str) and name:
+                packages[name] = None if name in packages else (folder, manifest)
+        return packages
+
+    def _by_ending(self, path: str) -> str | None:
+        """The only file whose path ends as `path`, of two names or more."""
+        if self._endings is None:
+            self._endings = {}
+            for file, node in self._nodes.items():
+                stem = file[:-len(next(suffix for suffix in (".d.ts", *SCRIPT_SUFFIXES) if file.endswith(suffix)))]
+                parts = stem.split("/")
+                if parts[-1] == "index":
+                    parts.pop()
+                for start in range(max(len(parts) - 1, 0)):
+                    ending = "/".join(parts[start:])
+                    self._endings[ending] = node if self._endings.get(ending, node) == node else None
+        return self._endings.get(path) or self._endings.get(posixpath.splitext(path)[0])
