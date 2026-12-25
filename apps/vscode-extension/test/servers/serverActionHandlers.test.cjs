@@ -137,6 +137,8 @@ const HTTP_SERVER = {
     },
 };
 
+const ANALYSIS_SERVER = { ...HTTP_SERVER, metadata: { ...HTTP_SERVER.metadata, analysisMode: 'XR' } };
+
 const HTTPS_SERVER = {
     port: 3443,
     url: 'https://localhost:3443',
@@ -224,7 +226,7 @@ const SCENARIOS = {
         run: async (H, ids) => H.call('showServerActions', ids[0]),
     },
     'quick pick with the remote setting on: Start remote connection': {
-        servers: [HTTP_SERVER],
+        servers: [ANALYSIS_SERVER],
         remoteEnabled: true,
         answers: [pick('Start remote connection'), 'Share it'],
         run: async (H, ids) => H.call('showServerActions', ids[0]),
@@ -286,7 +288,7 @@ const SCENARIOS = {
         },
     },
     'remote access through the manager': {
-        servers: [HTTP_SERVER],
+        servers: [ANALYSIS_SERVER],
         answers: ['Share it'],
         run: async (H, ids) => {
             await H.call('startRemoteAccess', ids[0]);
@@ -295,17 +297,21 @@ const SCENARIOS = {
         },
     },
     'remote access started but not shared: no clipboard': {
-        servers: [HTTP_SERVER],
+        servers: [ANALYSIS_SERVER],
         remoteStartState: { status: 'starting', pendingRequests: 0 },
         answers: ['Share it'],
         run: async (H, ids) => H.call('startRemoteAccess', ids[0]),
     },
     'sharing not agreed to: nothing starts': {
-        servers: [HTTP_SERVER],
+        servers: [ANALYSIS_SERVER],
         run: async (H, ids) => H.call('startRemoteAccess', ids[0]),
     },
     'sharing a DOM visualization: the question says its guests get the page (#1478)': {
         servers: [{ ...HTTP_SERVER, metadata: { analysisMode: 'VisualizeDOM' } }],
+        run: async (H, ids) => H.call('startRemoteAccess', ids[0]),
+    },
+    'sharing a server that is not an analysis: the question says its guests can get the files of its folder (#1485)': {
+        servers: [HTTP_SERVER],
         run: async (H, ids) => H.call('startRemoteAccess', ids[0]),
     },
     'the AI chat for guests: not agreed, agreed, and taken back without asking': {

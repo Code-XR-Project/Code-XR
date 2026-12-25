@@ -24,6 +24,14 @@ export function domGuestTerms(ai: string, chat: string): string[] {
     ];
 }
 
+/** A server that is not an analysis (Start Local Server, a chart of the person's own data) serves its folder (#1485). */
+export function folderGuestTerms(ai: string): string[] {
+    return [
+        'They see: the page of this server, and they can get any file of its folder and subfolders, except those whose name starts with a dot.',
+        `They cannot change a file or talk to ${ai}.`,
+    ];
+}
+
 /** What letting the guests read the chat gives them. */
 export function guestChatTerms(ai: string, chat: string): string {
     return `They will see your prompts, the commands ${ai} runs, the titles of its steps and sub-agents, and the names of your MCP servers: those of ${chat} so far, and what comes next.`;

@@ -1754,6 +1754,51 @@
     "clipboard": "",
     "unusedAnswers": 0
   },
+  "sharing a server that is not an analysis: the question says its guests can get the files of its folder (#1485)": {
+    "console": [],
+    "ui": [
+      {
+        "kind": "warning",
+        "message": "Open this scene to the internet?",
+        "options": {
+          "modal": true,
+          "detail": "Cloudflare gives it a temporary public link. To enter, each person needs the link and a code that only you see.\n\nThey see: the page of this server, and they can get any file of its folder and subfolders, except those whose name starts with a dot.\n\nThey cannot change a file or talk to your AI agent."
+        },
+        "items": [
+          "Share it"
+        ]
+      }
+    ],
+    "calls": [
+      [
+        "startRemoteAccess",
+        "server-3000-1768474677000"
+      ]
+    ],
+    "publicStatics": [
+      "showServerActions",
+      "openInBrowser",
+      "openInPanel",
+      "copyUrl",
+      "copyLanUrl",
+      "toggleLan",
+      "startRemoteAccess",
+      "copyRemoteInvitation",
+      "stopRemoteAccess",
+      "toggleGuestChat",
+      "showParticipantDetails",
+      "removeParticipant",
+      "regeneratePairingCode",
+      "showRemoteStatus",
+      "stopServer",
+      "showServerDetails",
+      "stopAllServers",
+      "refreshServers"
+    ],
+    "executedCommands": [],
+    "clipboard": "",
+    "unusedAnswers": 0
+  },
   "the AI chat for guests: not agreed, agreed, and taken back without asking": {
     "console": [],
     "ui": [
