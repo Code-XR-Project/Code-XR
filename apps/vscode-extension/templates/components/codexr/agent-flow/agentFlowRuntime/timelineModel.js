@@ -637,13 +637,27 @@
       return { rebuild: true, index: nextCount - 1, animateFrom: null };
     }
     var atEnd = index >= previousCount - 1;
-    if (options?.followLive && next?.session?.live && atEnd && nextCount > previousCount) {
-      return { rebuild: rebuild, index: previousCount - 1, animateFrom: previousCount };
+    var place = sameStepIn(previous, next, Math.min(index, previousCount - 1));
+    // The last steps can come together with the news that the session ended: they are played too.
+    var followed = options?.followLive && (next?.session?.live || previous?.session?.live) && atEnd;
+    if (followed && place < nextCount - 1) {
+      return { rebuild: rebuild, index: place, animateFrom: place + 1 };
     }
-    if (options?.followLive && next?.session?.live && atEnd) {
-      return { rebuild: rebuild, index: nextCount - 1, animateFrom: null };
-    }
-    return { rebuild: rebuild, index: Math.min(index, nextCount - 1), animateFrom: null };
+    return { rebuild: rebuild, index: followed ? nextCount - 1 : place, animateFrom: null };
+  }
+
+  /**
+   * Where step `index` of `previous` is in `next`. Steps are not only added at
+   * the end: those of a sub-agent are read late and go where their time says.
+   */
+  function sameStepIn(previous, next, index) {
+    var last = (next?.steps?.length || 0) - 1;
+    var at = previous.steps[index]?.at;
+    if (index < 0 || at === undefined || next.steps[index]?.at === at) { return Math.min(index, last); }
+    var rank = 0;
+    while (previous.steps[index - rank - 1]?.at === at) { rank += 1; }
+    var first = next.steps.findIndex(function (step) { return step.at === at; });
+    return first < 0 ? Math.min(index, last) : Math.min(first + rank, last);
   }
 
   function formatSigned(value) {
@@ -669,13 +683,18 @@
     ];
   }
 
+  /** One row of the timeline lectern: a second one would cover its header. */
+  var STEP_LINE_MAX = 68;
+
   /** "Turn 2: Edit tooltipsAndSelection.js" */
   function stepLine(timeline, index) {
     var step = timeline?.steps?.[index];
     if (!step) {
       return timeline?.count ? 'Before the first step' : 'No steps yet';
     }
-    return 'Turn ' + (step.turn + 1) + ': ' + compact(step.title, 64) + (step.failed ? ' (failed)' : '');
+    var turn = 'Turn ' + (step.turn + 1) + ': ';
+    var result = step.failed ? ' (failed)' : '';
+    return turn + compact(step.title, Math.min(64, STEP_LINE_MAX - turn.length - result.length)) + result;
   }
 
   /** Short verb for the floating label over the current building. */

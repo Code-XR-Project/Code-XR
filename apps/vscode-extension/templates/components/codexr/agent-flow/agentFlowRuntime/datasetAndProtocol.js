@@ -311,14 +311,17 @@
     } else {
       crewKept = refreshViewDataset(dataset);
     }
+    // Whatever was wrong before (a rebuild that failed) is over: this data is good.
+    setStatus(dataset.warnings.length ? compact(dataset.warnings[0], 90) : '', false);
     showHint(dataset.steps.length ? '' : 'Waiting for the agent', dataset.steps.length ? '' : 'The session has no steps yet: they appear here as the agent works.', false);
     if (!plan.rebuild && before.playing && plan.animateFrom === null) {
       // A replay in progress (or a live session waiting at its end) keeps
       // playing; only the timeline grew or the data got fresher.
-      if (!crewKept || !view.cityState) {
+      if (!crewKept || !view.cityState || plan.index !== before.index) {
         // Rebuilt workers must be placed again, or every UFO stays gone and a
         // hop that died with its worker holds the transport forever (#465).
-        renderAt(Math.min(before.index, view.timeline.count - 1), { animate: false });
+        playback.renumber(plan.index);
+        renderAt(plan.index, { animate: false });
         return true;
       }
       if (!state.playback.getState().hopBusy) {
@@ -329,6 +332,8 @@
         syncSite(view, view.cityState, view.workerInfo || workersAt(view.timeline, view.cityState.stepIndex));
         updateFloatingLabel(view, view.cityState);
         refreshLegends(view);
+        // The run under the playhead may have ended: the tower shows how.
+        updatePillarIdle(view, view.cityState.stepIndex);
       }
       updateTimelineLectern(view, view.cityState);
       renderPanel();
@@ -337,12 +342,13 @@
     playback.reset(plan.index);
     renderAt(plan.index, { animate: false });
     if (plan.animateFrom !== null) {
-      playback.datasetGrew(plan.animateFrom);
+      playback.datasetGrew(plan.animateFrom, !dataset.session.live);
+    } else if (before.catchingUp && playback.datasetGrew(plan.index + 1)) {
+      // On its way to the present when a new file moved the city: it keeps the hurry.
     } else if (before.playing && plan.index < dataset.steps.length - 1) {
       // The city was rebuilt (a file came or went) in the middle of a replay: it goes on (#1150).
       playback.play(before.maxGapMs);
     }
-    setStatus(dataset.warnings.length ? compact(dataset.warnings[0], 90) : '', false);
     renderPanel();
     if (plan.rebuild || !previous) { reopenSharedCards(); }
     return true;
