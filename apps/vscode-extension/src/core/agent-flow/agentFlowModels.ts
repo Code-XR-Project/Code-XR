@@ -75,8 +75,8 @@ export type AgentTraceEvent =
         /** The command of an execute step. */
         command?: string;
         exitCode?: number | null;
-        /** What a test run printed of its result, when the exit code is that of another command (`npm test | tail`). */
-        printed?: 'pass' | 'fail';
+        /** What a test run printed of its result, when the exit code is that of another command (`npm test | tail`); `unknown` when it was stopped. */
+        printed?: 'pass' | 'fail' | 'unknown';
         /** A failed call that never ran: the person rejected it, or the agent's own checks did. */
         notRun?: boolean;
         /** True for a step a sub-agent ran. */
@@ -241,8 +241,8 @@ export interface AgentFlowStep {
     line?: number;
     command?: string;
     exitCode?: number | null;
-    /** What a test run printed of its result, when the exit code is that of another command (`npm test | tail`). */
-    printed?: 'pass' | 'fail';
+    /** What a test run printed of its result, when the exit code is that of another command (`npm test | tail`); `unknown` when it was stopped. */
+    printed?: 'pass' | 'fail' | 'unknown';
     /** A failed call that changed nothing (a rejected edit, a `rm` that found no file): it touches no file. */
     noEffect?: boolean;
     /** A failed call that never ran at all (the person rejected it): it is no test run and checks no edit. */

@@ -12,6 +12,8 @@ export interface CommandEnd {
     id: string;
     status: AgentStepStatus;
     exitCode?: number;
+    /** Stopped before it ended: a test run has no result. */
+    printed?: 'unknown';
 }
 
 /** What to show of a command whose call was answered while it goes on. */
@@ -20,19 +22,21 @@ export function statusInBackground(command: string | undefined): AgentStepStatus
 }
 
 const NOTIFICATION = /<task-notification>([\s\S]*?)<\/task-notification>/g;
-const ENDS: Record<string, AgentStepStatus> = { completed: 'done', failed: 'failed' };
+const ENDS: Record<string, Pick<CommandEnd, 'status' | 'printed'>> = {
+    completed: { status: 'done' }, failed: { status: 'failed' }, killed: { status: 'done', printed: 'unknown' }, stopped: { status: 'done', printed: 'unknown' },
+};
 
 const tagged = (text: string, tag: string): string => new RegExp(`<${tag}>([^<]*)</${tag}>`).exec(text)?.[1].trim() ?? '';
 
-/** The commands a Claude Code notice says are over. One that was stopped gave no result. */
+/** The commands a Claude Code notice says are over. */
 export function endedCommands(notice: string): CommandEnd[] {
     const ends: CommandEnd[] = [];
     for (const [, body] of notice.matchAll(NOTIFICATION)) {
         const id = tagged(body, 'tool-use-id');
-        const status = ENDS[tagged(body, 'status')];
+        const end = ENDS[tagged(body, 'status')];
         // The command itself is in the summary: the code is what comes last.
         const code = /exit code (-?\d+)\)?\s*<\/summary>/.exec(body)?.[1];
-        if (id && status) { ends.push({ id, status, ...(code === undefined ? {} : { exitCode: Number(code) }) }); }
+        if (id && end) { ends.push({ id, ...end, ...(code === undefined ? {} : { exitCode: Number(code) }) }); }
     }
     return ends;
 }

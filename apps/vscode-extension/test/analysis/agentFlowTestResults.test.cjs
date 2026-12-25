@@ -44,20 +44,28 @@ test('tests run through a pipe have the result they printed, or none that is kno
 
 test('the summary of each runner is read', () => {
     const says = (text) => resultOf('npm test | tail -20', text)[0];
-    const failed = ['# pass 3\n# fail 1', 'Tests:       1 failed, 3 passed, 4 total', 'Test Suites: 1 failed, 2 total\nTests:       3 passed, 3 total', ' Test Files  1 failed (1)\n      Tests  1 failed | 3 passed (4)',
+    const failed = ['# pass 3\n# fail 1', 'ℹ pass 1\nℹ fail 0\nℹ cancelled 1', 'ok  \tx/b\t0.1s\nok  \tx/c\t0.1s\nFAIL', 'test result: ok. 3 passed;\nerror: 1 target failed:', '      Tests  4 passed (4)\n     Errors  1 error', 'Tests:       1 failed, 3 passed, 4 total', 'Test Suites: 1 failed, 2 total\nTests:       3 passed, 3 total', ' Test Files  1 failed (1)\n      Tests  1 failed | 3 passed (4)',
         '  3 passing (12ms)\n  1 failing', '=== 1 failed, 3 passed in 0.12s ===', '3 passed, 1 error in 0.12s', 'test result: FAILED. 3 passed; 1 failed;', 'ok  \tx/a\t0.1s\nFAIL\tx/b\t0.2s', 'FAILED (failures=1)', 'Failed!  - Failed: 1, Passed: 3'];
     const passed = ['# pass 3\n# fail 0', 'Tests:       4 passed, 4 total', '      Tests  4 passed (4)', '  3 passing (12ms)', '===== 3 passed, 1 skipped in 0.12s =====', 'test result: ok. 3 passed; 0 failed;', 'ok  \tx/a\t(cached)', 'Ran 3 tests in 0.1s\n\nOK', 'Passed!  - Failed: 0, Passed: 3'];
     for (const text of failed) { assert.equal(says(text), 'fail', text); }
     for (const text of passed) { assert.equal(says(text), 'pass', text); }
-    for (const text of ['the test that failed in 3 files', '0 failed attempts', 'ok']) { assert.equal(says(text), 'unknown', text); }
+    for (const text of ['the test that failed in 3 files', '0 failed attempts', 'ok', 'says 2 errors in 1.5s']) { assert.equal(says(text), 'unknown', text); }
+});
+
+test('a failed compilation does not fail the tests, and a long output is read at once', () => {
+    assert.equal(resultOf('npm run compile-tests | tail; npm test | tail', 'npm error Lifecycle script `compile-tests` failed with error:\nℹ fail 0')[0], 'pass');
+    const started = Date.now();
+    resultOf('npm test | cat', '\n'.repeat(200_000));
+    assert.ok(Date.now() - started < 2000, `${Date.now() - started} ms`);
 });
 
 test('when the exit code of a line is that of its tests', () => {
     for (const command of ['npm test', 'cd a && npm test', 'cd a; npm test', 'npm test && echo ok', 'set -o pipefail; npm test | tail', 'set -euo pipefail && npm test | tail', 'bash -lc "npm test" > a.log', 'cat a | npm test']) {
         assert.equal(exitCodeSaysTests(command, 0), true, command);
     }
-    for (const command of ['npm test | tail', 'npm test | tee a.log', 'npm test; echo $?', 'npm test || true', 'npm test | tail && echo ok']) { assert.equal(exitCodeSaysTests(command, 0), false, command); }
+    for (const command of ['npm test | tail', 'npm test | tee a.log', 'npm test; echo $?', 'npm test || true', 'npm test | tail && echo ok', 'npm test > a.log; grep "not ok" a.log']) { assert.equal(exitCodeSaysTests(command, 0), false, command); }
     assert.equal(exitCodeSaysTests('npm test || exit 1', 1), true);
+    assert.equal(exitCodeSaysTests('npm test > a.log 2>&1; grep "not ok" a.log', 1), false, 'the code is that of grep');
 });
 
 test('compiling or checking the tests is not running them', () => {
@@ -84,7 +92,7 @@ test('a session closed in the middle of a turn worked until the last thing the a
     const cut = lines([user(0, 'go'), agent(10, bash('t1', 'ls')), answer(3600, 't1', 'a.ts')]);
     const { events } = parseClaudeCodeTranscript(cut);
     const over = buildAgentFlowReport(build(events));
-    assert.deepEqual([over.turns[0].durationMs, over.session.activeMs, over.steps[0].durationMs], [3_600_000, 3_600_000, 3_590_000]);
+    assert.deepEqual([over.turns[0].durationMs, over.session.activeMs, over.session.durationMs, over.steps[0].durationMs], [3_600_000, 3_600_000, 3_600_000, 3_590_000]);
     assert.equal(build(events).turns[0].summary.durationMs, 3_600_000);
     const live = buildAgentFlowReport(build(events, { live: true }));
     assert.deepEqual([live.turns[0].durationMs, live.session.activeMs], [null, 0], 'still open');
@@ -115,6 +123,13 @@ test('a folder renamed before the analysis is one folder, not one inside the oth
     const names = (base) => build(events, { base, baseMeasuredAt: T0 + 60_000 }).files.map((file) => file.path).sort();
     assert.deepEqual(names(['core/x.ts']), ['core/x.ts', 'lib/x.ts']);
     assert.deepEqual(names(['core/y.ts', 'core/lib/x.ts']), ['core/lib/x.ts', 'core/y.ts', 'lib/x.ts'], 'there was a core: it went into it');
+});
+
+test('a folder moved into another one and out again is where it was', () => {
+    const shell = (s, id, command) => ({ type: 'step', at: T0 + s * 1000, id, kind: 'write', status: 'done', command });
+    const dataset = build([{ type: 'turn-start', at: T0, prompt: 'x' }, shell(1, 'i', 'git mv src lib'), shell(2, 'o', 'git mv lib/src src')], { base: ['src/x.ts', 'lib/x.ts'], baseMeasuredAt: T0 + 60_000 });
+    const moves = dataset.steps.map((step) => step.moves.map((pair) => pair.map((index) => dataset.files[index].path)));
+    assert.deepEqual(moves, [[['src/x.ts', 'lib/src/x.ts']], [['lib/src/x.ts', 'src/x.ts']]]);
 });
 
 test('a file taken away by its name is gone, also when the analysis still has it', () => {

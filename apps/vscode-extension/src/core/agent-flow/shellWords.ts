@@ -20,6 +20,8 @@ export interface SimpleCommand {
     piped?: boolean;
     /** It runs only when the command before it went well (`a && b`). */
     needsPrevious?: boolean;
+    /** It runs only when the command before it failed (`a || b`). */
+    otherwise?: boolean;
 }
 
 /** A command as it is written, and the `(...)` and `... &` it is in: a `cd` there changes nothing outside. */
@@ -392,6 +394,11 @@ export function simpleCommands(line: string, depth = 0, start: string | null = '
     return out;
 }
 
+/** What the sign before a command says of it. */
+const JOINED: Record<string, Pick<SimpleCommand, 'piped' | 'needsPrevious' | 'otherwise'>> = {
+    '|': { piped: true }, '|&': { piped: true }, '&&': { needsPrevious: true }, '||': { otherwise: true },
+};
+
 /** The command that was written, or those of the shell it starts (`bash -c "..."`). */
 function commandsOf({ words, outputs: written, groups, after }: WrittenCommand, { folders, variables }: ShellState, depth: number): SimpleCommand[] {
     const plain = withoutPrefixes(words);
@@ -400,7 +407,7 @@ function commandsOf({ words, outputs: written, groups, after }: WrittenCommand, 
     const outputs = pathsFrom(dir, written.map((word) => variables.expand(word, dir)));
     variables.learn(words, plain, dir, groups.length > 0 ? '(' : after);
     folders.enter(groups, words, command);
-    const piped = after === '|' || after === '|&' ? { piped: true } : after === '&&' ? { needsPrevious: true } : {};
+    const piped = JOINED[after] ?? {};
     const inner = depth < MAX_WRAPPER_DEPTH ? wrappedCommand(command) : null;
     if (inner === null) { return command.length + outputs.length > 0 ? [{ words: command, outputs, dir, ...piped }] : []; }
     return [...simpleCommands(inner, depth + 1, dir), ...(outputs.length > 0 ? [{ words: [], outputs, dir, ...piped }] : [])];

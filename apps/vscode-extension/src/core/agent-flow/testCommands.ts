@@ -103,16 +103,16 @@ function setsPipefail(words: string[]): boolean {
 
 /**
  * Whether the exit code of a line is that of its tests. After a pipe it is
- * that of the last command (`npm test | tail`), and after `;` or `||` a zero
- * is too (`npm test; echo done`).
+ * that of the last command (`npm test | tail`), and after `;` too
+ * (`npm test; echo done`). After `||` a zero is, and another one is not.
  */
 export function exitCodeSaysTests(command: string, code: number): boolean {
     let tested = false;
     let pipefail = false;
     for (const part of simpleCommands(command).filter(({ words }) => words.length > 0)) {
         pipefail ||= setsPipefail(part.words);
-        const hidden = part.piped ? !pipefail : code === 0 && !part.needsPrevious;
-        if (tested && hidden) { return false; }
+        const says = part.piped ? pipefail : part.needsPrevious || code !== 0 && part.otherwise;
+        if (tested && !says) { return false; }
         tested ||= segmentRunsTests(part.words);
     }
     return true;

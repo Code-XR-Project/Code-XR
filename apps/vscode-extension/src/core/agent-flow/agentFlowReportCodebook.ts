@@ -35,7 +35,7 @@ const STEP_CODEBOOK: AgentFlowCodebookEntry[] = [
 const TURN_CODEBOOK: AgentFlowCodebookEntry[] = [
     { column: 'turn', unit: 'index', meaning: '1-based turn.' },
     { column: 'start_ms', unit: 'ms', meaning: 'From the start of the session to the start of the turn (the prompt).' },
-    { column: 'duration_ms', unit: 'ms', meaning: 'From the prompt to the end of the turn; empty while the turn is open. In a session that is over (live false), a turn that nobody closed ends at the last thing the agent did.' },
+    { column: 'duration_ms', unit: 'ms', meaning: 'From the prompt to the end of the turn; empty while the turn is open. In a session that is over (live false), a turn that nobody closed ends when its last step began, went on or ended.' },
     { column: 'stop_reason', unit: 'text', meaning: 'Why the agent stopped, as the source reports it (end_turn, cancelled...).' },
     { column: 'steps', unit: 'count', meaning: 'Steps of the turn, every actor included.' },
     { column: AGENT_STEP_KINDS.map((kind) => `steps_${kind}`).join(', '), unit: 'count', meaning: 'Steps of the turn per kind (see kind in steps.csv).' },

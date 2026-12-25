@@ -174,6 +174,21 @@ Smaller ones, fixed in the same place: notices between messages moved the start 
 
 Every export made before this should be made again before using its test results.
 
+The acceptance run of GitHub found a regression of round 7: a file removed by its name (`git rm a.ts`, `git mv`, a patch) before the analysis was drawn as never removed when the analysis still had it. Only what goes with its folder is now taken as made again. The same run showed a check of the IDE that read the log before the extension had finished starting; it waits for it now.
+
+## Round 9
+
+Another fresh reviewer tried to break round 8 with real runs of node, Go and Cargo, 3,000 random sessions that move folders, and outputs of 10 MB. No crash, no loss and nothing private in the guest's view. What it found is fixed under #1438 and #1439, with tests in `agentFlowTestResults.test.cjs`:
+
+| What was read | Now |
+|---|---|
+| A piped `node --test` with cancelled tests, a `go test ./...` cut to its last lines or a Cargo target that failed: passed | failed |
+| `npm test > a.log; grep "not ok" a.log` with nothing to find: failed | the result the tests printed, or `unknown` |
+| A session closed mid-turn: the session lasted less than its only turn | the same time in both |
+| A background test that was stopped: running for ever | `unknown` |
+
+An output with thousands of blank lines took a time that grew with its square (40,000 lines, 16 s); 200,000 lines now take less than 2 s with the whole session.
+
 ## Open points of all rounds
 
 ### Suspicions, not reproduced
@@ -187,6 +202,8 @@ Every export made before this should be made again before using its test results
 - The log of a group of tests (`{ npm test; npm run lint; } | tee a.log`) counts as an edit of that file.
 - A test that a sub-agent leaves in the background may stay without a result: its end is told to the main chat.
 - When a line fails, what comes after a command that can fail is taken as not run: in `grep x a && rm a && npm test`, if the tests fail, `a` stays in the city.
+- Playwright, RSpec, PHPUnit, Maven, Gradle and the newer format of .NET say `unknown` through a pipe: their summaries are not read. Those of Jest, Vitest, Mocha, pytest and .NET were tested as text, not with real runs.
+- When a script runs two tools (`node --test && other`) and the second fails without a word, a piped run reads as passed.
 - What runs only under a condition (`[ -d x ] && rm -rf src; true`, `a || b`) is taken as run, and `find -delete`, `xargs rm`, `git clean` and loops over a variable are not followed.
 - `mv src lib/` or `cp -r src lib/`, when no file of `lib` was ever seen, is read as going inside `lib`.
 - `mv new.ts a.ts` over a measured file does not subtract the lines it replaces until the next analysis.

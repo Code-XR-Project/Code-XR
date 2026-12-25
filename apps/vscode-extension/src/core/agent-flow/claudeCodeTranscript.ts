@@ -301,12 +301,12 @@ export class ClaudeCodeTranscriptParser {
     /** The notice that a background command ended completes its step. It comes up to three times: only the first counts. */
     private commandEnds(notice: unknown, at: number): AgentTraceEvent[] {
         if (this.background.size === 0 || typeof notice !== 'string') { return []; }
-        return endedCommands(notice).flatMap(({ id, status, exitCode }): StepEvent[] => {
+        return endedCommands(notice).flatMap(({ id, exitCode, ...end }): StepEvent[] => {
             const tool = this.background.get(id);
             if (!tool) { return []; }
             this.background.delete(id);
             if (wasStopped(tool.command, exitCode)) { return []; }
-            return [{ type: 'step', at, id, kind: tool.kind, tool: tool.name, status, ...(tool.cwd ? { cwd: tool.cwd } : {}), ...(exitCode === undefined ? {} : { exitCode }) }];
+            return [{ type: 'step', at, id, kind: tool.kind, tool: tool.name, ...end, ...(tool.cwd ? { cwd: tool.cwd } : {}), ...(exitCode === undefined ? {} : { exitCode }) }];
         });
     }
 

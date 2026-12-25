@@ -55,10 +55,10 @@ class StandingFiles {
     }
     public spelled(path: string): string { return this.spellings?.get(path.toLowerCase()) ?? path; }
 
-    /** The analysis has `folder` under its new name, and not inside a folder of that name. */
+    /** The analysis has `folder` under its new name, and neither inside a folder of that name nor still where it was. */
     public endedAs(folder: string, name: string): boolean {
         const { measured } = this;
-        return measured !== null && this.inside(folder).some((path) => measured.has(name + path.slice(folder.length)) && !measured.has(`${name}/${baseName(folder)}${path.slice(folder.length)}`));
+        return measured !== null && this.inside(folder).some((path) => !measured.has(path) && measured.has(name + path.slice(folder.length)) && !measured.has(`${name}/${baseName(folder)}${path.slice(folder.length)}`));
     }
 
     public make(folder: string): void { for (const path of [folder, ...foldersOf(folder)]) { this.made.add(path); } }

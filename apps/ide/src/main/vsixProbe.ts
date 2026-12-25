@@ -69,6 +69,8 @@ export const VSIX_PROBE = `(async () => {
             const rows = () => [...document.querySelectorAll('[data-testid="ext-tree-codexrTree"] .ext-tree-row')].map((row) => row.getAttribute('aria-label') ?? '');
             await wait(() => rows().length > 0, 30000);
             probe.treeRows = rows();
+            // The tree shows while activate() still runs: its last word is in the log.
+            await wait(async () => (await window.codexr.output.lines('extensions')).some((line) => /\\] (Activated in|Failed to activate)/.test(line)), 30000);
         } else {
             probe.installError = String(installed.error);
         }

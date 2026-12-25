@@ -98,7 +98,7 @@ prompt and the first step.
 | `lines_added`, `lines_removed` | lines | A write's diff counts, when the source states them. An IDE chat's diff carries the text around the change (up to the whole file): only the lines that differ count. |
 | `exit_code` | number | A shell step's exit code, when reported. |
 | `is_test` | 0/1 | 1 for a step whose command runs tests, also when the same line edits files (`rm old.ts && npm test` is a write and a test run). Keeping the output (`npm test > a.log`, `\| tee a.log`) does not make it a write. A command the person rejected never ran: 0. The commands: `npm/pnpm/yarn/bun test`, `npm run test*`, `jest`, `vitest`, `mocha`, `pytest`, `python -m pytest/unittest`, `go/cargo/dotnet/mvn/mix/swift/deno test`, `gradle(w) test/check`, `node --test`, `make test/check`, `npx jest/vitest/mocha/playwright test`, `phpunit`, `rspec`, `ctest`, `tox`, `nox`, also behind `uv run`, `poetry run`, `docker exec`, `cross-env`, `c8`, `xvfb-run` and the like (`testCommands.ts`). An IDE chat's execute step is classified from its title, which is the command. |
-| `test_result` | category | For a test step: `pass` (exit code 0, or done with no code), `fail` (non-zero exit code, or failed), `unknown`; empty while it runs and for other steps. The exit code counts only when it is that of the tests. After a pipe, or a zero after `;` or `\|\|`, it is that of another command (`npm test \| tail`, `npm test; echo done`): then the result is read from the summary the runner printed (node, Jest, Vitest, Mocha, pytest, unittest, Cargo, Go, .NET), a failure winning when there are several, and it is `unknown` without one (`testOutput.ts`). |
+| `test_result` | category | For a test step: `pass` (exit code 0, or done with no code), `fail` (non-zero exit code, or failed), `unknown`; empty while it runs and for other steps. The exit code counts only when it is that of the tests. After a pipe or `;`, or a zero after `\|\|`, it is that of another command (`npm test \| tail`, `npm test; echo done`): then the result is read from the summary the runner printed (node, Jest, Vitest, Mocha, pytest, unittest, Cargo, Go, .NET), a failure winning when there are several, and it is `unknown` without one (`testOutput.ts`). |
 | `mcp_server`, `mcp_tool` | text | For an `mcp` step: the server and tool called. |
 
 ### Turns (`turns.csv`)
@@ -106,7 +106,7 @@ prompt and the first step.
 | Column | Unit | Definition |
 |---|---|---|
 | `turn`, `start_ms` | index, ms | 1-based turn; session start to its prompt. |
-| `duration_ms` | ms | Prompt to turn end; empty while open. In a session that is over (`live` false), a turn nobody closed (the terminal was closed) ends at the last thing the agent did. |
+| `duration_ms` | ms | Prompt to turn end; empty while open. In a session that is over (`live` false), a turn nobody closed (the terminal was closed) ends when its last step began, went on or ended. |
 | `stop_reason` | text | As the source reports it (`end_turn`, `cancelled`...). |
 | `steps`, `steps_<kind>` | count | Steps of the turn, all actors, total and per kind. |
 | `files_touched` | count | Distinct files the turn read, wrote, searched or ran. |

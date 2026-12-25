@@ -40,7 +40,7 @@ test('a test left in the background has the result it ends with, and none before
     assert.deepEqual(of({ type: 'attachment', timestamp: at(60), attachment: { type: 'queued_command', prompt: failed } }), [['failed', 'fail', 1]]);
     assert.deepEqual(of(user(60, failed)), [['failed', 'fail', 1]]);
     assert.deepEqual(of(user(60, notice('t1', 'completed', 'completed (exit code 0)'))), [['done', 'pass', 0]]);
-    assert.deepEqual(of(user(60, notice('t1', 'killed', 'was stopped'))), [['running', null, null]], 'stopped: no result');
+    assert.deepEqual(of(user(60, notice('t1', 'killed', 'was stopped'))), [['done', 'unknown', null]], 'stopped: no result');
 });
 
 test('a server started in the background is done when it starts (#1434)', () => {
