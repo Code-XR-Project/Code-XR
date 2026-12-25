@@ -342,6 +342,20 @@
   - Letters such as "ñ" are no longer broken now and then in a chat.
   - The review guidelines count the changed files with accents in their names.
   - Sessions are found also when `CLAUDE_CONFIG_DIR` or `CODEX_HOME` is set but empty.
+- **Historical comparison and project evolution**
+  - The last commit compared with a clean working copy says that nothing changed, also with Windows line endings.
+  - Commits are dated by when they were committed, and those of a detached HEAD are offered.
+  - Repositories with SHA-256 ids have a history, and so do folders whose name ends in a space.
+  - A symbolic link counts as the file it points at, and files with a line break in their name are read.
+  - After `git fetch --refetch` the revisions of a partial clone are offered again. Its message is clear with Git in any language.
+  - Reading the history never makes your own commit fail with "index.lock exists".
+- **Export of an analysis**
+  - An export made on Windows no longer contains your user name, and none carries forecasts, futures or drill-down data.
+  - Two exports of one analysis can run at once, and Cancel works while the workers start.
+  - A full disk is reported as such. On Windows the export waits for the antivirus instead of failing at the end.
+- **Drill-down, dependency graph and metrics follow a file saved while it was being analysed**; the graph of one file also follows changes in the files it imports.
+- **Compare Branch Metrics** does not count a file over 1 MB as deleted, and many files in deep folders work on Windows.
+- **DOM visualisation** opens pages that contain `$'` or `$&`, for example in a script.
 
 #### Removed
 

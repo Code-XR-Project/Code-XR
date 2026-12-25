@@ -4,8 +4,9 @@ import * as path from 'path';
 import { AFTER_DIR, BEFORE_DIR, fileVersionDeltas, type FileVersionDelta, type FileVersions } from './fileVersionMetrics';
 
 /**
- * #946 (M6), reused by #948: measures two versions of a set of files with a
- * run of the backend's `functions` mode (several for a long list). The versions are written to a
+ * #946 (M6), reused by #948: measures two versions of a set of files with one
+ * run of the backend's `functions` mode (more when the paths do not fit one
+ * command line). The versions are written to a
  * temporary folder outside the project (`b/<path>` before, `h/<path>`
  * after), the backend is given exactly those files (`--files`, so no folder
  * scan and none of its excluded folder names apply), and the folder is
@@ -26,6 +27,39 @@ export interface MeasureVersionsOptions {
     readonly signal?: AbortSignal;
 }
 
+/** The files of one run travel on its command line, which Windows limits to 32767 characters in all. */
+const MAX_FILE_ARGUMENTS_LENGTH = 24000;
+
+function commandLineBatches(files: readonly string[]): string[][] {
+    const batches: string[][] = [];
+    let length = 0;
+    for (const file of files) {
+        // Two quotes and a space around each path.
+        const size = file.length + 3;
+        const last = batches.at(-1);
+        if (!last || length + size > MAX_FILE_ARGUMENTS_LENGTH) {
+            batches.push([file]);
+            length = size;
+        } else {
+            last.push(file);
+            length += size;
+        }
+    }
+    return batches;
+}
+
+async function runInBatches(root: string, files: readonly string[], run: FileSetMetricsRunner, signal?: AbortSignal): Promise<unknown> {
+    const entries: unknown[] = [];
+    for (const batch of commandLineBatches(files)) {
+        const payload = await run(root, batch, signal);
+        if (!Array.isArray(payload)) {
+            return payload;
+        }
+        entries.push(...payload);
+    }
+    return entries;
+}
+
 /** A relative path safe to write under the temporary folder: no absolute path, no climbing out. */
 export function isSafeRelativePath(value: string): boolean {
     const normalized = value.replace(/\\/g, '/');
@@ -37,22 +71,6 @@ async function writeVersion(root: string, side: string, relative: string, text: 
     await fs.promises.mkdir(path.dirname(target), { recursive: true });
     await fs.promises.writeFile(target, text, 'utf8');
     return target;
-}
-
-/** The files in runs whose command line fits Windows (32,767 characters, with room for the interpreter and the options). */
-function commandLineBatches(files: readonly string[]): string[][] {
-    const batches: string[][] = [];
-    let length = Infinity;
-    for (const file of files) {
-        // A separator and two quotes each.
-        length += file.length + 3;
-        if (length > 28_000) {
-            batches.push([]);
-            length = file.length + 3;
-        }
-        batches.at(-1)?.push(file);
-    }
-    return batches;
 }
 
 const isSafe = (version: FileVersions): boolean => isSafeRelativePath(version.path) && (!version.oldPath || isSafeRelativePath(version.oldPath));
@@ -78,15 +96,7 @@ export async function runOnFileVersions(versions: readonly FileVersions[], run: 
                 files.push(await writeVersion(root, AFTER_DIR, version.path.replace(/\\/g, '/'), version.after));
             }
         }
-        const answers: unknown[] = [];
-        for (const batch of commandLineBatches(files)) {
-            const answer = await run(root, batch, options.signal);
-            if (!Array.isArray(answer)) {
-                return answer;
-            }
-            answers.push(...answer);
-        }
-        return answers;
+        return await runInBatches(root, files, run, options.signal);
     } finally {
         await fs.promises.rm(root, { recursive: true, force: true }).catch(() => undefined);
     }

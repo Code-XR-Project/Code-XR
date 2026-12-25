@@ -269,7 +269,7 @@
       },
       {
         "file": "src/core/history/gitRepositoryService.ts",
-        "lines": 676
+        "lines": 723
       },
       {
         "file": "src/core/remote-access/remoteSessionAuthority.ts",

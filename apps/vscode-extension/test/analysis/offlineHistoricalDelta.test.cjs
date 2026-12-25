@@ -166,6 +166,20 @@ const BROWSER_ONLY_IGNORED_FIELDS = ['evolutionKey'];
 // tell a compared field from an ignored one.
 const COMPARED_CONTROL_FIELDS = ['totalLines', 'complexity', 'parameters', 'language', 'complexityBand'];
 
+// == Same code, another copy ==
+
+test('a file read from another copy, with its own write time and git heat, is unchanged', () => {
+    const code = { totalLines: 40, complexity: 7, fileSizeBytes: 900 };
+    const revision = { ...code, modifiedAtMs: 1, modifiedAtIso: '2024-01-01T00:00:00+00:00', heat: 0, recentCommits: 0, recentLines: 0 };
+    const workingCopy = { ...code, modifiedAtMs: 2, modifiedAtIso: '2024-02-01T00:00:00+00:00', heat: 1, recentCommits: 9, recentLines: 12 };
+    withBothDeltas(({ extensionDelta, browserDelta }) => {
+        for (const targetType of ['directory', 'file']) {
+            assert.equal(classify(extensionDelta, revision, workingCopy, targetType), 'unchanged', `extension, ${targetType}`);
+            assert.equal(classify(browserDelta, revision, workingCopy, targetType), 'unchanged', `browser, ${targetType}`);
+        }
+    });
+});
+
 // == The ignored-field lists ==
 
 test('the two ignored-field lists differ by exactly evolutionKey, and each side really applies its own list', () => {

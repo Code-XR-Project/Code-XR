@@ -40,6 +40,11 @@ export class FunctionMetricsTracker {
     private readonly remeasures = new SerialQueue();
     /** Bumped whenever the folder changes, so a late answer for the old one is dropped. */
     private generation = 0;
+    /** Order in which the runs started: a run that started earlier never replaces the answer of a later one. */
+    private clock = 0;
+    private folderStamp = 0;
+    /** Files measured on their own since the last folder run, with their answer. */
+    private readonly measured = new Map<string, { stamp: number; files: FileFunctionMetrics[] }>();
 
     constructor(runner: FunctionMetricsRunner, hooks: FunctionMetricsTrackerHooks) {
         this.runner = runner;
@@ -60,6 +65,7 @@ export class FunctionMetricsTracker {
         const run = new AbortController();
         this.run = run;
         const generation = this.generation;
+        const stamp = ++this.clock;
         const started = Date.now();
         this.runner(root, 'directory', root, run.signal).then((payload) => {
             if (run.signal.aborted || generation !== this.generation) {
@@ -67,6 +73,8 @@ export class FunctionMetricsTracker {
             }
             this.run = null;
             this.files = parseFunctionMetrics(payload).filter((file) => file.functions.length > 0);
+            this.folderStamp = stamp;
+            this.keepLaterFiles(stamp);
             const functions = this.files.reduce((sum, file) => sum + file.functions.length, 0);
             this.hooks.onLog?.('info', `Function metrics: ${functions} functions in ${this.files.length} files of ${root} (${Date.now() - started} ms).`);
             this.hooks.onChange(this.snapshot);
@@ -115,19 +123,19 @@ export class FunctionMetricsTracker {
             return null;
         }
         const generation = this.generation;
-        const fresh: FileFunctionMetrics[] = [];
-        const done: string[] = [];
+        const done: { readonly path: string; readonly stamp: number; readonly fresh: FileFunctionMetrics[] }[] = [];
         const queue = [...files];
         const worker = async (): Promise<void> => {
             for (let file = queue.shift(); file && !signal?.aborted; file = queue.shift()) {
+                const { relativePath } = file;
+                const stamp = ++this.clock;
                 if (file.deleted) {
-                    done.push(file.relativePath);
+                    done.push({ path: relativePath, stamp, fresh: [] });
                     continue;
                 }
                 try {
                     const payload = await this.runner(file.absolutePath, 'file', root, signal);
-                    fresh.push(...parseFunctionMetrics(payload).filter((entry) => entry.path === file.relativePath));
-                    done.push(file.relativePath);
+                    done.push({ path: relativePath, stamp, fresh: parseFunctionMetrics(payload).filter((entry) => entry.path === relativePath) });
                 } catch (error) {
                     if (!signal?.aborted) {
                         this.hooks.onLog?.('warn', `Could not re-measure ${file.relativePath}: ${error instanceof Error ? error.message : String(error)}`);
@@ -140,10 +148,31 @@ export class FunctionMetricsTracker {
             return null;
         }
         if (done.length > 0) {
-            this.files = mergeFileMetrics(this.files, fresh, done);
+            done.forEach((entry) => this.applyFile(entry.path, entry.stamp, entry.fresh));
             this.hooks.onChange(this.snapshot);
         }
         return this.snapshot;
+    }
+
+    /** Puts one file's answer in, unless a run that started later has already answered. */
+    private applyFile(path: string, stamp: number, fresh: FileFunctionMetrics[]): boolean {
+        if (stamp < this.folderStamp || stamp < (this.measured.get(path)?.stamp ?? 0)) {
+            return false;
+        }
+        this.measured.set(path, { stamp, files: fresh });
+        this.files = mergeFileMetrics(this.files, fresh, [path]);
+        return true;
+    }
+
+    /** A folder run ended: the files measured after it started keep their own answer. */
+    private keepLaterFiles(stamp: number): void {
+        for (const [path, answer] of this.measured) {
+            if (answer.stamp > stamp) {
+                this.files = mergeFileMetrics(this.files, answer.files, [path]);
+            } else {
+                this.measured.delete(path);
+            }
+        }
     }
 
     /** The folder changed (or went): the metrics describe nothing any more. */
@@ -165,6 +194,7 @@ export class FunctionMetricsTracker {
         this.run = null;
         clearTimeout(this.changedTimer);
         this.changed.clear();
+        this.measured.clear();
         this.root = null;
         this.files = [];
     }

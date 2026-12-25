@@ -13,6 +13,7 @@ import {
 import { buildAnalyzerCacheKey } from './gitAnalysisShared';
 import { GitRepositoryService } from './gitRepositoryService';
 import { ComparisonSource, GitAnalysisExclusionCode } from './historicalComparisonModels';
+import { withRepositorySizes } from './workingCopySizes';
 import type { CoreContext } from '../host/hostPaths';
 
 /**
@@ -280,7 +281,12 @@ export class GitAnalysisSessionContext {
         }
         return {
             payload: this.policy.decorate(
-                this.requireUsablePayload(source, payload),
+                await withRepositorySizes(
+                    this.gitService,
+                    this.requireUsablePayload(source, payload),
+                    session.targetPath,
+                    session.targetType,
+                ),
                 session,
                 session.targetPath,
             ),

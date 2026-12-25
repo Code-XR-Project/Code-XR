@@ -4,7 +4,6 @@ import * as path from 'path';
 import {
     ComparisonSource,
     GitAnalysisExclusion,
-    GitAnalysisExclusionCode,
     HistoricalComparisonReferences,
 } from '../history/historicalComparisonModels';
 import {
@@ -13,6 +12,7 @@ import {
 } from '../history/gitAnalysisEligibility';
 import { decorateDirectoryEntries } from '../history/gitAnalysisShared';
 import { sampleTimeline } from '../history/gitTimelineSampler';
+import { ExportWriteError, classifyExportRevisionFailure } from './gitRevisionExportFailures';
 import {
     GitRevisionExportRequest,
     revisionLimitForScope,
@@ -147,29 +147,6 @@ export function decorateRevisionPayload(
             evolutionKey: `function:${functionName.toLocaleLowerCase()}`,
         };
     });
-}
-
-/**
- * The exclusion code and stage of a revision whose analysis threw `reason`.
- * The two are matched independently and disagree for some messages (for
- * example "git-revision-target-missing" is a target-missing failure at the
- * analysis stage); `gitRevisionExportPhases.test.cjs` pins the table.
- * Distinct from the live catalogue's classifyIndexedRevision, which works on
- * indexed revisions rather than error messages.
- */
-function classifyExportRevisionFailure(reason: string): {
-    code: GitAnalysisExclusionCode;
-    stage: GitAnalysisExclusion['stage'];
-} {
-    const code: GitAnalysisExclusionCode = /target does not exist|target-missing/i.test(reason)
-        ? 'target-missing'
-        : /no analyzable|no data records|no-analyzable-content/i.test(reason)
-            ? 'no-analyzable-content'
-            : /(?:file|size)-limit|exceeds the configured/i.test(reason)
-                ? 'limit-exceeded'
-                : 'analysis-failed';
-    const stage = /no analyzable|target does not exist|limit/i.test(reason) ? 'index' : 'analysis';
-    return { code, stage };
 }
 
 function payloadFileNameForSha(commitSha: string): string {
@@ -355,11 +332,7 @@ async function exportRevisionGroups(
         try {
             await exportRevisionGroup(run, preparedStore, sha, group, fileByContentHash);
         } catch (error) {
-            const reason = error instanceof Error ? error.message : String(error);
-            const { code, stage } = classifyExportRevisionFailure(reason);
-            for (const member of group) {
-                run.skippedRevisions.push(createGitAnalysisExclusion(member, code, stage, reason));
-            }
+            skipRevisionGroup(run, group, error);
         }
         completed += 1;
         run.options.progress?.report({
@@ -368,6 +341,18 @@ async function exportRevisionGroups(
         });
     }
     return false;
+}
+
+/** Lists a commit without a payload as skipped; a destination that failed (a full disk) is not the commit's fault. */
+function skipRevisionGroup(run: ExportRun, group: ComparisonSource[], error: unknown): void {
+    if (error instanceof ExportWriteError) {
+        throw error;
+    }
+    const reason = error instanceof Error ? error.message : String(error);
+    const { code, stage } = classifyExportRevisionFailure(reason);
+    for (const member of group) {
+        run.skippedRevisions.push(createGitAnalysisExclusion(member, code, stage, reason));
+    }
 }
 
 /** Analyse one commit for its whole group; a byte-identical payload reuses the earlier file. */
@@ -393,7 +378,9 @@ async function exportRevisionGroup(
     let fileName = fileByContentHash.get(contentHash);
     if (!fileName) {
         fileName = payloadFileNameForSha(sha);
-        await fs.promises.writeFile(path.join(run.revisionsDir, fileName), serialized, 'utf8');
+        await fs.promises.writeFile(path.join(run.revisionsDir, fileName), serialized, 'utf8').catch((error: unknown) => {
+            throw new ExportWriteError(error instanceof Error ? error.message : String(error));
+        });
         fileByContentHash.set(contentHash, fileName);
     }
     for (const member of group) {

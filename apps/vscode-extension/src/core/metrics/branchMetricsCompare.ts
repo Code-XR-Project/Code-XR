@@ -6,6 +6,7 @@ import {
     type BranchChangedFile, type BranchCompareBase, type BranchCompareMode, type BranchMetricsReport,
 } from './branchMetricsDelta';
 import { measureFileVersions, type FileSetMetricsRunner } from './fileVersionMeasure';
+import type { FileVersions } from './fileVersionMetrics';
 
 /**
  * #946 (M6): compares the working tree of a folder against a base, with git
@@ -168,6 +169,23 @@ export function sourcePathCheck(isSupportedExtension: (extension: string) => boo
 }
 
 /**
+ * Both versions of a changed file. When a version that exists cannot be read
+ * or is over the size limit, both are left out: the file stays unmeasured
+ * instead of looking added or deleted as a whole.
+ */
+async function readVersions(file: BranchChangedFile, commit: string, deps: BranchCompareDeps): Promise<FileVersions> {
+    const versions = {
+        path: file.path,
+        oldPath: file.oldPath,
+        before: file.status === 'added' ? null : await readBaseVersion(deps.git, commit, file.oldPath ?? file.path),
+        after: file.status === 'deleted' ? null : await readNow(deps.root, file.path),
+    };
+    const lost = (file.status !== 'added' && (versions.before === null || versions.before.length > MAX_MEASURED_BYTES))
+        || (file.status !== 'deleted' && versions.after === null);
+    return lost ? { ...versions, before: null, after: null } : versions;
+}
+
+/**
  * The comparison: the changed files since the base, the first `maxFiles`
  * changed source files measured on both sides, and the totals.
  */
@@ -176,12 +194,7 @@ export async function compareBranchMetrics(request: BranchCompareRequest, deps: 
     const base = await resolveCompareBase(deps.git, request);
     const files = await listChangedFiles(deps.git, deps.root, base.commit);
     const { measured, skipped } = selectMeasured(files, deps.isSource, maxFiles);
-    const versions = await mapLimited(measured, 8, async (file) => ({
-        path: file.path,
-        oldPath: file.oldPath,
-        before: file.status === 'added' ? null : await readBaseVersion(deps.git, base.commit, file.oldPath ?? file.path),
-        after: file.status === 'deleted' ? null : await readNow(deps.root, file.path),
-    }));
+    const versions = await mapLimited(measured, 8, (file) => readVersions(file, base.commit, deps));
     const deltas = versions.length > 0 ? await measureFileVersions(versions, deps.run, { ...(deps.tempRoot ? { tempRoot: deps.tempRoot } : {}), ...(deps.signal ? { signal: deps.signal } : {}) }) : [];
     return buildBranchReport(base, files, deltas, skipped, maxFiles);
 }

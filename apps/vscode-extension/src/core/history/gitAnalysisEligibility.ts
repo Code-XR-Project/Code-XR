@@ -131,7 +131,8 @@ function classifyIndexedRevision(revision: IndexedGitRevision): CachedCommitElig
 
 /**
  * Session-scoped source catalogue shared by Historical comparison and Project
- * evolution. Git tree eligibility is cached by commit SHA; the working copy
+ * evolution. Git tree eligibility is cached by commit SHA, except for the
+ * revisions Git could not read; the working copy
  * is re-read on every request because its data.json is live.
  */
 export class GitAnalysisSourceCatalog {
@@ -168,15 +169,7 @@ export class GitAnalysisSourceCatalog {
         const pendingSources = Array.from(gitSourcesBySha.entries())
             .filter(([sha]) => !this.commitEligibility.has(sha))
             .map(([, sources]) => sources[0]);
-        if (pendingSources.length) {
-            const indexed = await this.index!.build(pendingSources);
-            indexed.forEach((revision) => {
-                this.commitEligibility.set(
-                    revision.source.kind === 'gitRef' ? revision.source.commitSha : revision.source.id,
-                    classifyIndexedRevision(revision),
-                );
-            });
-        }
+        const unreadable = await this.classifyPending(pendingSources);
 
         const workingCopyEligibility = await this.readWorkingCopyEligibility();
         const usable: ComparisonSource[] = [];
@@ -185,6 +178,7 @@ export class GitAnalysisSourceCatalog {
             const cached = source.kind === 'workingCopy'
                 ? workingCopyEligibility
                 : this.deterministicExclusions.get(source.commitSha)
+                    ?? unreadable.get(source.commitSha)
                     ?? this.commitEligibility.get(source.commitSha);
             if (!cached || cached.usable) {
                 usable.push(source);
@@ -208,6 +202,29 @@ export class GitAnalysisSourceCatalog {
                 excludedSources,
             },
         };
+    }
+
+    /**
+     * Classifies the revisions not seen yet. The ones Git could not read this
+     * time (a partial clone, a killed process) are returned and not remembered,
+     * nor the index that failed on them: they are read again next time, after
+     * the user fetched what was missing.
+     */
+    private async classifyPending(pendingSources: ComparisonSource[]): Promise<Map<string, CachedCommitEligibility>> {
+        const unreadable = new Map<string, CachedCommitEligibility>();
+        if (!pendingSources.length) {
+            return unreadable;
+        }
+        for (const revision of await this.index!.build(pendingSources)) {
+            const sha = revision.source.kind === 'gitRef' ? revision.source.commitSha : revision.source.id;
+            const eligibility = classifyIndexedRevision(revision);
+            (eligibility.code === 'analysis-failed' ? unreadable : this.commitEligibility).set(sha, eligibility);
+        }
+        if (unreadable.size) {
+            await this.index!.dispose();
+            this.index = null;
+        }
+        return unreadable;
     }
 
     public recordDeterministicExclusion(
