@@ -132,3 +132,9 @@ test('a symbolic link in a revision is the file it points at, as in the working 
     assert.equal(plain.copied['link.py'], 'lib/real.py');
     assert.equal(plain.indexed['link.py'], 'lib/real.py');
 }));
+
+test('Git answers in English and never holds a lock the user needs', () => {
+    const environment = gitOfflineEnvironment({ PATH: 'x', LANG: 'es_ES.UTF-8', LC_ALL: 'es_ES.UTF-8', LANGUAGE: 'es' });
+    assert.equal(environment.LC_ALL, 'C', 'the messages of a partial clone are recognised by their English text');
+    assert.equal(environment.GIT_OPTIONAL_LOCKS, '0', 'git status takes index.lock to refresh the index');
+});
