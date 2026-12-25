@@ -44,6 +44,8 @@ _SWITCH_BY_LANGUAGE = {
     'Rust': {'match'}, 'Scala': {'match'}, 'PHP': {'switch', 'match'}, 'Go': {'switch', 'select'},
     'Fortran': {'select'}, 'TTCN-3': {'select', 'alt'}, 'R': {'switch'},
 }
+# Not reserved, but the way to write a loop or a handler when a block follows: `loop do`, `try { } catch { }`
+_METHODS_OF_A_BLOCK = {'Ruby': {'loop'}, 'Perl': {'catch'}}
 _BOOLEAN_RESET = {';', ',', '=', ':', '=>', '->', 'return', 'then', 'do'}
 _NEW_CONDITION = _LOOPS | _CATCH | _FLAT_ELSE_IF | {'if', 'else', 'unless', 'when', 'case', 'match', 'end'}
 _NEGATION = {'!', 'not', '.not.', '-not'}
@@ -59,11 +61,20 @@ def _switch_keywords(lang: Language) -> set[str]:
 def _keywords(name: str) -> frozenset:
     """The words that are keywords here: `repeat`, `loop`, `trap` or `guard` are names in most languages."""
     lang = LANGUAGES[name]
-    return reserved_words(name) | lang.control | lang.decisions | ({'goto'} if name == 'Perl' else set())
+    return reserved_words(name) | lang.control | lang.decisions | _METHODS_OF_A_BLOCK.get(name, set()) \
+        | ({'goto'} if name == 'Perl' else set())
 
 
 def _first_on_line(tokens: list[Token], index: int) -> bool:
     return index == 0 or tokens[index - 1].end_line < tokens[index].line
+
+
+def _takes_a_block(tokens: list[Token], index: int) -> bool:
+    """`loop do`, `loop {`, `catch {`, `catch ($error) {`."""
+    after = index + 1
+    if after < len(tokens) and tokens[after].text == '(':
+        after = next((i + 1 for i in range(after, min(after + 20, len(tokens))) if tokens[i].text == ')'), after)
+    return after < len(tokens) and tokens[after].text in ('do', '{')
 
 
 def _is_else_if(lang: Language, tokens: list[Token], index: int) -> bool:
@@ -286,6 +297,8 @@ def cognitive_complexity(lang: Language, items: list[tuple[Token, int]], conditi
                 total += 1 + level
             continue
         if token.kind != 'id' or text not in keywords or index == 0:      # first comes the name: a method `catch(`
+            continue
+        if text in _METHODS_OF_A_BLOCK.get(lang.name, ()) and not _takes_a_block(tokens, index):
             continue
         if text in lang.control or text in _NEW_CONDITION:
             sequences.cut()

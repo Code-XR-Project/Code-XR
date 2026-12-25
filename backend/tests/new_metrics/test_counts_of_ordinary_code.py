@@ -59,6 +59,13 @@ class CognitiveKeywordTests(unittest.TestCase):
         self.check('JavaScript', 'function f(guard, until) { const loop = guard; return until + loop; }', 0)
         self.check('Erlang', 'f(L) -> lists:foreach(fun(X) -> g(X) end, L).', 0)
 
+    def test_a_loop_or_a_handler_that_is_a_method(self):
+        self.check('Ruby', 'def f(a)\n  loop do\n    break if a\n  end\nend\n', 2)
+        self.check('Ruby', 'def f(loop)\n  loop.run\n  g(loop)\nend\n', 0)
+        self.check('Perl', 'sub f { try { x(); } catch { y(); }; }', 1)
+        self.check('Perl', 'sub f { try { x(); } catch ($e) { y(); } }', 1)
+        self.check('Perl', 'sub f { my %h = (catch => 1); return catch(1); }', 0)
+
     def test_a_variable_named_end_before_an_if(self):
         self.check('Python', 'def f(end, start):\n    if start:\n        start = end\n    if end:\n        pass\n', 2)
         self.check('Lua', 'function f(a)\n  if a then x() end\n  if a then y() end\nend', 2)
