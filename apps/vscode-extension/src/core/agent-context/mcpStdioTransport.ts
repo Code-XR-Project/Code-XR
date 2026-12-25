@@ -34,7 +34,7 @@ export function createStdioTransport(streams: StdioStreams = { input: process.st
             try {
                 message = JSON.parse(line);
             } catch {
-                void send({ jsonrpc: '2.0', id: null, error: { code: JSONRPC_PARSE_ERROR, message: 'Parse error: a line was not JSON.' } });
+                void send({ jsonrpc: '2.0', id: null, error: { code: JSONRPC_PARSE_ERROR, message: 'Parse error: a line was not JSON.' } }).catch(() => undefined);
                 continue;
             }
             handler?.(message);

@@ -11,6 +11,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { core, createRuntime } = require('./helpers/runtimeHarness.cjs');
+const { loadTs } = require('./helpers/loadTs.cjs');
 
 const { registerAgentFlowController } = core('agent-flow/agentFlowService.ts');
 
@@ -103,6 +104,92 @@ test('another chat asked for replaces the one waited for; a new scene waits for 
     writeChat('chat-d');
     await new Promise((resolve) => { setTimeout(resolve, 40); });
     assert.deepEqual(opened, []);
+});
+
+test('#1304 after /clear the scene goes on with the window under its new id, in the view it has; another chat it shows stays', async () => {
+    await kit.analyze();
+    let shown = null;
+    unregister();
+    unregister = registerAgentFlowController({ service: { root: kit.root, open: (id) => { shown = id; opened.push(id); }, getEntity: () => ({ sourceId: shown }) }, activate: () => opened.push('shown') });
+    await follow('chat-a');
+    opened.length = 0;
+    assert.equal(await kit.runtime.chatGoesOn('chat-x', 'chat-y'), true);
+    writeChat('chat-y');
+    assert.equal(await kit.runtime.chatGoesOn('chat-a', 'chat-e'), true);
+    assert.equal(recordedOwner(), 'chat-e', 'the hook that closes the scene with its chat knows it');
+    await new Promise((resolve) => { setTimeout(resolve, 40); });
+    assert.deepEqual(opened, []);
+    writeChat('chat-e');
+    await until(() => opened.length > 0);
+    assert.deepEqual(opened, ['claude-code:chat-e'], 'the view is not changed');
+    // Without a scene here, the window that serves it is told.
+    const asked = [];
+    await loadTs('mcp/launcherCommand.ts').tellChatGoesOn({ chatGoesOn: async () => false, askOwner: async (request) => { asked.push(request); return '{}'; } }, 'a', 'b');
+    assert.deepEqual(asked, [{ tool: 'plugin_event', args: { event: 'goes-on', session: 'b', after: 'a' } }]);
+});
+
+test('#1331 /clear twice, or before the first message, still ends in the last chat of the window', async () => {
+    await follow('chat-a');
+    opened.length = 0;
+    await kit.runtime.chatGoesOn('chat-a', 'chat-f');
+    await kit.runtime.chatGoesOn('chat-f', 'chat-g');
+    writeChat('chat-g');
+    await until(() => opened.length > 0);
+    assert.deepEqual(opened, ['claude-code:chat-g'], 'the view is not changed');
+    // /code-xr was the first thing typed, and /clear the second.
+    opened.length = 0;
+    kit.runtime.followWhenStarted('chat-h');
+    await kit.runtime.chatGoesOn('chat-h', 'chat-i');
+    writeChat('chat-i');
+    await until(() => recordedOwner() === 'chat-i');
+    assert.deepEqual(opened, ['claude-code:chat-i', 'shown']);
+});
+
+test('#1331 /clear while the scene switches to the chat, or while another window waits for its own', async () => {
+    let shown = null;
+    const show = () => registerAgentFlowController({ service: { root: kit.root, open: (id) => { shown = id; }, getEntity: () => ({ sourceId: shown }) }, activate: () => {} });
+    unregister();
+    // Agent Flow takes a moment to come up in the page.
+    const switched = follow('chat-a');
+    await new Promise((resolve) => { setTimeout(resolve, 5); });
+    const wentOn = kit.runtime.chatGoesOn('chat-a', 'chat-j');
+    unregister = show();
+    await wentOn;
+    await switched;
+    writeChat('chat-j');
+    await until(() => shown === 'claude-code:chat-j');
+    // And twice in that moment.
+    unregister();
+    const again = follow('chat-a');
+    await new Promise((resolve) => { setTimeout(resolve, 5); });
+    await kit.runtime.chatGoesOn('chat-a', 'chat-z');
+    await kit.runtime.chatGoesOn('chat-z', 'chat-y2');
+    unregister = show();
+    await again;
+    writeChat('chat-y2');
+    await until(() => shown === 'claude-code:chat-y2');
+    assert.equal(recordedOwner(), 'chat-y2');
+    // Another window typed /code-xr as its first thing; then this one types /clear.
+    kit.runtime.followWhenStarted('chat-k');
+    await kit.runtime.chatGoesOn('chat-y2', 'chat-l');
+    writeChat('chat-k');
+    await until(() => shown === 'claude-code:chat-k');
+    writeChat('chat-l');
+    await new Promise((resolve) => { setTimeout(resolve, 40); });
+    assert.equal(shown, 'claude-code:chat-k', 'the one asked for last');
+});
+
+test('#1337 /clear during the analysis: the scene is recorded as of the chat that goes on', async () => {
+    const { AnalysisOrchestrator } = core('analysis/analysisOrchestrator.ts');
+    const works = AnalysisOrchestrator.orchestrateAnalysis;
+    AnalysisOrchestrator.orchestrateAnalysis = async (...args) => {
+        await kit.runtime.chatGoesOn('chat-a', 'chat-m');
+        await new Promise((resolve) => { setTimeout(resolve, 5); });
+        return works(...args);
+    };
+    await kit.analyze({ view: 'agent-flow', follow: 'chat-a' });
+    AnalysisOrchestrator.orchestrateAnalysis = works;
+    assert.equal(recordedOwner(), 'chat-m');
 });
 
 test('answering another chat follows it, but the scene stays with the chat that opened it', async () => {

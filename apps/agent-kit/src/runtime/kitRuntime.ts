@@ -9,6 +9,7 @@ import { NO_SCENE_STATE, writeLiveState } from '@codexr/core/agent-context/analy
 import { AnalysisOrchestrator } from '@codexr/core/analysis/analysisOrchestrator';
 import { AnalysisConfigurationStorage } from '@codexr/core/analysis/configuration/analysisConfigurationStorage';
 import { ExecutePython } from '@codexr/core/analysis/python/executePython';
+import { closeActiveAnalysis } from '@codexr/core/analysis/session/activeAnalyses';
 import type { UnifiedAnalysisSession } from '@codexr/core/analysis/session/analysisSession';
 import { UnifiedSessionRegistry } from '@codexr/core/analysis/session/sessionRegistry';
 import { initializeSettingsAccessors } from '@codexr/core/charts/settings/settingsAccessors';
@@ -35,14 +36,15 @@ import { attachLogTarget, setVerboseLogging } from '@codexr/platform/logging/sin
 import type { HeadlessHost } from '../host/headlessHost';
 import type { ProjectPaths } from '../host/kitPaths';
 import { applyToCore, storeSettings } from '../settings/applySettings';
-import { DEFAULT_KIT_SETTINGS, launchFingerprint, type KitSettings } from '../settings/kitSettings';
+import { DEFAULT_KIT_SETTINGS, launchFingerprint, sameSettings, type KitSettings } from '../settings/kitSettings';
 import { readLastTurn, type LastTurn } from '@codexr/core/server/analysis/lastTurn';
 import { exportSession } from './sceneExport';
 import { SceneShare, type ShareNews, type ShareStatus } from './sceneShare';
+import { Leftovers, appendToLog } from './leftovers';
 import { TurnSnapshots } from './turnSnapshots';
 import { ChatFollower } from './chatFollower';
 import { HeadsetAccess } from './headsetAccess';
-import { ProjectScene, readSceneRecord, type SceneRecord } from './projectScene';
+import { ProjectScene, findScene, type SceneRecord } from './projectScene';
 import type { SceneLinkAnswer, SceneLinkRequest } from './sceneLink';
 import { stopSceneProcess } from './sceneStop';
 
@@ -161,11 +163,17 @@ export class KitRuntime implements AgentActions {
     /** Which chat the scene follows in Agent Flow. */
     private readonly chats: ChatFollower;
     private ownerSessionId: string | null = null;
+    /** The chats that ended with `/clear` or `/resume`, when, and the one each window went on with. */
+    private readonly wentOn = new Map<string, { readonly to: string; readonly at: number }>();
+    private lastSession: string | null = null;
     private revision = 0;
     private pendingLaunch: ((launch: { url: string; serverId: string }) => void) | null = null;
     private readonly turns: TurnSnapshots;
+    private readonly leftovers: Leftovers;
     private readonly sharing = new SceneShare();
     private settings: KitSettings;
+    /** The last ones asked for: they may wait for an analysis to be applied. */
+    private wantedSettings: KitSettings;
     private readonly headset = new HeadsetAccess();
     /** How many times the person closed the internet link: one still waiting for its turn then does not open. */
     private shareStops = 0;
@@ -177,23 +185,27 @@ export class KitRuntime implements AgentActions {
     public constructor(options: KitRuntimeOptions) {
         this.options = options;
         this.settings = options.settings ?? DEFAULT_KIT_SETTINGS;
+        this.wantedSettings = this.settings;
         this.project = new ProjectScene(options.paths.sceneFile, () => this.scene !== null);
         this.chats = new ChatFollower({
             target: () => this.scene?.target ?? null,
             context: () => options.followContext?.() ?? {},
-            onOwnChat: async (sessionId) => {
+            onOwnChat: async (sessionId, since) => {
                 // The session asked for by id is the one that started this scene, unless another chat asks.
                 if (!this.project.answeringOther) {
-                    this.ownerSessionId = sessionId;
+                    this.ownerSessionId = this.chatNow(sessionId, since);
                     await this.publish();
                 }
             },
             sceneTimeoutMs: options.agentFlowTimeoutMs,
             pollMs: options.chatPollMs,
         });
+        this.leftovers = new Leftovers(options.paths.workspaceStorageDir, options.paths.sceneFile);
         this.turns = new TurnSnapshots(options.root, options.paths.turnsDir);
         this.context = { ...contextFromHost(options.host), subscriptions: [] };
         this.ready = this.initialize();
+        // Who waits for it is told why; without this, a full disk would end the process at once.
+        this.ready.catch(() => undefined);
     }
 
     private async initialize(): Promise<void> {
@@ -204,9 +216,10 @@ export class KitRuntime implements AgentActions {
         fs.mkdirSync(path.dirname(this.options.paths.stateFile), { recursive: true });
         const logFile = path.join(this.options.paths.workspaceStorageDir, 'codexr.log');
         setVerboseLogging(this.options.verbose ?? false);
+        const appendLine = appendToLog(logFile);
         attachLogTarget({
             appendLine: (line) => {
-                fs.appendFileSync(logFile, `${line}\n`);
+                appendLine(line);
                 if (this.options.verbose) {
                     process.stderr.write(`${line}\n`);
                 }
@@ -234,18 +247,31 @@ export class KitRuntime implements AgentActions {
         if (this.options.settings) {
             await applyToCore(this.context, this.settings);
         }
-        await writeLiveState(this.options.paths.stateFile, NO_SCENE_STATE);
+        await this.writeNoScene();
     }
 
+    /** The read tools of every chat of the project follow one live state (#1261): it is the open scene's, also when another process serves it. */
+    private async writeNoScene(): Promise<void> {
+        if (!await this.project.servedByOther()) {
+            await writeLiveState(this.options.paths.stateFile, { ...NO_SCENE_STATE, revision: this.revision });
+        }
+    }
+
+    /** The last ones asked for, also while they wait for the analysis in progress: a change is made on top of them (#1280). */
     public currentSettings(): KitSettings {
-        return this.settings;
+        return this.wantedSettings;
     }
 
     /** The person changed settings in Claude Code (#1154): the core has them when this is done, and so do the open pages for what they can take. */
     public applySettings(settings: KitSettings): Promise<void> {
+        // Every command and every Tab brings them: with nothing new, they do not wait for the analysis in progress (#1280).
+        if (sameSettings(settings, this.wantedSettings)) {
+            return Promise.resolve();
+        }
+        this.wantedSettings = settings;
         return this.enqueue(async () => {
             await this.ready;
-            if (JSON.stringify(settings) === JSON.stringify(this.settings)) {
+            if (sameSettings(settings, this.settings)) {
                 return;
             }
             if (settings['network'] === false) {
@@ -257,9 +283,9 @@ export class KitRuntime implements AgentActions {
         });
     }
 
-    /** Whether the Code-XR Python environment exists. */
+    /** Whether the Code-XR Python environment is there, whole: one that was cut short has no record. */
     public pythonReady(): boolean {
-        return new PythonEnvStorage(this.context).isVenvValid();
+        return new PythonEnvStorage(this.context).isSetUp();
     }
 
     /** Creates (or repairs) the Python environment. Only call after the person agreed: it downloads packages. */
@@ -273,7 +299,15 @@ export class KitRuntime implements AgentActions {
     }
 
     public analyze(request: AnalyzeRequest): Promise<SceneInfo> {
-        return this.enqueue(() => this.runAnalysis(request));
+        const askedAt = Date.now();
+        return this.enqueue(() => this.runAnalysis(request, askedAt));
+    }
+
+    /** Done when no scene is being made: what is typed about the scene waits for it. */
+    public async made(): Promise<void> {
+        if (this.project.isMaking) {
+            await this.queue;
+        }
     }
 
     private enqueue<T>(work: () => Promise<T>): Promise<T> {
@@ -282,8 +316,23 @@ export class KitRuntime implements AgentActions {
         return run;
     }
 
-    private async runAnalysis(request: AnalyzeRequest): Promise<SceneInfo> {
+    private async runAnalysis(request: AnalyzeRequest, askedAt: number): Promise<SceneInfo> {
         await this.ready;
+        // First, while the record is still of the scene that was open.
+        void this.leftovers.sweep();
+        try {
+            // The project's other chats wait for this one instead of starting theirs (#1262).
+            await this.project.begin();
+            return await this.makeScene(request, askedAt);
+        } finally {
+            if (this.project.isMaking) {
+                // It failed: who waits for it is told.
+                await this.publish();
+            }
+        }
+    }
+
+    private async makeScene(request: AnalyzeRequest, askedAt: number): Promise<SceneInfo> {
         const target = resolveTarget(this.options.root, request.path, 'directory');
         if (!this.pythonReady()) {
             if (!request.setupPython) {
@@ -291,29 +340,28 @@ export class KitRuntime implements AgentActions {
             }
             await this.setupPython();
         }
-        await this.closeScene();
-        const launched = new Promise<{ url: string; serverId: string }>((resolve, reject) => {
-            const timer = setTimeout(() => {
-                this.pendingLaunch = null;
-                reject(new AgentActionError('The analysis did not finish in time. See codexr.log in the project storage.'));
-            }, this.options.launchTimeoutMs ?? 300_000);
-            timer.unref();
-            this.pendingLaunch = (launch) => {
-                clearTimeout(timer);
-                resolve(launch);
-            };
-        });
+        await this.closeScene({ another: true });
         const deep = request.depth === 'deep';
+        const started = Date.now();
+        let launched: { url: string; serverId: string } | undefined;
+        this.pendingLaunch = (launch) => { launched = launch; };
         try {
+            // It tells of the page before it ends, and stops by itself when it takes too long (launchControl.ts).
             await AnalysisOrchestrator.orchestrateAnalysis(target, 'XR', 'directory', this.context, deep);
         } catch (error) {
-            this.pendingLaunch = null;
             throw new AgentActionError(`The analysis failed: ${error instanceof Error ? error.message : String(error)}`);
+        } finally {
+            this.pendingLaunch = null;
         }
-        const { url, serverId } = await launched;
         const session = UnifiedSessionRegistry.getInstance(this.context).getAllSessions()
-            .filter((candidate) => candidate.serverId === serverId || (path.resolve(candidate.targetPath) === target && candidate.analysisMode === 'XR'))
+            .filter((candidate) => (launched && candidate.serverId === launched.serverId) || (path.resolve(candidate.targetPath) === target && candidate.analysisMode === 'XR'))
             .sort((a, b) => b.startTime.getTime() - a.startTime.getTime())[0];
+        // What goes wrong inside is kept in the session, not thrown (#1314).
+        const failure = session && session.startTime.getTime() >= started && session.status === 'error' ? session.error ?? 'see codexr.log in the project storage' : null;
+        if (failure !== null || !launched) {
+            throw new AgentActionError(`The analysis failed: ${failure ?? 'it opened no page. See codexr.log in the project storage'}`);
+        }
+        const { url, serverId } = launched as { url: string; serverId: string };
         const analysisDir = session?.outputPath ?? null;
         this.scene = {
             url: url.replace('//localhost:', '//127.0.0.1:'),
@@ -328,11 +376,11 @@ export class KitRuntime implements AgentActions {
             sessionId: session?.id ?? null,
             madeWith: launchFingerprint(this.settings),
         };
-        await this.project.openLink();
         await this.publish();
+        await this.leftovers.keep(this.scene);
         // The view is set before a browser opens, so the page lands in it.
         if (request.view === 'agent-flow') {
-            await this.chats.follow(target, request.follow ?? null);
+            await this.chats.follow(target, request.follow ?? null, { since: askedAt });
         }
         const opened = request.open ? await this.options.host.openExternal(this.scene.url) : false;
         return this.info(opened);
@@ -341,6 +389,35 @@ export class KitRuntime implements AgentActions {
     /** Follows a Claude Code chat that has written nothing yet, as soon as it does (#1144). */
     public followWhenStarted(sessionId: string): void {
         this.chats.followWhenStarted(sessionId);
+    }
+
+    /** A window of the project goes on under another chat id (`/clear`, `/resume`; #1304). False when the scene is not served here. */
+    public async chatGoesOn(from: string, to: string): Promise<boolean> {
+        this.wentOn.set(from, { to, at: Date.now() });
+        // Back in a chat that had ended.
+        this.wentOn.delete(to);
+        if (!this.scene) {
+            return false;
+        }
+        if (this.ownerSessionId === from) {
+            this.ownerSessionId = to;
+            await this.publish();
+        }
+        this.chats.goesOn(from, to);
+        return true;
+    }
+
+    /**
+     * The chat that the window of `sessionId` has now, when it had that one at
+     * `since`: `/clear` may come while its command runs (#1337). What it did
+     * before does not count: a chat that ended can be open again elsewhere.
+     */
+    public chatNow(sessionId: string, since: number): string {
+        let now = sessionId;
+        for (let next = this.wentOn.get(now); next && next.at >= since; next = this.wentOn.get(now)) {
+            now = next.to;
+        }
+        return now;
     }
 
     public async refresh(): Promise<SceneInfo> {
@@ -389,7 +466,7 @@ export class KitRuntime implements AgentActions {
         const own = this.scene;
         return {
             pythonReady: this.pythonReady(),
-            scene: own ?? readSceneRecord(this.options.paths.sceneFile),
+            scene: own ?? await findScene(this.options.paths.sceneFile),
             servedHere: !!own,
             viewers: own ? sceneViewerCount([own.serverId]) : null,
             agentFlow: own ? this.chats.current : null,
@@ -438,6 +515,11 @@ export class KitRuntime implements AgentActions {
         return parseFunctionMetrics(payload)[0]?.functions ?? [];
     }
 
+    /** The Claude Code session of this window, as its last prompt named it: /clear starts another one. */
+    public chatHere(): string | null {
+        return this.lastSession;
+    }
+
     /** The person used /code-xr here: from now on the files are kept as each prompt finds them (#1152). */
     public keepTurns(): void {
         this.turns.enable();
@@ -445,6 +527,7 @@ export class KitRuntime implements AgentActions {
 
     /** The person sent a prompt to Claude; done when the files are kept as they were (#1152). */
     public promptSent(sessionId: string, prompt: string): Promise<void> {
+        this.lastSession = sessionId || this.lastSession;
         return this.turns.promptSent(sessionId, prompt);
     }
 
@@ -605,16 +688,26 @@ export class KitRuntime implements AgentActions {
         return other.stopped ? { stopped: true, url: other.url, servedBy: other.pid } : { stopped: false, url: null, servedBy: null };
     }
 
-    /** Stops the running scene, if any, and tells the read tools that no analysis is open. */
-    private async closeScene(): Promise<void> {
+    /** Stops the running scene, if any, and tells the read tools that no analysis is open; `another`: one takes its place now. */
+    private async closeScene({ another = false } = {}): Promise<void> {
         const scene = this.scene;
         this.chats.stop();
         this.scene = null;
         await this.sharing.stop('The scene is not shared any more: another one took its place. /code-xr share internet on makes a new link.');
         if (scene) {
-            await ServerControl.stopServer(scene.serverId, { silent: true }).catch(() => false);
+            // With its watcher (#1278); without a session there is only the server.
+            await (scene.sessionId && closeActiveAnalysis(scene.sessionId).catch(() => false));
+            if (getActiveServerRegistry().getServer(scene.serverId)) {
+                await ServerControl.stopServer(scene.serverId, { silent: true }).catch(() => false);
+            }
+            await this.leftovers.remove(scene);
         }
-        await this.publish();
+        if (another) {
+            this.revision++;
+            await this.writeNoScene();
+        } else {
+            await this.publish();
+        }
     }
 
     /** How this process answers the project's other chats while it serves the scene (#1188). */
@@ -627,9 +720,14 @@ export class KitRuntime implements AgentActions {
         return this.project.askOwner(request);
     }
 
-    /** Before this process starts the project's scene: the one of a process that did not answer goes first. */
-    public replaceOther(): Promise<void> {
-        return this.project.replaceOther();
+    /** Whether another process serves the project's scene, also one that did not answer. */
+    public hasOtherOwner(): boolean {
+        return this.project.hasOther();
+    }
+
+    /** Before `/code-xr` makes the project's scene here; false when another window is making it now (projectScene.ts). */
+    public takePlace(): Promise<boolean> {
+        return this.project.takePlace();
     }
 
     public async dispose(): Promise<void> {
@@ -653,9 +751,14 @@ export class KitRuntime implements AgentActions {
     private async publish(): Promise<void> {
         this.revision++;
         const scene = this.scene;
-        await writeLiveState(this.options.paths.stateFile, scene
-            ? { analysisDir: scene.analysisDir, targetRoot: scene.target, refreshState: 'settled', revision: this.revision, following: true }
-            : { ...NO_SCENE_STATE, revision: this.revision });
+        if (scene && !await this.project.holdsPlace()) {
+            return;
+        }
+        if (scene) {
+            await writeLiveState(this.options.paths.stateFile, { analysisDir: scene.analysisDir, targetRoot: scene.target, refreshState: 'settled', revision: this.revision, following: true });
+        } else {
+            await this.writeNoScene();
+        }
         await this.project.write(scene && recordOf(scene), this.ownerSessionId ?? this.options.followContext?.().envSessionId ?? null);
     }
 }

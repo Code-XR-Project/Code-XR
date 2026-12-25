@@ -215,6 +215,12 @@ test('#1215: the same answers as JSON, the form measured against the text', () =
             { turn: 2, prompt: 'Remove the old helper', ended: false, files: [{ path: 'src/old.ts', change: 'deleted' }], failedSteps: 1 },
         ],
     });
+    // #1281: Agent Flow follows one chat; the others of the project ask too.
+    const followed = { ...DATASET, session: { id: 'claude-code:a', agent: 'Claude Code', label: 'Fix the cart' } };
+    assert.match(agentTurnsReport(followed, 5, undefined, 'text', 'claude-code:b'), /^These are NOT your turns: .*"Fix the cart" \(Claude Code\)[^]*\nThat chat has 2 turns/);
+    for (const chat of ['claude-code:a', null]) {
+        assert.equal(agentTurnsReport(followed, 5, undefined, 'text', chat), agentTurnsReport(DATASET, 5));
+    }
     assert.match(agentTurnsReport(DATASET, 5, 7), /has 2 turns in Code-XR; there is no turn 7/);
 });
 
