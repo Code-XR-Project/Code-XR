@@ -10,14 +10,14 @@ Story #1127 (epic #319, AG11). It closes point 5 of #413 ("a git diff when the t
 | Files | `3 files: 1 created, 2 edited` (also `moved`, `deleted`) | the steps' `created` / `deleted` / `moves` and the write steps' files, net over the turn |
 | Lines | `+80 / -6 lines` | the write steps' diff counts (absent when no write knew them) |
 | Functions | `Functions: 5 added, 1 changed` (also `removed`) | the function floors ([floors.md](floors.md)) the turn built (`bornStep`), took down (`diedStep`) and rewrote (a write step's `floors`); absent when no changed file has known functions |
-| Tests | `Tests: passed (2 runs)` in green, `failed` in red, `none run` in grey | the execute steps whose command runs tests; the verdict is the last run that finished |
+| Tests | `Tests: passed (2 runs)` in green, `failed` in red, `none run` in grey | the steps whose command runs tests (a rejected one never ran); the verdict is the last run that finished |
 | Last run | `Last run: npm run test:unit -- dependencyGraph...` | that run's command |
 | Failures and time | `1 failed step  -  1m 07s` | failed steps of any kind; from the prompt to `endedAt` (or the last step while the turn is open) |
 | One row per file (up to 6, then `+N more files`) | `new  dependencyGraphTo...  +58 -0  +4 fn` | badge `new` / `edit` / `move` / `del`, the file's own diff lines and floor counts |
 
 Colours are the scene's own (`COLORS` in `configAndState.js`): green for created, orange for edited and moved, the demolition red for deleted, the run colours for the tests verdict. The frame and bar are the mode's emerald accent; the rest is the neutral slate of every other Agent Flow card.
 
-**Net change.** A file the turn created and removed again is not listed. A file deleted and brought back is an edit. A `git mv` is one `move` row (on the new path, "from" the old name), never a create plus a delete, and the functions it carries over are not counted as added.
+**Net change.** A file the turn created and removed again is not listed. A file deleted and brought back is an edit. A file moved twice is one move, and one moved there and back is not listed. A `git mv` is one `move` row (on the new path, "from" the old name), never a create plus a delete, and the functions it carries over are not counted as added.
 
 **Test commands** (`isTestCommand`, `shellCommandClassifier.ts`): `npm test`, `npm run test:*`, `yarn` / `pnpm` / `bun` test scripts, `npx jest` / `vitest` / `mocha`, `jest`, `vitest`, `pytest`, `python -m pytest` / `unittest`, `go test`, `cargo test`, `dotnet test`, `mvn test`, `gradle test`, `node --test`, `deno test`, `make test`, `rspec`, `phpunit`, `ctest` and similar, also behind `cd x &&`, `VAR=1`, `bash -lc "..."`. `npm run lint`, builds and type checks are not tests. A run is a pass with exit code 0 (or `done` without a code), a fail with a non-zero code or a `failed` status, `none` while it runs.
 

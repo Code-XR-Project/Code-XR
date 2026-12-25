@@ -258,6 +258,8 @@ export type TranscriptItem =
           readonly toolName?: string;
           /** The Agent/Task call a sub-agent's tool belongs to, from the update's `_meta`. */
           readonly parentToolUseId?: string;
+          /** When the call started: Agent Flow draws a reopened chat at its own pace. */
+          readonly at?: string;
       }
     | {
           readonly kind: 'permission';
@@ -268,6 +270,9 @@ export type TranscriptItem =
           readonly options: readonly PermissionOptionView[];
           /** The option chosen, or 'cancelled' when the turn ended first. Absent while waiting. */
           readonly outcome?: string;
+          /** When it was asked, and when the person answered. */
+          readonly at?: string;
+          readonly answeredAt?: string;
       }
     | { readonly kind: 'notice'; readonly id: string; readonly level: 'info' | 'warning' | 'error'; readonly text: string }
     | {
@@ -948,6 +953,7 @@ export function applySessionEvent(state: AgentSessionState, event: SessionEvent,
                     status: event.status ?? 'pending',
                     locations: event.locations ?? [],
                     content: event.content ?? [],
+                    at: updatedAt,
                     ...(event.rawInput !== undefined ? { rawInput: event.rawInput } : {}),
                     ...(event.toolName !== undefined ? { toolName: event.toolName } : {}),
                     ...(event.parentToolUseId !== undefined ? { parentToolUseId: event.parentToolUseId } : {}),
@@ -998,11 +1004,11 @@ export function applySessionEvent(state: AgentSessionState, event: SessionEvent,
         }
         case 'permission':
             return touch({
-                items: [...items, { kind: 'permission', id: event.id, title: event.title, options: event.options, ...(event.toolCallId ? { toolCallId: event.toolCallId } : {}) }],
+                items: [...items, { kind: 'permission', id: event.id, title: event.title, options: event.options, at: updatedAt, ...(event.toolCallId ? { toolCallId: event.toolCallId } : {}) }],
                 status: 'awaiting',
             });
         case 'permission-resolved': {
-            const copy = items.map((item) => (item.kind === 'permission' && item.id === event.id ? { ...item, outcome: event.outcome } : item));
+            const copy = items.map((item) => (item.kind === 'permission' && item.id === event.id ? { ...item, outcome: event.outcome, answeredAt: updatedAt } : item));
             const stillWaiting = copy.some((item) => item.kind === 'permission' && item.outcome === undefined);
             return touch({ items: copy, status: stillWaiting ? 'awaiting' : state.status === 'awaiting' ? 'running' : state.status });
         }
