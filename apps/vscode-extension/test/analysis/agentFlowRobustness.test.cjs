@@ -54,3 +54,65 @@ test('files that arrive beside the city do not move those already there', () => 
         layout = result.layout;
     }
 });
+
+// ---- shell lines as a shell reads them ----------------------------------------
+
+const { classifyShellCommand, isTestCommand } = out('shellCommandClassifier.js');
+/** What a line did to files, without the lists that are empty. */
+const did = (line) => classifyShellCommand(line);
+const RUN = { kind: 'execute', paths: [] };
+
+test('text inside quotes, here-documents and substitutions is not a command', () => {
+    assert.deepEqual(did('git commit -m "remove; rm src/a.ts"'), RUN);
+    assert.deepEqual(did('git commit -m "a -> b.ts > c.ts"'), RUN);
+    assert.deepEqual(did('echo "say \\"hi\\"; rm src/a.ts"'), RUN);
+    assert.deepEqual(did(`git commit -m "$(cat <<'EOF'\nfix(x): don't lose it\n\nrm src/a.ts; mv a.ts b.ts > c.ts\nEOF\n)"`), RUN);
+    assert.deepEqual(did(`python3 - <<'PY'\nimport os\nrm = "src/a.ts"\nos.remove(rm); print(1 > 2)\nPY`), RUN);
+    assert.deepEqual(did(`cat > src/new.ts <<EOF\nrm src/a.ts\nEOF\nrm src/b.ts`), { kind: 'write', paths: ['src/new.ts', 'src/b.ts'], deleted: ['src/b.ts'] });
+    assert.deepEqual(did('npm run build # rm src/a.ts'), RUN);
+    assert.deepEqual(did('node -e "if (a > b.c) { x() }"'), RUN);
+});
+
+test('a line break, `&` and a subshell separate commands', () => {
+    assert.deepEqual(did('cd app\nrm src/a.ts'), { kind: 'write', paths: ['src/a.ts'], deleted: ['src/a.ts'] });
+    assert.deepEqual(did('npm run dev & rm src/a.ts'), { kind: 'write', paths: ['src/a.ts'], deleted: ['src/a.ts'] });
+    assert.deepEqual(did('(cd app && rm src/a.ts)'), { kind: 'write', paths: ['src/a.ts'], deleted: ['src/a.ts'] });
+    assert.deepEqual(did('rm src/a.ts \\\n  src/b.ts'), { kind: 'write', paths: ['src/a.ts', 'src/b.ts'], deleted: ['src/a.ts', 'src/b.ts'] });
+    assert.deepEqual(did('cat src/a.ts\nnpm test'), { kind: 'read', paths: ['src/a.ts'] });
+});
+
+test('redirections are not files the command works on', () => {
+    assert.deepEqual(did('cat src/a.ts 2>/dev/null'), { kind: 'read', paths: ['src/a.ts'] });
+    assert.deepEqual(did('cat src/a.ts 2> err.log'), { kind: 'read', paths: ['src/a.ts'] });
+    assert.deepEqual(did('rm src/a.ts 2>/dev/null || true'), { kind: 'write', paths: ['src/a.ts'], deleted: ['src/a.ts'] });
+    assert.deepEqual(did('grep -rn x src/ 2>&1 | head'), { kind: 'search', paths: ['src/'] });
+    assert.deepEqual(did('npm test > out/test.log 2>&1'), { kind: 'write', paths: ['out/test.log'] });
+    assert.deepEqual(did('npm test >out/test.log'), { kind: 'write', paths: ['out/test.log'] });
+    assert.deepEqual(did('npm run build >nul 2>nul'), RUN);
+});
+
+test('wrappers and prefixes do not hide the command', () => {
+    const removed = { kind: 'write', paths: ['src/a.ts'], deleted: ['src/a.ts'] };
+    for (const line of [
+        `bash -lc "rm src/a.ts"`, `bash -c 'cd x && rm src/a.ts'`, 'sudo -u me rm src/a.ts', 'FORCE=1 rm src/a.ts', 'env A=1 rm src/a.ts',
+        'time rm src/a.ts', 'timeout 60 rm src/a.ts', 'for f in 1 2; do rm src/a.ts; done', 'if true; then rm src/a.ts; fi',
+        'powershell -NoProfile -Command "Remove-Item src/a.ts"', 'git -c core.x=1 rm src/a.ts', 'git -C src rm a.ts',
+    ]) { assert.deepEqual(did(line), removed, line); }
+    assert.deepEqual(did('bash scripts/run.sh -c x'), RUN);
+    assert.equal(isTestCommand('CI=1 bash -c "cd x && npx jest"'), true);
+});
+
+test('the script of a sed or an awk and the tests of a find are not files', () => {
+    assert.deepEqual(did(`sed -n '/a.b/,/c.d/p' src/a.ts`), { kind: 'read', paths: ['src/a.ts'] });
+    assert.deepEqual(did(`awk '/a.b/ {print}' src/a.ts`), { kind: 'read', paths: ['src/a.ts'] });
+    assert.deepEqual(did(`sed -i '$d' src/a.ts src/b.ts`), { kind: 'write', paths: ['src/a.ts', 'src/b.ts'] });
+    assert.deepEqual(did(`sed -i -e 's/a.b/c.d/' src/a.ts`), { kind: 'write', paths: ['src/a.ts'] });
+    assert.deepEqual(did(`find src/core -not -path './node_modules/x.y' -name "a.ts"`), { kind: 'search', paths: ['src/core'] });
+    assert.deepEqual(did('Set-Content src/a.ts -Value "b.c"'), { kind: 'write', paths: ['src/a.ts'] });
+});
+
+test('Windows paths keep their backslashes', () => {
+    assert.deepEqual(did('del src\\a.ts'), { kind: 'write', paths: ['src\\a.ts'], deleted: ['src\\a.ts'] });
+    assert.deepEqual(did('rm "C:\\work\\demo\\src\\a.ts"').deleted, ['C:\\work\\demo\\src\\a.ts']);
+    assert.deepEqual(did('cat my\\ file.ts'), { kind: 'read', paths: ['my file.ts'] });
+});

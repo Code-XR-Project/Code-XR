@@ -2,9 +2,10 @@
  * Turns a shell command an agent ran into the step it really was. Agents that
  * only have a shell (Codex) read files with `cat`/`sed -n`, search with `rg`
  * and run tests with `npm test`; drawing all of that as "execute" would hide
- * most of what they look at. Pure, no imports.
+ * most of what they look at. Pure.
  */
 import type { AgentStepKind } from './agentFlowModels';
+import { simpleCommands, type SimpleCommand } from './shellWords';
 
 export interface ClassifiedCommand {
     kind: AgentStepKind;
@@ -96,7 +97,7 @@ export function grepLinePaths(output: string): string[] {
 
 /** The search of a command line and the folder it ran in (`cd x && grep ...`); null when a pipe reshapes its output. */
 function searchSegment(command: string): { words: string[]; dir: string } | null {
-    const segments = allSegments(command);
+    const segments = simpleCommands(command).map((part) => part.words).filter((words) => words.length > 0);
     let dir = '';
     const index = segments.findIndex((segment) => {
         if (segment[0] === 'cd' && segment[1]) { dir = segment[1]; return false; }
@@ -128,45 +129,19 @@ function grepHits(args: string[], output: string): string[] {
 export function searchHitsFromOutput(command: string, output: string): string[] {
     const search = output?.trim() ? searchSegment(command) : null;
     if (!search) { return []; }
-    const { name, args } = commandName(search.words);
+    const { name, args, dir } = commandName(search.words);
     let paths: string[] = [];
     if (GREP_COMMANDS.has(name)) { paths = grepHits(args, output); }
     if (LISTING_COMMANDS.has(name)) { paths = outputPaths(output, (line) => (looksLikePath(line.trim()) ? line.trim() : null)); }
-    return paths.map((path) => {
-        const clean = path.replace(/^\.[\\/]/, '');
-        return search.dir && !/^([A-Za-z]:)?[\\/]/.test(clean) ? joinPath(search.dir, clean) : clean;
-    });
+    const from = under(search.dir, dir || '.');
+    return paths.map((path) => under(from, path.replace(/^\.[\\/]/, '')));
 }
 
-/** Splits a command line into words, honouring simple quotes. Not a full shell parser. */
-export function splitShellWords(command: string): string[] {
-    const words: string[] = [];
-    let current = '';
-    let quote: string | null = null;
-    // A quoted empty string ('') is still a word.
-    let has = false;
-    const flush = (): void => {
-        if (has || current) { words.push(current); current = ''; has = false; }
-    };
-    for (const ch of command) {
-        if (quote) {
-            if (ch === quote) { quote = null; } else { current += ch; }
-            continue;
-        }
-        if (ch === '"' || ch === '\'') { quote = ch; has = true; continue; }
-        if (/\s/.test(ch)) { flush(); continue; }
-        current += ch;
-    }
-    flush();
-    return words;
-}
-
-/** The first simple command of a pipeline / list (`cd x && cat y | head` -> `cat y`). */
-function primarySegment(command: string): string[] {
-    const segments = command.split(/&&|\|\||;|\|/).map((part) => splitShellWords(part.trim())).filter((w) => w.length > 0);
+/** The first command that says what the line is for (`cd x && cat y | head` -> `cat y`). */
+function primaryCommand(commands: SimpleCommand[]): string[] {
+    const named = commands.map((command) => command.words).filter((words) => words.length > 0);
     // `cd dir && cat file`: skip the cd, it says nothing about intent.
-    const meaningful = segments.find((words) => words[0] !== 'cd' && words[0] !== 'export' && words[0] !== 'set');
-    return meaningful ?? segments[0] ?? [];
+    return named.find((words) => !['cd', 'export', 'set'].includes(words[0])) ?? named[0] ?? [];
 }
 
 function looksLikePath(word: string): boolean {
@@ -177,28 +152,29 @@ function looksLikePath(word: string): boolean {
     return /[./\\]/.test(word) && /[A-Za-z0-9_]/.test(word) && !/^[a-z]+:\/\//i.test(word);
 }
 
-/** Unwraps `bash -lc "..."`, `sh -c '...'`, `powershell -Command ...`. */
-export function unwrapShell(words: string[]): string {
-    if (words.length >= 3 && /(^|\/)(ba|z|)sh$/.test(words[0]) && /^-\w*c$/.test(words[1])) {
-        return words.slice(2).join(' ');
-    }
-    if (words.length >= 3 && /^(pwsh|powershell)(\.exe)?$/i.test(words[0]) && /^-c(ommand)?$/i.test(words[1])) {
-        return words.slice(2).join(' ');
-    }
-    return words.join(' ');
-}
+/** git's own options that take the next word (`git -c user.name=x rm a.ts`). */
+const GIT_VALUE_OPTIONS = new Set(['-c', '--git-dir', '--work-tree', '--namespace', '--exec-path']);
 
-/** Every simple command of a pipeline / list, as words. */
-function allSegments(command: string): string[][] {
-    return command.split(/&&|\|\||;|\|/).map((part) => splitShellWords(part.trim())).filter((w) => w.length > 0);
+interface NamedCommand {
+    name: string;
+    args: string[];
+    /** The folder its paths start from (`git -C apps/x rm a.ts`), or empty. */
+    dir: string;
 }
 
 /** The command name, with `git rm` / `git mv` / `git grep` folded into one word. */
-function commandName(words: string[]): { name: string; args: string[] } {
-    let name = words[0].replace(/^.*[/\\]/, '').toLowerCase().replace(/\.exe$/, '');
-    let args = words.slice(1);
-    if (name === 'git' && ['grep', 'rm', 'mv'].includes(args[0])) { name = `git-${args[0]}`; args = args.slice(1); }
-    return { name, args };
+function commandName(words: string[]): NamedCommand {
+    const name = words[0].replace(/^.*[/\\]/, '').toLowerCase().replace(/\.exe$/, '');
+    const args = words.slice(1);
+    if (name !== 'git') { return { name, args, dir: '' }; }
+    let dir = '';
+    let i = 0;
+    while (i < args.length && args[i].startsWith('-')) {
+        if (args[i] === '-C') { dir = under(dir, args[i + 1] ?? '.'); }
+        i += args[i] === '-C' || GIT_VALUE_OPTIONS.has(args[i]) ? 2 : 1;
+    }
+    const folded = ['grep', 'rm', 'mv'].includes(args[i]);
+    return { name: folded ? `git-${args[i]}` : name, args: folded ? args.slice(i + 1) : args.slice(i), dir };
 }
 
 /** What one command did to the files: wrote to them, created them, removed them. */
@@ -209,28 +185,60 @@ interface FileEffects {
 }
 
 export function classifyShellCommand(command: string): ClassifiedCommand {
+    const commands = simpleCommands(command);
     const effects: FileEffects = { written: [], created: [], deleted: [] };
-    for (const words of allSegments(command)) { collectFileEffects(words, effects); }
+    for (const part of commands) { collectFileEffects(part, effects); }
     if (effects.written.length + effects.created.length + effects.deleted.length > 0) {
         return fileChange(effects);
     }
-    const words = primarySegment(command);
+    const words = primaryCommand(commands);
     if (words.length === 0) {
         return { kind: 'execute', paths: [] };
     }
-    const { name, args } = commandName(words);
+    const { name, args, dir } = commandName(words);
     if (name === 'sed' && !args.some((a) => a === '-n' || /^\d+(,\d+)?p$/.test(a))) {
         return { kind: 'execute', paths: [] };
     }
     if (READ_COMMANDS.has(name)) {
-        return { kind: 'read', paths: args.filter(looksLikePath) };
+        return { kind: 'read', paths: pathsUnder(dir, withoutScript(name, operandsOf(args), args)) };
     }
     if (SEARCH_COMMANDS.has(name)) {
-        // A grep's pattern (`backend\.utils\.validation`) is not a path.
-        const operands = GREP_COMMANDS.has(name) ? grepOperands(args).paths : args;
-        return { kind: 'search', paths: operands.filter(looksLikePath) };
+        return { kind: 'search', paths: pathsUnder(dir, searchedPlaces(name, args)) };
     }
     return { kind: 'execute', paths: [] };
+}
+
+/** Where a search looked. Its pattern (`backend\.utils\.validation`) and the tests of a `find` are not paths. */
+function searchedPlaces(name: string, args: string[]): string[] {
+    if (GREP_COMMANDS.has(name)) { return grepOperands(args).paths; }
+    if (name === 'find') {
+        const tests = args.findIndex((word) => word.startsWith('-') || word === '(' || word === '!');
+        return tests < 0 ? args : args.slice(0, tests);
+    }
+    return name === 'fd' ? operandsOf(args).slice(1) : operandsOf(args);
+}
+
+/** The files a sed or an awk works on: its script (`/a.b/d`, `{print}`) is the first operand unless `-e` / `-f` gave it. */
+function withoutScript(name: string, operands: string[], args: string[]): string[] {
+    if (name !== 'sed' && name !== 'awk') { return operands; }
+    const given = args.filter((_, i) => i > 0 && ['-e', '--expression', '-f', '--file'].includes(args[i - 1]));
+    if (given.length > 0) { return operands.filter((word) => !given.includes(word)); }
+    // A script with a variable or a glob in it (`$d`, `{print $1}`) is no operand already.
+    const script = args.find((word, i) => !word.startsWith('-') && !(name === 'awk' && /^-[Fv]$/.test(args[i - 1] ?? '')));
+    return operands.filter((word) => word !== script);
+}
+
+/**
+ * True when a failed command changed nothing: one command alone, over one
+ * file at most, that writes no output file. `rm a.ts missing.ts` and
+ * `npm test > a.log` fail with their work done, and in `a && b` nobody
+ * knows which one failed.
+ */
+export function failedWithoutEffect(command: string): boolean {
+    const commands = simpleCommands(command);
+    if (commands.length !== 1 || commands[0].outputs.length > 0) { return false; }
+    const { paths, created } = classifyShellCommand(command);
+    return paths.filter((path) => !created?.includes(path)).length <= 1;
 }
 
 function unique(list: string[]): string[] { return [...new Set(list)]; }
@@ -259,16 +267,23 @@ function joinPath(dir: string, name: string): string {
     return trimmed === '.' ? name : `${trimmed}/${name}`;
 }
 
+/** `path` as seen from `dir` (absolute ones and an empty `dir` leave it as it is). */
+function under(dir: string, path: string): string {
+    if (!dir || /^([A-Za-z]:)?[\\/]/.test(path)) { return path; }
+    return path === '.' ? dir : joinPath(dir, path);
+}
+
+function pathsUnder(dir: string, words: string[]): string[] {
+    return words.filter(looksLikePath).map((path) => under(dir, path));
+}
+
+/** PowerShell parameters whose value is not a file (`Set-Content a.ts -Value "x.y"`). */
+const VALUE_PARAMETERS = /^-(value|encoding|itemtype|type|filter|include|exclude|erroraction|pattern|totalcount|head|tail)$/i;
+
 /** Plain operands: no flags, no variables, no globs (a glob names no file we can know). */
 function operandsOf(args: string[]): string[] {
-    const operands: string[] = [];
-    for (let i = 0; i < args.length; i += 1) {
-        const word = args[i];
-        if (/^\d?>{1,2}|^&>/.test(word)) { if (!/[^>&\d]/.test(word)) { i += 1; } continue; }
-        if (!word || word.startsWith('-') || word.includes('$') || word.includes('*')) { continue; }
-        operands.push(word);
-    }
-    return operands;
+    return args.filter((word, i) => word && !word.startsWith('-') && !word.includes('$') && !word.includes('*')
+        && !(i > 0 && VALUE_PARAMETERS.test(args[i - 1])));
 }
 
 /** `mv a b` / `cp a b` / `mv a b dir`: the destination of each source. */
@@ -283,17 +298,9 @@ function destinations(operands: string[]): { sources: string[]; targets: string[
     return { sources, targets };
 }
 
-/** `> file`, `>> file`, `>file`, `1> file`, `&> file` (stderr-only `2>` and /dev/null write nothing). */
-function redirectTargets(words: string[]): string[] {
-    const targets: string[] = [];
-    for (let i = 0; i < words.length; i += 1) {
-        const match = /^(\d?|&)(>{1,2})(.*)$/.exec(words[i]);
-        if (!match || match[1] === '2') { continue; }
-        const target = match[3] || words[i + 1] || '';
-        if (!match[3]) { i += 1; }
-        if (looksLikePath(target) && !/^\/dev\//.test(target) && target.toLowerCase() !== 'nul') { targets.push(target); }
-    }
-    return targets;
+/** The files a command's output goes to (`/dev/null` and `nul` are no files). */
+function outputFiles(outputs: string[]): string[] {
+    return outputs.filter((target) => looksLikePath(target) && !/^\/dev\//.test(target) && target.toLowerCase() !== 'nul');
 }
 
 const REMOVE_COMMANDS = new Set(['rm', 'git-rm', 'del', 'erase', 'remove-item', 'ri', 'unlink']);
@@ -307,12 +314,17 @@ const WRITE_COMMANDS = new Set(['tee', 'set-content', 'add-content', 'out-file',
  * the tree must be listed here (see docs/agent-flow/timeline.md): a change the
  * classifier misses is a change the timeline cannot replay.
  */
-function collectFileEffects(words: string[], effects: FileEffects): void {
-    effects.written.push(...redirectTargets(words));
-    const { name, args } = commandName(words);
-    const operands = operandsOf(args);
+function collectFileEffects(command: SimpleCommand, effects: FileEffects): void {
+    effects.written.push(...outputFiles(command.outputs));
+    if (command.words.length === 0) { return; }
+    const { name, args, dir } = commandName(command.words);
     const effect = FILE_EFFECTS.find((entry) => entry.names.has(name));
-    effect?.apply(operands, args, effects);
+    if (!effect) { return; }
+    const own: FileEffects = { written: [], created: [], deleted: [] };
+    effect.apply(operandsOf(args), args, own);
+    effects.written.push(...own.written.map((path) => under(dir, path)));
+    effects.created.push(...own.created.map((path) => under(dir, path)));
+    effects.deleted.push(...own.deleted.map((path) => under(dir, path)));
 }
 
 /** Each command family and what it does to its operands. */
@@ -335,12 +347,10 @@ const FILE_EFFECTS: Array<{ names: Set<string>; apply: (operands: string[], args
     { names: new Set(['sed']), apply: (operands, args, effects) => { effects.written.push(...sedInPlaceFiles(operands, args)); } },
 ];
 
-/** sed -i 's/a/b/' file...: the script is the first operand, or each word after -e. */
+/** `sed -i 's/a/b/' file...` */
 function sedInPlaceFiles(operands: string[], args: string[]): string[] {
     if (!args.some((a) => /^-i/.test(a) || a === '--in-place')) { return []; }
-    const scripts = args.filter((_, i) => i > 0 && (args[i - 1] === '-e' || args[i - 1] === '--expression'));
-    const files = scripts.length > 0 ? operands.filter((word) => !scripts.includes(word)) : operands.slice(1);
-    return files.filter(looksLikePath);
+    return withoutScript('sed', operands, args).filter(looksLikePath);
 }
 
 /**
@@ -415,13 +425,6 @@ const TEST_SUBCOMMAND_TOOLS = new Set(['go', 'cargo', 'dotnet', 'mvn', 'mvnw', '
 /** Package managers whose scripts (`npm run test:unit`, `yarn test`) may be test scripts. */
 const PACKAGE_MANAGERS = new Set(['npm', 'pnpm', 'yarn', 'bun', 'npx', 'pnpx', 'bunx']);
 
-/** The words after leading `VAR=1`, `env`, `time`, `sudo`, `nice`. */
-function withoutPrefixes(words: string[]): string[] {
-    let start = 0;
-    while (start < words.length && (/^[A-Za-z_][A-Za-z0-9_]*=/.test(words[start]) || ['env', 'time', 'sudo', 'nice'].includes(words[start]))) { start += 1; }
-    return words.slice(start);
-}
-
 /** `python -m pytest`, `python3 -m unittest`. */
 function pythonModuleRunsTests(words: string[]): boolean {
     const module = words.indexOf('-m');
@@ -438,13 +441,12 @@ function packageScriptRunsTests(name: string, args: string[]): boolean {
 
 /** True when one simple command (its words) runs tests. */
 function segmentRunsTests(words: string[]): boolean {
-    const rest = withoutPrefixes(words);
-    if (rest.length === 0) { return false; }
-    const name = rest[0].replace(/^.*[/\\]/, '').toLowerCase().replace(/\.(exe|cmd|bat)$/, '');
-    const args = rest.slice(1).filter((word) => !word.startsWith('-'));
+    if (words.length === 0) { return false; }
+    const name = words[0].replace(/^.*[/\\]/, '').toLowerCase().replace(/\.(exe|cmd|bat)$/, '');
+    const args = words.slice(1).filter((word) => !word.startsWith('-'));
     if (TEST_RUNNERS.has(name)) { return true; }
-    if (name === 'node') { return rest.includes('--test'); }
-    if (/^python[\d.]*$/.test(name) || name === 'py') { return pythonModuleRunsTests(rest); }
+    if (name === 'node') { return words.includes('--test'); }
+    if (/^python[\d.]*$/.test(name) || name === 'py') { return pythonModuleRunsTests(words); }
     if (PACKAGE_MANAGERS.has(name)) { return packageScriptRunsTests(name, args); }
     return TEST_SUBCOMMAND_TOOLS.has(name) && args.length > 0 && TEST_SCRIPT.test(args[0]);
 }
@@ -457,6 +459,5 @@ function segmentRunsTests(words: string[]): boolean {
  */
 export function isTestCommand(command: string | undefined | null): boolean {
     if (!command) { return false; }
-    const inner = unwrapShell(splitShellWords(command.trim()));
-    return allSegments(inner).some(segmentRunsTests);
+    return simpleCommands(command).some((part) => segmentRunsTests(part.words));
 }

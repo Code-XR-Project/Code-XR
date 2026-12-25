@@ -5,7 +5,8 @@
  * patch headers name the files it edits, creates and deletes. Pure: no fs.
  */
 import type { AgentTraceEvent } from './agentFlowModels';
-import { classifyShellCommand, parseApplyPatch, searchHitsFromOutput, unwrapShell } from './shellCommandClassifier';
+import { classifyShellCommand, parseApplyPatch, searchHitsFromOutput } from './shellCommandClassifier';
+import { commandLineOf } from './shellWords';
 import { parseCodexMcpToolName } from './mcpServers';
 import { asRecord, parseRecord, type JsonRecord as Json } from '../common/jsonRecord';
 
@@ -19,7 +20,7 @@ function parseJson(value: unknown): Json | null {
 
 function commandText(command: unknown): string | undefined {
     if (Array.isArray(command)) {
-        return unwrapShell(command.map(String));
+        return commandLineOf(command.map(String));
     }
     return str(command);
 }
