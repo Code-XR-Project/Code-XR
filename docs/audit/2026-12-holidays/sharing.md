@@ -56,6 +56,22 @@ Suspected and not reproduced, so nothing was changed:
 - A browser whose first request for its session fails shows the simple avatar until it is reloaded.
 - `setMicrophone` has no limit of changes per second, and a position message may weigh up to 256 KB.
 
+## Round 3: permissions, long sessions and reconnections, with fresh eyes
+
+Somebody who had not taken part in rounds 1 and 2 looked for ways to break a shared scene with real servers and sockets.
+
+| Issue | What the person saw | Test |
+|---|---|---|
+| #1338 | One malformed message from any visitor ended the process of the scene, or left a room nobody else could enter | `servers/peoplePanel` |
+| #1339 | Two hosts, after giving the role to one person and then to another | `servers/peoplePanel` |
+| #1340 | Who shared a screen and changed network lost the share, and was told that somebody else was sharing | `servers/peoplePanel` |
+| #1341 | Removing somebody whose device was asleep did nothing for 30 seconds, and letting them back in needed two tries | `servers/peoplePanel` |
+| #1342 | Stopping a server twice said that it did not stop cleanly | `servers/peoplePanel` |
+
+Checked with nothing found: 34 addresses with 6 methods as this computer, a visitor and a guest; about 270 kinds of message before and after joining; 400 people who join, speak, share and leave (nothing stays behind); invitation codes (one use, five tries, five minutes).
+
+Known and left: an admitted guest who wanted to could fill the memory with things of their own making. The administrator can expel them.
+
 ## Checked with real browsers
 
 Host, a visitor of the local network and guests through a stand-in for Cloudflare, each with a browser of their own: shared screen with sound, and the people panel complete (codes, names, administrator, expulsion, and that whoever was expelled does not come back with the same link, a new one or by reloading).
