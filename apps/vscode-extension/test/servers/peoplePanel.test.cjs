@@ -325,6 +325,12 @@ test('#1339 a role handed over on purpose stays with that person when an earlier
     await until(() => hosts()[0] === eva.id, 'Eva has it');
     await anasBrowser.enter('ana-'.repeat(6));
     assert.deepEqual(hosts(), [eva.id]);
+    back.socket.terminate();
+    await until(() => server.getConnectedParticipants().length === 2, 'Ana is away again');
+    eva.socket.terminate();
+    await until(() => hosts()[0] === me.id, 'and so is Eva');
+    await anasBrowser.enter('ana-'.repeat(6));
+    assert.deepEqual(hosts(), [me.id], 'the role waits for Eva, not for Ana');
 }));
 
 test('#1340 who comes back from a lost connection goes on sharing their screen; nobody else takes it by its name', async (t) => withScene(t, async ({ port }) => {

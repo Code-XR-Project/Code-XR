@@ -52,6 +52,7 @@ import {
     markInterimHost,
     noteParticipantLeft,
     resumableNames,
+    settleHost,
 } from './roomResume';
 import {
     applyProfileToParticipant,
@@ -571,7 +572,7 @@ export class CollaborationRoomServer {
         const changed = Array.from(room.participants.values()).filter((participant) => participant.role === 'host' || participant === target);
         room.revision += 1;
         // Given on purpose: nobody takes it back by returning (#1339).
-        markInterimHost(room, null);
+        settleHost(room);
         for (const participant of changed) {
             participant.role = participant === target ? 'host' : 'guest';
         }
