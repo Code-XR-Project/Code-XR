@@ -112,7 +112,7 @@ LANGUAGES: dict[str, Language] = {
                          separate_closures=True, scope_keywords=frozenset({'class'})),
     'TypeScript': _brace('TypeScript', lexer=LexerConfig(**JS_LEXER), coalesce_ops=frozenset({'??', '??='}),
                          function_keywords=frozenset({'function'}), method_shorthand=True,
-                         separate_closures=True,
+                         separate_closures=True, ignored_params=frozenset({'this'}),      # `f(this: T, a)` declares `a`
                          scope_keywords=frozenset({'class', 'interface', 'enum', 'namespace', 'module'})),
     'Go': _brace('Go', lexer=LexerConfig(backtick_strings=True, operators=(':=',)), ternary=False, brace_required=True,
                  decisions=frozenset({'if', 'for', 'case'}),

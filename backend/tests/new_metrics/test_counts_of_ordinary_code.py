@@ -19,6 +19,32 @@ def only(language, source):
     return found[0]
 
 
+class ConditionalOperatorTests(unittest.TestCase):
+    def test_type_arguments_with_a_comma_in_a_branch(self):
+        for language, source in (
+                ('TypeScript', 'function f(a) { return a ? b as Record<string, unknown> : {}; }'),
+                ('Java', 'class A { Object f() { return a ? new HashMap<String, List<Integer>>() : b; } }'),
+                ('C#', 'class A { object F() { return a ? new Dictionary<string, int>() : b; } }')):
+            func = only(language, source)
+            self.assertEqual((func.complexity, func.cognitive_complexity), (2, 1), source)
+
+    def test_a_conditional_type_is_not_a_branch(self):
+        func = only('TypeScript', 'function f<S>(a: { b: S extends string ? A : B }) { let c: S extends D ? 1 : 2; }')
+        self.assertEqual((func.complexity, func.cognitive_complexity), (1, 0))
+
+    def test_a_default_value_counts(self):
+        self.assertEqual(only('JavaScript', 'function f(a = b ?? 1, c = d ? 1 : 2) { return a; }').complexity, 3)
+        self.assertEqual(only('C++', 'A::A(int a) : b_(a ? 1 : 2) { }').complexity, 2)
+        # neither a reference, a nullable type, nor the name of an operator
+        self.assertEqual(only('C++', 'void f(T&& a, U&& b) { }').complexity, 1)
+        self.assertEqual(only('PHP', '<?php function f(?int $a, ?A $b = null): ?string { return $a; }').complexity, 1)
+        self.assertEqual(only('Swift', 'func || (a: T, b: T) -> T { return a }').complexity, 1)
+        self.assertEqual(only('PHP', '<?php class A { function f(): ?A { return $a; } }').complexity, 1)
+
+    def test_the_type_of_this_is_not_a_parameter(self):
+        self.assertEqual(only('TypeScript', 'function f(this: Window, a: number) { }').to_record()['parameter_count'], 1)
+
+
 class BracelessBodyTests(unittest.TestCase):
     def test_nesting_of_statements_one_per_line(self):
         for language in ('C', 'JavaScript', 'Java'):

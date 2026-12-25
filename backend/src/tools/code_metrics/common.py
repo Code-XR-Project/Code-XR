@@ -6,6 +6,7 @@ from code_metrics.languages import Language
 from code_metrics.lexer import Token
 
 _MEMBER_ACCESS = {'.', '->', '::', '?.', '?->'}
+_TERNARY_NOT_AFTER = {':', '(', ',', '=', '|', '&'}
 _TERNARY_NOT_BEFORE = {':', '.', ')', ',', ']', '>', ';', '=', '}', '?'}
 
 
@@ -19,15 +20,64 @@ def is_optional_mark(lang: Language, tokens: list[Token], index: int) -> bool:
     return prev.end_line == token.line and prev.col + len(prev.source) == token.col
 
 
+_TYPE_ARGUMENT_OPS = frozenset({',', '.', '?', '[', ']', '|', '&', '::', '*'})
+_LONGEST_TYPE = 60            # tokens; a comparison that never closes is not followed to the end of the file
+
+
+def _after_type_arguments(tokens: list[Token], index: int) -> int:
+    """The index of the `>` that closes the `<` at index when only a type is in between, else index:
+    `new Map<String, Integer>()` against `a < b`."""
+    if index == 0 or tokens[index - 1].kind != 'id':
+        return index
+    depth = 0
+    for later in range(index, min(index + _LONGEST_TYPE, len(tokens))):
+        token = tokens[later]
+        if token.kind != 'op':
+            continue
+        if token.text == '<':
+            depth += 1
+        elif token.text in ('>', '>>', '>>>'):
+            depth -= len(token.text)
+            if depth <= 0:
+                return later if depth == 0 else index
+        elif token.text not in _TYPE_ARGUMENT_OPS:
+            break
+    return index
+
+
+def _is_conditional_type(tokens: list[Token], index: int) -> bool:
+    """TypeScript's `T extends string ? A : B` is a type, not a branch."""
+    depth = 0
+    for before in range(index - 1, max(index - _LONGEST_TYPE, -1), -1):
+        text = tokens[before].text
+        if tokens[before].kind == 'op':
+            if text in ')]}':
+                depth += 1
+            elif text in '([{':
+                if depth == 0:
+                    return False
+                depth -= 1
+            elif depth == 0 and text in (';', ',', '=', '?', ':', '=>', '&&', '||'):
+                return False
+        elif depth == 0 and text == 'extends' and tokens[before].kind == 'id':
+            return True
+    return False
+
+
 def is_ternary(lang: Language, tokens: list[Token], index: int) -> bool:
     """`?` at index is a conditional operator: a matching `:` follows in the same expression."""
     if is_optional_mark(lang, tokens, index):
         return False
+    if index and tokens[index - 1].kind == 'op' and tokens[index - 1].text in _TERNARY_NOT_AFTER:
+        return False                       # no operand before it: PHP's `(?int $a): ?string`
     nxt = tokens[index + 1] if index + 1 < len(tokens) else None
     if nxt is None or nxt.text in _TERNARY_NOT_BEFORE:
         return False
+    if lang.name == 'TypeScript' and _is_conditional_type(tokens, index):
+        return False
     balance = 1
     depth = 0
+    types_until = index
     # By position: copying the rest of the file at every `?` made a long file quadratic.
     for later in range(index + 1, len(tokens)):
         token = tokens[later]
@@ -41,7 +91,10 @@ def is_ternary(lang: Language, tokens: list[Token], index: int) -> bool:
                     return False
                 depth -= 1
                 continue
-            if depth:
+            if depth or later <= types_until:
+                continue
+            if text == '<':
+                types_until = _after_type_arguments(tokens, later)
                 continue
             if text in (';', ','):
                 return False

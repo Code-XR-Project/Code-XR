@@ -603,8 +603,13 @@ class BraceParser:
         return list(items)
 
     def _start_function(self, new: Function, start_index: int, end_index: int, kind: str = 'func') -> None:
+        in_parameters = False              # an operator can be the name: `func || (a: T)`
         for j in range(start_index, end_index + 1):
             new.own(self.t[j])
+            in_parameters = in_parameters or self.t[j].text == '('
+            if in_parameters and j < end_index and self.t[j].kind == 'op' and self.t[j].text != '&&' \
+                    and is_decision(self.lang, self.t, j):
+                new.complexity += 1        # a default value: `f(a = b ?? c)`; `&&` is a reference in C++
         self.blocks.append(Block(kind, 0, func=new, expr_line=self.t[end_index].line))
         self.functions.append(new)
 
