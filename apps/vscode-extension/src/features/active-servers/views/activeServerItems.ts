@@ -2,7 +2,7 @@ import * as path from 'path';
 import * as vscode from 'vscode';
 import { ActiveServer } from '../../../core/server/registry/activeServerModel';
 import { COLLABORATION_AVATARS } from '../../../core/collaboration/collaborationProfile';
-import { ConnectedParticipantSummary } from '../../../core/collaboration/connectedParticipant';
+import { isRemovable, type ConnectedParticipantSummary } from '../../../core/collaboration/connectedParticipant';
 import { CONNECTION_LABELS } from './serverDetailsFormat';
 import { CollaborationTreeItem } from '../../collaboration/views/collaborationItems';
 import { getLogger } from '../../../platform/logging/sink';
@@ -276,7 +276,7 @@ export class ActiveServerItemFactory {
                 `${avatarLabel} | ${client} | ${scope}`,
                 // Guests get their own context value: it is what keeps the
                 // remove action off the host's own row.
-                participant.role === 'host' ? 'activeServerParticipant' : 'activeServerParticipantGuest',
+                isRemovable(participant) ? 'activeServerParticipantGuest' : 'activeServerParticipant',
                 server,
                 participant,
             );

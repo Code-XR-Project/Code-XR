@@ -150,6 +150,7 @@ describe('Servers section view model (#397)', () => {
     it('lets only guests be removed, and says what it does', () => {
         assert.equal(canRemove(participant()), true);
         assert.equal(canRemove(participant({ role: 'host' })), false);
+        assert.equal(canRemove(participant({ role: 'host', scope: 'remote' })), true, 'a guest who was given the role (#1376)');
         assert.match(removeQuestion(participant({ scope: 'remote' })), /link will not work for them again/);
         assert.match(removeQuestion(participant()), /on this computer/);
         assert.equal(removeOutcome(participant(), { removed: true, keptOut: true }), 'Ada was removed, and cannot come back in with the link.');

@@ -9,7 +9,7 @@ import { showHeadsetQrPanel } from '../services/headsetQrPanel';
 import { closeToLan, currentLanLink, NO_NETWORK, openToLan } from '../../../core/server/lanLinks';
 import { RemoteAccessManager } from '../../../core/remote-access/remoteAccessManager';
 import { COLLABORATION_AVATARS } from '../../../core/collaboration/collaborationProfile';
-import { ConnectedParticipantSummary } from '../../../core/collaboration/connectedParticipant';
+import { isRemovable, type ConnectedParticipantSummary } from '../../../core/collaboration/connectedParticipant';
 import { formatDetailSections, formatDuration } from '../../../platform/ui/detailDialog';
 import {
     CONNECTION_LABELS,
@@ -222,7 +222,7 @@ export class ServerActionHandlers {
         ]);
 
         // The host cannot remove themselves, so their own row keeps only Close.
-        const actions = participant.role === 'host' ? [] : [REMOVE_PARTICIPANT_ACTION];
+        const actions = isRemovable(participant) ? [REMOVE_PARTICIPANT_ACTION] : [];
         const choice = await vscode.window.showInformationMessage(
             `Participant — ${participant.displayName}`,
             { modal: true, detail },
@@ -245,7 +245,7 @@ export class ServerActionHandlers {
             void vscode.window.showInformationMessage('This participant is no longer connected.');
             return;
         }
-        if (participant.role === 'host') {
+        if (!isRemovable(participant)) {
             void vscode.window.showWarningMessage('The host of the session cannot be removed.');
             return;
         }

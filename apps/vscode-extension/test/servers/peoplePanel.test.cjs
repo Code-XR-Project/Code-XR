@@ -85,7 +85,7 @@ async function withScene(t, run) {
         const server = new HttpServer({ port, host: '127.0.0.1', staticRoot: templatesRoot(), extensionContext: context });
         await server.start();
         try {
-            await run({ port, server, profiles, nameOf: (id) => server.getConnectedParticipants().find((person) => person.peerId === id)?.displayName });
+            await run({ port, server, profiles, requireOut, nameOf: (id) => server.getConnectedParticipants().find((person) => person.peerId === id)?.displayName });
         } finally {
             await server.stop();
             profiles.dispose();

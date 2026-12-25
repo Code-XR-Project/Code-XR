@@ -362,6 +362,7 @@
 - **Two devices in the same real room** stay silent to each other after a reconnection, so the echo does not come back.
 - **Reading answers aloud**: a long answer without full stops is read to the end, and a file name such as `sessionStores.ts` in one go.
 - **A dead connection** (Wi-Fi out of reach, a computer asleep) is noticed by the page within a minute, and it comes back by itself. Before, the scene stayed frozen while it said that it was connected.
+- **Removing a guest who was made administrator** works from VS Code and the IDE too, as it did in the scene.
 - **Sound after a phone call**: on an iPhone or iPad, the voices of the room, the AI, the microphone and a shared screen sound again after a call, Siri or another app took the sound. Before, the page stayed silent until it was loaded again.
 - **Names with `$`** in files and projects are written as they are in the scene (#1241).
 - **Refresh of the BabiaXR examples** works, and a stored visualization whose server fails no longer says that it was launched (#1241).
