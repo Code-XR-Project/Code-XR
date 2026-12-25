@@ -304,6 +304,8 @@ export class JsonlFileAgentTraceSource implements AgentTraceSource {
         const tail = new JsonlTail(this.file, reader, CHAT_TAIL_BYTES);
         const readMore = () => {
             const messages = tail.read();
+            // All at once: the panel shows the newest ones (#1266).
+            while (tail.hasMore) { append(messages, tail.read()); }
             if (messages.length > 0) { onMessages(messages); }
         };
         readMore();

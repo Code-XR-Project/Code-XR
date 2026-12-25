@@ -80,6 +80,23 @@ test('#1266 a long transcript is read in parts, none lost, with characters and l
     assert.deepEqual([tail.read(7), tail.hasMore], [[], false]);
 });
 
+test('#1266 the chat panel gets the end of a long chat at once; a line longer than a part is read whole, or skipped when cut', (t) => {
+    const { home, line, write } = fixture(t);
+    const file = write(path.join(home, 'chat.jsonl'), Array.from({ length: 3000 }, (_, i) => line({ i, text: 'x'.repeat(700) })).join(''));
+    const got = [];
+    const source = new JsonlFileAgentTraceSource({ id: 'x', kind: 'claude-code', agent: 'Claude Code', file, title: '', createParser: () => null, createChatReader: () => ({ pushLine: (text) => (text ? [JSON.parse(text).i] : []) }) });
+    source.followMessages((messages) => got.push(messages))();
+    assert.deepEqual([got.length, got[0].at(-1)], [1, 2999]);
+    const parts = (text, last) => {
+        const tail = new JsonlTail(write(path.join(home, 'one.jsonl'), text), { pushLine: (one) => [one] }, last);
+        const read = [];
+        do { read.push(...tail.read(5)); } while (tail.hasMore);
+        return read;
+    };
+    assert.deepEqual(parts(`${'y'.repeat(40)}\nshort\n`), ['y'.repeat(40), 'short']);
+    assert.deepEqual(parts(`${'y'.repeat(40)}\nshort\n`, 20), ['short']);
+});
+
 test('#1266 a chat with more steps than a call takes arguments is followed', () => {
     const many = Array.from({ length: 200_000 }, () => ({ type: 'turn-start' }));
     const source = new PushAgentTraceSource('live', 'ide', 'IDE', 'Long');

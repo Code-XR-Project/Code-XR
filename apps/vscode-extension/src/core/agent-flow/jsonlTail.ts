@@ -24,6 +24,8 @@ export class JsonlTail<T> {
     /** Holds the first bytes of a character the last read cut in two. */
     private decoder = new StringDecoder('utf8');
     private started = false;
+    /** The rest starts in the middle of a line, which is skipped. */
+    private startsCut = false;
     private readonly file: string;
     private readonly parser: LineReader<T>;
     private readonly lastBytes: number;
@@ -49,7 +51,7 @@ export class JsonlTail<T> {
         this.more = false;
         try {
             const size = fs.statSync(this.file).size;
-            if (size < this.offset) { this.offset = 0; this.remainder = ''; this.decoder = new StringDecoder('utf8'); } // truncated / rewritten
+            if (size < this.offset) { this.offset = 0; this.remainder = ''; this.startsCut = false; this.decoder = new StringDecoder('utf8'); } // truncated / rewritten
             if (size === this.offset) { return read; }
             const skipped = !this.started && size > this.lastBytes;
             if (skipped) { this.offset = size - this.lastBytes; }
@@ -60,10 +62,17 @@ export class JsonlTail<T> {
                 this.offset += bytes;
                 this.more = bytes > 0 && this.offset < size;
                 this.started = true;
-                const lines = (this.remainder + this.decoder.write(buffer.subarray(0, bytes))).split('\n');
+                const text = this.decoder.write(buffer.subarray(0, bytes));
+                if (!text.includes('\n')) {
+                    // The middle of a very long line: looked at once it is whole.
+                    this.remainder += text;
+                    this.startsCut ||= skipped;
+                    return read;
+                }
+                const lines = (this.remainder + text).split('\n');
                 this.remainder = lines.pop() ?? '';
                 // It starts in the middle of a line.
-                if (skipped) { lines.shift(); }
+                if (skipped || this.startsCut) { lines.shift(); this.startsCut = false; }
                 lines.forEach((line) => append(read, this.parser.pushLine(line)));
             } finally {
                 fs.closeSync(fd);
