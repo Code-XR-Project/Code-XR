@@ -632,9 +632,18 @@ class OtherLanguagesTests(ImportFormsCase):
                         "  use, intrinsic :: iso_c_binding\n  use mpi ! x\nend program\n",
         }), ({("main.f90", "kinds.f90"), ("main.f90", "iso_c_binding"), ("main.f90", "mpi")}, {"iso_c_binding", "mpi"}))
 
+    def test_a_base_type_ends_where_its_arguments_start(self):
+        self.assertEqual(self.graph({"Variant.scala": "abstract class Variant(a: Int)\n",
+                                     "Chess.scala": "case object Chess\n    extends Variant(1)\n"})[0],
+                         {("Chess.scala", "Variant.scala")})
 
-if __name__ == "__main__":
-    unittest.main()
+    def test_a_conversion_of_solidity_calls_no_file(self):
+        self.assertEqual(self.edges({
+            "Address.sol": "library Address {}\n", "Price.sol": "library Price {}\n",
+            "Token.sol": "contract Token { function f() public { g(address(this)); price(1); } }\n",
+        }), {("Token.sol", "Price.sol", "call")})
+        self.assertEqual(self.edges({"require.lua": "", "main.lua": 'local a = require("socket")\n'}),
+                         {("main.lua", "socket", "require")})
 
 
 if __name__ == "__main__":

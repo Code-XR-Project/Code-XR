@@ -520,13 +520,7 @@
             "totalLines": 3
           },
           "kotlin_sample.kt": {"hash": "8144e3e46b50708e32701932224bb352c4f594afc20a6cda9a9de84b644a131e", "language": "Kotlin", "parserAvailable": false, "targets": [["import", "shared", "exact"]], "totalLines": 3},
-          "lua_sample.lua": {
-            "hash": "471867e442e3ad356474b5e5156d7416594ecec5a0f157f1fce888552e16adb5",
-            "language": "Lua",
-            "parserAvailable": false,
-            "targets": [["call", "require", "ambiguous"], ["require", "shared", "exact"]],
-            "totalLines": 1
-          },
+          "lua_sample.lua": {"hash": "471867e442e3ad356474b5e5156d7416594ecec5a0f157f1fce888552e16adb5", "language": "Lua", "parserAvailable": false, "targets": [["require", "shared", "exact"]], "totalLines": 1},
           "objective_c_sample.m": {"hash": "19839b5a67be47a5e7b9113f473c1429ab878bb8ea893da5b2ea9b2273361206", "language": "Objective-C", "parserAvailable": false, "targets": [["include", "shared.h", "exact"]], "totalLines": 4},
           "perl_sample.pl": {"hash": "13139527f36313a7be4be6d93c29f7d7e9e32540a430a964cea2e5ebceccb0a7", "language": "Perl", "parserAvailable": false, "targets": [["import", "shared", "exact"]], "totalLines": 1},
           "php_sample.php": {"hash": "8edab718953e05beafcbd09f2e980fad9412bd250523e2deaf363ade06d40b71", "language": "PHP", "parserAvailable": false, "targets": [["require", "shared.php", "exact"]], "totalLines": 2},

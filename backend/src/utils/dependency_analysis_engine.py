@@ -160,6 +160,9 @@ CALL_KEYWORDS = {
     "instanceof", "void", "delete", "throw", "raise", "foreach", "until", "unless",
     "library", "source", "requireNamespace",
 }
+# `address(token)` of Solidity is a conversion and not the Address.sol that many projects have, and `require(` of Lua
+# is no require.lua.
+_NO_CALLS = {"Solidity": {"address", "bytes", "string", "payable"}, "Lua": {"require"}}
 # `cowboy_req:reply(`: the module is the file of that name.
 _ERLANG_REMOTE_CALL = re.compile(r"(?<![\w:?#@'])([a-z][\w@]*:)[a-z][\w@]*[ \t]*\(")
 # `def f(`, `function f(`, `fn f(`... are definitions, not calls.
@@ -351,7 +354,7 @@ def _iter_raw_targets(text: str, language: str = "") -> Iterator[tuple[str, str,
             if pattern is _RUBY_RELATIVE and not value.startswith((".", "/")):
                 value = f"./{value}"     # the file beside this one, and not one of the load path
             for part in re.split(r"\s*,\s*", value):
-                normalized = part.strip().strip("\"'").split("<", 1)[0]
+                normalized = re.split(r"[<({\[]" if is_base else "<", part.strip().strip("\"'"), maxsplit=1)[0]
                 if normalized and not (language == "PHP" and normalized.endswith("\\")):     # of `use A\{B, C}`
                     confidence = "exact" if kind in {"import", "include", "require"} else "probable"
                     yield kind, normalized, confidence, match.start()
@@ -361,7 +364,7 @@ def _iter_raw_targets(text: str, language: str = "") -> Iterator[tuple[str, str,
     for match in CALL_PATTERN.finditer(text):
         value = match.group(1)
         head, leaf = value.split(".", 1)[0], value.rsplit(".", 1)[-1]
-        if leaf.lower() in CALL_KEYWORDS or (head != value and head.lower() in {"this", "self", "super"}):
+        if leaf.lower() in CALL_KEYWORDS or value in _NO_CALLS.get(language, ()) or (head != value and head.lower() in {"this", "self", "super"}):
             continue
         start = match.start(1)
         if DEFINITION_PREFIX.search(text, max(0, start - 16), start):
