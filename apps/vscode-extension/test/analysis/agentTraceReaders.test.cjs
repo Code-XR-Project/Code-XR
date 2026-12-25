@@ -54,6 +54,22 @@ test('#1265 newer chats of a sibling folder hide none of the project\'s, in Clau
     assert.equal(discoverClaudeCodeSessions(`${root}-old`, options)[0].id, 'claude-code:other-39');
 });
 
+test('#1371 a project opened through a link has its chats, and their files are its buildings', (t) => {
+    const { home, root, options, line, claude, codex } = fixture(t);
+    fs.mkdirSync(root, { recursive: true });
+    const link = path.join(home, 'link');
+    fs.symlinkSync(root, link, 'junction');
+    const file = claude(root, 'mine', 'Mine');
+    const target = path.join(root, 'src', 'a.ts');
+    fs.appendFileSync(file, line({ type: 'assistant', cwd: root, timestamp: '2026-12-01T10:00:01.000Z', message: { role: 'assistant', content: [{ type: 'tool_use', id: 't1', name: 'Read', input: { file_path: target } }] } }));
+    codex(root, 'mine');
+    assert.deepEqual(listAgentTraceSources(link, options).map((source) => source.id).sort(), ['claude-code:mine', 'codex:rollout-mine']);
+    const service = new AgentFlowService({ root: link, staticRoot: home, discovery: options });
+    t.after(() => service.dispose());
+    service.open('claude-code:mine');
+    assert.deepEqual(service.rebuildNow().files.map((entry) => entry.path), ['src/a.ts']);
+});
+
 test('#1366 an old chat is not listed, but it opens when it is asked for by its id: it was resumed', (t) => {
     const { root, options, claude } = fixture(t);
     claude(root, 'old', 'Old');

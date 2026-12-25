@@ -21,7 +21,7 @@ import { claudeCodeSessionRunning } from './claudeCodeSessionRegistry';
 import { ClaudeChatReader, CodexChatReader, type AgentChatMessage } from './chatMessages';
 import { CodexRolloutParser } from './codexRollout';
 import { JsonlTail, append, type LineReader } from './jsonlTail';
-import { claudeCodeTranscriptFile, claudeConfigDir, claudeProjectFolders, codexHomeDir, newestCodexDays } from './sessionStores';
+import { claudeCodeTranscriptFile, claudeConfigDir, claudeProjectFolders, codexHomeDir, isChatOfRoot, newestCodexDays } from './sessionStores';
 import { CLAUDE_PEEK_BYTES, peekOwnTranscript } from './transcriptPeek';
 
 /** A session that can be opened and followed. */
@@ -377,7 +377,7 @@ export function claudeCodeTranscriptFiles(root: string, options: DiscoveryOption
 
 /** The transcript, when it is of a chat of the root. The encoded name is lossy (`a-b` and `a/b` collide): the recorded cwd confirms, before the limit counts (#1265). */
 function ownClaudeCodeTranscript(root: string, file: string): ClaudeCodeTranscriptFile | null {
-    const accepts = (cwd: string | null) => !cwd || isSameOrInside(root, cwd);
+    const accepts = (cwd: string | null) => !cwd || isChatOfRoot(root, cwd);
     const peek = peekOwnTranscript(file, () => new ClaudeCodeTranscriptParser(), accepts, CLAUDE_PEEK_BYTES);
     return peek && { file, sessionId: path.basename(file, '.jsonl'), ...peek };
 }
@@ -415,7 +415,7 @@ export function discoverCodexSessions(root: string, options: DiscoveryOptions = 
     const sources: AgentTraceSource[] = [];
     for (const file of candidates) {
         if (sources.length >= limit) { break; }
-        const peek = peekOwnTranscript(file, () => new CodexRolloutParser(), (cwd) => !!cwd && isSameOrInside(root, cwd));
+        const peek = peekOwnTranscript(file, () => new CodexRolloutParser(), (cwd) => !!cwd && isChatOfRoot(root, cwd));
         if (!peek) { continue; }
         const id = `codex:${path.basename(file, '.jsonl')}`;
         sources.push(new JsonlFileAgentTraceSource({

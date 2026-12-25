@@ -45,10 +45,24 @@ export interface FoldedTrace {
 }
 
 interface FoldState extends FoldedTrace {
-    root: string;
+    /** The names of the analysed root: as given, and as the disk names it. */
+    roots: readonly string[];
     mcpByKey: Map<string, AgentFlowMcpServer>;
     stepById: Map<string, MutableStep>;
     actorById: Map<string, AgentFlowActor>;
+}
+
+/** Root-relative path of what an event names, by either name of the root; null outside it. */
+function pathInRoot(state: FoldState, candidate: string, cwd?: string): string | null {
+    for (const root of state.roots) {
+        const rel = relativeToRoot(root, candidate, cwd);
+        if (rel !== null) { return rel; }
+    }
+    return null;
+}
+
+function titleInRoot(state: FoldState, title: string): string {
+    return state.roots.reduce((text, root) => titleRelativeToRoot(root, text), title);
 }
 
 function openTurn(state: FoldState, at: number, prompt: string): AgentFlowTurn {
@@ -69,7 +83,7 @@ function currentTurn(state: FoldState, at: number, background: boolean): AgentFl
 function resolvePaths(state: FoldState, cwd: string | undefined, locations: ReadonlyArray<{ path: string }> | undefined): string[] {
     const out: string[] = [];
     for (const location of locations ?? []) {
-        const rel = relativeToRoot(state.root, location.path, cwd);
+        const rel = pathInRoot(state, location.path, cwd);
         if (rel === null) { state.outside += 1; continue; }
         if (!out.includes(rel)) { out.push(rel); }
     }
@@ -80,7 +94,7 @@ function resolvePaths(state: FoldState, cwd: string | undefined, locations: Read
 function resolveHits(state: FoldState, cwd: string | undefined, hits: readonly string[] | undefined): string[] {
     const out: string[] = [];
     for (const hit of hits ?? []) {
-        const rel = relativeToRoot(state.root, hit, cwd);
+        const rel = pathInRoot(state, hit, cwd);
         if (rel !== null && !out.includes(rel)) { out.push(rel); }
     }
     return out;
@@ -90,7 +104,7 @@ function resolveHits(state: FoldState, cwd: string | undefined, hits: readonly s
 function resolveLineTouches(state: FoldState, cwd: string | undefined, touches: ReadonlyArray<AgentTraceLineTouch> | undefined): AgentTraceLineTouch[] {
     const out: AgentTraceLineTouch[] = [];
     for (const touch of touches ?? []) {
-        const rel = relativeToRoot(state.root, touch.path, cwd);
+        const rel = pathInRoot(state, touch.path, cwd);
         if (rel !== null) { out.push({ ...touch, path: rel }); }
     }
     return out;
@@ -142,7 +156,7 @@ function foldMetricDelta(state: FoldState, files: Extract<AgentTraceEvent, { typ
     const target = state.turns.length > 0 ? state.turns[state.turns.length - 1].index : 0;
     const map = state.turnDeltas.get(target) ?? new Map<string, AgentFlowMetricDelta>();
     for (const file of files) {
-        const rel = relativeToRoot(state.root, file.path);
+        const rel = pathInRoot(state, file.path);
         if (!rel) { continue; }
         map.set(rel, { codeLines: file.codeLines ?? 0, complexity: file.complexity ?? 0 });
     }
@@ -202,7 +216,7 @@ function applyStepKind(step: MutableStep, event: StepEvent): void {
 /** A second event with the same id updates the step instead of adding one. */
 function updateStep(state: FoldState, existing: MutableStep, event: StepEvent): void {
     applyStepKind(existing, event);
-    if (event.title) { existing.title = titleRelativeToRoot(state.root, event.title); }
+    if (event.title) { existing.title = titleInRoot(state, event.title); }
     applyOutcome(existing, event);
     // An update that only now names its files (search hits, a diff) adds them.
     appendUnique(existing.paths, resolvePaths(state, event.cwd, event.locations));
@@ -252,7 +266,7 @@ function addStep(state: FoldState, event: StepEvent): void {
         at: event.at,
         kind: event.kind,
         tool: event.tool ?? event.kind,
-        title: event.title ? titleRelativeToRoot(state.root, event.title) : (event.tool ?? event.kind),
+        title: event.title ? titleInRoot(state, event.title) : (event.tool ?? event.kind),
         status: event.status ?? 'running',
         files: [],
         paths: resolvePaths(state, event.cwd, event.locations),
@@ -310,13 +324,13 @@ function dropEffectsOfFailures(steps: MutableStep[]): void {
     }
 }
 
-export function foldTraceEvents(root: string, agentLabel: string, events: ReadonlyArray<AgentTraceEvent>): FoldedTrace {
+export function foldTraceEvents(roots: readonly string[], agentLabel: string, events: ReadonlyArray<AgentTraceEvent>): FoldedTrace {
     const main: AgentFlowActor = {
         index: 0, id: MAIN_ACTOR_ID, label: agentLabel || 'Agent', kind: 'main',
         parent: null, spawnStep: null, firstSeq: -1, lastSeq: -1, steps: 0,
     };
     const state: FoldState = {
-        root,
+        roots,
         steps: [],
         turns: [],
         actors: [main],

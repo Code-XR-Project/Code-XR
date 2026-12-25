@@ -170,7 +170,7 @@ function commandName(words: string[]): NamedCommand {
         if (args[i] === '-C') { dir = under(dir, args[i + 1] ?? '.'); }
         i += args[i] === '-C' || GIT_VALUE_OPTIONS.has(args[i]) ? 2 : 1;
     }
-    const folded = ['grep', 'rm', 'mv'].includes(args[i]);
+    const folded = ['grep', 'rm', 'mv', 'checkout', 'restore'].includes(args[i]);
     return { name: folded ? `git-${args[i]}` : name, args: folded ? args.slice(i + 1) : args.slice(i), dir };
 }
 
@@ -179,12 +179,16 @@ interface FileEffects {
     written: string[];
     created: string[];
     deleted: string[];
+    /** Brought back from Git: it matters only when the same line removed them. */
+    restored: string[];
 }
+
+const noEffects = (): FileEffects => ({ written: [], created: [], deleted: [], restored: [] });
 
 export function classifyShellCommand(command: string): ClassifiedCommand {
     const commands = simpleCommands(command);
-    const effects: FileEffects = { written: [], created: [], deleted: [] };
-    for (const part of commands) { collectFileEffects(part, effects); }
+    const effects = noEffects();
+    for (const part of commands) { applyEffects(effects, effectsOf(part)); }
     if (effects.written.length + effects.created.length + effects.deleted.length > 0) {
         return fileChange(effects);
     }
@@ -241,10 +245,25 @@ export function failedWithoutEffect(command: string): boolean {
 
 function unique(list: string[]): string[] { return [...new Set(list)]; }
 
+/**
+ * What a line did once its next command has run too: a file made and then
+ * removed was never there (`mv Foo.ts tmp.ts && mv tmp.ts foo.ts`), and one
+ * removed and then written again is.
+ */
+function applyEffects(line: FileEffects, next: FileEffects): void {
+    const without = (list: string[], gone: string[]) => list.filter((path) => !gone.includes(path));
+    const removed = without(next.deleted, line.created);
+    line.created = without(line.created, next.deleted);
+    line.written = without(line.written, next.deleted);
+    line.deleted = without([...line.deleted, ...removed], [...next.written, ...next.created, ...next.restored]);
+    line.written.push(...next.written);
+    line.created.push(...next.created);
+}
+
 /** A command that changed files is a write: the files it names are its locations. */
 function fileChange(effects: FileEffects): ClassifiedCommand {
     const created = unique(effects.created);
-    const deleted = unique(effects.deleted).filter((path) => !created.includes(path));
+    const deleted = unique(effects.deleted);
     const result: ClassifiedCommand = { kind: 'write', paths: unique([...effects.written, ...deleted, ...created]) };
     if (created.length > 0) { result.created = created; }
     if (deleted.length > 0) { result.deleted = deleted; }
@@ -317,22 +336,23 @@ const CREATE_COMMANDS = new Set(['touch', 'new-item', 'ni']);
 const WRITE_COMMANDS = new Set(['tee', 'set-content', 'add-content', 'out-file', 'sc', 'ac', 'truncate']);
 
 /**
- * Collects what one simple command did to files. Every command that changes
- * the tree must be listed here (see docs/agent-flow/timeline.md): a change the
+ * What one simple command did to files. Every command that changes the tree
+ * must be listed here (see docs/agent-flow/timeline.md): a change the
  * classifier misses is a change the timeline cannot replay.
  */
-function collectFileEffects(command: SimpleCommand, effects: FileEffects): void {
-    effects.written.push(...outputFiles(command.outputs));
-    if (command.words.length === 0) { return; }
-    const { name, args, dir } = commandName(command.words);
-    const effect = FILE_EFFECTS.find((entry) => entry.names.has(name));
-    if (!effect) { return; }
-    const seen = (paths: string[]) => pathsFrom(command.dir, paths.map((path) => under(dir, path)));
-    const own: FileEffects = { written: [], created: [], deleted: [] };
-    effect.apply(operandsOf(args), args, own);
-    effects.written.push(...seen(own.written));
-    effects.created.push(...seen(own.created));
-    effects.deleted.push(...seen(own.deleted));
+function effectsOf(command: SimpleCommand): FileEffects {
+    const own = noEffects();
+    if (command.words.length > 0) {
+        const { name, args, dir } = commandName(command.words);
+        FILE_EFFECTS.find((entry) => entry.names.has(name))?.apply(operandsOf(args), args, own);
+        const seen = (paths: string[]) => pathsFrom(command.dir, paths.map((path) => under(dir, path)));
+        own.written = seen(own.written);
+        own.created = seen(own.created);
+        own.deleted = seen(own.deleted);
+        own.restored = seen(own.restored);
+    }
+    own.written.unshift(...outputFiles(command.outputs));
+    return own;
 }
 
 /** Each command family and what it does to its operands. */
@@ -352,6 +372,7 @@ const FILE_EFFECTS: Array<{ names: Set<string>; apply: (operands: string[], args
     { names: COPY_COMMANDS, apply: (operands, _args, effects) => { effects.created.push(...(destinations(operands)?.targets ?? [])); } },
     { names: CREATE_COMMANDS, apply: (operands, _args, effects) => { effects.created.push(...operands.filter(looksLikePath)); } },
     { names: WRITE_COMMANDS, apply: (operands, _args, effects) => { effects.written.push(...operands.filter(looksLikePath)); } },
+    { names: new Set(['git-checkout', 'git-restore']), apply: (operands, _args, effects) => { effects.restored.push(...operands); } },
     { names: new Set(['sed']), apply: (operands, args, effects) => { effects.written.push(...sedInPlaceFiles(operands, args)); } },
 ];
 

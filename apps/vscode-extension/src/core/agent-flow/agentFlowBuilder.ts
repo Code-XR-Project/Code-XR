@@ -36,6 +36,8 @@ export const AGENT_FLOW_FILE_BUDGET = 900;
 export interface AgentFlowBuildInput {
     /** Absolute analysed root, any separator style. */
     root: string;
+    /** The root as the disk names it, when `root` goes through a link: the agent's own paths start there. */
+    realRoot?: string;
     session: AgentFlowSessionInfo;
     events: ReadonlyArray<AgentTraceEvent>;
     /** Metrics when the session was opened: they fix the city. */
@@ -348,7 +350,7 @@ export function buildAgentFlowDataset(input: AgentFlowBuildInput): AgentFlowBuil
     const rootName = input.root.replace(/\\/g, '/').replace(/\/+$/, '').split('/').pop() || 'project';
 
     // ---- 1. Steps and turns, actors -----------------------------------------
-    const { steps, turns, actors, turnDeltas, outside, mcpServers } = foldTraceEvents(input.root, input.session.agent, input.events);
+    const { steps, turns, actors, turnDeltas, outside, mcpServers } = foldTraceEvents([input.root, input.realRoot ?? input.root], input.session.agent, input.events);
     if (outside > 0) {
         warnings.push(`${outside} location(s) outside the analysed folder were left out.`);
     }

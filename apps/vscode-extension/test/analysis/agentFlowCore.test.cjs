@@ -71,6 +71,17 @@ test('the files of a shell line are those of the folder each command runs in', (
     assert.deepEqual(foldersMade('cd apps && mkdir -p x/{a,b}'), ['apps/x/a', 'apps/x/b']);
 });
 
+test('the commands of a line count in their order', () => {
+    const { kind, ...renamed } = classifyShellCommand('mv Foo.ts tmp.ts && mv tmp.ts foo.ts');
+    assert.deepEqual([kind, renamed], ['write', { paths: ['Foo.ts', 'foo.ts'], created: ['foo.ts'], deleted: ['Foo.ts'] }]);
+    assert.deepEqual(classifyShellCommand('touch x.ts && rm x.ts'), { kind: 'execute', paths: [] });
+    assert.deepEqual(classifyShellCommand('rm a.ts && git checkout a.ts'), { kind: 'execute', paths: [] });
+    assert.deepEqual(classifyShellCommand('rm a.ts b.ts; git restore -- a.ts').deleted, ['b.ts']);
+    assert.deepEqual(classifyShellCommand('rm a.ts && cat > a.ts <<E\nx\nE'), { kind: 'write', paths: ['a.ts'] });
+    assert.deepEqual(classifyShellCommand('echo x > a.ts; rm a.ts'), { kind: 'write', paths: ['a.ts'], deleted: ['a.ts'] });
+    assert.deepEqual(classifyShellCommand('git checkout feature/x.y'), { kind: 'execute', paths: [] });
+});
+
 test('a shell search: the pattern is not a path, and its output names the hits (#323)', () => {
     // Adrián's IDE test: the pattern was taken for a file and the hits were never read.
     assert.deepEqual(classifyShellCommand('grep -rn "backend\\.utils\\.validation|from" backend'), { kind: 'search', paths: [] });
