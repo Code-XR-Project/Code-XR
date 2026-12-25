@@ -469,6 +469,32 @@ test('#1469 playback: a page the room sends to a step in the middle of a long wa
     assert.deepEqual(guest.waits(), [100_000]);
 });
 
+test('#1474 a replay asked from the chat keeps its short waits when one person pauses it and another plays it', () => {
+    const steps = [{ at: 1000, turn: 0 }, { at: 2000, turn: 0 }, { at: 3000, turn: 0 }, { at: 383_000, turn: 0 }, { at: 384_000, turn: 0 }];
+    const page = () => {
+        const clock = fakeScheduler();
+        const playback = api.createPlayback({ ...clock, getCount: () => steps.length, getStepTiming: (index) => steps[index] });
+        playback.reset(-1);
+        return { playback, clock, follow: (other) => api.followPlayback(playback, plain(other.playback.getState()), {}) };
+    };
+    const [host, guest] = [page(), page()];
+    host.playback.play(2500);
+    guest.follow(host);
+    [host, guest].forEach((each) => { each.clock.fire(); each.clock.fire(); });
+    guest.playback.pause();
+    host.follow(guest);
+    host.playback.play();
+    guest.follow(host);
+    for (const each of [host, guest]) {
+        each.clock.fire();
+        assert.deepEqual([each.playback.getState().index, each.clock.pending()[0].ms], [2, 2500], 'not the 380 s of the session');
+    }
+    host.playback.seek(2);
+    host.playback.play();
+    guest.follow(host);
+    assert.equal(guest.playback.getState().maxGapMs, null, 'the room has no limit any more');
+});
+
 test('playback: seeking, stepping and turn jumps never animate backwards', () => {
     const clock = fakeScheduler();
     const positions = [];
@@ -1255,7 +1281,7 @@ test('Export metrics (#1129): asks the server once a session is open, then saves
     const saved = [];
     // The IDE's scene pane: CodeXRHostBridge.saveFile gets the file.
     const handle = wired.handlers['agent-flow-metrics'];
-    const zip = { fileName: 'agent-flow-metrics-2026-12-21-1a2b3c4d.zip', base64: 'UEsFBgAAAAAAAAAAAAAAAAAAAAAAAA==', steps: 33, turns: 4 };
+    const zip = { fileName: 'agent-flow-metrics-2026-12-21-1a2b3c4d.zip', base64: 'UEsFBg#1474AAAAAAAAAAAAAAAAAAAAA==', steps: 33, turns: 4 };
     wired.sandbox.CodeXRHostBridge = { saveFile: (file) => saved.push(file) };
     assert.equal(handle({ type: 'agent-flow-metrics', payload: zip }), true);
     assert.deepEqual(plain(saved), [{ name: zip.fileName, data: zip.base64 }]);
