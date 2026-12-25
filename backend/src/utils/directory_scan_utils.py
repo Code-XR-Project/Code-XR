@@ -119,7 +119,8 @@ def scan_directory_files_for_analysis(
     extensions = set(ANALYZABLE_EXTENSIONS)
 
     for full_path in _iter_candidate_paths(directory_path, recursive, max_entries_per_directory):
-        if os.path.splitext(full_path)[1].lower() in extensions:
+        # `os.walk` also lists broken links and named pipes, and reading a pipe never ends.
+        if os.path.splitext(full_path)[1].lower() in extensions and os.path.isfile(full_path):
             analyzable_files.append(full_path)
             if max_total_files is not None and len(analyzable_files) >= max_total_files:
                 break
