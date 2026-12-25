@@ -123,8 +123,8 @@ export class RpcEndpoint {
             this.reply({ kind: 'res', id, ok: false, error: `Unknown method "${message.method}".` });
             return;
         }
-        Promise.resolve()
-            .then(() => handler(...message.params))
+        // Called at once, not in a later task: Node can deliver several messages in a row, and one that comes after this must not go first.
+        new Promise((resolve) => resolve(handler(...message.params)))
             .then(
                 (result) => this.reply({ kind: 'res', id, ok: true, result: result === undefined ? null : result }),
                 (error: unknown) => this.reply({ kind: 'res', id, ok: false, error: errorText(error) }),
