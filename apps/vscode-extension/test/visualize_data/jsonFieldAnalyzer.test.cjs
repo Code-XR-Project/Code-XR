@@ -56,3 +56,12 @@ test('a file with a byte order mark, in UTF-8 or UTF-16, is read, and copied as 
         }
     }
 });
+
+test('the samples of a field stay small whatever it holds', async () => {
+    const tree = { children: Array.from({ length: 20_000 }, (_, id) => ({ id, label: `node ${id}` })) };
+    const result = await analyze([{ name: 'x'.repeat(100_000), tree, size: 3 }]);
+    assert.ok(JSON.stringify(result).length < 2_000, `${JSON.stringify(result).length} characters are kept in the workspace state`);
+    const details = result.fields.map((field) => JsonFieldAnalyzer.formatFieldForDisplay(field).detail);
+    assert.ok(details.every((detail) => detail.length < 400));
+    assert.equal(details[2], '1 values • Samples: 3');
+});
