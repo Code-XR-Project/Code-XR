@@ -93,10 +93,10 @@ function skipHereDocuments(text: string, newline: number, pending: readonly Here
 /** Longer than any list of names a person or an agent writes in braces. */
 const MAX_BRACED = 2000;
 
-/** `src/{a,b}.ts` is two words. One with a variable, or with more than a person types, stays as it is. */
+/** `src/{a,b}.ts` is two words. `$D/{a,b}.ts` too. One with a `${...}`, or with more than a person types, stays as it is. */
 function expandBraces(word: string): string[] {
     let words = [word];
-    for (let round = 0; round < 4 && word.length <= MAX_BRACED && !word.includes('$'); round += 1) {
+    for (let round = 0; round < 4 && word.length <= MAX_BRACED && !/\$[({`]/.test(word); round += 1) {
         const next = words.flatMap((one) => {
             const list = /^(.*?)\{([^{}]*,[^{}]*)\}(.*)$/s.exec(one);
             return list ? list[2].split(',').map((part) => list[1] + part + list[3]) : [one];

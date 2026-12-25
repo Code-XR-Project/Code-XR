@@ -13,11 +13,13 @@ export interface FileEffects {
     restored: string[];
     /** Every operand of a removal, the ones that need not be a file too (`rm -rf tmp`). */
     cleared: string[];
-    /** The written ones its output went to (`cat > t.ts`): gone in the same line, they were never there. */
-    redirected: string[];
+    /** Files it cannot have worked without: they were there. */
+    needed: string[];
+    /** It told Git of the changes: from here on, a folder brought back lacks what was removed. */
+    staged: boolean;
 }
 
-export const noEffects = (): FileEffects => ({ written: [], created: [], deleted: [], restored: [], cleared: [], redirected: [] });
+export const noEffects = (): FileEffects => ({ written: [], created: [], deleted: [], restored: [], cleared: [], needed: [], staged: false });
 
 /** Folders deeper than this are not told apart. */
 const MAX_DEPTH = 64;
@@ -59,47 +61,54 @@ class FileSet {
 
     /** Takes out `path` and what is inside it. */
     public remove(path: string): void {
-        for (const key of [...this.inside.get(samePath(path)) ?? []]) {
-            this.paths.delete(key);
-            for (const folder of withFolders(key)) { this.inside.get(folder)?.delete(key); }
-        }
+        for (const key of [...this.inside.get(samePath(path)) ?? []]) { this.drop(key); }
+    }
+
+    /** Takes out `path` alone. */
+    public removeFile(path: string): void {
+        if (this.has(path)) { this.drop(samePath(path)); }
+    }
+
+    private drop(key: string): void {
+        this.paths.delete(key);
+        for (const folder of withFolders(key)) { this.inside.get(folder)?.delete(key); }
     }
 }
 
 /**
  * What a line did once its commands have run in their order: a file made and
  * then removed was never there (`mv Foo.ts tmp.ts && mv tmp.ts foo.ts`), and
- * one removed and then written again is. One the line removed or used before
- * is no new file (`jq . a.json > tmp.json && mv tmp.json a.json`).
+ * one removed and then written again is. One the line needed before is no new
+ * file (`jq . a.json > tmp.json && mv tmp.json a.json`).
  */
 export class LineEffects {
     private readonly writes = new FileSet();
     private readonly makes = new FileSet();
     private readonly removes = new FileSet();
-    private readonly redirects = new FileSet();
-    private readonly uses = new FileSet();
+    private readonly needs = new FileSet();
+    private staged = false;
 
     public get written(): string[] { return this.writes.list(); }
     public get created(): string[] { return this.makes.list(); }
     public get deleted(): string[] { return this.removes.list(); }
 
-    /** The next command: what it did, and the files it took as its input. */
-    public add(next: FileEffects, used: readonly string[]): void {
-        const stood = (path: string) => !this.makes.has(path) && (this.removes.has(path) || this.uses.has(path));
-        const rewritten = next.created.filter(stood);
-        const fresh = next.created.filter((path) => !rewritten.includes(path));
-        const removed = next.deleted.filter((path) => !this.wasMade(path));
+    /** The next command. */
+    public add(next: FileEffects): void {
+        const old = (path: string) => !this.makes.has(path);
+        const removed = next.deleted.filter(old);
+        for (const path of next.needed.filter(old)) { this.needs.add(path); }
         for (const path of [...next.deleted, ...next.cleared]) { this.makes.remove(path); this.writes.remove(path); }
         for (const path of removed) { this.removes.add(path); }
-        for (const path of [...next.written, ...next.created, ...next.restored]) { this.removes.remove(path); }
-        for (const path of [...next.written, ...rewritten]) { this.writes.add(path); }
-        for (const path of fresh) { this.makes.add(path); }
-        for (const path of next.redirected) { this.redirects.add(path); }
-        for (const path of used) { if (!this.makes.has(path) && !this.redirects.has(path)) { this.uses.add(path); } }
+        for (const path of [...next.written, ...next.created]) { this.removes.removeFile(path); }
+        this.restore(next);
+        for (const path of next.written) { this.writes.add(path); }
+        for (const path of next.created) { (this.needs.has(path) ? this.writes : this.makes).add(path); }
     }
 
-    /** The line made it, so it did not exist before it. */
-    private wasMade(path: string): boolean {
-        return this.makes.has(path) || this.redirects.has(path) && !this.uses.has(path);
+    private restore({ restored, staged }: FileEffects): void {
+        this.staged ||= staged;
+        for (const path of restored) {
+            if (this.staged) { this.removes.removeFile(path); } else { this.removes.remove(path); }
+        }
     }
 }

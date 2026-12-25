@@ -108,8 +108,8 @@ function patchStep(id: string, at: number, patch: string, dir: string): StepEven
 const CALL_KINDS = new Set<string>(['read', 'search', 'write']);
 
 /** A shell call, read as the step it really was: a read, a search, a change to the tree, or a run. */
-function shellStep(id: string, at: number, name: string, command: string): StepEvent {
-    const classified = classifyShellCommand(command);
+function shellStep(id: string, at: number, name: string, command: string, cwd: string | undefined): StepEvent {
+    const classified = classifyShellCommand(command, cwd);
     const step: StepEvent = { type: 'step', at, id, kind: classified.kind, tool: name, status: 'running', title: shortTitle(command), command };
     if (classified.paths.length > 0) { step.locations = classified.paths.map((path) => ({ path })); }
     if (classified.created?.length) { step.created = classified.created; }
@@ -309,7 +309,7 @@ export class CodexRolloutParser {
             return patchStep(id, at, patch, patchFolder(command));
         }
         if (command) {
-            const step = shellStep(id, at, name, command);
+            const step = shellStep(id, at, name, command, this.cwd ?? undefined);
             this.calls.set(id, CALL_KINDS.has(step.kind) ? step.kind as CallKind : 'execute');
             if (step.kind === 'search') { this.searchCommands.set(id, command); }
             return step;

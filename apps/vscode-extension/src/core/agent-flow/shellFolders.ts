@@ -42,7 +42,7 @@ const MAX_EXPANDED = 16 * MAX_PATH;
 
 /** The variables a line has set so far whose value is written in it (`R=/work/app; cd $R`). */
 export class ShellVariables {
-    private readonly values = new Map<string, string>();
+    private readonly values = new Map<string, string | null>();
 
     /** `word` with what is known in its place; what is not stays as it is written. */
     public expand(word: string, dir: string | null): string {
@@ -61,8 +61,9 @@ export class ShellVariables {
     public learn(words: string[], command: string[], dir: string | null): void {
         for (const [name, value] of assignments(words, command)) {
             const known = value === null ? '$' : this.expand(value, dir);
-            // A value with a space, a glob or something unknown in it names no path.
-            if (known.length > MAX_PATH || /[$\s*?]/.test(known)) { this.values.delete(name); } else { this.values.set(name, known); }
+            // A value with a space, a glob or something unknown in it names no path, and of two nobody knows which one counts (`if`, a loop).
+            const doubtful = known.length > MAX_PATH || /[$\s*?{]/.test(known) || this.values.has(name) && this.values.get(name) !== known;
+            this.values.set(name, doubtful ? null : known);
         }
     }
 }
@@ -72,9 +73,8 @@ function assignments(words: string[], command: string[]): Array<[string, string 
     const [name = '', ...rest] = command;
     const unknown = UNKNOWN_VALUES.get(name)?.(rest);
     if (unknown) { return unknown.map((variable) => [variable, null]); }
-    // PowerShell: `$root = "C:\app"`.
-    const variable = rest[0] === '=' ? /^\$(\w+)$/.exec(name)?.[1] : undefined;
-    if (variable) { return [[variable, rest.length === 2 ? rest[1] : null]]; }
+    const variable = /^\$(\w+)$/.exec(name)?.[1];
+    if (variable) { return powershellAssignment(variable, rest); }
     // `R=x command` sets it for that command only.
     const set = command.length === 0 ? words : (DECLARATIONS.has(name) ? rest : []);
     return set.filter((word) => ASSIGNMENT.test(word)).map((word) => {
@@ -83,9 +83,15 @@ function assignments(words: string[], command: string[]): Array<[string, string 
     });
 }
 
+/** `$root = "C:\app"`, and the `$f in $files` of a foreach. */
+function powershellAssignment(variable: string, rest: string[]): Array<[string, string | null]> {
+    if (rest[0] !== '=' && rest[0] !== 'in') { return []; }
+    return [[variable, rest[0] === '=' && rest.length === 2 ? rest[1] : null]];
+}
+
 /** The commands that give a variable a value the line does not say, and which variables. */
 const UNKNOWN_VALUES = new Map<string, (args: string[]) => string[]>([
-    ['for', (args) => args.slice(0, 1)], ['select', (args) => args.slice(0, 1)], ['read', (args) => args], ['unset', (args) => args],
+    ['for', (args) => args.slice(0, 1)], ['select', (args) => args.slice(0, 1)], ['read', (args) => args], ['mapfile', (args) => args], ['readarray', (args) => args], ['unset', (args) => args],
 ]);
 const DECLARATIONS = new Set(['export', 'local', 'declare', 'readonly', 'typeset']);
 const ENTER_COMMANDS = new Set(['cd', 'chdir', 'pushd', 'set-location', 'sl', 'push-location']);
