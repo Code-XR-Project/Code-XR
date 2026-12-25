@@ -158,14 +158,38 @@ test('#1331 /clear while the scene switches to the chat, or while another window
     await switched;
     writeChat('chat-j');
     await until(() => shown === 'claude-code:chat-j');
+    // And twice in that moment.
+    unregister();
+    const again = follow('chat-a');
+    await new Promise((resolve) => { setTimeout(resolve, 5); });
+    await kit.runtime.chatGoesOn('chat-a', 'chat-z');
+    await kit.runtime.chatGoesOn('chat-z', 'chat-y2');
+    unregister = show();
+    await again;
+    writeChat('chat-y2');
+    await until(() => shown === 'claude-code:chat-y2');
+    assert.equal(recordedOwner(), 'chat-y2');
     // Another window typed /code-xr as its first thing; then this one types /clear.
     kit.runtime.followWhenStarted('chat-k');
-    await kit.runtime.chatGoesOn('chat-j', 'chat-l');
+    await kit.runtime.chatGoesOn('chat-y2', 'chat-l');
     writeChat('chat-k');
     await until(() => shown === 'claude-code:chat-k');
     writeChat('chat-l');
     await new Promise((resolve) => { setTimeout(resolve, 40); });
     assert.equal(shown, 'claude-code:chat-k', 'the one asked for last');
+});
+
+test('#1337 /clear during the analysis: the scene is recorded as of the chat that goes on', async () => {
+    const { AnalysisOrchestrator } = core('analysis/analysisOrchestrator.ts');
+    const works = AnalysisOrchestrator.orchestrateAnalysis;
+    AnalysisOrchestrator.orchestrateAnalysis = async (...args) => {
+        await kit.runtime.chatGoesOn('chat-a', 'chat-m');
+        await new Promise((resolve) => { setTimeout(resolve, 5); });
+        return works(...args);
+    };
+    await kit.analyze({ view: 'agent-flow', follow: 'chat-a' });
+    AnalysisOrchestrator.orchestrateAnalysis = works;
+    assert.equal(recordedOwner(), 'chat-m');
 });
 
 test('answering another chat follows it, but the scene stays with the chat that opened it', async () => {

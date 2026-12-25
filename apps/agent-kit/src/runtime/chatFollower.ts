@@ -47,19 +47,23 @@ export class ChatFollower {
      * Opens Agent Flow in the scene of `target` on the session `follow` names.
      * The mode and the session are the server's state, published to the
      * scene's room: a page that connects later gets both in the room snapshot
-     * it joins with, so it lands in Agent Flow too.
+     * it joins with, so it lands in Agent Flow too. `since`: when it was asked for.
      */
-    public follow(target: string, follow: string | null, show = true): Promise<void> {
-        const switched = this.switchTo(target, follow, show, Date.now());
+    public follow(target: string, follow: string | null, { show = true, since = Date.now() } = {}): Promise<void> {
+        const switched = this.switchTo(target, follow, show, since);
         if (follow) {
-            const done = switched.catch(() => undefined).then(() => {
-                if (this.switching.get(follow) === done) {
-                    this.switching.delete(follow);
-                }
-            });
-            this.switching.set(follow, done);
+            this.isSwitching(follow, switched);
         }
         return switched;
+    }
+
+    private isSwitching(sessionId: string, switched: Promise<void>): void {
+        const done = switched.catch(() => undefined).then(() => {
+            if (this.switching.get(sessionId) === done) {
+                this.switching.delete(sessionId);
+            }
+        });
+        this.switching.set(sessionId, done);
     }
 
     private async switchTo(target: string, follow: string | null, show: boolean, since: number): Promise<void> {
@@ -118,14 +122,15 @@ export class ChatFollower {
         }
         const switched = this.switching.get(from);
         if (switched) {
-            void switched.then(() => this.goesOn(from, to));
+            // So does a chat that ends before the scene is there.
+            this.isSwitching(to, switched.then(() => this.goesOn(from, to)));
             return;
         }
         const shows = (target: string | null): boolean => target !== null && followedAgentSessions(target).includes(`${CLAUDE_CODE}${from}`);
         if (shows(this.options.target())) {
             this.whenStarted(to, async (target, id) => {
                 if (shows(target)) {
-                    await this.follow(target, id, false);
+                    await this.follow(target, id, { show: false });
                 }
             });
         }

@@ -299,7 +299,8 @@ export class KitRuntime implements AgentActions {
     }
 
     public analyze(request: AnalyzeRequest): Promise<SceneInfo> {
-        return this.enqueue(() => this.runAnalysis(request));
+        const askedAt = Date.now();
+        return this.enqueue(() => this.runAnalysis(request, askedAt));
     }
 
     /** Done when no scene is being made: what is typed about the scene waits for it. */
@@ -315,14 +316,14 @@ export class KitRuntime implements AgentActions {
         return run;
     }
 
-    private async runAnalysis(request: AnalyzeRequest): Promise<SceneInfo> {
+    private async runAnalysis(request: AnalyzeRequest, askedAt: number): Promise<SceneInfo> {
         await this.ready;
         // First, while the record is still of the scene that was open.
         void this.leftovers.sweep();
         try {
             // The project's other chats wait for this one instead of starting theirs (#1262).
             await this.project.begin();
-            return await this.makeScene(request);
+            return await this.makeScene(request, askedAt);
         } finally {
             if (this.project.isMaking) {
                 // It failed: who waits for it is told.
@@ -331,7 +332,7 @@ export class KitRuntime implements AgentActions {
         }
     }
 
-    private async makeScene(request: AnalyzeRequest): Promise<SceneInfo> {
+    private async makeScene(request: AnalyzeRequest, askedAt: number): Promise<SceneInfo> {
         const target = resolveTarget(this.options.root, request.path, 'directory');
         if (!this.pythonReady()) {
             if (!request.setupPython) {
@@ -379,7 +380,7 @@ export class KitRuntime implements AgentActions {
         await this.leftovers.keep(this.scene);
         // The view is set before a browser opens, so the page lands in it.
         if (request.view === 'agent-flow') {
-            await this.chats.follow(target, request.follow ?? null);
+            await this.chats.follow(target, request.follow ?? null, { since: askedAt });
         }
         const opened = request.open ? await this.options.host.openExternal(this.scene.url) : false;
         return this.info(opened);
