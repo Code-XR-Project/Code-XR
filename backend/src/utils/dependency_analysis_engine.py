@@ -221,6 +221,7 @@ _JS_IMPORTS = [
     _REQUIRE_PATTERN,
 ]
 _SCRIPT_LANGUAGES = {"JavaScript", "TypeScript", "Vue"}
+_RUBY_RELATIVE = re.compile(r'(?m)^[ \t]*require_relative[ \t(]+[\'"]([^\'"\n]+)[\'"]')
 _LANGUAGE_IMPORTS = {
     "PHP": [
         # `require_once 'a.php'`, `include __DIR__ . '/a.php'`; a bare `require 'a.php'` is read for every language.
@@ -229,7 +230,7 @@ _LANGUAGE_IMPORTS = {
             r'[\'"]/?([^\'"\n]+)[\'"]')),
         ("require", re.compile(r'(?m)^[ \t]*require[ \t]*\(?[ \t]*__DIR__[ \t]*\.[ \t]*[\'"]/?([^\'"\n]+)[\'"]')),
     ],
-    "Ruby": [("require", re.compile(r'(?m)^[ \t]*require_relative[ \t(]+[\'"]([^\'"\n]+)[\'"]'))],
+    "Ruby": [("require", _RUBY_RELATIVE)],
     "Dart": [("import", re.compile(r'(?m)^[ \t]*(?:export|part)[ \t]+[\'"]([^\'"\n]+)[\'"]'))],
 }
 # Go: `import (` ... `)` with one quoted path per line, an alias before it and a comment after it at most.
@@ -277,6 +278,8 @@ def _iter_raw_targets(text: str, language: str = "") -> Iterator[tuple[str, str,
             if skips_comments and _COMMENTED.search(text[text.rfind("\n", 0, match.start()) + 1:match.start()]):
                 continue
             value = next((group for group in match.groups() if group), "")
+            if pattern is _RUBY_RELATIVE and not value.startswith((".", "/")):
+                value = f"./{value}"     # the file beside this one, and not one of the load path
             for part in re.split(r"\s*,\s*", value):
                 normalized = part.strip().strip("\"'").split("<", 1)[0]
                 if normalized:

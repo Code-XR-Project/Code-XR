@@ -328,6 +328,13 @@ class ModuleNameTests(ImportFormsCase):
             "lib/shop.rb": "require 'json'\nrequire 'shop/cart'\n", "lib/shop/cart.rb": "", "lib/shop/json.rb": "",
         }, "lib/shop.rb"), {"json", "lib/shop/cart.rb"})
 
+    def test_a_ruby_file_of_a_folder_is_not_a_library_with_its_name(self):
+        """`require 'json'` in lib/shop/json/encoder.rb is the library, not lib/shop/json.rb; `require_relative` is a path."""
+        self.assertEqual(self.edges_to({
+            "lib/shop/json/encoder.rb": "require 'json'\nrequire_relative 'decoder'\nrequire_relative '../tax'\nrequire 'shop/tax'\n",
+            "lib/shop/json.rb": "", "lib/shop/json/decoder.rb": "", "lib/shop/json/lib/decoder.rb": "", "lib/shop/tax.rb": "",
+        }, "lib/shop/json/encoder.rb"), {"json", "lib/shop/json/decoder.rb", "lib/shop/tax.rb"})
+
     def test_a_lua_module_is_the_init_file_of_its_folder(self):
         self.assertEqual(self.edges_to({
             "lua/shop/init.lua": "", "lua/shop/cart/init.lua": "", "plugin/shop.lua": "",

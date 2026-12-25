@@ -160,11 +160,15 @@ class NamedFiles:
 
     def _ruby(self, value: str, importer: str) -> tuple[str | None, bool]:
         """`require 'json'` is a gem or the library's, unless a folder of the load path has it."""
-        beside = self._beside(value, importer) if value.startswith("./") or "/" in value else None
+        if value.startswith(("./", "../")):
+            return self._beside(value, importer), True
+        beside = self._beside(value, importer) if "/" in value else None
         folder = posixpath.dirname(importer)
         while not beside:
             for name in _RUBY_FOLDERS:
-                beside = beside or self._at(posixpath.join(folder, name, value), importer)
+                # The json.rb of lib/shop is `shop/json`; only a script of the analysed folder may mean the file beside it.
+                if name or "/" in value or not folder:
+                    beside = beside or self._at(posixpath.join(folder, name, value), importer)
             if not folder:
                 break
             folder = posixpath.dirname(folder)
