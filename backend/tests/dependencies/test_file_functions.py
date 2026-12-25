@@ -20,6 +20,10 @@ CASES = {
                  ["A::new", "area"]),
     "stack.lua": ("function Stack.new(a)\n  return a\nend\n", ["Stack.new"]),
     "stats.f90": ("module m\ncontains\nfunction mean(v) result(r)\n  r = v\nend function mean\nend module\n", ["m::mean"]),
+    # The comment is indented: a class member's, or the ` * ` lines of a documentation block.
+    "docs.ts": ("/**\n * Calls the function add(a) once.\n */\nclass A {\n    /**\n     * This function save(x) stores.\n     */\n"
+                "    run() { return 1; }\n}\n", ["run"]),
+    "words.lua": ("  -- the function helper(x) is used\nfunction real(a)\n  return a\nend\n", ["real"]),
     "types.ts": ("/**\n * @param fn The function to mark\n */\n// This function is called (twice)\n"
                  "declare function plain(a: string): void;\nfunction real() { return 1; } // no function here (sorry)\n",
                  ["plain", "real"]),

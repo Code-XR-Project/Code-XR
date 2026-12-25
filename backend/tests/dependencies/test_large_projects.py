@@ -2,6 +2,7 @@
 import os
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 
@@ -26,6 +27,17 @@ class LongFileTests(unittest.TestCase):
         self.assertEqual([(value, line) for kind, value, _confidence, line in found if kind == "call"],
                          [("b", 4), ("c", 5), ("d", 5)])
         self.assertIn(("import", "a", "exact", 1), found)
+
+    def test_a_file_of_blank_lines_does_not_stop_the_project(self):
+        def seconds(lines):
+            start = time.process_time()         # not the clock on the wall: the machine may be busy
+            found = engine._extract_targets_with_lines("\n" * lines + "  import a\n", "Python")
+            self.assertEqual({value for _kind, value, _confidence, _line in found}, {"a"})
+            return time.process_time() - start
+
+        seconds(1500)                           # compiled patterns
+        small = min(seconds(1500) for _ in range(3))
+        self.assertLess(seconds(12000), max(small, 0.02) * 20)      # 8 times the lines; it took 64 times as long
 
 
 class LongChainTests(unittest.TestCase):

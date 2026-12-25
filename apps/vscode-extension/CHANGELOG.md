@@ -366,6 +366,17 @@
 - **Drill-down, dependency graph and metrics follow a file saved while it was being analysed**; the graph of one file also follows changes in the files it imports.
 - **Compare Branch Metrics** does not count a file over 1 MB as deleted, and many files in deep folders work on Windows.
 - **DOM visualisation** opens pages that contain `$'` or `$&`, for example in a script.
+- **Metrics of files and folders**
+  - A big folder is measured by several processes at once, and a long file no longer takes minutes: tables of data, minified code, thousands of blank lines.
+  - A folder with more than 5000 source files says so; the ones left out are always the same. A folder with more than 1000 entries keeps all its source files.
+  - Files in Latin-1, UTF-16 or with a byte order mark keep their classes and comments, and the lines of classes are the right ones.
+  - A file with an odd date, a named pipe, a broken link or a file deleted meanwhile no longer stops the analysis of its folder.
+  - Files with accents in their name, in a submodule or in a nested repository have their heat.
+  - A Swift optional (`Int?`) no longer counts as a decision.
+- **Dependency graph**
+  - It has the grouped imports of Go, the re-exports and `import()` of JavaScript, the namespaces of PHP, `require_relative` of Ruby, and the imports that start at a source folder (Java, Kotlin, Python).
+  - Keywords such as `static` or `namespace` and words of comments are no longer drawn as packages, nor the functions that a comment mentions.
+  - A chain of more than 1000 imports, or one file name that is not UTF-8, no longer loses the whole graph.
 - **Auto-analysis of a project follows your files** (audit of December 2026):
   - Saving one file changes that file only: style sheets, or the files over the limit of 5000, no longer come in with it, and links and folders such as `Company.lib/` no longer go away. In a very big project the first save took minutes and froze VS Code.
   - A saved file keeps its place in the scene and in the LivePanel. It moved to the end.

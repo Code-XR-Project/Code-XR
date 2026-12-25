@@ -48,6 +48,9 @@ class LargeFileTests(unittest.TestCase):
     def test_many_classes(self):
         self.assert_linear('types.ts', lambda k: ''.join(f'interface A{i} {{ a: B }}\n' + '\n' * 9 for i in range(k * 6000)))
 
+    def test_many_blank_lines(self):
+        self.assert_linear('blank.go', lambda k: 'package a\n' + '\n' * (k * 6000) + 'type A struct {}\n')
+
 
 class MatchedLinesTests(unittest.TestCase):
     def test_comment_and_class_lines_are_the_right_ones(self):

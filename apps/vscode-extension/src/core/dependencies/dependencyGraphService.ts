@@ -28,6 +28,8 @@ export class DependencyGraphService {
     private generated = false;
     private readonly extractionCachePath: string;
     private readonly fileScopeCache = new Map<string, DependencyGraphDataset>();
+    /** Project analyses started: a file graph made across one may describe the files before it. */
+    private projectRuns = 0;
 
     public constructor(
         private readonly context: ExtensionContextPaths,
@@ -117,6 +119,7 @@ export class DependencyGraphService {
             return dataset;
         }
         onProgress?.('Analyzing symbols and calls in the selected file...');
+        const { projectRuns } = this;
         const result = await runWithLaunchSignal(this.disposal.signal, () => new ExecutePython(this.context).executeDependencyAnalysis(
             targetPath,
             'file',
@@ -138,7 +141,9 @@ export class DependencyGraphService {
             generatedAt: new Date().toISOString(),
         };
         this.evictFileScopeEntries(targetPath);
-        this.fileScopeCache.set(cacheKey, dataset);
+        if (projectRuns === this.projectRuns) {
+            this.fileScopeCache.set(cacheKey, dataset);
+        }
         await this.writeFileScopeDataset(dataset);
         return dataset;
     }
@@ -200,6 +205,7 @@ export class DependencyGraphService {
             forceFullScan: true,
         };
         // A file's graph also says which project files its imports reach.
+        this.projectRuns += 1;
         this.fileScopeCache.clear();
         const requestDirectory = path.dirname(this.extractionCachePath);
         await fs.promises.mkdir(requestDirectory, { recursive: true });
