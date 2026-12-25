@@ -21,6 +21,7 @@ on:
       - 'v[0-9]*'
       - ide
       - 'feature/**'
+      - 'audit/**'
       - 'experimental/**'
   push:
     branches:

@@ -43,6 +43,7 @@ on:
       - 'v[0-9]*'
       - ide
       - 'feature/**'
+      - 'audit/**'
     paths:
       - '.github/workflows/ide-tauri.yml'
       - '.github/actions/ide-tauri-installers/**'
