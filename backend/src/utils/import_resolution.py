@@ -11,19 +11,14 @@ from __future__ import annotations
 import os
 import posixpath
 import re
-import sys
 from collections import defaultdict
 from pathlib import Path
-
-TOOLS_DIR = Path(__file__).resolve().parent.parent / "tools"
-if str(TOOLS_DIR) not in sys.path:
-    sys.path.insert(0, str(TOOLS_DIR))
 
 from named_files import NamedFiles
 from python_imports import PythonImports, python_imports
 from rust_imports import RustImports
 from script_imports import SCRIPT_REEXPORT, SCRIPT_SUFFIXES, ScriptImports
-from source_text import read_source_text
+from source_text import read_source_text     # in tools/, which the engine puts on the path
 
 _DART_EXPORT = re.compile(r'(?m)^[ \t]*export[ \t]+[\'"]([^\'"\n]+)[\'"]')
 _NUXT_CONFIG = re.compile(r'^(?:(.*)/)?nuxt\.config\.\w+$')
