@@ -70,6 +70,9 @@ function connects(to: net.NetConnectOpts): Promise<boolean> {
     });
 }
 
+/** Whether a process listens at a link's address (sceneLink.ts), also a busy or suspended one. */
+export const linkIsAttended = (link: { readonly path: string }): Promise<boolean> => connects({ path: link.path });
+
 /** Whether something listens at a scene's address. */
 export async function servesPage(url: string): Promise<boolean> {
     const address = URL.canParse(url) ? new URL(url) : null;
@@ -83,7 +86,7 @@ export async function servesPage(url: string): Promise<boolean> {
  * process'; a record from before the link has the scene's port.
  */
 export async function sceneAnswers(record: Pick<SceneProcessRecord, 'link'> & { readonly url?: string }): Promise<boolean> {
-    return record.link ? connects({ path: record.link.path }) : !!record.url && servesPage(record.url);
+    return record.link ? linkIsAttended(record.link) : !!record.url && servesPage(record.url);
 }
 
 export const SYSTEM_PROCESS_OPS: ProcessOps = {

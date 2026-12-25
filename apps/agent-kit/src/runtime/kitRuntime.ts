@@ -9,6 +9,7 @@ import { NO_SCENE_STATE, writeLiveState } from '@codexr/core/agent-context/analy
 import { AnalysisOrchestrator } from '@codexr/core/analysis/analysisOrchestrator';
 import { AnalysisConfigurationStorage } from '@codexr/core/analysis/configuration/analysisConfigurationStorage';
 import { ExecutePython } from '@codexr/core/analysis/python/executePython';
+import { closeActiveAnalysis } from '@codexr/core/analysis/session/activeAnalyses';
 import type { UnifiedAnalysisSession } from '@codexr/core/analysis/session/analysisSession';
 import { UnifiedSessionRegistry } from '@codexr/core/analysis/session/sessionRegistry';
 import { initializeSettingsAccessors } from '@codexr/core/charts/settings/settingsAccessors';
@@ -39,6 +40,7 @@ import { DEFAULT_KIT_SETTINGS, launchFingerprint, type KitSettings } from '../se
 import { readLastTurn, type LastTurn } from '@codexr/core/server/analysis/lastTurn';
 import { exportSession } from './sceneExport';
 import { SceneShare, type ShareNews, type ShareStatus } from './sceneShare';
+import { Leftovers, appendToLog } from './leftovers';
 import { TurnSnapshots } from './turnSnapshots';
 import { ChatFollower } from './chatFollower';
 import { HeadsetAccess } from './headsetAccess';
@@ -164,6 +166,7 @@ export class KitRuntime implements AgentActions {
     private revision = 0;
     private pendingLaunch: ((launch: { url: string; serverId: string }) => void) | null = null;
     private readonly turns: TurnSnapshots;
+    private readonly leftovers: Leftovers;
     private readonly sharing = new SceneShare();
     private settings: KitSettings;
     private readonly headset = new HeadsetAccess();
@@ -189,6 +192,7 @@ export class KitRuntime implements AgentActions {
             sceneTimeoutMs: options.agentFlowTimeoutMs,
             pollMs: options.chatPollMs,
         });
+        this.leftovers = new Leftovers(options.paths.workspaceStorageDir, options.paths.sceneFile);
         this.turns = new TurnSnapshots(options.root, options.paths.turnsDir);
         this.context = { ...contextFromHost(options.host), subscriptions: [] };
         this.ready = this.initialize();
@@ -202,9 +206,10 @@ export class KitRuntime implements AgentActions {
         fs.mkdirSync(path.dirname(this.options.paths.stateFile), { recursive: true });
         const logFile = path.join(this.options.paths.workspaceStorageDir, 'codexr.log');
         setVerboseLogging(this.options.verbose ?? false);
+        const appendLine = appendToLog(logFile);
         attachLogTarget({
             appendLine: (line) => {
-                fs.appendFileSync(logFile, `${line}\n`);
+                appendLine(line);
                 if (this.options.verbose) {
                     process.stderr.write(`${line}\n`);
                 }
@@ -347,6 +352,8 @@ export class KitRuntime implements AgentActions {
             madeWith: launchFingerprint(this.settings),
         };
         await this.publish();
+        this.leftovers.keep(this.scene);
+        void this.leftovers.sweep();
         // The view is set before a browser opens, so the page lands in it.
         if (request.view === 'agent-flow') {
             await this.chats.follow(target, request.follow ?? null);
@@ -624,7 +631,12 @@ export class KitRuntime implements AgentActions {
         this.scene = null;
         await this.sharing.stop('The scene is not shared any more: another one took its place. /code-xr share internet on makes a new link.');
         if (scene) {
-            await ServerControl.stopServer(scene.serverId, { silent: true }).catch(() => false);
+            // With its watcher (#1278); without a session there is only the server.
+            await (scene.sessionId && closeActiveAnalysis(scene.sessionId).catch(() => false));
+            if (getActiveServerRegistry().getServer(scene.serverId)) {
+                await ServerControl.stopServer(scene.serverId, { silent: true }).catch(() => false);
+            }
+            await this.leftovers.remove(scene);
         }
         if (another) {
             this.revision++;

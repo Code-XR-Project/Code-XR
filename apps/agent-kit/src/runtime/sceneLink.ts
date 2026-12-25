@@ -72,6 +72,9 @@ function lineReader(socket: net.Socket): () => Promise<string> {
     };
 }
 
+/** The names of the sockets below. */
+export const LINK_SOCKET = /^codexr-[0-9a-f]{16}\.sock$/;
+
 export class SceneLink {
     private constructor(public readonly address: SceneLinkAddress, private readonly server: net.Server) {}
 
