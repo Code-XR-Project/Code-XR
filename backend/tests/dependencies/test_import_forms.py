@@ -127,5 +127,33 @@ class SourceRootTests(ImportFormsCase):
         self.assertEqual([(edge["confidence"], edge["occurrences"]) for edge in edges], [("exact", 2)])
 
 
+class OtherFormsTests(ImportFormsCase):
+    def targets(self, name, text, *others):
+        edges, _externals = self.graph({name: text, **{other: "" for other in others}})
+        return {target for _source, target in edges}
+
+    def test_javascript_reexports_and_dynamic_imports(self):
+        text = ("export * from './cart';\nexport { a,\n  b } from './prices';\nexport type { T } from './types';\n"
+                "const page = () => import('./page');\nexport const from = './no';\n")
+        for extension in ("ts", "js"):
+            files = [f"{name}.{extension}" for name in ("cart", "prices", "types", "page", "no")]
+            self.assertEqual(self.targets(f"index.{extension}", text, *files), set(files[:-1]))
+
+    def test_php_namespaces_and_included_files(self):
+        self.assertEqual(self.targets(
+            "index.php", "<?php\nuse App\\Models\\User;\nuse \\Monolog\\Logger;\nrequire_once __DIR__ . '/lib/db.php';\n"
+            "include 'menu.php';\nrequire('foot.php');\n",
+            "app/Models/User.php", "lib/db.php", "menu.php", "foot.php"),
+            {"app/Models/User.php", "Monolog", "lib/db.php", "menu.php", "foot.php"})
+
+    def test_ruby_dart_and_a_python_list(self):
+        self.assertEqual(self.targets("main.rb", "require 'json'\nrequire_relative 'lib/cart'\n", "lib/cart.rb"),
+                         {"json", "lib/cart.rb"})
+        self.assertEqual(self.targets("main.dart", "export 'cart.dart';\npart 'main.g.dart';\n", "cart.dart",
+                                      "main.g.dart"), {"cart.dart", "main.g.dart"})
+        self.assertEqual(self.targets("main.py", "import os, cart as c, sys  # and, more\n", "cart.py"),
+                         {"os", "cart.py", "sys"})
+
+
 if __name__ == "__main__":
     unittest.main()

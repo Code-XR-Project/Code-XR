@@ -62,7 +62,7 @@ IMPORT_PATTERNS = [
     # Not the string 'require' (`'import' | 'require'`), and the specifier starts
     # with a non-blank: the gap between two quoted strings is no module (#110).
     ("require", re.compile(r'(?m)(?<![\w\'"`$.])require\s*\(?\s*[\'"]([^\'"\s][^\'"]*)[\'"]')),
-    ("import", re.compile(r'(?m)^\s*use\s+(?:(?:function|const)\s+)?([A-Za-z_][\w.:/]*)')),
+    ("import", re.compile(r'(?m)^\s*use\s+(?:(?:function|const)\s+)?\\?([A-Za-z_][\w.:/\\]*)')),
     # `using System;`, `using static A.B;`, `using namespace std;`, `using X = A.B;`. Not the C# declaration
     # `using var file = ...` nor the C++ alias `using T = int;`, which name no module.
     ("import", re.compile(
@@ -200,6 +200,30 @@ def _extract_structured_targets(language: str, text: str) -> tuple[bool, list[tu
         return False, []
 
 
+# Forms that only mean an import in their own language.
+_JS_IMPORTS = [
+    # Re-exports (`export * from './cart'`, every index.ts) and `import('./page')`.
+    ("import", re.compile(
+        r'(?m)^[ \t]*export\s+(?:type\s+)?(?:\*(?:\s+as\s+[\w$]+)?|\{[^{}]*\})\s*from\s*[\'"]([^\'"\n]+)[\'"]')),
+    ("import", re.compile(r'(?<![\w$.])import\s*\(\s*[\'"]([^\'"\n]+)[\'"]\s*\)')),
+]
+_LANGUAGE_IMPORTS = {
+    "JavaScript": _JS_IMPORTS,
+    "TypeScript": _JS_IMPORTS,
+    "Vue": _JS_IMPORTS,
+    "PHP": [
+        # `require_once 'a.php'`, `include __DIR__ . '/a.php'`; a bare `require 'a.php'` is read for every language.
+        ("require", re.compile(
+            r'(?m)^[ \t]*(?:(?:require|include)_once|include)\b[ \t]*\(?[ \t]*(?:__DIR__[ \t]*\.[ \t]*)?'
+            r'[\'"]/?([^\'"\n]+)[\'"]')),
+        ("require", re.compile(r'(?m)^[ \t]*require[ \t]*\(?[ \t]*__DIR__[ \t]*\.[ \t]*[\'"]/?([^\'"\n]+)[\'"]')),
+    ],
+    "Ruby": [("require", re.compile(r'(?m)^[ \t]*require_relative[ \t(]+[\'"]([^\'"\n]+)[\'"]'))],
+    "Dart": [("import", re.compile(r'(?m)^[ \t]*(?:export|part)[ \t]+[\'"]([^\'"\n]+)[\'"]'))],
+}
+# Python: what follows the first name of `import os, sys`.
+_PYTHON_MORE_IMPORTS = re.compile(r'(?m)^[ \t]*import[ \t]+[\w.]+(?:[ \t]+as[ \t]+\w+)?[ \t]*,([\w., \t]+)')
+
 # Go: `import (` ... `)` with one quoted path per line, an alias before it and a comment after it at most.
 _GO_IMPORT_BLOCK = re.compile(r'(?ms)^import[ \t]*\((.*?)^[ \t]*\)')
 _GO_IMPORT_LINE = re.compile(r'(?m)^[ \t]*(?:[\w.]+[ \t]+)?"([^"\n]+)"')
@@ -216,7 +240,12 @@ def _iter_raw_targets(text: str, language: str = "") -> Iterator[tuple[str, str,
     if language == "Go":
         for value, offset in _iter_go_block_imports(text):
             yield "import", value, "exact", offset
-    for kind, pattern in IMPORT_PATTERNS + INHERITANCE_PATTERNS:
+    if language == "Python":
+        for match in _PYTHON_MORE_IMPORTS.finditer(text):
+            for name in match.group(1).split(","):
+                if name.strip():
+                    yield "import", name.split()[0], "exact", match.start(1)
+    for kind, pattern in _LANGUAGE_IMPORTS.get(language, []) + IMPORT_PATTERNS + INHERITANCE_PATTERNS:
         if pattern is _COLON_BASE_PATTERN and language in _NO_COLON_BASES:
             continue
         if pattern is _IMPLEMENTS_PATTERN and language not in _IMPLEMENTS_LANGUAGES:
@@ -501,7 +530,7 @@ def _ensure_external_node(
 
     The node is appended to ``nodes`` the first time its (case-folded) name is seen.
     """
-    external_key = re.split(r"[/.:]", reference.strip())[0] or reference.strip()
+    external_key = re.split(r"[/.:\\]", reference.strip())[0] or reference.strip()
     target_id = external_nodes.get(external_key.lower())
     if not target_id:
         target_id = _node_id("external", external_key.lower())
