@@ -143,7 +143,12 @@ export class FunctionMetricsTracker {
         const generation = this.generation;
         const paths = [...this.changedOnDisk];
         this.changedOnDisk.clear();
-        const { files, gone } = await this.hooks.readChanges?.(root, paths, MAX_SINGLE_FILES) ?? { files: [], gone: [] };
+        const nothing = { files: [], gone: [] };
+        const { files, gone } = await this.hooks.readChanges?.(root, paths, MAX_SINGLE_FILES).catch((error: unknown) => {
+            // The folder went away while it was read: the files that were saved are measured all the same.
+            this.hooks.onLog?.('warn', `Could not read what changed in ${root}: ${error instanceof Error ? error.message : String(error)}`);
+            return nothing;
+        }) ?? nothing;
         if (generation !== this.generation) {
             return false;
         }

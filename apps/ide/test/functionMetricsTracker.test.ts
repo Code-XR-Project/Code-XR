@@ -107,6 +107,21 @@ describe('the shared function metrics tracker (#173, #178)', () => {
         }
     });
 
+    it('measures the saved files also when the changes on disk cannot be read', async () => {
+        const calls: string[] = [];
+        const warned: string[] = [];
+        const tracker = new FunctionMetricsTracker(async (target, kind) => {
+            calls.push(`${target}:${kind}`);
+            return [{ relativePath: 'a.py', functions: [fn('run', 1)] }];
+        }, { onChange() {}, readChanges: () => Promise.reject(new Error('gone')), onLog: (level, message) => { if (level === 'warn') { warned.push(message); } } });
+        tracker.analyse('/p');
+        await settle();
+        tracker.pathChanged('/p', 'lib');
+        tracker.fileChanged('/p', 'a.py', '/p/a.py');
+        await settle(450);
+        assert.deepEqual([calls, warned.length], [['/p:directory', '/p/a.py:file'], 1]);
+    });
+
     it('measures a folder once at a time when many files change again and again', async () => {
         let running = 0;
         let most = 0;

@@ -607,7 +607,6 @@
 - In the DOM visualization of Code-XR, a fixed header stands at the top of its page and not metres above it, and saving the page while you collapse it keeps it collapsed.
 - A Godot line that loads two scripts has both arrows in the dependency graph of Code-XR.
 - Checking out thousands of new files no longer keeps VS Code busy with Code-XR metrics: 38,000 files took 12 s of processor, now 1 s.
-- In the Code-XR IDE too, a folder that you move and a new file keep their warnings.
 - Bars, cylinders and pies of Code-XR say when they draw only the largest files.
 - A comparison in Code-XR no longer shows a change of heat against a revision, which has none, and that of a single file says that it counts functions.
 - Code-XR tells you when a folder could not be analyzed again after a save, as it does for a file.
