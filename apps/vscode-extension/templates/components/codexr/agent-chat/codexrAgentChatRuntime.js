@@ -196,6 +196,37 @@
     return words.filter(function (word) { return word === '\n' || word.length; });
   }
 
+  /** Whether the first letter of a text is of a script written from right to left; null when it has no letters. */
+  function startsRtl(text) {
+    let letter = /\p{L}/u.exec(text);
+    return letter ? /[\u0590-\u08ff\ufb1d-\ufdff\ufe70-\ufeff]/.test(letter[0]) : null;
+  }
+
+  /**
+   * Marks each piece of a line of a right to left text (`rtl`). Words in Latin, and
+   * what is between two of them, keep their own order: the canvas knows only the
+   * piece it draws, not its neighbours.
+   */
+  function markDirections(pieces) {
+    let latin = function (piece) { return !!piece && startsRtl(piece.text) === false; };
+    pieces.forEach(function (piece, index) {
+      piece.rtl = !latin(piece) && !(startsRtl(piece.text) === null && latin(pieces[index - 1]) && latin(pieces[index + 1]));
+    });
+  }
+
+  /** Puts the parts of such a line from the right; the Latin ones that go together, from the left among them. */
+  function placeFromRight(parts, width) {
+    let right = width;
+    for (let i = 0; i < parts.length;) {
+      let from = i;
+      let wide = 0;
+      do { wide += parts[i].width; i += 1; } while (i < parts.length && !parts[i].style.rtl && !parts[i - 1].style.rtl);
+      right -= wide;
+      let x = right;
+      parts.slice(from, i).forEach(function (part) { part.x = x; x += part.width; });
+    }
+  }
+
   /** Lines no wider than `width`: [{ parts: [{ text, x, style }], width }]; a word longer than a line is broken. */
   function wrapRuns(runs, width, measure, em) {
     let styles = new Map();
@@ -230,20 +261,23 @@
       }
       if (used + wide <= width) { word.forEach(function (piece) { add(piece, widthOfPiece(piece)); }); } else { word.forEach(breakWord); }
     });
+    let rtl = startsRtl(runs.map(function (run) { return run.text; }).join('')) === true;
     return lines.map(function (pieces) {
       let parts = [];
+      if (rtl) { markDirections(pieces); }
       pieces.forEach(function (piece) {
         let last = parts[parts.length - 1];
-        if (last && last.run === piece.run) { last.text += piece.text; } else { parts.push({ text: piece.text, run: piece.run }); }
+        if (last && last.run === piece.run && last.rtl === piece.rtl) { last.text += piece.text; } else { parts.push({ text: piece.text, run: piece.run, rtl: piece.rtl }); }
       });
       let x = 0;
       parts = parts.map(function (part) {
-        let style = styleOf(part.run);
+        let style = part.rtl ? Object.assign({ rtl: true }, styleOf(part.run)) : styleOf(part.run);
         let wide = measure(part.text, style);
         x += wide;
         return { text: part.text, x: x - wide, width: wide, style: style };
       });
-      return { parts: parts, width: x };
+      if (rtl) { placeFromRight(parts, x); }
+      return { parts: parts, width: x, rtl: rtl };
     });
   }
 
@@ -251,8 +285,9 @@
 
   /** Puts wrapped lines at `x`, from `y` down; answers where they end. */
   function placeLines(marks, lines, x, y, em, room, align) {
+    let widest = lines.reduce(function (most, line) { return Math.max(most, line.width); }, 0);
     lines.forEach(function (line, index) {
-      let free = align === 'right' ? room - line.width : align === 'center' ? (room - line.width) / 2 : 0;
+      let free = align === 'right' ? room - line.width : align === 'center' ? (room - line.width) / 2 : line.rtl ? widest - line.width : 0;
       line.parts.forEach(function (part) {
         marks.push({ kind: 'text', text: part.text, x: x + free + part.x, y: y + (lineHeight(em) * (index + 0.5)), width: part.width, style: part.style });
       });
@@ -513,6 +548,7 @@
     }
     setStyle(ctx, italic ? Object.assign({}, style, { italic: true }) : style);
     ctx.fillStyle = style.code ? COLORS.codeText : style.link ? COLORS.link : style.quiet ? kit().COLORS.muted : color;
+    ctx.direction = style.rtl ? 'rtl' : 'ltr';
     kit().write(ctx, mark.text, mark.x, mark.y);
     if (style.strike) { ctx.fillRect(mark.x, mark.y, mark.width, 0.012); }
   }

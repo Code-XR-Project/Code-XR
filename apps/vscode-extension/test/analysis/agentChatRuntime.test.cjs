@@ -265,3 +265,16 @@ test('what a person typed keeps its indentation and its spaces', () => {
     const long = drawnPanel([said('person', `${'word '.repeat(60)}   end`, 1)]);
     assert.ok(long.bubble(`${'word '.repeat(60)}   end`).marks.length > 5, 'it still wraps');
 });
+
+test('Arabic and Hebrew go from right to left also when a line changes style, and the Latin words in them do not', () => {
+    // "\u05e9\u05dc\u05d5\u05dd" and "\u05e2\u05d5\u05dc\u05dd" are Hebrew words of four letters.
+    const [one, two] = ['\u05e9\u05dc\u05d5\u05dd', '\u05e2\u05d5\u05dc\u05dd'];
+    const placed = (markdown) => chat.layoutMarkdown(markdown, 4, measure).marks.map(({ text, x, width, style }) => [text, Number(x.toFixed(2)), Number((x + width).toFixed(2)), Boolean(style.rtl)]);
+    assert.deepEqual(plain(placed(`${one} **${two}**`)), [[one, 0.5, 0.9, true], [' ', 0.4, 0.5, true], [two, 0, 0.4, true]]);
+    assert.deepEqual(plain(placed(`${one} foo \`bar\``)), [[`${one} `, 0.7, 1.2, true], ['foo', 0, 0.3, false], [' ', 0.3, 0.4, false], ['bar', 0.4, 0.7, false]], 'Latin words keep their own order');
+    assert.deepEqual(plain(placed(`${one} ${two}\n\nfoo **${one}** bar`)), [[`${one} ${two}`, 0, 0.9, true], ['foo', 0, 0.3, false], [' ', 0.3, 0.4, false], [one, 0.4, 0.8, false], [' ', 0.8, 0.9, false], ['bar', 0.9, 1.2, false]], 'a line that starts in Latin is left as it was');
+    const lines = chat.layoutMarkdown(`${two} `.repeat(12).trim(), 4, measure).marks;
+    assert.equal(new Set(lines.map(({ x, width }) => (x + width).toFixed(3))).size, 1, 'its lines end together on the right');
+    const { texts } = drawnPanel([said('person', one, 1), said('agent', 'Hello', 2)]);
+    assert.deepEqual([one, 'Hello'].map((text) => texts.find((drawn) => drawn.text === text).direction), ['rtl', 'ltr']);
+});
