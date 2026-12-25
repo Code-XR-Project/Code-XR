@@ -38,7 +38,10 @@ let following = null;
 const FOLLOW_MS = 15 * 60 * 1000;
 
 /** The plugin's server, waited for while the session runs; undefined when it does not come. */
-const connectWhileOpen = async ($) => (await connect($, undefined, () => ended)).server;
+// A declaration, not a constant: Claude Code follows `$` into nothing else and would not load the plugin's hooks.
+async function connectWhileOpen($) {
+  return (await connect($, undefined, () => ended)).server;
+}
 
 async function call($, server, tool, args) {
   const result = await $.mcp.call(server, tool, args, { asApp: true });
