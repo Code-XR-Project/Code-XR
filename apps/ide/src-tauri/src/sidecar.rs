@@ -34,44 +34,54 @@ type Job = Box<dyn FnOnce() + Send>;
 /// Events for each webview: delivered on the channel its page registered,
 /// or queued until it does (the page subscribes as it loads).
 pub struct Events {
-    channels: Mutex<HashMap<String, Channel<Value>>>,
-    queued: Mutex<HashMap<String, Vec<Value>>>,
+    webviews: Mutex<HashMap<String, Listener>>,
+}
+
+enum Listener {
+    Subscribed(Channel<Value>),
+    Loading(Vec<Value>),
 }
 
 const MAX_QUEUED: usize = 2000;
 
 impl Events {
     fn new() -> Self {
-        Self { channels: Mutex::new(HashMap::new()), queued: Mutex::new(HashMap::new()) }
+        Self { webviews: Mutex::new(HashMap::new()) }
     }
 
     pub fn register(&self, label: &str, channel: Channel<Value>) {
-        let queued = self.queued.lock().unwrap().remove(label).unwrap_or_default();
+        // Under one lock with `deliver`: an event that comes meanwhile goes after the queued ones, not into a queue nobody reads.
+        let mut webviews = self.webviews.lock().unwrap();
+        let queued = match webviews.remove(label) {
+            Some(Listener::Loading(queued)) => queued,
+            _ => Vec::new(),
+        };
         if std::env::var_os("CODEXR_IPC_TRACE").is_some() {
             eprintln!("[codexr-ide] events: {label} registered channel {}, {} queued", channel.id(), queued.len());
         }
         for message in queued {
             let _ = channel.send(message);
         }
-        self.channels.lock().unwrap().insert(label.to_string(), channel);
+        webviews.insert(label.to_string(), Listener::Subscribed(channel));
     }
 
     pub fn forget(&self, label: &str) {
-        self.channels.lock().unwrap().remove(label);
-        self.queued.lock().unwrap().remove(label);
+        self.webviews.lock().unwrap().remove(label);
     }
 
     pub fn deliver(&self, label: &str, message: Value) {
-        if let Some(channel) = self.channels.lock().unwrap().get(label) {
-            if let Err(error) = channel.send(message) {
-                eprintln!("[codexr-ide] An event for {label} was not delivered: {error}");
+        let mut webviews = self.webviews.lock().unwrap();
+        match webviews.entry(label.to_string()).or_insert_with(|| Listener::Loading(Vec::new())) {
+            Listener::Subscribed(channel) => {
+                if let Err(error) = channel.send(message) {
+                    eprintln!("[codexr-ide] An event for {label} was not delivered: {error}");
+                }
             }
-            return;
-        }
-        let mut queued = self.queued.lock().unwrap();
-        let list = queued.entry(label.to_string()).or_default();
-        if list.len() < MAX_QUEUED {
-            list.push(message);
+            Listener::Loading(queued) => {
+                if queued.len() < MAX_QUEUED {
+                    queued.push(message);
+                }
+            }
         }
     }
 }

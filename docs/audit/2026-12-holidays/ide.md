@@ -34,11 +34,45 @@ Measured and left alone: a chat of 2,000 steps takes 28 ms for each frame while 
 
 ### Suspicions, not reproduced
 
-- A command that prints without end in the terminal (`yes`) has no brake between the Rust core and the page, so memory may grow. It needs the real window to measure it.
-- The shadow repositories of the checkpoints are never cleaned.
 - A file that is not UTF-8 still says "UTF-8" in the status bar.
 - Comments in `settings.json` are lost when a setting is changed from the Settings view.
 
 ### Not verified in the cloud
 
 Windows and macOS windows, a real headset and a real Claude Code account.
+
+## Round 2
+
+### Bugs fixed
+
+| Issue | What the person saw | Test |
+|---|---|---|
+| #1329 | Undoing an agent's changes deleted a file the checkpoint had never saved: `.env` after the agent edited `.gitignore`, a big file that got smaller | `checkpoints.test.ts` |
+| #1329 | One unreadable file, or an IDE killed in the middle of a snapshot, left the project without checkpoints | `checkpoints.test.ts` |
+| #1312 | A command that prints without end (`yes`) kept printing after Ctrl+C | Rust tests; the real window |
+| #1312 | An agent's command with a program left in the background looked busy until that program ended | `agentTerminals.test.ts` |
+| #1312 | An event sent while a page was loading was lost; an old chat list could replace a newer one | Rust tests |
+| #1312 | Reload Window kept the files of the old page open in the language servers | `tauriNativeUi.test.ts` |
+| #1312 | On macOS, the chime of a finished chat stayed silent after a call | none: it needs a Mac |
+| #1333 | A file changed on disk closed the Explorer's name box, and the name was lost; a folder clicked twice quickly listed its files twice | `syncChildren.test.ts`; a real browser, before and after |
+| #1333 | A queued message being edited lost its text when the queue changed | a real browser, before and after |
+| #1343 | A review comment being typed was lost when its tab was left or a turn ended | a real browser, before and after |
+
+### Numbers
+
+| What | Data | Before | After |
+|---|---|---|---|
+| Search (#1343) | 2,000 files, 20,000 matches | 60.7 s, frozen | 3.0 s |
+| | 200 files, 1,000 matches | 509 ms | 170 ms |
+| Prompt back after Ctrl+C | `yes` for 20 s, real window | 16,735 ms | 339 ms |
+| Output of an agent's command | 100 MB | 2,325 ms of CPU | 436 ms |
+| Command that leaves a program behind | the program lives 6 s | 6,007 ms | 256 ms |
+
+### Read and found right
+
+The agent protocol connection, Git, the extension host, language servers, search, the file watcher, scene and preview windows, review of changes, Source Control.
+
+### Left as it is
+
+- The shadow repositories of the checkpoints are never cleaned: deleting them is deleting a way back, so it is a decision for the maintainer.
+- A regular expression that explodes on one file cannot be cancelled until that file ends.

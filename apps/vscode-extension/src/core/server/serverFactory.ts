@@ -140,7 +140,6 @@ export async function launchServerByType(
             host,
             staticRoot,
             enableCors: true,
-            allowedOrigins: ['*'],
             mainFile,
             extensionContext: context,
             analysisSessionId: typeof additionalMetadata?.sessionId === 'string'

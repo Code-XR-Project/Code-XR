@@ -110,7 +110,8 @@ export function createLspHost(): LspHost {
             const id = contents.id;
             tracked.add(id);
             // A reloaded page has lost its editors: the servers would hold stale documents.
-            contents.on('did-navigate', () => void stopSession(id));
+            // Heard before the new page's first call, so its documents go to new servers.
+            contents.on('did-start-loading', () => void stopSession(id));
             contents.on('render-process-gone', () => void stopSession(id));
             contents.once('destroyed', () => {
                 tracked.delete(id);

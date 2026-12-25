@@ -255,14 +255,15 @@ export class TauriWebContents extends EventEmitter {
         return new Promise<void>((resolve) => this.once('did-finish-load', () => resolve()));
     }
 
+    /** @internal A page starts to load: another one, or the same again (Reload Window). */
+    willLoad(): void {
+        this.emit('did-start-loading');
+    }
+
     /** @internal The core reported a finished load. */
     didLoad(url: string): void {
-        const navigated = url !== this.url && this.url !== '';
         this.url = url;
         this.mainFrame.url = url;
-        if (navigated) {
-            this.emit('did-navigate', {}, url);
-        }
         const waiters = this.loadWaiters;
         this.loadWaiters = [];
         for (const resolve of waiters) {
@@ -426,6 +427,9 @@ export function handleWindowEvent(params: unknown): void {
     }
     const win = windowsByLabel.get(label);
     switch (event) {
+        case 'loading':
+            contentsByLabel.get(label)?.willLoad();
+            break;
         case 'loaded':
             contentsByLabel.get(label)?.didLoad(typeof url === 'string' ? url : '');
             break;

@@ -1,6 +1,7 @@
 import * as http from 'http';
 import * as net from 'net';
 import { WebSocket, WebSocketServer } from 'ws';
+import { requestPath } from '../http/requestPath';
 
 /**
  * The room every browser joins when it names none. It is part of the wire
@@ -77,8 +78,7 @@ export function attachWebSocketEndpoint(
     }, heartbeatMs);
     heartbeat.unref?.();
     const upgradeHandler = (req: http.IncomingMessage, socket: net.Socket, head: Buffer): void => {
-        const pathname = new URL(req.url || '/', 'http://codexr.local').pathname;
-        if (pathname !== endpointPath) {
+        if (requestPath(req.url) !== endpointPath) {
             return;
         }
         if (!handlers.authorize(req)) {

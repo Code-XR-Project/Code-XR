@@ -886,7 +886,7 @@ export interface SystemNoticeRequest {
 
 // ---- Reducer ---------------------------------------------------------------
 
-const MAX_TERMINAL_OUTPUT = 64_000;
+export const MAX_TERMINAL_OUTPUT = 64_000;
 
 function replaceLast<T>(items: readonly T[], value: T): T[] {
     const copy = items.slice();

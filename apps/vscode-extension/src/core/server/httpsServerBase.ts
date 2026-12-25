@@ -57,7 +57,6 @@ export abstract class HttpsServerBase<TConfig extends HttpsServerBaseConfig> {
             host: '0.0.0.0',
             staticRoot: resolveTemplatePath(config.extensionContext!.extensionPath),
             enableCors: true,
-            allowedOrigins: ['*'],
             ...config,
         };
 
@@ -66,7 +65,6 @@ export abstract class HttpsServerBase<TConfig extends HttpsServerBaseConfig> {
             host: this.config.host,
             staticRoot: this.config.staticRoot,
             enableCors: this.config.enableCors,
-            allowedOrigins: this.config.allowedOrigins,
             mainFile: this.config.mainFile,
             extensionContext: this.config.extensionContext,
             analysisSessionId: this.config.analysisSessionId,

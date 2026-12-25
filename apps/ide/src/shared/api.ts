@@ -754,6 +754,8 @@ export interface CodeXRApi {
         input(id: number, data: string): Promise<void>;
         resize(id: number, cols: number, rows: number): Promise<void>;
         kill(id: number): Promise<void>;
+        /** `length` more characters of a terminal's output are drawn: the core lets a program run only so far ahead. */
+        drawn(id: number, length: number): Promise<void>;
         onData(listener: (event: TerminalDataEvent) => void): Unsubscribe;
         onExit(listener: (event: TerminalExitEvent) => void): Unsubscribe;
     };
@@ -922,6 +924,7 @@ export const IPC_CHANNELS = {
     terminalCreate: 'codexr:terminal:create',
     terminalInput: 'codexr:terminal:input',
     terminalResize: 'codexr:terminal:resize',
+    terminalDrawn: 'codexr:terminal:drawn',
     terminalKill: 'codexr:terminal:kill',
     // The AI agent hub keeps its own channel list in agents.ts.
     ...AGENT_IPC_CHANNELS,

@@ -80,7 +80,7 @@ test('remote session authority binds pairing attempts to an address and burns a 
     // A correct code from the wrong address is rejected without consuming the code.
     assert.throws(
         () => authority.confirmPairing(request.requestId, createdEvents[0].code, '198.51.100.21'),
-        /invalid-pairing-code/,
+        /pairing-address-changed/,
     );
     assert.equal(failures.length, 0);
 

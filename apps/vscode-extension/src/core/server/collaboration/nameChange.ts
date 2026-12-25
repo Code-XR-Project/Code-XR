@@ -3,7 +3,7 @@ import { sanitizeCollaborationName } from '../../collaboration/collaborationProf
 import { CollaborationProfileManager } from '../../collaboration/collaborationProfileManager';
 import type { RemoteSessionAuthority } from '../../remote-access/remoteSessionAuthority';
 import { readJsonBody, sendErrorResponse } from '../http/httpRespond';
-import { isWebSocketOriginAllowed } from '../remote/remoteAccessPolicy';
+import { isOwnOrigin } from '../remote/remoteAccessPolicy';
 import type { CollaborationRoomServer } from './collaborationRoomServer';
 import { deviceOf } from './expelledPeople';
 import type { VisitorNames } from './visitorName';
@@ -28,7 +28,7 @@ export async function handleNameChange(request: http.IncomingMessage, response: 
         return;
     }
     // Another web page open on this computer may send this too.
-    if (!isWebSocketOriginAllowed(request)) {
+    if (!isOwnOrigin(request)) {
         sendErrorResponse(response, 403, 'Only the scene can do this.');
         return;
     }

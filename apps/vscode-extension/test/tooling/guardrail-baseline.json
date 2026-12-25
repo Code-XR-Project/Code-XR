@@ -83,10 +83,10 @@
     }
   },
   "informational": {
-    "src.files": 587,
-    "src.lines": 100490,
-    "src.functions": 8886,
-    "src.unreachableLines": 2758,
+    "src.files": 586,
+    "src.lines": 100466,
+    "src.functions": 8872,
+    "src.unreachableLines": 2713,
     "console.byFile": {
       "src/platform/logging/sink.ts": 2
     },
@@ -216,7 +216,7 @@
       },
       {
         "ccn": 17,
-        "lines": 98,
+        "lines": 101,
         "function": "startBroadcast",
         "file": "src/core/server/broadcast/screenBroadcastSignalingServer.ts"
       },
@@ -257,12 +257,12 @@
         "lines": 889
       },
       {
-        "file": "src/core/server/collaboration/collaborationRoomServer.ts",
-        "lines": 815
+        "file": "src/core/server/httpServer.ts",
+        "lines": 852
       },
       {
-        "file": "src/core/server/httpServer.ts",
-        "lines": 807
+        "file": "src/core/server/collaboration/collaborationRoomServer.ts",
+        "lines": 826
       },
       {
         "file": "src/core/export/exportManifest.ts",
@@ -281,16 +281,16 @@
         "lines": 617
       },
       {
+        "file": "src/core/server/broadcast/screenBroadcastSignalingServer.ts",
+        "lines": 616
+      },
+      {
         "file": "src/core/server/analysis/analysisFeatureHost.ts",
         "lines": 611
       },
       {
-        "file": "src/core/server/broadcast/screenBroadcastSignalingServer.ts",
-        "lines": 608
-      },
-      {
-        "file": "src/core/analysis/python/executePython.ts",
-        "lines": 549
+        "file": "src/core/remote-access/remoteAccessManager.ts",
+        "lines": 554
       }
     ]
   },

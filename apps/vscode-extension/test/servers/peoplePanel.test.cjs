@@ -146,6 +146,22 @@ test('who wants to join and their code reach the administrator and nobody else',
     }
 }));
 
+test('a refusal says which message it answers, and why, in words (#1259)', async (t) => withScene(t, async ({ port }) => {
+    const host = await browser(port).enter();
+    const refused = async (type, payload) => {
+        const before = host.of('error').length;
+        host.send(type, payload);
+        await until(() => host.of('error').length > before, `${type} is answered`);
+        return host.of('error').at(-1).payload;
+    };
+    // The guest's request ran out, and somebody left, a moment before the press.
+    for (const [type, payload, why] of [['people-new-code', { id: 'gone' }, /ran out/], ['participant-kick', { peerId: 'gone' }, /cannot be removed/], ['host-transfer', { peerId: 'gone' }, /connected guest/]]) {
+        const answer = await refused(type, payload);
+        assert.equal(answer.messageType, type);
+        assert.match(answer.message, why);
+    }
+}));
+
 test('the role goes to a headset and back, and what the administrators see with it', async (t) => withScene(t, async ({ port }) => {
     const host = await browser(port).enter();
     const devices = [fromNetwork(port), fromNetwork(port)];

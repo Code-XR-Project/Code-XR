@@ -1,11 +1,13 @@
 import * as http from 'http';
 import * as path from 'path';
 import * as fs from 'fs';
+import { promisify } from 'util';
 import { isSameOrInside } from '../../common/containment';
 import { sendErrorResponse } from './httpRespond';
 import { getLogger } from '../../../platform/logging/sink';
 
 const logger = getLogger('SERVER');
+const realpath = promisify(fs.realpath.native);
 
 /** The slice of the server configuration static serving depends on. */
 export interface StaticAssetOptions {
@@ -21,6 +23,29 @@ export interface StaticAssetOptions {
  */
 export class StaticAssetServer {
     constructor(private readonly options: StaticAssetOptions) {}
+
+    /**
+     * Whether `url` is a file whose name, or a folder's in its path, starts
+     * with a dot (`.env`, `.git/config`). A page the person chose is served
+     * with its folder, so a visitor must not get those (#1276).
+     */
+    public async isHiddenFile(url: string): Promise<boolean> {
+        const asked = path.join(this.options.staticRoot, decodeURIComponent(new URL(url, 'http://codexr.local').pathname));
+        const hidden = (root: string, file: string): boolean =>
+            path.relative(root, file).split(/[\\/]/).some((name) => name.startsWith('.') && name !== '..');
+        if (hidden(this.options.staticRoot, asked)) {
+            return true;
+        }
+        // Windows also opens `.git` as `GIT~1`. Any other link is followed: pnpm keeps its packages in `.pnpm`.
+        if (!/~\d/.test(path.relative(this.options.staticRoot, asked))) {
+            return false;
+        }
+        try {
+            return hidden(await realpath(this.options.staticRoot), await realpath(asked));
+        } catch {
+            return false;
+        }
+    }
 
     /**
      * Serve the main CodeXR page
@@ -94,7 +119,7 @@ export class StaticAssetServer {
         logger.debug(() => `SERVER_DEBUG: Full file path: ${normalizedPath}`);
 
         // Security check: ensure the file is within the static root
-        if (!isSameOrInside(path.normalize(this.options.staticRoot), normalizedPath)) {
+        if (!isSameOrInside(path.resolve(this.options.staticRoot), path.resolve(normalizedPath))) {
             logger.debug(`SERVER_DEBUG: Access denied - path outside static root`);
             sendErrorResponse(res, 403, 'Access denied');
             return;
@@ -129,7 +154,7 @@ export class StaticAssetServer {
                 ? Buffer.from(rewriteHtml(raw.toString('utf8')), 'utf8')
                 : raw;
             const headers: Record<string, string> = { 'Content-Type': detectedContentType };
-            if (/\.(:html|js|mjs|json|map)$/i.test(filePath)) {
+            if (/\.(html|js|mjs|json|map)$/i.test(filePath)) {
                 headers['Cache-Control'] = 'no-store, no-cache, must-revalidate, max-age=0';
                 headers.Pragma = 'no-cache';
                 headers.Expires = '0';

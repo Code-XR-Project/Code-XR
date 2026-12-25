@@ -1602,6 +1602,9 @@ input[type='checkbox'], input[type='radio'] { accent-color: var(--button-bg); }
 @media (prefers-reduced-motion: reduce) { .search-summary[data-busy]::before { animation: none; } }
 .search-results { display: flex; flex-direction: column; }
 .search-file, .search-match {
+  /* A wide search has thousands of rows: the ones out of sight are not laid out. */
+  content-visibility: auto;
+  contain-intrinsic-height: 22px;
   display: flex;
   align-items: center;
   gap: 6px;

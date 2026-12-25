@@ -29,6 +29,12 @@ const FLUSH_BYTES: usize = 64 * 1024;
 const FLUSH_DELAY: Duration = Duration::from_millis(5);
 /// After the shell exits, how long its last output may take to drain (ConPTY keeps the pipe open).
 const DRAIN_AFTER_EXIT: Duration = Duration::from_millis(100);
+/// Output a window has been sent and has not drawn yet (UTF-16 units, as the page counts): above the
+/// first the terminal is read no further, so its program waits as on any terminal; below the second
+/// it goes on. Without it a program that never stops talking (`yes`) runs far ahead of the page, and
+/// Ctrl+C is seen only once the page has drawn all of it.
+const PAUSE_ABOVE: usize = 1_000_000;
+const RESUME_BELOW: usize = 250_000;
 
 /// What a terminal reports: output and its exit, to its owner window and, when asked, to the sidecar.
 pub enum Event<'a> {
@@ -53,11 +59,58 @@ pub struct Spawn {
     pub notify: bool,
 }
 
+/// How much of a terminal's output its window still has to draw; the reader waits here.
+#[derive(Default)]
+struct Flow {
+    state: Mutex<FlowState>,
+    changed: Condvar,
+}
+
+#[derive(Default)]
+struct FlowState {
+    undrawn: usize,
+    paused: bool,
+    /// Nobody draws it any more (killed, ended): never wait again.
+    open: bool,
+}
+
+impl Flow {
+    /// Output goes to the window; waits while it has too much to draw.
+    fn sent(&self, units: usize) {
+        let mut state = self.state.lock().unwrap();
+        state.undrawn += units;
+        state.paused |= state.undrawn > PAUSE_ABOVE;
+        let _state = self.changed.wait_while(state, |state| state.paused && !state.open).unwrap();
+    }
+
+    fn drawn(&self, units: usize) {
+        let mut state = self.state.lock().unwrap();
+        state.undrawn = state.undrawn.saturating_sub(units);
+        if state.undrawn < RESUME_BELOW {
+            state.paused = false;
+            self.changed.notify_all();
+        }
+    }
+
+    fn open(&self) {
+        self.state.lock().unwrap().open = true;
+        self.changed.notify_all();
+    }
+}
+
 struct Running {
     owner: Option<String>,
     input: mpsc::Sender<Vec<u8>>,
     master: Box<dyn MasterPty + Send>,
     killer: Box<dyn ChildKiller + Send + Sync>,
+    flow: Arc<Flow>,
+}
+
+impl Drop for Running {
+    /// Killed, or ended: its reader must not wait for a window that draws no more of it.
+    fn drop(&mut self) {
+        self.flow.open();
+    }
 }
 
 #[derive(Default)]
@@ -317,6 +370,9 @@ impl Terminals {
         });
         let output = messages.clone();
         let answers = input.clone();
+        let flow = Arc::new(Flow::default());
+        // The sidecar's own terminals are read as they come: it keeps no backlog.
+        let drawn_by_window = spawn.owner.is_some().then(|| flow.clone());
         std::thread::spawn(move || {
             let mut decoder = Utf8Stream::new();
             let mut buffer = vec![0u8; 64 * 1024];
@@ -345,8 +401,12 @@ impl Terminals {
                             chunk = &held;
                         }
                         let text = decoder.push(chunk);
+                        let units = text.encode_utf16().count();
                         if !text.is_empty() && output.send(Message::Data(text)).is_err() {
                             return;
+                        }
+                        if let Some(flow) = &drawn_by_window {
+                            flow.sent(units);
                         }
                     }
                 }
@@ -368,15 +428,15 @@ impl Terminals {
             let _ = messages.send(Message::Exit(code));
         });
         *self.live.count.lock().unwrap() += 1;
-        reservation.run(id, Running { owner: spawn.owner.clone(), input, master: pair.master, killer });
+        reservation.run(id, Running { owner: spawn.owner.clone(), input, master: pair.master, killer, flow: flow.clone() });
         let this = self.clone();
         let (owner, notify) = (spawn.owner, spawn.notify);
-        std::thread::spawn(move || this.pump(id, owner, notify, received));
+        std::thread::spawn(move || this.pump(id, owner, notify, received, &flow));
         Ok((id, pid))
     }
 
     /// Gathers output and reports it, then the exit once the output has drained.
-    fn pump(&self, id: u64, owner: Option<String>, notify: bool, received: mpsc::Receiver<Message>) {
+    fn pump(&self, id: u64, owner: Option<String>, notify: bool, received: mpsc::Receiver<Message>, flow: &Flow) {
         let mut pending = String::new();
         let mut flush_at = Instant::now();
         let mut eof = false;
@@ -410,7 +470,11 @@ impl Terminals {
                     }
                 }
                 Ok(Message::Eof) => eof = true,
-                Ok(Message::Exit(code)) => exit = Some((code, Instant::now())),
+                Ok(Message::Exit(code)) => {
+                    // What it wrote last is still to be read, whatever the window has left to draw.
+                    flow.open();
+                    exit = Some((code, Instant::now()));
+                }
                 Err(RecvTimeoutError::Timeout) => {
                     if !pending.is_empty() && Instant::now() >= flush_at {
                         flush(&mut pending);
@@ -448,6 +512,12 @@ impl Terminals {
         self.with_owned(owner, id, |terminal| {
             let _ = terminal.input.send(data.as_bytes().to_vec());
         })
+    }
+
+    /// The owner window has drawn `units` more of a terminal's output.
+    pub fn drawn(&self, owner: Option<&str>, id: &Value, units: &Value) -> Result<(), String> {
+        let units = units.as_u64().ok_or("Invalid amount of terminal output.")?;
+        self.with_owned(owner, id, |terminal| terminal.flow.drawn(usize::try_from(units).unwrap_or(usize::MAX)))
     }
 
     pub fn resize(&self, owner: Option<&str>, id: &Value, cols: &Value, rows: &Value) -> Result<(), String> {
@@ -708,6 +778,43 @@ mod tests {
         assert!(terminals.start(sh("sleep 30", Some("main"))).unwrap_err().contains("At most 20"));
         assert!(terminals.start(sh("true", Some("other"))).is_ok());
         terminals.kill_all(Duration::from_secs(5));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_program_waits_for_the_window_to_draw_its_output() {
+        let drawn = |seen: &Seen| seen.lock().unwrap().iter().filter(|(_, _, line)| line.starts_with("data")).map(|(_, _, line)| line.len()).sum::<usize>();
+        // Until its output stops growing, or `limit`.
+        let settle = |seen: &Seen| {
+            let mut last = 0;
+            for _ in 0..100 {
+                std::thread::sleep(Duration::from_millis(100));
+                let now = drawn(seen);
+                if now == last && now > 0 {
+                    break;
+                }
+                last = now;
+            }
+            last
+        };
+        let (sink, seen) = recorder();
+        let terminals = Arc::new(Terminals::new(sink));
+        let (id, _) = terminals.start(sh("yes 0123456789", Some("main"))).unwrap();
+        let first = settle(&seen);
+        assert!((PAUSE_ABOVE..PAUSE_ABOVE * 2).contains(&first), "{first}");
+        // Drawn: it goes on, and stops again. Another window's word does not count.
+        assert!(terminals.drawn(Some("other"), &json!(id), &json!(first)).is_err());
+        assert!(terminals.drawn(Some("main"), &json!(id), &json!(-1)).is_err());
+        terminals.drawn(Some("main"), &json!(id), &json!(first)).unwrap();
+        let second = settle(&seen);
+        assert!(second > first + PAUSE_ABOVE / 2 && second < first + PAUSE_ABOVE * 2, "{first} {second}");
+        // Paused or not, it can be killed.
+        terminals.kill(Some("main"), &json!(id));
+        assert!(wait_for(&seen, &format!("exit {id}")));
+        // The sidecar's own terminal is read to its end, and so is a window's that ends while paused.
+        let (own, _) = terminals.start(sh("head -c 3000000 /dev/zero | tr '\\0' x; echo; echo the end", None)).unwrap();
+        assert!(wait_for(&seen, &format!("exit {own} 0")));
+        assert!(seen.lock().unwrap().iter().any(|(_, _, line)| line.contains("the end")));
     }
 
     #[cfg(unix)]

@@ -116,6 +116,8 @@ export function createSearchView(container: HTMLElement, api: CodeXRApi['workspa
     let done: SearchDoneEvent | null = null;
     let timer: ReturnType<typeof setTimeout> | undefined;
     let renderQueued = false;
+    /** Files found since the last drawing: their rows go after the others, which are not drawn again. */
+    let found: FileState[] = [];
 
     function query(): SearchQuery {
         return {
@@ -169,7 +171,7 @@ export function createSearchView(container: HTMLElement, api: CodeXRApi['workspa
             }
         });
     }
-    replaceField.addEventListener('input', () => scheduleRender());
+    replaceField.addEventListener('input', () => scheduleRender(renderResults));
     replaceField.addEventListener('keydown', (event) => {
         if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) {
             event.preventDefault();
@@ -181,7 +183,9 @@ export function createSearchView(container: HTMLElement, api: CodeXRApi['workspa
         if (event.searchId !== searchId) {
             return;
         }
-        files.set(event.path, { path: event.path, matches: event.matches, total: event.total, collapsed: false });
+        const file: FileState = { path: event.path, matches: event.matches, total: event.total, collapsed: false };
+        files.set(event.path, file);
+        found.push(file);
         scheduleRender();
     });
     api.onSearchDone((event: SearchDoneEvent) => {
@@ -192,14 +196,14 @@ export function createSearchView(container: HTMLElement, api: CodeXRApi['workspa
         scheduleRender();
     });
 
-    function scheduleRender(): void {
-        if (renderQueued) {
+    function scheduleRender(draw: () => void = renderFound): void {
+        if (renderQueued && draw === renderFound) {
             return;
         }
         renderQueued = true;
         requestAnimationFrame(() => {
             renderQueued = false;
-            renderResults();
+            draw();
         });
     }
 
@@ -209,7 +213,7 @@ export function createSearchView(container: HTMLElement, api: CodeXRApi['workspa
         return count;
     }
 
-    function renderResults(): void {
+    function renderSummary(): void {
         const matches = matchCount();
         summary.textContent = searchSummary({
             hasQuery: lastQuery !== null,
@@ -230,20 +234,38 @@ export function createSearchView(container: HTMLElement, api: CodeXRApi['workspa
         summary.classList.toggle('sr-only', failed || nothing);
         summary.toggleAttribute('data-busy', lastQuery !== null && done === null);
         replaceAll.disabled = files.size === 0;
-        const replacement = replaceRow.hidden ? null : replaceField.value;
-        const rows: HTMLElement[] = [];
-        for (const file of files.values()) {
-            rows.push(fileRow(file));
-            if (!file.collapsed) {
-                for (const match of file.matches) {
-                    rows.push(matchRow(file.path, match, replacement));
-                }
-                if (file.total > file.matches.length) {
-                    rows.push(el('div', { className: 'search-more muted small', text: `${file.total - file.matches.length} more matches in this file` }));
-                }
+    }
+
+    function rowsOf(file: FileState): HTMLElement[] {
+        const rows = [fileRow(file)];
+        if (!file.collapsed) {
+            const replacement = replaceRow.hidden ? null : replaceField.value;
+            for (const match of file.matches) {
+                rows.push(matchRow(file.path, match, replacement));
+            }
+            if (file.total > file.matches.length) {
+                rows.push(el('div', { className: 'search-more muted small', text: `${file.total - file.matches.length} more matches in this file` }));
             }
         }
-        keyboard.render(() => results.replaceChildren(...rows));
+        return rows;
+    }
+
+    /** Draws everything again. */
+    function renderResults(): void {
+        found = [];
+        renderSummary();
+        keyboard.render(() => results.replaceChildren(...[...files.values()].flatMap(rowsOf)));
+    }
+
+    /** While a search runs: only what it found since the last frame. */
+    function renderFound(): void {
+        const first = results.childElementCount === 0;
+        renderSummary();
+        results.append(...found.flatMap(rowsOf));
+        found = [];
+        if (first) {
+            keyboard.sync();
+        }
     }
 
     function fileRow(file: FileState): HTMLElement {
