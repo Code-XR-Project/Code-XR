@@ -82,6 +82,21 @@ test('absolute paths are taken out; relative paths, URLs and single segments sta
     }
 });
 
+test('an absolute path after a redirection, an operator or a flag is taken out too', () => {
+    for (const [text, expected] of [
+        ['npm test 2>/home/ana/err.log', 'npm test 2><path>/err.log'],
+        ['make&&/home/ana/run.sh', 'make&&<path>/run.sh'],
+        ['cat a|/home/ana/bin/x', 'cat a|<path>'],
+        ['cc -I/home/ana/include x.c', 'cc -I<path> x.c'],
+        ['curl -d @/home/ana/body.json', 'curl -d @<path>/body.json'],
+        ['Read “/home/ana/x.ts”', 'Read “<path>/x.ts”'],
+        ['ls src/**/x/y.ts', 'ls src/**/x/y.ts'],
+    ]) {
+        assert.equal(core.redactAbsolutePaths(text), expected);
+        assert.equal(share.redactAbsolutePaths(text), expected, `${text} (runtime)`);
+    }
+});
+
 test('the privacy pass empties the prompts and the title and redacts every path-carrying field', () => {
     const data = privateDataset();
     const clean = core.sanitizeReplayDataset(data);
