@@ -43,3 +43,13 @@ test('both LivePanel folder analyses ask which folder when several are open', as
         assert.equal(asked.length, 2);
     }, overrides);
 });
+
+test('a "Run Last" entry runs the analysis its label names', async () => {
+    await withAnalysisCommands(async ({ fake, context, started, run }) => {
+        fake.vscode.workspace.workspaceFolders = [folder('a')];
+        // Another window ran something else after this one drew its menu.
+        await context.globalState.update('codeXR.analysis.lastKind', 'analyzeProjectXRDeep');
+        await run('codeXR.analysis.runLast.analyzeFile', { scheme: 'file', fsPath: '/work/a/x.py' });
+        assert.deepEqual(started, [['/work/a/x.py', 'LivePanel', 'file', false]]);
+    });
+});
