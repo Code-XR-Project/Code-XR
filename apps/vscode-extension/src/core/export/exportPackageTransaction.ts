@@ -1,6 +1,7 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import { isBelow } from '../common/containment';
+import { renameWithRetry } from '../common/replaceFile';
 import { randomUUID } from 'crypto';
 import type { ExportSelection } from './exportModeSelection';
 import type { ExportManifest } from './exportManifest';
@@ -185,8 +186,13 @@ export async function validateExportPackage(
     }
 }
 
+/** How long a published folder may be held by another program (an antivirus reading the new files) on Windows. */
+const PUBLISH_ATTEMPTS = 10;
+const PUBLISH_RETRY_MS = 500;
+
 export async function publishExportPackage(
     transaction: ExportPackageTransaction,
+    platform: NodeJS.Platform = process.platform,
 ): Promise<void> {
     const parent = path.dirname(transaction.destinationPath);
     assertDirectChild(parent, transaction.destinationPath);
@@ -194,7 +200,18 @@ export async function publishExportPackage(
     if (fs.existsSync(transaction.destinationPath)) {
         throw new Error(`The export destination already exists: ${transaction.destinationPath}`);
     }
-    await fs.promises.rename(transaction.stagingPath, transaction.destinationPath);
+    for (let attempt = 1; ; attempt += 1) {
+        try {
+            await renameWithRetry(transaction.stagingPath, transaction.destinationPath, platform);
+            return;
+        } catch (error) {
+            const code = (error as NodeJS.ErrnoException).code ?? '';
+            if (platform !== 'win32' || attempt >= PUBLISH_ATTEMPTS || !['EPERM', 'EACCES', 'EBUSY'].includes(code)) {
+                throw error;
+            }
+            await new Promise((resolve) => setTimeout(resolve, PUBLISH_RETRY_MS));
+        }
+    }
 }
 
 export async function abortExportPackage(
@@ -205,5 +222,5 @@ export async function abortExportPackage(
     }
     const parent = path.dirname(transaction.destinationPath);
     assertDirectChild(parent, transaction.stagingPath);
-    await fs.promises.rm(transaction.stagingPath, { recursive: true, force: true });
+    await fs.promises.rm(transaction.stagingPath, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
 }

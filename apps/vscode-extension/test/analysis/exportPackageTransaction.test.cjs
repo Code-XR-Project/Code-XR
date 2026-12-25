@@ -93,6 +93,32 @@ test('cancelled transaction removes staging and never creates the destination', 
   assert.equal(fs.existsSync(destination), false);
 });
 
+test('on Windows, a folder another program is still reading is published once it is free', async () => {
+  const parent = makeRoot();
+  const source = path.join(parent, 'live');
+  write(source, 'index.html', '<!doctype html>');
+  const { rename } = fs.promises;
+  let refused = 0;
+  fs.promises.rename = async (...args) => {
+    // An antivirus that needs a second for the files just written.
+    if (refused < 8) {
+      refused += 1;
+      throw Object.assign(new Error('EPERM: operation not permitted, rename'), { code: 'EPERM' });
+    }
+    return rename(...args);
+  };
+  try {
+    const destination = path.join(parent, 'published');
+    await publishExportPackage(await beginExportPackageTransaction(source, destination), 'win32');
+    assert.equal(fs.existsSync(path.join(destination, 'index.html')), true);
+    refused = 0;
+    await assert.rejects(publishExportPackage(await beginExportPackageTransaction(source, `${destination}-2`), 'linux'), /EPERM/);
+    assert.equal(refused, 1, 'elsewhere a refusal is final');
+  } finally {
+    fs.promises.rename = rename;
+  }
+});
+
 test('package validation follows every manifest payload before publication', async () => {
   const root = makeRoot();
   write(root, 'index.html', '<!doctype html>');
