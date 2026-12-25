@@ -38,9 +38,10 @@
   // goes to the server of this computer, which keeps the last one for the
   // person's AI chat (get_scene_selection). Only from a page of this computer
   // (askHost), never a guest's, and never while the host's settings turn
-  // `agentData.sceneSelection` off. The same selection twice in a row is sent once.
+  // `agentData.sceneSelection` off. Every click is sent: another
+  // page may have chosen something else since this one's last.
   const SCENE_SELECTION_MESSAGE = 'scene-selection';
-  const selectionState = { preferences: null, last: null };
+  const selectionState = { preferences: null };
 
   function sceneSelectionAllowed() {
     const preferences = selectionState.preferences || embeddedScenePreferences();
@@ -56,11 +57,7 @@
     const payload = { path: target.path, view: typeof target.view === 'string' ? target.view : 'city' };
     if (Number.isInteger(target.line) && target.line > 0) { payload.line = target.line; }
     if (typeof target.function === 'string' && target.function) { payload.function = target.function; }
-    const key = JSON.stringify(payload);
-    if (key === selectionState.last) { return true; }
-    const sent = askHost('reportSceneSelection', SCENE_SELECTION_MESSAGE, payload);
-    if (sent) { selectionState.last = key; }
-    return sent;
+    return askHost('reportSceneSelection', SCENE_SELECTION_MESSAGE, payload);
   }
 
   function osReducedMotion() {

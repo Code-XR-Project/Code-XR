@@ -24,7 +24,7 @@ const fs = require('node:fs');
 const http = require('node:http');
 const path = require('node:path');
 const { launchHarnessChromium, VENDOR } = require('../helpers/harnessBrowser.cjs');
-const { runLiveScene, runFunctionsKeptScene } = require('../helpers/agentFlowLiveScenario.cjs');
+const { runComingBackScene, runLiveScene, runFunctionsKeptScene } = require('../helpers/agentFlowLiveScenario.cjs');
 
 const projectRoot = path.resolve(__dirname, '..', '..');
 const samplePath = path.join(projectRoot, 'test', 'manual', 'agent-flow', 'sample-dataset.json');
@@ -2570,6 +2570,7 @@ async function runLiveScenario(browser, port) {
     await page.evaluate(() => { window.CodeXRAgentFlowHarness.hideControls(); window.CodeXRAgentFlowHarness.camera('overview'); });
     await runLiveScene(page, shot);
     await runFunctionsKeptScene(page, shot);
+    await runComingBackScene(page);
     assert.deepEqual(errors, [], 'no page errors');
     await page.close();
     console.log('[agent-flow-harness] live scene section passed');

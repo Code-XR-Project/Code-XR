@@ -67,6 +67,8 @@ export type AgentTraceEvent =
         created?: string[];
         /** Files removed by this step. */
         deleted?: string[];
+        /** Files that changed place, [from, to], when the source says so; a shell command says it itself. */
+        moved?: Array<[string, string]>;
         /** Lines added/removed when the source knows them (a diff). */
         added?: number;
         removed?: number;
@@ -202,6 +204,8 @@ export interface AgentFlowFile {
     deleted: boolean;
     /** It existed before the session's first step (false: a step of the session created it). */
     existed?: boolean;
+    /** The analysis did not cover it: it stands in the strip beside the city. */
+    outside?: boolean;
     /** Net metric change the session caused, null when unknown. */
     delta: AgentFlowMetricDelta | null;
     /** Files that import this one (from the dependency graph), -1 when unknown. */

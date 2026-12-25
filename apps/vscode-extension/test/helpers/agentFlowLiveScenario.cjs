@@ -322,4 +322,26 @@ async function runFunctionsKeptScene(page, shot) {
     await page.keyboard.press('Escape');
 }
 
-module.exports = { runLiveScene, runFunctionsKeptScene };
+/** Leaving for another analysis and coming back keeps the step; a closed turn card takes no clicks (#1251). */
+async function runComingBackScene(page) {
+    await page.evaluate(() => window.CodeXRAgentFlowHarness.openSample());
+    await page.evaluate(() => window.LiveProbe.wait(1500));
+    const step = () => page.evaluate(() => window.LiveProbe.R.getState().stepIndex);
+    const last = await step();
+    assert.ok(last > 0, 'a chat opens on its last step');
+    const visit = async (mode) => {
+        await page.evaluate((to) => window.CodeXRAnalysisModeRuntime.changeAnalysis(to), mode);
+        await page.evaluate(() => window.LiveProbe.wait(800));
+    };
+    await visit('selection');
+    await visit('agent-flow');
+    assert.equal(await step(), last, 'the same step on coming back');
+
+    const closeButton = () => page.evaluate(() => window.LiveProbe.T.getView().turnSummary.card.close.getAttribute('class'));
+    await page.evaluate(() => window.LiveProbe.T.toggleTurnSummary(0));
+    assert.match(await closeButton(), /raycaster/);
+    await page.evaluate(() => window.LiveProbe.T.toggleTurnSummary(0));
+    assert.equal(await closeButton() || '', '', 'nothing to click where the card was');
+}
+
+module.exports = { runComingBackScene, runLiveScene, runFunctionsKeptScene };

@@ -4,6 +4,21 @@
  * write a line of thousands. Pure.
  */
 
+/**
+ * One thing a command does to the tree, as it says it. Whether `lib` is a file,
+ * a folder or nothing of the project is for who knows its files to say
+ * (agentFlowTree.ts); `sure` is a word that reads as a file on its own.
+ */
+export type TreeOp =
+    | { op: 'remove'; path: string; sure: boolean }
+    /** `into`: the destination is a folder for certain. */
+    | { op: 'move' | 'copy'; path: string; to: string; into: boolean; sure: boolean }
+    | { op: 'write' | 'create' | 'folder'; path: string }
+    /** Git brings it back, from a commit or from what it was last told. */
+    | { op: 'restore'; path: string; fromCommit: boolean }
+    /** Git is told of what changed in it; '' is everything. */
+    | { op: 'stage'; path: string };
+
 /** What one command did to the files: wrote to them, created them, removed them. */
 export interface FileEffects {
     written: string[];
@@ -15,13 +30,15 @@ export interface FileEffects {
     cleared: string[];
     /** Files it cannot have worked without: they were there. */
     needed: string[];
+    /** The same, one thing after the other. */
+    tree: TreeOp[];
     /** It told Git of the changes: from here on, a folder brought back lacks what was removed. */
     staged: boolean;
     /** What it brings back comes from a commit, whatever Git was told. */
     fromCommit: boolean;
 }
 
-export const noEffects = (): FileEffects => ({ written: [], created: [], deleted: [], restored: [], cleared: [], needed: [], staged: false, fromCommit: false });
+export const noEffects = (): FileEffects => ({ written: [], created: [], deleted: [], restored: [], cleared: [], needed: [], tree: [], staged: false, fromCommit: false });
 
 /** Folders deeper than this are not told apart. */
 const MAX_DEPTH = 64;
