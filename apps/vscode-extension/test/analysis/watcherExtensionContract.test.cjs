@@ -336,3 +336,20 @@ test('the Python contract reader refuses a contract that is fed from anywhere bu
         );
     }
 });
+
+test('the watcher and a full analysis skip the same folders', () => {
+    const { policy } = loadContracts();
+    const source = readSource('../../backend/src/utils/directory_scan_utils.py');
+    const literal = /^EXCLUDED_DIRECTORIES = \{\n([\s\S]*?)\n\}/m.exec(source);
+    assert.ok(literal, 'directory_scan_utils.py no longer writes EXCLUDED_DIRECTORIES out: teach this test its new shape.');
+    const python = uniqueSorted(Array.from(literal[1].matchAll(/'([^']+)'/g), (match) => match[1]));
+
+    // Python skips every hidden folder too, so only the other names can differ.
+    const sandbox = vm.createContext({ exports: {}, require: createRequire(POLICY_MODULE) });
+    vm.runInContext(fs.readFileSync(POLICY_MODULE, 'utf8'), sandbox);
+    const watcher = Array.from(vm.runInContext('DIRECTORY_IGNORES', sandbox), String);
+    const visible = (names) => uniqueSorted(names.filter((name) => !name.startsWith('.')));
+    assert.deepEqual(visible(watcher), visible(python));
+    assert.deepEqual([...python, '.anything'].filter((name) => !policy.shouldIgnoreDirectoryName(name)), []);
+    assert.equal(policy.shouldIgnoreDirectoryName('Company.lib'), false);
+});

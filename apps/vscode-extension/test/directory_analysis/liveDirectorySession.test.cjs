@@ -14,6 +14,19 @@ const path = require('node:path');
 const { withLiveSession } = require('../helpers/liveSession.cjs');
 
 const LINE = 'x = 1\n';
+const skipLinks = process.platform === 'win32' && 'links to files need a special right on Windows';
+
+test('files in links and in folders with a name like a file stay in the analysis after a save', { skip: skipLinks }, async () => {
+    await withLiveSession({
+        files: { 'a.py': LINE, 'Company.lib/m.py': LINE, 'old.log/n.py': LINE },
+        links: { 'link.py': 'a.py' },
+    }, async ({ write, settle, rows }) => {
+        assert.deepEqual(Object.keys(rows()), ['Company.lib/m.py', 'a.py', 'link.py', 'old.log/n.py']);
+        write('a.py', LINE.repeat(2));
+        await settle();
+        assert.deepEqual(rows(), { 'Company.lib/m.py': 1, 'a.py': 2, 'link.py': 2, 'old.log/n.py': 1 });
+    });
+});
 
 test('a checkout that changes hundreds of files fits in the command line of Windows', async () => {
     const names = Array.from({ length: 1200 }, (_, index) => `src/some/deeply/nested/package/folder/module_number_${index}.py`);

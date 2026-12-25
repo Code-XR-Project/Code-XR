@@ -71,7 +71,8 @@ export async function scanDirectoryScope(rootPath: string, isDeep: boolean): Pro
                 continue;
             }
 
-            if (!entry.isFile() || !isDirectoryAnalysisFile(fullPath)) {
+            // A link to a file is a file for the full analysis too; getFileStatSnapshot follows it.
+            if ((!entry.isFile() && !entry.isSymbolicLink()) || !isDirectoryAnalysisFile(fullPath)) {
                 continue;
             }
 
