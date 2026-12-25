@@ -18,8 +18,9 @@ from collections import defaultdict
 from pathlib import Path
 from typing import Iterable, Iterator, Tuple
 
-from directory_scan_utils import is_analyzable_file_path, scan_directory_files_for_analysis
+from directory_scan_utils import MAX_ANALYZED_FILES, is_analyzable_file_path, scan_directory_files_for_analysis
 from metric_language_contract import get_metric_language, get_metric_language_names
+from progress_logger import emit_file_limit
 from tree_sitter_parsers import grammar_for
 from tree_sitter_parsers import is_available as parser_available
 
@@ -550,7 +551,7 @@ def _project_file_lookup(root: str, target: str) -> tuple[dict[str, str], dict[s
     local_paths: dict[str, str] = {}
     try:
         project_files = scan_directory_files_for_analysis(
-            root, recursive=True, max_entries_per_directory=1000, max_total_files=5000,
+            root, recursive=True, max_total_files=MAX_ANALYZED_FILES,
         )
     except Exception:
         project_files = []
@@ -871,8 +872,8 @@ def _resolve_scan_set(
         files = scan_directory_files_for_analysis(
             root,
             recursive=recursive,
-            max_entries_per_directory=1000,
-            max_total_files=5000,
+            max_total_files=MAX_ANALYZED_FILES,
+            on_limit=emit_file_limit,
         )
         files_by_relative = {_portable_relative(root, file_path): file_path for file_path in files}
         refresh_relative = set(files_by_relative)
