@@ -31,6 +31,10 @@ CASES = {
            'export const enum E { X }\nclass F { }\nexport default interface G { }\ntype = 1\n',
     '.php': '<?php\nfinal readonly class A { }\nreadonly class B { }\nabstract class C { }\ninterface D { }\n'
             'trait E { }\nenum F { }\nclass G { }\n',
+    '.f90': 'module A\n  type, extends(G), public :: B\n  end type B\n  type :: C\n  end type\n  type D   ! a point\n  end type D\n'
+            '  interface\n    module subroutine s(x)\n    end subroutine\n  end interface\n  interface E\n    module procedure e1, e2\n'
+            '  end interface\ncontains\n  subroutine q(v)\n    select type (v)\n    type is (integer)\n    end select\n  end subroutine\n'
+            'end module A\nMODULE F\n  TYPE, ABSTRACT, &\n    PUBLIC :: G\n  END TYPE G\nEND MODULE F\n',
 }
 
 

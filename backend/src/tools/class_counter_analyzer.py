@@ -268,10 +268,12 @@ _SOLIDITY_PATTERNS: list[tuple[str, str]] = [
 
 # Fortran types (equivalent to classes/structs)
 _FORTRAN_PATTERNS: list[tuple[str, str]] = [
-    (r'^\s*type\s*::\s*(\w+)', 'type'),
-    (r'^\s*type\s+(\w+)', 'type'),
-    (r'^\s*module\s+(\w+)', 'module'),
-    (r'^\s*interface\s+(\w+)', 'interface'),
+    # `type, extends(shape), public :: circle`, `type :: point`, `type point`; not the `type is (integer)` of a
+    # `select type`, nor `module procedure add` and `module subroutine s(a)`, which name a procedure.
+    (r'^\s*type[ \t]*(?:,(?:[^:\n&]|&[ \t]*\n?)*)?::[ \t]*(\w+)', 'type'),
+    (r'^\s*type[ \t]+(\w+)[ \t]*(?=[!;\n]|$)', 'type'),
+    (r'^\s*module[ \t]+(\w+)[ \t]*(?=[!;\n]|$)', 'module'),
+    (r'^\s*interface[ \t]+(\w+)', 'interface'),
 ]
 
 # GDScript classes and class_name declarations
@@ -316,7 +318,7 @@ _CLASS_PATTERN_ARMS: list[tuple[list[str], list[tuple[str, str]], int]] = [
     (['.pl', '.pm', '.pod', '.t'], _PERL_PATTERNS, re.MULTILINE | re.DOTALL),
     (['.c'], _C_PATTERNS, re.MULTILINE),
     (['.sol'], _SOLIDITY_PATTERNS, re.MULTILINE),
-    (['.f', '.f90', '.f95', '.f03', '.f08'], _FORTRAN_PATTERNS, re.MULTILINE),
+    (['.f', '.f90', '.f95', '.f03', '.f08'], _FORTRAN_PATTERNS, re.MULTILINE | re.IGNORECASE),
     (['.gd'], _GDSCRIPT_PATTERNS, re.MULTILINE),
     (['.dart'], _DART_PATTERNS, re.MULTILINE),
     (['.ps1', '.psm1'], _POWERSHELL_PATTERNS, re.MULTILINE | re.IGNORECASE),
