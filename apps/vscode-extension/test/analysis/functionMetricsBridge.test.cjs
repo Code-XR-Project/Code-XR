@@ -225,6 +225,24 @@ test('in VS Code: a folder that is moved, and a new file, have their warnings an
             }
             await settle();
             assert.deepEqual(problemFiles(), ['core/a.py', 'new.py']);
+
+            // A checkout brings hundreds of files, and each folder of them is told too: no reading of each file.
+            const paths = ['big'];
+            for (let index = 0; index < 400; index += 1) {
+                write(`big/d${index % 20}/e/f${index}.py`);
+                paths.push(`big/d${index % 20}/e/f${index}.py`);
+            }
+            for (let index = 0; index < 20; index += 1) { paths.push(`big/d${index}`, `big/d${index}/e`); }
+            const { stat } = fs.promises;
+            let looks = 0;
+            fs.promises.stat = (...args) => { looks += 1; return stat(...args); };
+            try {
+                paths.forEach((created) => listeners.created(fake.vscode.Uri.file(path.join(root, created))));
+                await settle();
+            } finally {
+                fs.promises.stat = stat;
+            }
+            assert.ok(looks <= 500, `${looks} looks at 400 new files`);
             context.subscriptions.forEach((item) => item.dispose());
         });
     } finally {

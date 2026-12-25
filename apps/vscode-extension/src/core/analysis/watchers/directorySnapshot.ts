@@ -1,6 +1,6 @@
 import * as fs from 'fs';
 import * as path from 'path';
-import { FileHash } from '../utils/fileHashCalculator';
+import type { FileHash } from '../utils/fileHashCalculator';
 import { EXPORT_MANIFEST_FILE_NAME, shouldIgnoreDirectoryName, isDirectoryAnalysisFile } from './analysisFilePolicy';
 
 export interface FileStatSnapshot {

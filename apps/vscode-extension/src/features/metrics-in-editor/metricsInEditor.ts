@@ -1,11 +1,9 @@
-import * as fs from 'fs';
 import * as path from 'path';
 import * as vscode from 'vscode';
 import { slashPathInside } from '../../core/common/containment';
 import { onAnalysisLaunched, type AnalysisLaunched } from '../../core/analysis/analysisEvents';
 import { ExecutePython } from '../../core/analysis/python/executePython';
-import { EXPORT_MANIFEST_FILE_NAME, isMetricAnalysisFile, shouldIgnoreDirectoryName } from '../../core/analysis/watchers/analysisFilePolicy';
-import { scanDirectoryScope } from '../../core/analysis/watchers/directorySnapshot';
+import { changedSources } from '../../core/analysis/watchers/changedSources';
 import {
     METRICS_SOURCE,
     complexityBand,
@@ -62,14 +60,6 @@ function diagnosticOf(problem: Problem): vscode.Diagnostic {
     return diagnostic;
 }
 
-/** The source files of a new folder; none when it is a scene exported into the project. */
-async function filesUnder(folder: string): Promise<string[]> {
-    if (fs.existsSync(path.join(folder, EXPORT_MANIFEST_FILE_NAME))) {
-        return [];
-    }
-    return (await scanDirectoryScope(folder, true)).files.map(({ filePath }) => filePath);
-}
-
 /**
  * The Code-XR IDE's metric checks and editor lenses (#173, #178), in VS Code.
  * After a folder or project analysis the backend measures every function
@@ -105,6 +95,7 @@ class MetricsInEditor implements vscode.CodeLensProvider, vscode.CodeActionProvi
                     this.snapshot = next;
                     this.refresh();
                 },
+                readChanges: changedSources,
                 onLog: (level, message) => (level === 'warn' ? logger.warn(message) : logger.info(message)),
             },
         );
@@ -233,27 +224,14 @@ class MetricsInEditor implements vscode.CodeLensProvider, vscode.CodeActionProvi
         }
     }
 
+    /** A file that is new or back, or a moved folder (some systems tell only the folder). */
     private created(uri: vscode.Uri): void {
         const relative = this.relativePath(uri);
         if (relative !== undefined && this.gone.delete(relative)) {
             this.fileChanged(uri, false);
-        } else if (relative) {
-            void this.measureNew(uri.fsPath, relative);
+        } else if (relative && this.snapshot) {
+            this.tracker.pathChanged(this.snapshot.root, relative);
         }
-    }
-
-    /** A new file, or a moved folder (some systems tell only the folder): measured if a full analysis would read it. */
-    private async measureNew(created: string, relative: string): Promise<void> {
-        const root = this.snapshot?.root;
-        const folders = relative.split('/').slice(0, -1);
-        if (root === undefined || folders.some(shouldIgnoreDirectoryName)) {
-            return;
-        }
-        const inExport = folders.some((_, index) => fs.existsSync(path.join(root, ...folders.slice(0, index + 1), EXPORT_MANIFEST_FILE_NAME)));
-        const stats = inExport ? undefined : await fs.promises.stat(created).catch(() => undefined);
-        const files = stats?.isFile() ? [created]
-            : stats?.isDirectory() && !shouldIgnoreDirectoryName(path.basename(created)) ? await filesUnder(created) : [];
-        files.filter(isMetricAnalysisFile).forEach((file) => this.fileChanged(vscode.Uri.file(file), false));
     }
 
     private functionsOf(document: vscode.TextDocument): readonly FunctionMetric[] {

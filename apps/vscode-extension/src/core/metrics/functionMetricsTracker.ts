@@ -12,6 +12,14 @@ export type FunctionMetricsRunner = (target: string, kind: 'directory' | 'file',
 export interface FunctionMetricsTrackerHooks {
     /** The metrics changed; null when they were dropped. */
     onChange(snapshot: FunctionMetricsSnapshot | null): void;
+    /**
+     * The files behind paths that changed on disk, at most a few more than
+     * `limit`, and the paths that are gone (core/analysis/watchers/changedSources).
+     */
+    readChanges?(root: string, paths: readonly string[], limit: number): Promise<{
+        readonly files: readonly { readonly relativePath: string; readonly absolutePath: string }[];
+        readonly gone: readonly string[];
+    }>;
     onLog?(level: 'info' | 'warn', message: string): void;
 }
 
@@ -34,8 +42,12 @@ export class FunctionMetricsTracker {
     private root: string | null = null;
     private files: FileFunctionMetrics[] = [];
     private run: AbortController | null = null;
+    /** Many files changed while the folder was measured: once more when it ends. */
+    private again = false;
     /** The files changed since the last measure, by relative path. */
     private readonly changed = new Map<string, string>();
+    /** The paths another program added, changed or took away since then. */
+    private readonly changedOnDisk = new Set<string>();
     private changedTimer: ReturnType<typeof setTimeout> | undefined;
     private readonly remeasures = new SerialQueue();
     /** Bumped whenever the folder changes, so a late answer for the old one is dropped. */
@@ -64,6 +76,7 @@ export class FunctionMetricsTracker {
         this.run?.abort();
         const run = new AbortController();
         this.run = run;
+        this.again = false;
         const generation = this.generation;
         const stamp = ++this.clock;
         const started = Date.now();
@@ -78,12 +91,20 @@ export class FunctionMetricsTracker {
             const functions = this.files.reduce((sum, file) => sum + file.functions.length, 0);
             this.hooks.onLog?.('info', `Function metrics: ${functions} functions in ${this.files.length} files of ${root} (${Date.now() - started} ms).`);
             this.hooks.onChange(this.snapshot);
+            this.analyseAgain(root);
         }, (error: unknown) => {
             if (!run.signal.aborted && generation === this.generation) {
                 this.run = null;
                 this.hooks.onLog?.('warn', `Could not measure the functions of ${root}: ${error instanceof Error ? error.message : String(error)}`);
+                this.analyseAgain(root);
             }
         });
+    }
+
+    private analyseAgain(root: string): void {
+        if (this.again) {
+            this.analyse(root);
+        }
     }
 
     /** Whether the metrics include this file of `root` (a change on disk then re-measures it). */
@@ -97,16 +118,66 @@ export class FunctionMetricsTracker {
             return;
         }
         this.changed.set(relativePath, absolutePath);
-        clearTimeout(this.changedTimer);
-        this.changedTimer = setTimeout(() => this.measureChanged(root), SAVE_DEBOUNCE_MS);
+        this.measureSoon(root);
     }
 
-    private measureChanged(root: string): void {
+    /**
+     * Another program did something to a path of `root`: a file is measured if
+     * a full analysis would read it, also a new one; of a new folder, its
+     * files; and what is gone loses its metrics.
+     */
+    pathChanged(root: string, relativePath: string): void {
+        if (this.root === root) {
+            this.changedOnDisk.add(relativePath);
+            this.measureSoon(root);
+        }
+    }
+
+    private measureSoon(root: string): void {
+        clearTimeout(this.changedTimer);
+        this.changedTimer = setTimeout(() => void this.measureChanged(root), SAVE_DEBOUNCE_MS);
+    }
+
+    /** Puts the changes on disk among the changed files; false when the folder went meanwhile. */
+    private async readChangesOnDisk(root: string): Promise<boolean> {
+        const generation = this.generation;
+        const paths = [...this.changedOnDisk];
+        this.changedOnDisk.clear();
+        const { files, gone } = await this.hooks.readChanges?.(root, paths, MAX_SINGLE_FILES) ?? { files: [], gone: [] };
+        if (generation !== this.generation) {
+            return false;
+        }
+        files.forEach((file) => this.changed.set(file.relativePath, file.absolutePath));
+        const measured = new Set(this.files.map((file) => file.path));
+        const lost = gone.filter((name) => measured.has(name));
+        if (lost.length > 0) {
+            void this.remeasure(root, lost.map((name) => ({ relativePath: name, absolutePath: name, deleted: true })));
+        }
+        if (gone.some((name) => this.files.some((file) => file.path.startsWith(`${name}/`)))) {
+            // A folder that is not there now may be in one that nobody watches.
+            this.analyseWhenFree(root);
+        }
+        return true;
+    }
+
+    /** One run over the folder at a time: the extension cannot stop one that has started. */
+    private analyseWhenFree(root: string): void {
+        if (this.run) {
+            this.again = true;
+        } else {
+            this.analyse(root);
+        }
+    }
+
+    private async measureChanged(root: string): Promise<void> {
+        if (this.changedOnDisk.size > 0 && !await this.readChangesOnDisk(root)) {
+            return;
+        }
         const files = [...this.changed].map(([relativePath, absolutePath]) => ({ relativePath, absolutePath }));
         this.changed.clear();
         if (files.length > MAX_SINGLE_FILES) {
-            this.analyse(root);
-        } else {
+            this.analyseWhenFree(root);
+        } else if (files.length > 0) {
             void this.remeasures.run(() => this.remeasure(root, files));
         }
     }
@@ -194,6 +265,8 @@ export class FunctionMetricsTracker {
         this.run = null;
         clearTimeout(this.changedTimer);
         this.changed.clear();
+        this.changedOnDisk.clear();
+        this.again = false;
         this.measured.clear();
         this.root = null;
         this.files = [];
