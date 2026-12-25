@@ -570,6 +570,17 @@ class WholePackageTests(ImportFormsCase):
             "Cart.cs": "namespace Shop;\nclass Cart { }\n", "Unused.cs": "namespace Shop;\nclass Unused { }\n",
         }, "Main.cs"), {"Cart.cs"})
 
+    def test_a_type_in_several_files_is_the_one_with_its_name(self):
+        self.assertEqual(self.reached({
+            "Main.cs": "using Shop;\nclass Main { Cart c; }\n",
+            "ui/Cart.Async.cs": "namespace Shop;\npartial class Cart { }\n", "ui/Cart.cs": "namespace Shop;\npartial class Cart { }\n",
+        }, "Main.cs"), {"ui/Cart.cs"})
+        self.assertEqual(self.reached({
+            "app/Main.kt": "import io.Channel\n\nval c: Channel = Channel(1)\n",
+            "io/Builders.kt": "package io\n\nfun Channel(size: Int): Channel = Real(size)\n",
+            "io/Channel.kt": "package io\n\ninterface Channel\n",
+        }, "app/Main.kt"), {"io/Channel.kt"})
+
     def test_a_using_of_csharp_is_a_namespace(self):
         self.assertEqual(self.reached({
             "App/Program.cs": "using Shop.Models;\nusing Shop.Setup;\nusing Shop.Empty;\nusing Shop.Web;\nnamespace Shop.App;\n"

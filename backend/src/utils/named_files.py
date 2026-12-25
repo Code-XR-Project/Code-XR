@@ -40,17 +40,18 @@ def is_file_name(reference: str, importer: str) -> bool:
     return extension in EXTENSION_LANGUAGE_MAP and language_family(reference) == language_family(importer)
 
 
-def _nearest(paths: list[str], importer: str) -> str:
-    """The one with most folders in common with the importer, then the least deep, then by name."""
+def _nearest(paths: list[str], importer: str, name: str = "") -> str:
+    """The one with most folders in common with the importer, then the one called `name`, the least deep, and by name:
+    of a C# class in several files, Cart.cs and not Cart.Async.cs nor Cart.Designer.cs."""
     own = importer.split("/")[:-1]
 
-    def distance(path: str) -> tuple[int, int, str]:
+    def distance(path: str) -> tuple[int, bool, int, str]:
         shared = 0
         for mine, other in zip(own, path.split("/")[:-1]):
             if mine != other:
                 break
             shared += 1
-        return -shared, path.count("/"), path
+        return -shared, posixpath.splitext(posixpath.basename(path))[0] != name, path.count("/"), path
 
     return min(paths, key=distance)
 
@@ -89,11 +90,11 @@ class NamedFiles:
         if package != reference or DeclaredNames.family(importer) == "C#":
             used = self._declared.used_of_package(package, importer)
             if used is not None:
-                return sorted({_nearest(paths, importer) for paths in used.values()}) or [importer], False
+                return sorted({_nearest(paths, importer, name) for name, paths in used.items()}) or [importer], False
         if package != reference:
             return [], True
         named = self._declared.named(reference, importer)
-        return ([_nearest(named, importer)] if named else []), True
+        return ([_nearest(named, importer, reference.rpartition(".")[2])] if named else []), True
 
     def find(self, reference: str, importer: str) -> tuple[str | None, bool]:
         """(node id, whether that is certain) of the file `reference` names; None for one from outside."""
