@@ -47,6 +47,20 @@ test('codexr mcp exits when the terminal hangs up (SIGHUP)', { skip: skip || (pr
     assert.equal(client.child.exitCode, 0, 'a clean shutdown, not death by signal');
 });
 
+test('#1332 an answer nobody reads any more does not cut the closing short', { skip }, async () => {
+    const client = startMcp({ root: tmp('codexr-life-project-'), env: { CODEXR_HOME: tmp('codexr-life-home-') } });
+    await initialized(client);
+    let stderr = '';
+    client.child.stderr.on('data', (chunk) => { stderr += chunk; });
+    // Claude Code closes while a call is open, as voice_listen always is.
+    client.child.stdout.destroy();
+    for (let id = 100; id < 105; id += 1) {
+        client.child.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', id, method: 'ping' })}\n`);
+    }
+    assert.equal(await exitedWithin(client.child, 8000), true);
+    assert.equal(client.child.exitCode, 0, stderr);
+});
+
 test('stop_scene with no scene running says so, and is not a failure', { skip }, async () => {
     const client = startMcp({ root: tmp('codexr-life-project-'), env: { CODEXR_HOME: tmp('codexr-life-home-') } });
     try {

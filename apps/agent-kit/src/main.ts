@@ -289,7 +289,7 @@ async function mcp(line: CommandLine): Promise<number> {
     await new Promise<void>((resolve) => {
         process.stdin.once('end', resolve);
         process.stdin.once('close', resolve);
-        process.stdout.once('error', () => resolve());
+        process.stdout.on('error', () => resolve());
         process.once('SIGTERM', resolve);
         process.once('SIGINT', resolve);
         process.once('SIGHUP', resolve);
