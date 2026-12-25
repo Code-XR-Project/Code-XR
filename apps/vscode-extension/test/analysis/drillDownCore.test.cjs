@@ -262,6 +262,34 @@ test('an edited file is analysed again after the session reports a change', asyn
     }
 });
 
+test('a file saved while it is being analysed is analysed again, not served from the cache', async () => {
+    const project = makeProject();
+    try {
+        const analyzer = sizeAnalyzer();
+        const { analyzeFiles, analyzeFunctions } = analyzer;
+        const saveDuring = (analyze, relative, text) => async (...args) => {
+            const rows = await analyze(...args);
+            project.write(relative, text);
+            return rows;
+        };
+        analyzer.analyzeFiles = saveDuring(analyzeFiles, 'src/b.ts', 'export const b = 200;\n');
+        analyzer.analyzeFunctions = saveDuring(analyzeFunctions, 'src/a.ts', 'export const a = 100;\n');
+        const { service, staticRoot, last } = makeService(project, { analyzer });
+        await service.open('src', 'directory');
+        await service.open('src/a.ts', 'file');
+        Object.assign(analyzer, { analyzeFiles, analyzeFunctions });
+
+        const rowsOf = () => JSON.parse(fs.readFileSync(path.join(staticRoot, last().datasetUrl), 'utf8'));
+        await service.open('src/util', 'directory');
+        await service.open('src/a.ts', 'file');
+        assert.equal(rowsOf()[0].lineEnd, 'export const a = 100;\n'.length);
+        await service.open('src', 'directory');
+        assert.equal(rowsOf().find((row) => row.fileName === 'b.ts').totalLines, 'export const b = 200;\n'.length);
+    } finally {
+        project.cleanup();
+    }
+});
+
 test('a file jump uses the function cache by hash, and back, forward and home walk the history', async () => {
     const project = makeProject();
     try {
