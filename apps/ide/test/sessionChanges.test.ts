@@ -78,6 +78,33 @@ describe('SessionChanges', () => {
         await changes.dispose();
     });
 
+    it('lists every file against its own base with one snapshot of the project, however many were kept apart', async () => {
+        const names = ['a.txt', 'b.txt', 'c.txt', 'new\nline.txt'].filter((name) => process.platform !== 'win32' || !name.includes('\n'));
+        const { root, changes } = setup(Object.fromEntries(names.map((name) => [name, 'one\n'])));
+        await changes.beforePrompt('s1', root);
+        for (const name of names) {
+            write(root, name, 'one\ntwo\n');
+            await changes.keep('s1', root, [name]);
+        }
+        fs.writeFileSync(path.join(root, 'image.bin'), Buffer.from([0, 1, 2]));
+        for (const name of names) {
+            write(root, name, 'one\ntwo\nthree\nfour\n');
+        }
+        const store = changes.storeFor(root) as unknown as { stageWorkingTree(): Promise<unknown> };
+        const stage = store.stageWorkingTree.bind(store);
+        let snapshots = 0;
+        store.stageWorkingTree = () => {
+            snapshots++;
+            return stage();
+        };
+        const { files } = await changes.pending('s1', root);
+        assert.deepEqual(files.map((file) => [file.path, file.status, file.additions, file.deletions, file.binary]), [
+            ...names.map((name) => [name, 'modified', 2, 0, false]),
+            ['image.bin', 'added', 0, 0, true],
+        ].sort((a, b) => (String(a[0]) < String(b[0]) ? -1 : 1)));
+        assert.equal(snapshots, 1);
+    });
+
     it('undoes files from their own base: modified back, added deleted, deleted recreated', async () => {
         const { root, changes } = setup({ 'a.txt': 'a\n', 'gone.txt': 'g\n', 'keep.txt': 'k\n' });
         await changes.beforePrompt('s1', root);

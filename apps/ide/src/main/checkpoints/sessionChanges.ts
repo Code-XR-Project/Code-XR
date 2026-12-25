@@ -107,11 +107,7 @@ export class SessionChanges {
         if (!state) {
             return { files: [], disabledReason: null };
         }
-        const byBase = new Map<string, readonly ChangedFile[]>();
-        for (const base of basesToQuery(state)) {
-            byBase.set(base, await store.changes(base));
-        }
-        return { files: mergePendingChanges(state, byBase), disabledReason: null };
+        return { files: mergePendingChanges(state, await store.changesPerBase(basesToQuery(state))), disabledReason: null };
     }
 
     /** The files the project has changed since a checkpoint (all of them, not only the pending ones). */

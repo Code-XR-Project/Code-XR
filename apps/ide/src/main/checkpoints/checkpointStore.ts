@@ -107,6 +107,8 @@ const MAX_OUTPUT_BYTES = 512 * 1024 * 1024;
 const BATCH_BYTES = 64 * 1024 * 1024;
 const STAT_CONCURRENCY = 128;
 const COMMIT_ID = /^[0-9a-f]{4,64}$/i;
+/** What `diff-tree --stdin` writes before the differences of each pair of trees. */
+const PAIR_HEADER = /^([0-9a-f]{40,64}) [0-9a-f]{40,64}\n/;
 
 /** Thrown by a git call that ran past its timeout. */
 export class CheckpointTimeoutError extends Error {
@@ -312,11 +314,17 @@ export class CheckpointStore {
     }
 
     /** Files that differ between checkpoint `baseId` and the working tree as it is now. */
-    changes(baseId: string): Promise<ChangedFile[]> {
+    async changes(baseId: string): Promise<ChangedFile[]> {
+        return (await this.changesPerBase([baseId])).get(baseId) ?? [];
+    }
+
+    /** `changes` for several checkpoints, with one snapshot of the working tree for all of them. */
+    changesPerBase(baseIds: readonly string[]): Promise<Map<string, ChangedFile[]>> {
         return this.locked(async () => {
-            const base = await this.resolveCommit(baseId);
+            const trees = await this.treesOf([...new Set(baseIds)]);
             const { tree } = await this.stageOrThrow();
-            return this.diffTrees(base, tree);
+            const changes = await this.diffTrees([...new Set(trees.values())], tree);
+            return new Map([...trees].map(([id, base]) => [id, changes.get(base) ?? []]));
         });
     }
 
@@ -619,26 +627,50 @@ export class CheckpointStore {
         return sha;
     }
 
-    private async diffTrees(base: string, tree: string): Promise<ChangedFile[]> {
-        const statusOutput = splitNul((await this.run(['diff-tree', '-r', '-z', '--no-renames', '--name-status', base, tree])).stdout);
-        const numstatOutput = splitNul((await this.run(['diff-tree', '-r', '-z', '--no-renames', '--numstat', base, tree])).stdout);
-        const counts = new Map<string, { additions: number; deletions: number; binary: boolean }>();
-        for (const record of numstatOutput) {
-            const match = /^(-|\d+)\t(-|\d+)\t(.*)$/s.exec(record);
-            if (match?.[3] !== undefined) {
-                const binary = match[1] === '-';
-                counts.set(match[3], { additions: binary ? 0 : Number(match[1]), deletions: binary ? 0 : Number(match[2]), binary });
+    /** Validates checkpoint ids and returns the tree of each. */
+    private async treesOf(commitIds: readonly string[]): Promise<Map<string, string>> {
+        const invalid = commitIds.find((id) => !COMMIT_ID.test(id));
+        if (invalid !== undefined) {
+            throw new Error(`Not a checkpoint id: "${invalid}".`);
+        }
+        const input = commitIds.map((id) => `${id}^{tree}\n`).join('');
+        const lines = (await this.run(['cat-file', '--batch-check=%(objectname) %(objecttype)'], { input })).stdout.toString('utf8').split('\n');
+        return new Map(commitIds.map((id, index) => {
+            const [sha = '', type] = (lines[index] ?? '').split(' ');
+            if (type !== 'tree') {
+                throw new Error(`Checkpoint ${id} does not exist in this project's history.`);
+            }
+            return [id, sha];
+        }));
+    }
+
+    /** The files of `tree` that differ from each of `bases` (trees too), in one git call. */
+    private async diffTrees(bases: readonly string[], tree: string): Promise<Map<string, ChangedFile[]>> {
+        const input = bases.map((base) => `${base} ${tree}\n`).join('');
+        const output = splitNul((await this.run(['diff-tree', '--stdin', '-r', '-z', '--no-renames', '--raw', '--numstat'], { input })).stdout);
+        // For each pair: "<base> <tree>\n", then ":<modes> <shas> <status>", "<path>" per file, then "<added>\t<deleted>\t<path>" per file.
+        const byBase = new Map<string, Map<string, ChangedFile>>(bases.map((base) => [base, new Map()]));
+        let files = new Map<string, ChangedFile>();
+        for (let index = 0; index < output.length; index++) {
+            let record = output[index] ?? '';
+            for (let header = PAIR_HEADER.exec(record); header; header = PAIR_HEADER.exec(record)) {
+                files = byBase.get(header[1] ?? '') ?? new Map<string, ChangedFile>();
+                record = record.slice(header[0].length);
+            }
+            if (record.startsWith(':')) {
+                const letter = record.slice(record.lastIndexOf(' ') + 1);
+                const filePath = output[++index] ?? '';
+                files.set(filePath, { path: filePath, status: letter.startsWith('A') ? 'added' : letter.startsWith('D') ? 'deleted' : 'modified', additions: 0, deletions: 0, binary: false });
+                continue;
+            }
+            const count = /^(-|\d+)\t(-|\d+)\t(.*)$/s.exec(record);
+            const file = files.get(count?.[3] ?? '');
+            if (count && file) {
+                const binary = count[1] === '-';
+                files.set(file.path, { ...file, additions: binary ? 0 : Number(count[1]), deletions: binary ? 0 : Number(count[2]), binary });
             }
         }
-        const changes: ChangedFile[] = [];
-        for (let index = 0; index + 1 < statusOutput.length; index += 2) {
-            const letter = statusOutput[index] ?? '';
-            const filePath = statusOutput[index + 1] ?? '';
-            const status: ChangeStatus = letter.startsWith('A') ? 'added' : letter.startsWith('D') ? 'deleted' : 'modified';
-            const count = counts.get(filePath) ?? { additions: 0, deletions: 0, binary: false };
-            changes.push({ path: filePath, status, ...count });
-        }
-        return changes.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
+        return new Map([...byBase].map(([base, changed]) => [base, [...changed.values()].sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0))]));
     }
 
     private async pathsToRestore(commitId: string): Promise<string[]> {
