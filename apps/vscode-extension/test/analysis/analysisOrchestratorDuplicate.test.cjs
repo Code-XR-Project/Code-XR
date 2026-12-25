@@ -57,7 +57,7 @@ const SCENARIOS = [
             message: 'Analysis already complete for "dup.ts". Use Active Analyses panel to view results.',
             items: ['Open Active Analyses'],
         },
-        commands: ['workbench.view.extension.codeXRView'],
+        commands: ['workbench.view.extension.codexr'],
     },
     {
         status: 'monitoring',
