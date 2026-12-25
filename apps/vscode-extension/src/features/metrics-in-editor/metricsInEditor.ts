@@ -156,8 +156,9 @@ class MetricsInEditor implements vscode.CodeLensProvider, vscode.CodeActionProvi
         }
         if (this.snapshot?.root !== event.targetPath) {
             this.watcher?.dispose();
-            this.watcher = vscode.workspace.createFileSystemWatcher(new vscode.RelativePattern(event.targetPath, '**/*'), true, false, true);
+            this.watcher = vscode.workspace.createFileSystemWatcher(new vscode.RelativePattern(event.targetPath, '**/*'), true);
             this.watcher.onDidChange((uri) => this.fileChanged(uri, true));
+            this.watcher.onDidDelete((uri) => this.deleted(uri));
         }
         this.tracker.analyse(event.targetPath);
     }
@@ -192,6 +193,16 @@ class MetricsInEditor implements vscode.CodeLensProvider, vscode.CodeActionProvi
             return;
         }
         this.tracker.fileChanged(root, relative, uri.fsPath);
+    }
+
+    /** A file or a folder is gone, and with it its warnings. */
+    private deleted(uri: vscode.Uri): void {
+        const gone = this.relativePath(uri);
+        const { root, files } = this.snapshot ?? {};
+        const measured = files?.filter(({ path: file }) => file === gone || file.startsWith(`${gone}/`)) ?? [];
+        if (root !== undefined && gone && measured.length > 0) {
+            void this.tracker.remeasure(root, measured.map((file) => ({ relativePath: file.path, absolutePath: uri.fsPath, deleted: true })));
+        }
     }
 
     private functionsOf(document: vscode.TextDocument): readonly FunctionMetric[] {

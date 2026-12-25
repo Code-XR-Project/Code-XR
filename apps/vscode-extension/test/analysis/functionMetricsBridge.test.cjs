@@ -68,7 +68,7 @@ test('in VS Code: warnings in Problems, a lens per function, out of date while u
             },
             window: { createTextEditorDecorationType: () => ({ dispose() {} }), visibleTextEditors: [], onDidChangeVisibleTextEditors: on('editors') },
             workspace: {
-                createFileSystemWatcher: () => ({ onDidChange: on('disk'), dispose() {} }),
+                createFileSystemWatcher: () => ({ onDidChange: on('disk'), onDidDelete: on('deleted'), dispose() {} }),
                 onDidSaveTextDocument: on('save'),
                 onDidChangeTextDocument: on('edit'),
             },
@@ -112,6 +112,11 @@ test('in VS Code: warnings in Problems, a lens per function, out of date while u
 
         await vscode.workspace.getConfiguration('codeXR.problems.metrics').update('showInEditor', false);
         assert.deepEqual(provider.provideCodeLenses(document), []);
+
+        // Deleting the folder of a measured file takes its warnings with it.
+        listeners.deleted(vscode.Uri.file(require('node:path').join(root, 'src')));
+        await new Promise((done) => setTimeout(done, 10));
+        assert.deepEqual([...diagnostics.keys()], []);
         context.subscriptions.forEach((item) => item.dispose());
     });
 });
