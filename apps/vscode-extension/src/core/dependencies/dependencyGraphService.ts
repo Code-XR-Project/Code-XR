@@ -199,6 +199,8 @@ export class DependencyGraphService {
         await fs.promises.writeFile(requestPath, JSON.stringify(refreshRequest), 'utf8');
         onProgress?.(refreshRequest.forceFullScan
             ? 'Scanning supported source files...'
+        // A file's graph also says which project files its imports reach.
+        this.fileScopeCache.clear();
             : 'Updating changed dependency sources...');
         const result = await new ExecutePython(this.context).executeDependencyAnalysis(
             session.targetPath,

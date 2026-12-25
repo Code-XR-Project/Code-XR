@@ -206,3 +206,18 @@ test('#110: a re-created service continues the revision counter after the files 
         assert.deepEqual(written(), ['dependency-graph-41.json', 'dependency-scope-40.json', 'dependency-scope-42.json']);
     });
 });
+
+test('a file graph is made again after the project changed around it', async () => {
+    await withService(directorySession, async ({ root, pythonCalls, setResponse }) => {
+        const { DependencyGraphService } = require(path.join(projectRoot, 'out', 'core', 'dependencies', 'dependencyGraphService.js'));
+        const service = new DependencyGraphService(fakeExtensionContext(), 's1', path.join(root, 'static'));
+        service.getSession = () => directorySession(root);
+        setResponse(() => ({ nodes: [{ id: 'external:b' }], edges: [] }));
+        assert.equal((await service.analyzeFileScope('a.py')).nodes[0].id, 'external:b');
+        // b.py is created: a.py itself has not changed, what it imports has.
+        setResponse(() => ({ nodes: [{ id: 'file:b.py' }], edges: [] }));
+        await service.analyze({ sourceRevision: 1, changedFiles: [], addedFiles: ['b.py'], removedFiles: [], forceFullScan: false });
+        assert.equal((await service.analyzeFileScope('a.py')).nodes[0].id, 'file:b.py');
+        assert.equal(pythonCalls.length, 3);
+    });
+});
