@@ -210,7 +210,7 @@ export interface JsonlFileSourceOptions {
     kind: AgentTraceSourceKind;
     agent: string;
     file: string;
-    /** Empty when the chat has no prompt yet: `findTitle` asks for it until it has one. */
+    /** Empty, or the first command, while the chat has no prompt: `findTitle` is asked until it has one. */
     title: string;
     findTitle?: () => string;
     createParser: () => LineParser;
@@ -251,7 +251,11 @@ export class JsonlFileAgentTraceSource implements AgentTraceSource {
         this.liveness = options.liveness;
     }
 
-    public label(): string { return this.title || (this.title = this.findTitle?.() ?? '') || `${this.agent} session`; }
+    /** A chat that only has a command yet (`/clear`) takes its name from the first prompt too. */
+    public label(): string {
+        if (!this.title || this.title.startsWith('/')) { this.title = this.findTitle?.() || this.title; }
+        return this.title || `${this.agent} session`;
+    }
 
     public updatedAt(): number {
         try { return fs.statSync(this.file).mtimeMs; } catch { return 0; }

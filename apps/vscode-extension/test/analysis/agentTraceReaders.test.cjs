@@ -61,7 +61,11 @@ test('a chat followed before its first prompt takes its name from it', (t) => {
     write(file, start);
     const [source] = discoverClaudeCodeSessions(root, options);
     assert.equal(source.label(), 'Claude Code session');
-    write(file, start + line({ type: 'user', uuid: 'u', cwd: root, timestamp: '2026-12-01T10:00:01.000Z', message: { role: 'user', content: 'Fix the login' } }));
+    const said = (uuid, content) => line({ type: 'user', uuid, cwd: root, timestamp: '2026-12-01T10:00:01.000Z', message: { role: 'user', content } });
+    const cleared = said('c', '<command-name>/clear</command-name>\n<command-message>clear</command-message>');
+    write(file, start + cleared);
+    assert.equal(source.label(), '/clear');
+    write(file, start + cleared + said('u', 'Fix the login'));
     assert.equal(source.label(), 'Fix the login');
 });
 
