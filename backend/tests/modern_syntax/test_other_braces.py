@@ -109,6 +109,17 @@ class KotlinSwiftScalaDartTest(unittest.TestCase):
                       '  func get<T>(_ key: String) -> T?\n  where T: Decodable {\n    return nil\n  }\n}\n')],
                          [('cls', 2, 2), ('after', 3, 3), ('==', 4, 6), ('get', 7, 10)])
 
+    def test_scala_without_braces(self):
+        source = ('object A:\n  def one(x: Int): Int =\n    val a = x + 1\n    if a > 2 then\n      a\n    else 4\n\n'
+                  '  private def two(\n      x: Int\n  ): Int =\n    def inner(y: Int) =\n      val z = y\n      z + 1\n'
+                  '    inner(x) match\n      case 1 => 2\n      case _ => 3\n\n'
+                  '  def three = for\n    a <- b\n    c <- d\n  yield a\n  def four = 1\n')
+        self.assertEqual([(f.name, f.start_line, f.end_line, f.complexity) for f in measure('.scala', source)],
+                         [('one', 2, 6, 2), ('two', 8, 16, 2), ('inner', 11, 13, 1), ('three', 18, 21, 2), ('four', 22, 22, 1)])
+        # With braces: the line of the first `def` is the one of the class, and the others are not inside it.
+        self.assertEqual(found('.scala', 'class B { def f = 1\n  def g =\n    if (a) h()\n    else\n      k\n  def i = {\n    j\n  }\n}\n'),
+                         [('f', 1, 1, 0), ('g', 2, 5, 0), ('i', 6, 8, 0)])
+
     def test_scala_operators(self):
         self.assertEqual([(f.name, f.start_line, f.end_line, parameter_count(f)) for f in measure('.scala', 'class A {\n  def +(o: A): A = new A\n  def ::[T](x: T): L = x\n  def unary_- : A = this\n'
                                          '  def go(a: Int) { }\n}\n')],

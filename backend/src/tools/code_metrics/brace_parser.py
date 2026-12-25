@@ -43,6 +43,7 @@ class Block:
     opens: list = field(default_factory=list)
     arm_separators: frozenset = frozenset()
     expr_line: int = 0             # exprfunc: line of the `=`/`=>`
+    indent: int = -1               # exprfunc of Scala: column where the line of its `def` starts
     cdepth: int = 0                # cognitive nesting inside (try/finally bodies do not nest)
     keyword: str = ''              # scope: class, enum, record...
     opened: int = -1               # fold: index of the `{`; its header goes on after the `}`
@@ -107,6 +108,7 @@ _JS_UNFINISHED = frozenset({'export', 'default', 'declare', 'abstract', 'async',
 _BEFORE_ARROW = frozenset({'async', 'return', 'yield', 'await', 'in', 'of', 'typeof', 'default', 'case', 'else'})
 _JS_MODIFIERS = frozenset({'static', 'public', 'private', 'protected', 'readonly', 'override', 'accessor', 'get', 'set',
                            'async', 'abstract', 'declare'})
+_SCALA_TYPED = frozenset({'def', 'val', 'var'})
 _AT_ANNOTATIONS = frozenset({'Java', 'Kotlin', 'Scala', 'Dart', 'Swift', 'TypeScript', 'JavaScript'})
 _CSHARP_MODIFIERS = frozenset({'public', 'private', 'protected', 'internal', 'static', 'async', 'virtual', 'override',
                                'sealed', 'abstract', 'readonly', 'unsafe', 'extern', 'partial', 'new', 'required'})
@@ -436,12 +438,17 @@ class BraceParser:
             if self.block.kind == 'exprfunc':
                 self._close_expression_function()
             self.header.clear()            # no `;` at the end of the line before
-        if self.block.kind == 'exprfunc' and self.lang.name not in ('C#', 'Dart') and self.level == 0 and len(self.blocks) > 1 \
-                and not self._continues(prev, nxt):
+        while self.block.kind == 'exprfunc' and self.lang.name not in ('C#', 'Dart') and self.level == 0 and len(self.blocks) > 1 \
+                and not self._continues(prev, nxt) and not nxt.col > self.block.indent >= 0:
             self._close_expression_function()
+            if self.lang.name != 'Scala':
+                break
         if (self.lang.name in NEWLINE_TERMINATED and self.level == 0 and nxt.text != '{'
                 and not self._continues(prev, nxt) and not self._pending_here()):
             self.header.clear()            # a line break ends the statement: `case class A(x)` / `def f`
+        if prev.text == ':' and self.lang.name == 'Scala' and self.level == 0 and not any(
+                self.text(item) in _SCALA_TYPED for item in self.header if not isinstance(item, Group)):
+            self.header.clear()            # `class A:` opens its body, `def f(a: Int):` goes on with the type
         if not self.virtuals:
             return
         virtual = self.virtuals[-1]
@@ -665,8 +672,16 @@ class BraceParser:
             if in_parameters and j < end_index and self.t[j].kind == 'op' and self.t[j].text != '&&' \
                     and is_decision(self.lang, self.t, j):
                 new.complexity += 1        # a default value: `f(a = b ?? c)`; `&&` is a reference in C++
-        self._push(Block(kind, 0, func=new, expr_line=self.t[end_index].line))
+        self._push(Block(kind, 0, func=new, expr_line=self.t[end_index].line,
+                         indent=self._line_indent(start_index) if kind == 'exprfunc' and self.lang.name == 'Scala' else -1))
         self.functions.append(new)
+
+    def _line_indent(self, index: int) -> int:
+        """Column of the line that declares a function: without braces, its body is every line further to the right."""
+        first = index
+        while first and self.t[first - 1].end_line == self.t[index].line and self.text(first - 1) not in ('{', '}', ';', '=', '=>'):
+            first -= 1
+        return self.t[first].col
 
     def _close_brace(self, index: int) -> None:
         while self.block.kind == 'exprfunc' and len(self.blocks) > 1:
