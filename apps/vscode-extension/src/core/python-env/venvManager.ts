@@ -52,6 +52,9 @@ class PythonCommandExecutionError extends Error {
     }
 }
 
+/** For what downloads or writes thousands of files: a slow network or an antivirus takes minutes. */
+const INSTALL_TIMEOUT_MS = 10 * 60 * 1000;
+
 /**
  * Core virtual environment management functionality.
  */
@@ -208,7 +211,7 @@ export class VenvManager {
             if (targetState === 'directory') {
                 this.logInfo('PYTHON_ENV: Existing venv directory found, using --clear flag to recreate');
                 progress.message('Clearing existing environment...');
-                await this.executeCommand(PythonEnvUtils.appendArgs(pythonCommand, ['-m', 'venv', '--clear', venvPath]));
+                await this.executeCommand(PythonEnvUtils.appendArgs(pythonCommand, ['-m', 'venv', '--clear', venvPath]), INSTALL_TIMEOUT_MS);
             } else {
                 if (targetState === 'file') {
                     this.logWarn('PYTHON_ENV: Non-directory item found at venv path, removing blocker before recreation');
@@ -216,7 +219,7 @@ export class VenvManager {
                     this.removePathIfExists(venvPath);
                 }
 
-                await this.executeCommand(PythonEnvUtils.appendArgs(pythonCommand, ['-m', 'venv', venvPath]));
+                await this.executeCommand(PythonEnvUtils.appendArgs(pythonCommand, ['-m', 'venv', venvPath]), INSTALL_TIMEOUT_MS);
             }
 
             this.logInfo('PYTHON_ENV: Venv created successfully (attempt 1)');
@@ -241,7 +244,7 @@ export class VenvManager {
             }
 
             progress.message('Recreating environment...');
-            await this.executeCommand(PythonEnvUtils.appendArgs(pythonCommand, ['-m', 'venv', venvPath]));
+            await this.executeCommand(PythonEnvUtils.appendArgs(pythonCommand, ['-m', 'venv', venvPath]), INSTALL_TIMEOUT_MS);
             this.logInfo('PYTHON_ENV: Venv created successfully (attempt 2 - after manual cleanup)');
             return;
         } catch (secondError: any) {
@@ -682,7 +685,7 @@ export class VenvManager {
             progress.message('Bootstrapping pip inside the Code-XR virtual environment...');
         }
 
-        await this.executeCommand(PythonEnvUtils.getEnsurePipCommand(venvPath));
+        await this.executeCommand(PythonEnvUtils.getEnsurePipCommand(venvPath), INSTALL_TIMEOUT_MS);
 
         if (!(await this.isVenvPipAvailable())) {
             throw new Error(
@@ -848,7 +851,7 @@ export class VenvManager {
 
     private async runVenvPip(args: string[]): Promise<CommandExecutionResult> {
         const venvPath = this.storage.getVenvPath();
-        return this.executeCommand(PythonEnvUtils.getVenvPipCommand(venvPath, args));
+        return this.executeCommand(PythonEnvUtils.getVenvPipCommand(venvPath, args), INSTALL_TIMEOUT_MS);
     }
 
     private async isVenvPipAvailable(): Promise<boolean> {

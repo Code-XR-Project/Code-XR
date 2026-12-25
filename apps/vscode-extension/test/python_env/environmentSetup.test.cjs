@@ -207,3 +207,18 @@ test('a set-up lock left by a window that crashed does not stop the next one', a
         assert.ok(lines.some((line) => line.includes('-m venv')));
     });
 });
+
+test('building and installing are given minutes, not the time of a version check', async () => {
+    const answer = (line) => (/python3 --version|py -3 --version/.test(line) ? ok('Python 3.12.1') : undefined);
+    await withManager(answer, async ({ manager }) => {
+        const short = [];
+        const run = manager.executeCommand;
+        manager.executeCommand = (command, timeoutMs = 60_000) => {
+            const line = PythonEnvUtils.formatCommand(command);
+            if (/ -m venv | ensurepip | install /.test(line) && timeoutMs < 5 * 60_000) { short.push(line); }
+            return run(command, timeoutMs);
+        };
+        await manager.createEnvironment();
+        assert.deepEqual(short, []);
+    });
+});
