@@ -1,6 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { isQuickTunnelUrl, sameShareState, STOPPED, toSceneShareState } from '../src/main/analysis/sceneShare.ts';
+import { SerialQueue } from '@codexr/core/common/serialTasks';
+import { isQuickTunnelUrl, sameShareState, shareInTurn, STOPPED, toSceneShareState } from '../src/main/analysis/sceneShare.ts';
 
 describe('isQuickTunnelUrl', () => {
     it('accepts a Cloudflare quick tunnel', () => {
@@ -61,5 +62,21 @@ describe('sameShareState', () => {
     it('compares the visible fields', () => {
         assert.equal(sameShareState({ status: 'stopped' }, STOPPED), true);
         assert.equal(sameShareState({ status: 'shared', publicUrl: 'https://a.trycloudflare.com' }, { status: 'shared', publicUrl: 'https://b.trycloudflare.com' }), false);
+    });
+});
+
+describe('shareInTurn', () => {
+    it('#1327 does not open a share whose turn comes after sharing was turned off', async () => {
+        const turns = new SerialQueue();
+        let analysisReady = (): void => undefined;
+        void turns.run(() => new Promise<void>((resolve) => { analysisReady = resolve; }));
+        let allowed = true;
+        let shared = 0;
+        const share = shareInTurn(turns, () => { if (!allowed) { throw new Error('off'); } }, async () => { shared += 1; });
+        await new Promise((resolve) => { setImmediate(resolve); });
+        allowed = false;
+        analysisReady();
+        await assert.rejects(share, /off/);
+        assert.equal(shared, 0);
     });
 });

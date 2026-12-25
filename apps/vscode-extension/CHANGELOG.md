@@ -343,6 +343,19 @@
 - **A guest who watches a shared screen and then shares their own** no longer gets their own video back (#1270).
 - **Sharing a scene twice at once, or stopping while the link opens** (#1274): one tunnel, and none after stopping. The second one could not be stopped, and a stop could be shown as a failure or end the next share.
 - **`/code-xr share off` while the internet link opens** closes it (#1279). It said that it was already off, and the link opened later.
+- **Sharing two scenes at once the first time**: they wait for one download of `cloudflared`. Before, each spoilt the other's and neither got its link. A download that stops arriving ends after 30 seconds with a message.
+- **A full disk while a voice downloads** ends the download with its reason. Before, it could close the IDE's service or `/code-xr`.
+- **Settings of the servers**: changed twice in a row, the file could be left broken and everything went back to the defaults.
+- **A shared screen seen from another network** keeps its shape when the shared window is resized, and over a slow upload it shows fewer frames instead of older and older ones. Cancelling your own share leaves the screen somebody else began to share meanwhile. A long share no longer keeps a connection for each viewer who left.
+- **Virtual screens added from two windows of the same computer** (the IDE and the browser) no longer take each other's name, which left the first one stuck.
+- **Shared screens that are not 16:9** (a tall window, a 4:3 monitor) are no longer stretched: the picture keeps its proportions inside the screen.
+- **A malformed message from a visitor** no longer ends the scene for everybody.
+- **Host role**: giving it to one person and then to another no longer leaves two hosts when the first comes back.
+- **Sharing a screen after a change of network** goes on, instead of saying that somebody else is sharing.
+- **Removing somebody whose headset or phone is asleep** takes them out of the list at once, and letting them back in works the first time.
+- **Stopping a server twice** no longer says that it did not stop cleanly.
+- **Secure address of the local network**: opening two scenes at once for the first time could leave a certificate that never worked. A broken one is now replaced by itself.
+- **Sound after a phone call**: on an iPhone or iPad, the voices of the room, the AI, the microphone and a shared screen sound again after a call, Siri or another app took the sound. Before, the page stayed silent until it was loaded again.
 - **Names with `$`** in files and projects are written as they are in the scene (#1241).
 - **Refresh of the BabiaXR examples** works, and a stored visualization whose server fails no longer says that it was launched (#1241).
 - **Installed Python packages**: a warning from pip is no longer listed as a package (#1241).

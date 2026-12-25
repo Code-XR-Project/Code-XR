@@ -87,6 +87,7 @@ export class HttpServer {
     private readonly sessionApi: CollaborationSessionApi;
     private config: HttpServerConfig;
     private isRunning: boolean = false;
+    private stopping: Promise<void> | null = null;
     private broadcastSignalingServer: ScreenBroadcastSignalingServer | null = null;
     private collaborationRoomServer: CollaborationRoomServer | null = null;
     private liveChannelEndpoint: LiveChannelEndpoint | null = null;
@@ -185,7 +186,10 @@ export class HttpServer {
 
                 this.server.on('error', (error: NodeJS.ErrnoException) => {
                     logger.error('HTTP server error:', error);
-                    this.isRunning = false;
+                    if (this.isRunning) {
+                        // It goes on listening (too many open files, #1338).
+                        return;
+                    }
                     
                     if (error.code === 'EADDRINUSE') {
                         reject(new Error(`SERVER: Port ${this.config.port} is already in use`));
@@ -227,7 +231,13 @@ export class HttpServer {
      * Stop the HTTP server
      * @returns Promise<void>
      */
-    public async stop(): Promise<void> {
+    public stop(): Promise<void> {
+        // Stop and Stop all at once: the second waits for the first (#1342).
+        this.stopping ??= this.stopNow().finally(() => { this.stopping = null; });
+        return this.stopping;
+    }
+
+    private async stopNow(): Promise<void> {
         if (!this.server || !this.isRunning) {
             logger.debug('HTTP server is not running');
             return;
@@ -845,6 +855,7 @@ export class HttpServer {
             // so their media is relayed by this server instead.
             (request) => (this.policy.isRemoteRequest(request) ? 'remote' : 'local'),
             roomId,
+            (request) => (this.isLocal(request) ? 'this computer' : deviceOf(request).id),
         );
     }
 
