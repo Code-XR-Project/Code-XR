@@ -338,6 +338,7 @@ function buildCityFiles(
         const rect = layout.files.get(path);
         if (!rect) { continue; }
         const file = makeFile(files.length, path, rect, currentByPath.get(path) ?? baseByPath.get(path), maxLoc);
+        file.outside = !inBase.has(path);
         indexByPath.set(path, file.index);
         files.push(file);
     }

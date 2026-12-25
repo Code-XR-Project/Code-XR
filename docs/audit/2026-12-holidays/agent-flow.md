@@ -117,6 +117,18 @@ After #1369 came in, the ones that needed the shell classifier (#1412), all in `
 
 In the random sessions, the only sizes that still differ from the disk are those of files moved in from outside the project, whose size nobody measured.
 
+## Round 6
+
+One auditor looked at names with odd characters, projects of one file or none, the controller, toggles, pinned cards, the rhythm of the replay and the three hosts. Four bugs; #1419 has three:
+
+| What the person saw | Test |
+|---|---|
+| Files in the root folder of the project were drawn as "outside the analysis" (colour, plate and card); a project without folders, all of it | `agentFlowTimeline.test.cjs` |
+| In real time, a speed button pressed in a pause started the pause again | `agentFlowRuntime.test.cjs` |
+| "Waiting for the agent" was covered by the buildings | looked at in the browser |
+
+A replay file saved before this has no mark for the files outside, so it keeps the old colours.
+
 ## Open points of all rounds
 
 ### Suspicions, not reproduced
@@ -131,6 +143,8 @@ In the random sessions, the only sizes that still differ from the disk are those
 - The log of a group of tests (`{ npm test; npm run lint; } | tee a.log`) counts as an edit of that file.
 - `git reset --hard` and `git stash` bring back or take away files that no command names: the city does not follow them.
 - A transcript replaced by a longer, different one, or emptied, keeps what was read before; a server that restarts counts its revisions from 1.
+- The blast radius draws 160 arcs at most (six edited files with 40 dependents each need 240), and nothing says that some are missing.
+- The card of the hangar lists eight sub-agents at most, without a count of the rest.
 - An open "move function" card may go without a word when a live update moves the city.
 - A finished session whose only download fails is not asked for again until the room changes.
 

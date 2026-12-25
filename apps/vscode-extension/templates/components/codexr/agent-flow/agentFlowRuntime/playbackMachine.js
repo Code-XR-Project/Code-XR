@@ -151,18 +151,25 @@
       var earlier = turnStarts().filter(function (start) { return start < p.index; });
       return seek(earlier.length ? earlier[earlier.length - 1] : -1);
     }
+    /** The part of the wait for the next step still to go (1: all of it), or null while none runs. */
+    function waitLeft() {
+      return p.playing && p.timer !== null ? Math.max(0, Math.min(1, (p.dueAt - now()) / Math.max(1, interval()))) : null;
+    }
     function setSpeed(speed) {
+      var left = waitLeft();
       var value = Number(speed);
       p.speed = Number.isFinite(value) && value > 0 ? Math.max(0.25, Math.min(8, value)) : 1;
-      if (p.playing && p.timer !== null) { scheduleNext(); }
+      // What was already waited counts: a long pause does not start again.
+      if (left !== null) { scheduleNext(interval() * left); }
       changed();
       return p.speed;
     }
     /** Real time on: steps keep the session's own gaps; off: a fixed step. */
     function setRealTime(enabled) {
+      var left = waitLeft();
       p.realTime = enabled !== false;
       p.maxGapMs = null;
-      if (p.playing && p.timer !== null) { scheduleNext(); }
+      if (left !== null) { scheduleNext(interval() * left); }
       changed();
       return p.realTime;
     }

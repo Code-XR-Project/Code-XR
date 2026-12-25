@@ -359,6 +359,8 @@
 
   function showHint(title, detail, isError) {
     if (!refs.hint) { return; }
+    // Over the buildings when there are some: among them it could not be read.
+    refs.hint.el.object3D?.position.setY(view ? CITY.maxHeight + 0.4 : 0.42);
     setText(refs.hint.title, title, isError ? '#fca5a5' : '#e2e8f0');
     setText(refs.hint.detail, detail || '');
     setNodeVisible(refs.hint.el, !!title);

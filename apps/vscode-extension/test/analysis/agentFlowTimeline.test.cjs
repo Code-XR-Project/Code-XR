@@ -402,3 +402,11 @@ test('an exit code 1 is "nothing found" only when the grep gave it (#1412)', () 
     for (const line of ['npm run build && grep foo a.log', 'grep foo a.ts | npx tsc', 'npm test']) { assert.equal(foundNothing(line, 1), false, line); }
     assert.equal(foundNothing('grep foo a.ts', 2), false);
 });
+
+test('a file in the root folder is of the analysis, one that only the session names is not (#1419)', () => {
+    const events = [{ type: 'turn-start', at: 0, prompt: 'x' }, { type: 'step', at: 1, id: 'w', kind: 'write', status: 'done', locations: [{ path: 'new.md' }], created: ['new.md'] }];
+    const { dataset } = buildAgentFlowDataset({ root: ROOT, session, events, baseMetrics: [{ path: 'main.py', loc: 9 }, { path: 'src/a.py', loc: 9 }], revision: 1 });
+    const api = runtime();
+    const data = api.normalizeDataset(dataset);
+    assert.deepEqual(data.files.map((file) => [file.path, api.isOutsideFile(file, data.districts)]), [['main.py', false], ['src/a.py', false], ['new.md', true]]);
+});

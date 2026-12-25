@@ -35,6 +35,7 @@
       turns: Array.isArray(file?.turns) ? file.turns.map(Number) : [],
       created: file?.created === true,
       deleted: file?.deleted === true,
+      outside: typeof file?.outside === 'boolean' ? file.outside : null,
       // Did it exist before the session? Older datasets only know "created".
       existed: typeof file?.existed === 'boolean' ? file.existed : file?.created !== true,
       delta: file?.delta && typeof file.delta === 'object'
@@ -634,8 +635,13 @@
     };
   }
 
-  /** A file the base analysis does not cover: its centre is in no district of its own folder chain. */
+  /**
+   * A file the base analysis does not cover. Older datasets do not say it:
+   * there, its centre is in no district of its own folder chain (which takes
+   * the files of the root folder for outside ones too).
+   */
   function isOutsideFile(file, districts) {
+    if (typeof file?.outside === 'boolean') { return file.outside; }
     var dir = String(file?.dir || '');
     var chain = (districts || []).filter(function (district) {
       return district.path && (dir === district.path || dir.indexOf(district.path + '/') === 0);
