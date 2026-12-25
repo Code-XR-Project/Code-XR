@@ -229,8 +229,7 @@ class BraceParser:
                 func.own(token, self.context_cdepth() if self.virtuals else block.cdepth)
                 if is_decision(lang, tokens, index):
                     func.complexity += 1
-                if (text in block.arm_separators and self.level == 0
-                        and self.text(index - 1) not in ('else', 'default', '_', '}')):
+                if text in block.arm_separators and self.level == 0 and self._opens_arm(index):
                     func.complexity += 1
 
             if token.kind == 'op':
@@ -283,6 +282,14 @@ class BraceParser:
             if closed.func is not None:
                 self._finish_function(closed.func)
         return sorted(self.functions, key=lambda f: (f.start_line, f.name))
+
+    def _opens_arm(self, index: int) -> bool:
+        """An arm of a switch or a match that is not the default one."""
+        before = self.text(index - 1)
+        if self.t[index].text == '{' and before in ('{', '}'):
+            # PowerShell's `{ $_ -gt 5 } { ... }`: the condition is a block too, and does not count
+            return before == '}' and self.t[index - 1].end_line == self.t[index].line
+        return before not in ('else', 'default', '_')
 
     def _ends_expression(self, text: str) -> bool:
         """The token closes what is around an expression-bodied function, so it is not part of it."""
@@ -435,8 +442,8 @@ class BraceParser:
             return
         if self._continues(prev, nxt) and not (nxt.kind == 'id' and nxt.text == 'else'):
             return
-        if self.pending is not None and not self.pending.ready and self._pending_here():
-            return
+        if self._pending_here():
+            return                         # `for (...)` and its body on the next line: the statement goes on
         self._close_virtuals()
 
     def _starts_statement(self, index: int) -> bool:
@@ -625,8 +632,13 @@ class BraceParser:
         return items
 
     def _start_function(self, new: Function, start_index: int, end_index: int, kind: str = 'func') -> None:
+        in_parameters = False              # an operator can be the name: `func || (a: T)`
         for j in range(start_index, end_index + 1):
             new.own(self.t[j])
+            in_parameters = in_parameters or self.t[j].text == '('
+            if in_parameters and j < end_index and self.t[j].kind == 'op' and self.t[j].text != '&&' \
+                    and is_decision(self.lang, self.t, j):
+                new.complexity += 1        # a default value: `f(a = b ?? c)`; `&&` is a reference in C++
         self._push(Block(kind, 0, func=new, expr_line=self.t[end_index].line))
         self.functions.append(new)
 

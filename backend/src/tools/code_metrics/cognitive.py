@@ -23,8 +23,11 @@ deviations from the white paper in docs/lizard-replacement/SPEC.md.
 
 from __future__ import annotations
 
+from functools import lru_cache
+
 from code_metrics.common import is_binary_position, is_ternary
-from code_metrics.languages import Language
+from code_metrics.keywords import reserved_words
+from code_metrics.languages import LANGUAGES, Language
 from code_metrics.lexer import Token
 
 _MEMBER_ACCESS = {'.', '::', '?.', '?->', '$'}
@@ -41,20 +44,41 @@ _SWITCH_BY_LANGUAGE = {
     'Rust': {'match'}, 'Scala': {'match'}, 'PHP': {'switch', 'match'}, 'Go': {'switch', 'select'},
     'Fortran': {'select'}, 'TTCN-3': {'select', 'alt'}, 'R': {'switch'},
 }
-_BOOLEAN_RESET = {';', '{', '}', ',', '=', '?', ':', '=>', '->', 'return', 'then', 'do'}
+_BOOLEAN_RESET = {';', ',', '=', ':', '=>', '->', 'return', 'then', 'do'}
+_NEW_CONDITION = _LOOPS | _CATCH | _FLAT_ELSE_IF | {'if', 'else', 'unless', 'when', 'case', 'match', 'end'}
+_NEGATION = {'!', 'not', '.not.', '-not'}
+_BEFORE_A_GROUP = {'(', '[', '{', '}', '=', ',', ':', '?', ';', '=>', '->'}
+_CLOSED_BY = {')': '(', ']': '[', '}': '{'}
 
 
 def _switch_keywords(lang: Language) -> set[str]:
     return _SWITCH_BY_LANGUAGE.get(lang.name, {'switch'})
 
 
+@lru_cache(maxsize=None)
+def _keywords(name: str) -> frozenset:
+    """The words that are keywords here: `repeat`, `loop`, `trap` or `guard` are names in most languages."""
+    lang = LANGUAGES[name]
+    return reserved_words(name) | lang.control | lang.decisions | ({'goto'} if name == 'Perl' else set())
+
+
 def _first_on_line(tokens: list[Token], index: int) -> bool:
     return index == 0 or tokens[index - 1].end_line < tokens[index].line
 
 
+def _is_else_if(lang: Language, tokens: list[Token], index: int) -> bool:
+    """`else if` at the `if`: one more branch of the chain. Where an `if` has an `end` of its own (Ruby, Lua,
+    `fi` in a shell), or on the next line in Fortran, it is an `if` inside the `else`."""
+    if index == 0 or tokens[index].text != 'if' or tokens[index - 1].text != 'else':
+        return False
+    if lang.family == 'fortran':
+        return tokens[index - 1].line == tokens[index].line
+    return lang.family not in ('ruby', 'lua', 'shell')
+
+
 def _python_soft_match(tokens: list[Token], index: int) -> bool:
     """`match subject:` opening a statement (Python's `match` is a soft keyword)."""
-    if not _first_on_line(tokens, index):
+    if index == 0 or not _first_on_line(tokens, index):   # a function's own tokens begin with its name
         return False
     nxt = tokens[index + 1] if index + 1 < len(tokens) else None
     if nxt is None or nxt.line != tokens[index].line or nxt.text in ('=', '.', ',', ')', ':'):
@@ -88,10 +112,9 @@ def _structural(lang: Language, tokens: list[Token], index: int) -> bool:
     text = token.text
     prev = tokens[index - 1].text if index > 0 else ''
     family = lang.family
+    after_end = prev == 'end' and family == 'fortran'      # `end if`, `end do`; elsewhere `end` is a name or its own word
     if text == 'if':
-        if prev == 'end' or (family == 'fortran' and prev == 'else'):
-            return False
-        return prev != 'else'
+        return not after_end and not _is_else_if(lang, tokens, index)
     if text in ('unless', 'guard'):
         return True
     if text in _LOOPS:
@@ -105,13 +128,13 @@ def _structural(lang: Language, tokens: list[Token], index: int) -> bool:
             return False
         return True
     if text == 'do':
-        if lang.name not in _DO_LOOP_LANGUAGES or prev == 'end':
+        if lang.name not in _DO_LOOP_LANGUAGES or after_end:
             return False
         return True
     if text in _CATCH:
         return True
     if text in _switch_keywords(lang):
-        if prev == 'end':
+        if after_end:
             return False
         if lang.name == 'Python':
             return False
@@ -124,15 +147,14 @@ def _structural(lang: Language, tokens: list[Token], index: int) -> bool:
 def _flat(lang: Language, tokens: list[Token], index: int) -> bool:
     text = tokens[index].text
     nxt = tokens[index + 1].text if index + 1 < len(tokens) else ''
-    prev = tokens[index - 1].text if index > 0 else ''
     if text in _FLAT_ELSE_IF:
         return True
-    if text == 'if' and prev == 'else':
+    if _is_else_if(lang, tokens, index):
         return True                            # `else if`: one hybrid increment for the pair
     if text == 'else':
-        if nxt == 'if' or nxt in ('->', '=>', ','):
+        if nxt in ('->', '=>', ',') or (nxt == 'if' and _is_else_if(lang, tokens, index + 1)):
             return False                       # `else if` (counted at the `if`), default arms
-        if lang.family == 'indent' and not _first_on_line(tokens, index):
+        if lang.family == 'indent' and nxt != ':':
             return False                       # Python's `a if c else b`: part of the conditional expression
         return True
     if text == 'goto':
@@ -159,35 +181,112 @@ def _boolean_kind(lang: Language, token: Token) -> str:
     return text
 
 
-def cognitive_complexity(lang: Language, items: list[tuple[Token, int]]) -> int:
+class _BooleanSequences:
+    """Tells which boolean operators begin a sequence of like operators.
+
+    An expression in brackets of its own (the arguments of a call, an index, a block, a negated group) has
+    its own sequences, and the one around it goes on afterwards. Parentheses that only group do not:
+    `a && (b && c)` is one sequence, `a && (b || c) && d` is three.
+    """
+
+    def __init__(self, lang: Language, tokens: list[Token]):
+        self.lang = lang
+        self.tokens = tokens
+        self.keywords = reserved_words(lang.name)
+        self.last = ''
+        self.open: list[list] = []        # [bracket, operator before it, whether it only groups]
+        self.breaks = _BOOLEAN_RESET - ({'->'} if lang.name in _ARROW_MEMBER_ACCESS or lang.name == 'Perl' else set())
+
+    def cut(self) -> None:
+        self.last = ''
+        if self.open:
+            self.open[-1][2] = False
+
+    def _only_groups(self, index: int) -> bool:
+        prev = self.tokens[index - 1] if index else None
+        if prev is None or prev.text in _NEGATION:
+            return False
+        if prev.kind == 'op':
+            return prev.text in self.lang.bool_ops or prev.text in _BEFORE_A_GROUP
+        if prev.text in self.lang.control:
+            return self.lang.family != 'brace' or self.lang.brace_required    # `if (a or b) or c:`; C's condition ends there
+        return prev.text in self.lang.bool_ops or prev.text in self.keywords
+
+    def _goes_on(self, index: int) -> bool:
+        """After the group at index comes a boolean operator, or the end of the group around it."""
+        after = self.tokens[index + 1].text if index + 1 < len(self.tokens) else ''
+        return after == ')' or after in self.lang.bool_ops
+
+    def _starts_line(self, index: int) -> bool:
+        """The token begins a line that does not continue the expression of the line before."""
+        token, prev = self.tokens[index], self.tokens[index - 1]
+        if token.line <= prev.end_line or (self.open and self.open[-1][0] != '{'):
+            return False
+        if token.text in _MEMBER_ACCESS or token.text == '->' or token.text in self.lang.bool_ops:
+            return False
+        return prev.text not in self.lang.bool_ops and (prev.kind != 'op' or prev.text in (')', ']', '}'))
+
+    def follow(self, index: int) -> None:
+        token = self.tokens[index]
+        text = token.text
+        if index and self._starts_line(index):
+            self.cut()
+        if token.kind == 'op' and text[-1] in '([{':
+            self.open.append([text[-1], self.last, text == '(' and self._only_groups(index)])
+            if not self.open[-1][2]:
+                self.last = ''
+        elif token.kind == 'op' and text[0] in _CLOSED_BY:
+            if self.open and self.open[-1][0] == _CLOSED_BY[text[0]]:
+                _, before, groups = self.open.pop()
+                if not groups or not self._goes_on(index):
+                    self.last = before
+        elif text in self.breaks:
+            self.cut()
+
+    def begins(self, kind: str) -> bool:
+        begins = kind != self.last
+        self.last = kind
+        return begins
+
+
+def conditional_operators(lang: Language, tokens: list[Token]) -> set[int]:
+    """The `?` tokens of a file that are the conditional operator (by id). From the whole file: a function
+    does not own the tokens of the functions inside it, and `a ? () => b : c` would be left as `a ? : c`."""
+    if not lang.ternary:
+        return set()
+    return {id(token) for index, token in enumerate(tokens)
+            if token.text == '?' and token.kind == 'op' and is_ternary(lang, tokens, index)}
+
+
+def cognitive_complexity(lang: Language, items: list[tuple[Token, int]], conditionals: set[int]) -> int:
+    """`conditionals`: what conditional_operators() finds in the file."""
     tokens = [token for token, _ in items]
     total = 0
-    last_boolean = ''
+    sequences = _BooleanSequences(lang, tokens)
+    keywords = _keywords(lang.name)
     for index, (token, level) in enumerate(items):
         text = token.text
         prev = tokens[index - 1] if index else None
         if prev is not None and token.kind == 'id' and (
                 prev.text in _MEMBER_ACCESS or (prev.text == '->' and lang.name in _ARROW_MEMBER_ACCESS)):
             continue
-        if text in _BOOLEAN_RESET or (prev is not None and token.line > prev.end_line
-                                      and not (prev.kind == 'op' and prev.text not in (')', ']', '}'))):
-            last_boolean = ''
+        sequences.follow(index)
         kind = _boolean_kind(lang, token)
         if kind and lang.prefix_bool_ops and not is_binary_position(tokens, index):
             kind = ''                          # Rust closure `||`, double reference `&&x`
         if kind:
-            if kind != last_boolean:
+            if sequences.begins(kind):
                 total += 1
-            last_boolean = kind
             continue
         if token.kind == 'op':
-            if text == '?' and lang.ternary and is_ternary(lang, tokens, index):
+            if id(token) in conditionals:
+                sequences.cut()
                 total += 1 + level
             continue
-        if token.kind != 'id':
+        if token.kind != 'id' or text not in keywords or index == 0:      # first comes the name: a method `catch(`
             continue
-        if text in lang.control or text in _LOOPS or text in _CATCH:
-            last_boolean = ''
+        if text in lang.control or text in _NEW_CONDITION:
+            sequences.cut()
         if _flat(lang, tokens, index):
             total += 1
         elif _structural(lang, tokens, index):

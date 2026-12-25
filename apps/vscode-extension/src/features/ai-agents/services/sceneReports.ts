@@ -49,7 +49,9 @@ export function fileMetricRows(record: FileMetrics, functions: readonly Function
     const facts: readonly (readonly [string, string])[] = [
         ['Lines', `${value('codeLines')} of code, ${value('commentLines')} of comments, ${value('totalLines')} in all`],
         ['Complexity', `${value('maxComplexity')} the hardest function, ${value('cyclomaticComplexityNumber')} on average`],
-        ['Maintainability', `${value('averageMaintainabilityIndex')} on average, ${value('minMaintainabilityIndex')} the worst function (0 to 100, higher is better)`],
+        ['Maintainability', record['functionCount'] === 0
+            ? 'no functions to measure'
+            : `${value('averageMaintainabilityIndex')} on average, ${value('minMaintainabilityIndex')} the worst function (0 to 100, higher is better)`],
         ['Recent commits', value('recentCommits')],
     ];
     const ranked = [...functions].sort((a, b) => b.complexity - a.complexity || a.lineStart - b.lineStart);

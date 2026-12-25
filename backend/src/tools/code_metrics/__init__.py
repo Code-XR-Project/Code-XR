@@ -9,7 +9,7 @@ the backend is ``code_metrics_analyzer.analyze_file``.
 from __future__ import annotations
 
 from code_metrics.brace_parser import parse_brace
-from code_metrics.cognitive import cognitive_complexity
+from code_metrics.cognitive import cognitive_complexity, conditional_operators
 from code_metrics.halstead import halstead, maintainability_index
 from code_metrics.end_parser import parse_end
 from code_metrics.erlang_parser import parse_erlang
@@ -47,9 +47,10 @@ def analyze_source(text: str, language: Language, fixed_form: bool = False) -> t
     for token in tokens:
         code_lines.update(range(token.line, token.end_line + 1))
     functions = PARSERS[language.family](language, tokens)
+    conditionals = conditional_operators(language, tokens)
     for func in functions:
         func.tokens.sort(key=lambda item: (item[0].line, item[0].col))
-        func.cognitive_complexity = cognitive_complexity(language, func.tokens)
+        func.cognitive_complexity = cognitive_complexity(language, func.tokens, conditionals)
         func.halstead = halstead(language, func.tokens)
     return functions, len(code_lines)
 

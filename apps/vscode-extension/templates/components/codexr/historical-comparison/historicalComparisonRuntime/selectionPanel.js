@@ -229,6 +229,8 @@
     var abs = Math.abs(n);
     if (abs >= 100000) { return (n / 1000).toFixed(0) + 'k'; }
     if (abs >= 1000) { return (n / 1000).toFixed(1) + 'k'; }
+    // A ratio or a density: one decimal would show most of them as 0.
+    if (abs < 1) { return Number(n.toPrecision(2)).toString(); }
     return (Math.round(n * 10) / 10).toString();
   }
 

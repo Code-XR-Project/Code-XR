@@ -5,6 +5,7 @@ import { UnifiedAnalysisSession } from '../analysis/session/analysisSession';
 import { UnifiedSessionRegistry } from '../analysis/session/sessionRegistry';
 import { decorateDirectoryEntries } from './gitAnalysisShared';
 import { CachedPayload, GitAnalysisSessionContext } from './gitAnalysisSessionContext';
+import { combineMetric } from '../analysis/utils/combinedMetric';
 import { JobRunner, JobTicket } from '../analysis/launch/jobRunner';
 import { entriesHaveMetricChanges } from './historicalEntryChanges';
 import { describeComparisonStatus } from './historicalComparisonStatus';
@@ -400,8 +401,8 @@ export class HistoricalComparisonService {
 
         const metrics = Array.from(new Set(selectedMetrics))
             .map((metric) => {
-                const leftValue = this.sumMetric(left, metric);
-                const rightValue = this.sumMetric(right, metric);
+                const leftValue = combineMetric(left, metric) ?? 0;
+                const rightValue = combineMetric(right, metric) ?? 0;
                 return {
                     metric,
                     left: leftValue,
@@ -424,13 +425,6 @@ export class HistoricalComparisonService {
             const rightEntry = rightByKey.get(key);
             return rightEntry !== undefined && entriesHaveMetricChanges(leftEntry, rightEntry, session);
         }).map(([key]) => key);
-    }
-
-    private sumMetric(payload: Record<string, unknown>[], metric: string): number {
-        return payload.reduce((sum, entry) => {
-            const value = Number(entry[metric]);
-            return sum + (Number.isFinite(value) ? value : 0);
-        }, 0);
     }
 
     private async getSelectedMetricFields(session: UnifiedAnalysisSession): Promise<string[]> {
