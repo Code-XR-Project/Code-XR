@@ -433,6 +433,22 @@ test('#1248 two devices in one real room are put apart before they howl, and nob
     assert.ok(music.apartEver >= 2, 'it was tried');
 });
 
+test('#1374 a sound that repeats and then silence: nobody is taken for being in this room', () => {
+    const after = (then) => {
+        const page = { apart: [], found: [] };
+        const room = voiceRuntime().createSameRoom({ others: () => ['ana'], setApart: (ids) => { page.apart = plain(ids); page.tried ||= ids.length > 0; }, onFound: (id) => page.found.push(id), now: () => 0 });
+        const heard = speech(12, 77);
+        for (let at = 4000; at < heard.length; at++) { heard[at] += 0.9 * heard[at - 4000]; }
+        for (let from = 0; from < heard.length && !page.tried; from += 160) { room.hear(heard.slice(from, from + 160), true); }
+        assert.ok(page.tried);
+        const said = speech(12, 5);
+        for (let from = 0; from < said.length; from += 160) { room.hear(said.slice(from, from + 160).map((sample) => (then && from < 14400 ? sample : 0)), then && from < 14400); }
+        return page;
+    };
+    assert.deepEqual([after(false).found, after(false).apart], [[], []]);
+    assert.deepEqual(after(true).found, ['ana'], 'a short sentence that did not come back is enough');
+});
+
 test('#1248 people in one real room do not sound in each other, whichever of the two noticed', () => {
     const page = roomPage([{ peerId: 'ana', displayName: 'Ana', microphone: 'on' }]);
     const encode = page.runtime.createVoiceEncoder();
