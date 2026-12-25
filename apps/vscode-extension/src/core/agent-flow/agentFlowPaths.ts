@@ -3,6 +3,7 @@
  * event or a metrics file names becomes root-relative with forward slashes,
  * or is dropped when it lies outside the analysed root.
  */
+import * as os from 'os';
 
 const DRIVE_PREFIX = /^[A-Za-z]:\//;
 
@@ -19,6 +20,11 @@ export function isWindowsRoot(root: string): boolean {
 function withDrive(rootNorm: string, path: string): string {
     const drive = DRIVE_PREFIX.test(rootNorm) ? /^\/(?:mnt\/|cygdrive\/)?([A-Za-z])(?=\/)/.exec(path) : null;
     return drive ? `${drive[1]}:${path.slice(drive[0].length)}` : path;
+}
+
+/** `~/work/a.ts` as the absolute path it is: the chats are of the person of this computer. */
+function withHome(path: string): string {
+    return /^~(\/|$)/.test(path) ? normalizeSeparators(os.homedir()) + path.slice(1) : path;
 }
 
 /** `path` seen from `cwd`, when it is relative and the folder is known. */
@@ -66,7 +72,7 @@ function collapseSegments(path: string): string | null {
 export function relativeToRoot(root: string, candidate: string, cwd?: string): string | null {
     if (!candidate) { return null; }
     const rootNorm = normalizeSeparators(root);
-    const path = withDrive(rootNorm, fromFolder(normalizeSeparators(candidate.trim()), cwd));
+    const path = withDrive(rootNorm, fromFolder(withHome(normalizeSeparators(candidate.trim())), cwd));
     const stripped = stripRoot(rootNorm, collapseAbsolute(path));
     if (stripped === null) { return null; }
     return stripped ? collapseSegments(stripped) : null;

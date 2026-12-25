@@ -1247,3 +1247,35 @@ test('#1300 the sound of a relayed screen wakes every time it was taken away, no
     relay.stopRelayReceiver();
     assert.deepEqual([listeners, state.audioUnlockRequired], [{}, false], 'nothing is left behind');
 });
+
+test('#1385 a shared screen whose connection says nothing for a minute connects again', async () => {
+    const sockets = [];
+    const waiting = new Map();
+    screenChromeTranscript({ screenId: 'default', broadcastEnabled: true }, [], (win) => {
+        win.WebSocket = class {
+            static OPEN = 1;
+            static CONNECTING = 0;
+            constructor(url) { this.readyState = 0; if (url.endsWith('/codexr-broadcast')) { sockets.push(this); } }
+            send() {}
+            close() { this.readyState = 2; }
+        };
+        win.RTCPeerConnection = class {};
+        win.CustomEvent = class {};
+        win.document.dispatchEvent = () => true;
+        win.ArrayBuffer = ArrayBuffer;
+        win.setTimeout = (run, ms) => { const id = Symbol(ms); waiting.set(id, { run, ms }); return id; };
+        win.clearTimeout = (id) => { waiting.delete(id); };
+    });
+    const [socket] = sockets;
+    socket.readyState = 1;
+    socket.onopen();
+    socket.onmessage({ data: '{"type":"heartbeat"}' });
+    const minutes = [...waiting.values()].filter(({ ms }) => ms === 60_000);
+    assert.equal(minutes.length, 1, 'each message starts the minute again');
+    minutes[0].run();
+    assert.equal(socket.readyState, 2);
+    for (let i = 0; i < 40 && sockets.length < 2; i += 1) { await new Promise((resolve) => { setTimeout(resolve, 100); }); }
+    assert.equal(sockets.length, 2);
+    minutes[0].run();
+    assert.equal(sockets[1].readyState, 0, 'what the old connection left waiting does not touch the new one');
+});

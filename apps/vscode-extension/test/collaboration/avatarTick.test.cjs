@@ -122,3 +122,30 @@ test('RIG-3 receiver: the body root is the eye point; a pose without `body` uses
     for (let frame = 0; frame < 200; frame += 1) { context.tick(frame * 16, 16); }
     close(context.bodyRoot.object3D.position, { x: 3, y: 1.7, z: -1 }, 'bodyRoot');
 }));
+
+test('#1386 a name that the scene font cannot write is drawn, and let go when it changes', () => withThree(() => {
+    const { context } = createAvatarContext({ x: 0, y: 1.6, z: 4 });
+    const written = [];
+    const drawn = [];
+    const gone = [];
+    const disposable = (name, extra) => ({ dispose() { gone.push(name); }, ...extra });
+    const inScene = new Set();
+    Object.assign(FakeTHREE, {
+        CanvasTexture: class { constructor() { Object.assign(this, disposable('texture')); } },
+        PlaneGeometry: class { constructor() { Object.assign(this, disposable('geometry')); } },
+        MeshBasicMaterial: class { constructor({ map }) { Object.assign(this, disposable('material', { map })); } },
+        Mesh: class { constructor(geometry, material) { Object.assign(this, { geometry, material, parent: context.labelRoot.object3D }); } },
+    });
+    Object.assign(context.labelRoot.object3D, { add: (mesh) => inScene.add(mesh), remove: (mesh) => inScene.delete(mesh) });
+    context.el.ownerDocument = { createElement: () => ({ getContext: () => ({ fillText: (text) => drawn.push(text) }) }) };
+    context.labelEl = { setAttribute: (name, value) => { if (name === 'value') { written.push(value); } } };
+    const previous = globalThis.CodeXRTextFont;
+    globalThis.CodeXRTextFont = { supports: (character) => character.codePointAt(0) < 0x180 };
+    try {
+        const call = (displayName) => { const oldData = { ...context.data }; context.data.displayName = displayName; context.update(oldData); };
+        call('Иван \u{1f680}');
+        assert.deepEqual([drawn, written, inScene.size], [['Иван \u{1f680}'], [''], 1]);
+        call('Íñigo');
+        assert.deepEqual([drawn.length, written.at(-1), inScene.size, gone.length], [1, 'Íñigo', 0, 3]);
+    } finally { globalThis.CodeXRTextFont = previous; }
+}));

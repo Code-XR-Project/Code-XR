@@ -142,3 +142,20 @@ The watchers are ready about 0.4 s later in the background, with no pause over 1
 
 - `workspaceContains` looks through at most 20,000 entries at once when the folder opens.
 - An unreadable file of an extension's secrets counts as empty.
+
+## Round 5: a second reading
+
+The changes of rounds 1 to 4 were read again as if somebody else had written them: nothing to correct. Then the parts that had only been read once were tried with a lot of data.
+
+| Issue | What the person saw | Test |
+|---|---|---|
+| #1396 | A program that prints a lot froze the window while it was debugged | a real browser, before and after |
+| #1396 | Accents and emoji broken in the output of a Node.js program | the real adapter with 4 MB of accents, before and after |
+| #1396 | On Windows, breakpoints of an ES module ignored when its folder has a space or an accent | `debug.test.ts` |
+| #1397 | In a PDF, scrolling back near a search result jumped to it | a real browser, before and after |
+| #1403 | "Open in", "Fork" or undoing a change right after the answer said that the agent was still answering | `agentSessions.test.ts`, `ide-morning-chat-sync` |
+
+| What | Data | Before | After |
+|---|---|---|---|
+| Debug Console (#1396) | 10,000 lines | 32.0 s, frozen | 0.14 s |
+| | 30,000 lines | 354 s, frozen | 0.37 s |

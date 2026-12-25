@@ -5,6 +5,7 @@ import { ExportGitData } from './gitRevisionExportCore';
 import type { ExportSelection } from './exportModeSelection';
 import { resolveTemplatePath } from '../../platform/templatePaths';
 import { readLiveReloadScript } from '../../platform/liveReloadScripts';
+import { EXPORT_MANIFEST_FILE_NAME } from '../analysis/watchers/analysisFilePolicy';
 
 /**
  * Self-contained export support.
@@ -31,7 +32,7 @@ import { readLiveReloadScript } from '../../platform/liveReloadScripts';
  * compiled module directly.
  */
 
-export const EXPORT_MANIFEST_FILE_NAME = 'codexr-export-manifest.json';
+export { EXPORT_MANIFEST_FILE_NAME };
 export const EXPORT_README_FILE_NAME = 'README-EXPORT.md';
 
 /** Root-level file that unmistakably marks an XR scene folder. */

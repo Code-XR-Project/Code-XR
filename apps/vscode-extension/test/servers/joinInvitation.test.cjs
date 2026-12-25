@@ -149,3 +149,13 @@ test('an invitation that ended, and too many wrong codes, say so', async () => {
         assert.equal(codes.length, 1);
     });
 });
+
+test('#1377 a link whose tunnel ended says so, not what the answer broke', async () => {
+    await withHost(async ({ manager, invitation }) => {
+        const ended = { message: 'The link does not answer. The host may have stopped sharing: ask them for a new one.' };
+        globalThis.fetch = async () => ({ ok: false, status: 530, json: async () => JSON.parse('<!DOCTYPE html>') });
+        await assert.rejects(manager.joinInvitation(invitation), ended);
+        globalThis.fetch = async () => { throw new TypeError('fetch failed'); };
+        await assert.rejects(manager.joinInvitation(invitation), ended);
+    });
+});

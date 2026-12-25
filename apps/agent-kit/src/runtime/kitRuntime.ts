@@ -3,7 +3,7 @@ import * as path from 'node:path';
 import { AgentActionError, type AgentActions, type AgentFlowFollowInfo, type AnalyzeRequest, type FocusFileOptions, type OpenSceneRequest, type PointInfo, type SceneInfo, type StopInfo } from '@codexr/core/agent-context/agentActions';
 import { agentOfClient, type FollowContext } from '@codexr/core/agent-flow/agentFlowFollow';
 import { replayAgentFlowInScenes } from '@codexr/core/agent-flow/agentFlowService';
-import { listAgentTraceSources } from '@codexr/core/agent-flow/agentTraceSources';
+import { agentTraceSourcesWith } from '@codexr/core/agent-flow/agentTraceSources';
 import { readMetrics, type FileMetrics } from '@codexr/core/agent-context/analysisFiles';
 import { NO_SCENE_STATE, writeLiveState } from '@codexr/core/agent-context/analysisState';
 import { AnalysisOrchestrator } from '@codexr/core/analysis/analysisOrchestrator';
@@ -567,7 +567,7 @@ export class KitRuntime implements AgentActions {
         await this.ready;
         const scene = this.sceneOrExplain();
         const sourceId = `claude-code:${sessionId}`;
-        if (!listAgentTraceSources(scene.target).some((source) => source.id === sourceId)) {
+        if (!agentTraceSourcesWith(scene.target, sourceId).some((source) => source.id === sourceId)) {
             throw new AgentActionError('This chat has no turn to replay yet.', { expected: true });
         }
         if (replayAgentFlowInScenes(scene.target, sourceId, turns) === 0) {
@@ -584,7 +584,14 @@ export class KitRuntime implements AgentActions {
 
     /** `/code-xr` and `/code-xr share` (#1148, #1151, #1181): opens the running scene to the local network too, for who has its link. */
     public openForHeadset(): Promise<LanLink> {
-        return this.enqueue(async () => this.headset.open(this.sceneOrExplain().serverId, this.settings));
+        return this.enqueue(async () => {
+            const { serverId } = this.sceneOrExplain();
+            if (this.settings['network'] === false) {
+                // Asked before `share off`, and its turn came after (#1360).
+                throw new AgentActionError('It was closed to the local network. /code-xr share on opens it.', { expected: true });
+            }
+            return this.headset.open(serverId, this.settings);
+        });
     }
 
     private visitorsOf(scene: RunningScene): boolean {

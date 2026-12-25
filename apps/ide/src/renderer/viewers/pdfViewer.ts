@@ -94,6 +94,8 @@ export function createPdfView(path: string, readDocument: (path: string) => Prom
     let pageTexts: Promise<string[][]> | null = null;
     let matches: PageMatch[] = [];
     let matchIndex = -1;
+    /** The current match was asked for and its page is not drawn yet: only then does drawing it scroll to it. */
+    let matchWanted = false;
     let query = '';
 
     function showMessage(text: string | null): void {
@@ -286,6 +288,7 @@ export function createPdfView(path: string, readDocument: (path: string) => Prom
     }
 
     function showMatch(): void {
+        matchWanted = matchIndex >= 0;
         findCount.textContent = query === '' ? '' : matches.length === 0 ? 'No results' : `${matchIndex + 1} of ${matches.length}`;
         for (const slot of slots) {
             markMatch(slot);
@@ -293,10 +296,7 @@ export function createPdfView(path: string, readDocument: (path: string) => Prom
         const match = matches[matchIndex];
         const slot = match ? slots[match.page] : undefined;
         if (slot && match) {
-            const span = slot.element.querySelector<HTMLElement>('.highlight.selected');
-            if (span) {
-                span.scrollIntoView({ block: 'center', inline: 'nearest' });
-            } else {
+            if (matchWanted) {
                 goToPage(slot.index + 1);
             }
         }
@@ -339,7 +339,10 @@ export function createPdfView(path: string, readDocument: (path: string) => Prom
             div.dataset['marked'] = String(index);
             first ??= mark;
         }
-        first?.scrollIntoView({ block: 'center', inline: 'nearest' });
+        if (first && matchWanted) {
+            matchWanted = false;
+            first.scrollIntoView({ block: 'center', inline: 'nearest' });
+        }
     }
 
     async function load(): Promise<void> {

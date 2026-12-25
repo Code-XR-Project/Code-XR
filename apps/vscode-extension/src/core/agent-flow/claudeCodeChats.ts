@@ -20,7 +20,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { isSameOrInside } from '../common/containment';
 import { type AgentTraceSource, claudeCodeTranscriptFiles, claudeCodeTranscriptLive, type DiscoveryOptions } from './agentTraceSources';
-import { claudeConfigDir } from './sessionStores';
+import { claudeConfigDir, isChatOfRoot } from './sessionStores';
 
 export interface DeleteClaudeCodeChatsOptions {
     /** The analysed folder: chats whose working directory is it or a folder inside it. */
@@ -127,7 +127,7 @@ export function deleteClaudeCodeChats(options: DeleteClaudeCodeChatsOptions): De
     const discoveryOptions = { claudeConfigDir: configDir, limit: ALL };
     const transcripts = claudeCodeTranscriptFiles(options.root, discoveryOptions)
         // Only a transcript that says where it ran: the folder name alone is lossy.
-        .filter((transcript) => transcript.cwd !== null && isSameOrInside(options.root, transcript.cwd) && SESSION_ID.test(transcript.sessionId));
+        .filter((transcript) => transcript.cwd !== null && isChatOfRoot(options.root, transcript.cwd) && SESSION_ID.test(transcript.sessionId));
     const byId = new Map(transcripts.map((transcript) => [transcript.sessionId, transcript.file]));
     const except = options.exceptSessionId ? normalizeId(options.exceptSessionId) : null;
     for (const sessionId of requestedIds(options.sessionIds, () => [...byId.keys()])) {

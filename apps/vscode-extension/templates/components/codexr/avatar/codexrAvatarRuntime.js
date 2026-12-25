@@ -34,6 +34,8 @@
   // procedural avatar, which is measured differently.
   const LABEL_MARGIN = 0.62;
   const LABEL_HEIGHT = 0.55;
+  const LABEL_WIDTH = 0.9;
+  const LABEL_COLOR = '#e2e8f0';
   const LABEL_LOOKS = {
     quiet: 'color: #0b1220; opacity: 0.55; transparent: true; shader: flat',
     speaking: 'color: #0369a1; opacity: 0.92; transparent: true; shader: flat',
@@ -55,6 +57,26 @@
 
   function getSkin(avatarId) {
     return SKINS.find(function (skin) { return skin.id === avatarId; }) || SKINS[0];
+  }
+
+  /** `name` with the fonts of the device, on a plane of the size of the tag. */
+  function drawName(document, name) {
+    const T = global.THREE;
+    const canvas = document.createElement('canvas');
+    canvas.width = 640;
+    canvas.height = 128;
+    const ctx = canvas.getContext('2d');
+    ctx.font = '600 76px Inter, system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = LABEL_COLOR;
+    ctx.fillText(name, canvas.width / 2, canvas.height / 2, canvas.width - 40);
+    const texture = new T.CanvasTexture(canvas);
+    texture.colorSpace = T.SRGBColorSpace;
+    return new T.Mesh(
+      new T.PlaneGeometry(LABEL_WIDTH, LABEL_WIDTH * canvas.height / canvas.width),
+      new T.MeshBasicMaterial({ map: texture, transparent: true, depthWrite: false, toneMapped: false }),
+    );
   }
 
   function createAssetManager(win) {
@@ -229,12 +251,13 @@
           this.applySkin();
         }
         if (!oldData || oldData.displayName !== this.data.displayName) {
-          this.labelEl.setAttribute('value', this.data.displayName || this.data.peerId.slice(0, 6));
+          this.showName();
         }
       },
 
       remove: function () {
         this.unsubscribeAssets?.();
+        this.removeDrawnName();
       },
 
       buildAvatar: function () {
@@ -276,19 +299,18 @@
         this.labelRoot.setAttribute('position', `0 ${LABEL_HEIGHT} 0`);
 
         this.labelBackingEl = document.createElement('a-plane');
-        this.labelBackingEl.setAttribute('width', '0.9');
+        this.labelBackingEl.setAttribute('width', String(LABEL_WIDTH));
         this.labelBackingEl.setAttribute('height', '0.18');
         this.labelBackingEl.setAttribute('material', LABEL_LOOKS.quiet);
         this.labelBackingEl.setAttribute('position', '0 0 -0.005');
 
         this.labelEl.setAttribute('align', 'center');
-        this.labelEl.setAttribute('color', '#e2e8f0');
+        this.labelEl.setAttribute('color', LABEL_COLOR);
         this.labelEl.setAttribute('width', '2.5');
         this.labelEl.setAttribute('position', '0 0 0');
-        this.labelEl.setAttribute('value', this.data.displayName || this.data.peerId.slice(0, 6));
-
         this.labelRoot.appendChild(this.labelBackingEl);
         this.labelRoot.appendChild(this.labelEl);
+        this.showName();
 
         this.bodyRoot.appendChild(this.proceduralRoot);
         this.bodyRoot.appendChild(this.modelEl);
@@ -296,6 +318,29 @@
         this.el.appendChild(this.bodyRoot);
         this.el.appendChild(this.leftHandEl);
         this.el.appendChild(this.rightHandEl);
+      },
+
+      /** The name, in the scene font, or drawn when that font lacks a letter of it: it has the Latin ones only (#1386). */
+      showName: function () {
+        const name = this.data.displayName || this.data.peerId.slice(0, 6);
+        const supports = global.CodeXRTextFont?.supports;
+        const drawn = !!supports && !Array.from(name).every((character) => supports(character));
+        this.removeDrawnName();
+        this.labelEl.setAttribute('value', drawn ? '' : name);
+        if (drawn) {
+          this.drawnName = drawName(this.el.ownerDocument, name);
+          this.labelRoot.object3D.add(this.drawnName);
+        }
+      },
+
+      removeDrawnName: function () {
+        if (this.drawnName) {
+          this.drawnName.parent?.remove(this.drawnName);
+          this.drawnName.geometry.dispose();
+          this.drawnName.material.map.dispose();
+          this.drawnName.material.dispose();
+          this.drawnName = null;
+        }
       },
 
       syncModel: function () {

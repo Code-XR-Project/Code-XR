@@ -152,6 +152,9 @@ export class ChatReview {
         if (!review) {
             throw new Error('Checkpoints are not available here.');
         }
+        if (mutating) {
+            await live.ending;
+        }
         if (mutating && live.turnActive) {
             throw new Error('The agent is still working. Stop it or wait for it to finish, then try again.');
         }

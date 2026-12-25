@@ -149,6 +149,9 @@
       }
 
       state.suppressSharedPublish = true;
+      // This page moved the screen, and its connection fell: the room let the screen go, and this is another id (#1378).
+      const followsAgain = snapshot.follow === false && state.follow && !!state.followTransform
+        && !!getOwnPeerId() && state.followPeerId !== getOwnPeerId();
       try {
         if (typeof snapshot.displayName === 'string' && snapshot.displayName.trim().length > 0) {
           state.displayName = snapshot.displayName.trim();
@@ -162,7 +165,9 @@
         if (typeof snapshot.screenWidth === 'number') {
           setScreenWidth(snapshot.screenWidth, { silent: true });
         }
-        if (typeof snapshot.follow === 'boolean') {
+        if (followsAgain) {
+          state.followPeerId = getOwnPeerId();
+        } else if (typeof snapshot.follow === 'boolean') {
           state.follow = snapshot.follow;
           state.followPeerId = snapshot.follow ? String(snapshot.followPeerId || '') : '';
           // Only the page of the person it follows moves it (#1177).
@@ -252,8 +257,9 @@
         return true;
       } finally {
         state.suppressSharedPublish = false;
-        if (state.streamSourceType === 'local' && state.broadcastStatus === 'live' && snapshot.broadcast && !snapshot.broadcast.active) {
-          // The room counted this page as gone when its connection fell, and it goes on sharing (#1340).
+        const sharesAgain = state.streamSourceType === 'local' && state.broadcastStatus === 'live' && snapshot.broadcast && !snapshot.broadcast.active;
+        if (sharesAgain || followsAgain) {
+          // The room counted this page as gone when its connection fell, and it goes on sharing (#1340) or moving the screen.
           publishSharedScreenState();
         }
       }

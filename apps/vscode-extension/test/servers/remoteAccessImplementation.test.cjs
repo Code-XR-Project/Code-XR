@@ -53,7 +53,8 @@ async function sharingWith(saved, body) {
             await body({ settings, manager, asked, id, vscode });
         });
     } finally {
-        fs.rmSync(folder, { recursive: true, force: true });
+        // The settings may still be on their way to the disk.
+        fs.rmSync(folder, { recursive: true, force: true, maxRetries: 5, retryDelay: 20 });
     }
 }
 
@@ -122,7 +123,7 @@ test('remote HTTP and WebSocket access require server-issued sessions', () => {
     );
     assert.match(accessPolicy, /resolveCookie\(req\.headers\.cookie\)/);
     assert.match(pairingApi, /HttpOnly; SameSite=Lax/);
-    assert.match(httpServer, /Resource not found/);
+    assert.match(httpServer, /isRequestAuthorized\(req, requestUrl\)\) \{\s+sendNotInvited\(req, res\);\s+return true;/);
     assert.match(httpServer, /safeRequestUrl/);
     assert.match(roomServer, /authorizeUpgrade/);
     assert.match(roomServer, /peer\.session\?\.profile/);
@@ -223,7 +224,7 @@ test('the host can remove a guest from the participant modal and the tree contex
 
     // The details modal offers the action, but never on the host's own row.
     assert.match(actions, /const REMOVE_PARTICIPANT_ACTION = 'Remove from Session'/);
-    assert.match(actions, /participant\.role === 'host' \? \[\] : \[REMOVE_PARTICIPANT_ACTION\]/);
+    assert.match(actions, /isRemovable\(participant\) \? \[REMOVE_PARTICIPANT_ACTION\] : \[\]/);
     // Removing always goes through an explicit confirmation...
     assert.match(actions, /showWarningMessage\(\s*`Remove \$\{participant\.displayName\} from the session\?`/);
     assert.match(actions, /if \(confirmation !== 'Remove'\) \{\s*return;/);
@@ -232,7 +233,7 @@ test('the host can remove a guest from the participant modal and the tree contex
     assert.match(actions, /outcome\.keptOut/);
 
     // Guest rows carry their own context value and the participant payload.
-    assert.match(items, /participant\.role === 'host' \? 'activeServerParticipant' : 'activeServerParticipantGuest'/);
+    assert.match(items, /isRemovable\(participant\) \? 'activeServerParticipantGuest' : 'activeServerParticipant'/);
     assert.match(items, /public readonly participant\?: ConnectedParticipantSummary/);
 
     // The command accepts both call shapes: modal arguments and a tree item,

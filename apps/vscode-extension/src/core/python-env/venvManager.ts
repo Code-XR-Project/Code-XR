@@ -159,6 +159,7 @@ export class VenvManager {
                 progress.to(20, `Found Python ${pythonVersion}, creating environment...`);
 
                 const venvPath = this.storage.getVenvPath();
+                this.storage.forgetMetadata();
                 await this.createVenvWithRetry(pythonCommand, venvPath, progress);
 
                 progress.to(55, 'Bootstrapping pip inside the virtual environment...');

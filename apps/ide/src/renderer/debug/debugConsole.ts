@@ -28,6 +28,8 @@ export interface DebugConsole {
     setEnabled(enabled: boolean): void;
 }
 
+const isStream = (category: ConsoleCategory): boolean => category === 'stdout' || category === 'stderr' || category === 'console';
+
 export function createDebugConsole(host: PanelHost, evaluate: (expression: string) => Promise<{ text: string; failed: boolean }>): DebugConsole {
     const lines = el('div', { className: 'debug-console-lines', attrs: { role: 'log', 'aria-live': 'polite', tabindex: '0', 'data-testid': 'debug-console-lines' } });
     const input = el('input', {
@@ -43,6 +45,10 @@ export function createDebugConsole(host: PanelHost, evaluate: (expression: strin
     let size = 0;
     /** The open line of a stream (output that has not ended with a newline yet). */
     let open: { element: HTMLElement; category: ConsoleCategory } | null = null;
+    /** What came since the last frame: a program that prints thousands of lines is drawn once a frame, not once a line. */
+    let waiting: { readonly category: ConsoleCategory; text: string }[] = [];
+    let waitingSize = 0;
+    let frame = 0;
     const history: string[] = [];
     let historyIndex = 0;
 
@@ -64,8 +70,36 @@ export function createDebugConsole(host: PanelHost, evaluate: (expression: strin
         if (!text) {
             return;
         }
+        const last = waiting.at(-1);
+        if (last && last.category === category && isStream(category)) {
+            last.text += text;
+        } else {
+            waiting.push({ category, text });
+        }
+        waitingSize += text.length;
+        frame ||= requestAnimationFrame(draw);
+        if (waitingSize > MAX_CONSOLE_CHARS) {
+            draw(); // a hidden window has no frames
+        }
+    }
+
+    function draw(): void {
+        cancelAnimationFrame(frame);
+        frame = 0;
         const atEnd = lines.scrollTop + lines.clientHeight >= lines.scrollHeight - 4;
-        const streamed = category === 'stdout' || category === 'stderr' || category === 'console';
+        for (const { category, text } of waiting) {
+            add(category, text);
+        }
+        waiting = [];
+        waitingSize = 0;
+        trim();
+        if (atEnd) {
+            scrollToEnd();
+        }
+    }
+
+    function add(category: ConsoleCategory, text: string): void {
+        const streamed = isStream(category);
         const parts = text.split(/(?<=\n)/);
         for (const part of parts) {
             if (streamed && open && open.category === category) {
@@ -80,13 +114,11 @@ export function createDebugConsole(host: PanelHost, evaluate: (expression: strin
             }
             size += part.length;
         }
-        trim();
-        if (atEnd) {
-            scrollToEnd();
-        }
     }
 
     function clear(): void {
+        waiting = [];
+        waitingSize = 0;
         lines.replaceChildren();
         size = 0;
         open = null;
@@ -107,7 +139,6 @@ export function createDebugConsole(host: PanelHost, evaluate: (expression: strin
                 }
             }
             historyIndex = history.length;
-            open = null;
             append('input', `> ${expression}\n`);
             void evaluate(expression).then(({ text, failed }) => append(failed ? 'error' : 'result', `${text}\n`));
         } else if (event.key === 'ArrowUp' || event.key === 'ArrowDown') {

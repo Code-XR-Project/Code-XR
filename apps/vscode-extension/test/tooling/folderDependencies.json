@@ -111,8 +111,7 @@
       "shared"
     ],
     "core/chat-sync": [
-      "core/agent-flow",
-      "core/common"
+      "core/agent-flow"
     ],
     "core/claude-sessions": [],
     "core/collaboration": [
@@ -167,6 +166,7 @@
     ],
     "core/remote-access": [
       "core/collaboration",
+      "core/common",
       "core/host",
       "core/server",
       "platform"
