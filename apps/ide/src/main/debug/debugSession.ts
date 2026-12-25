@@ -62,6 +62,8 @@ export class DebugSession {
     private initialized: (() => void) | null = null;
     private endedListeners: (() => void)[] = [];
     private stopping = false;
+    /** The start-up has begun to send the breakpoints: from now a change is sent by itself. */
+    private placing = false;
 
     constructor(options: DebugSessionOptions) {
         this.options = options;
@@ -134,6 +136,7 @@ export class DebugSession {
             const launched = this.client.request('launch', this.options.launchArguments, null);
             launched.catch(() => undefined);
             await Promise.race([initialized, launched.then(() => initialized)]);
+            this.placing = true;
             for (const [path, lines] of this.options.breakpoints) {
                 await this.sendBreakpoints(path, lines);
             }
@@ -156,7 +159,7 @@ export class DebugSession {
 
     /** The file's breakpoints, all of them; placed now when the session runs. */
     async setBreakpoints(path: string, lines: readonly number[]): Promise<void> {
-        if (this.ended || this.state === 'starting') {
+        if (this.ended || !this.placing) {
             return;
         }
         await this.sendBreakpoints(path, lines);
