@@ -425,7 +425,7 @@ def _lexical_function_entry(name: str, line_start: int, line_end: int) -> dict[s
 # A function declared without a body, which the analyzer does not measure: `declare function f(a): T;`, an
 # interface or trait method. In code only: "the function is called (twice)" in a comment declares nothing.
 _BODILESS_FUNCTION = re.compile(
-    r'^[ \t]*(?!//|/?\*|#|--|%|!|;|end\b)[^"\'`/#]*?\b(?:def|function|func|fn|sub)[ \t]+([A-Za-z_]\w*)[ \t]*[(<\[]'
+    r'^(?![ \t]*(?://|/?\*|#|--|%|!|;|end\b))[^"\'`/#]*?\b(?:def|function|func|fn|sub)[ \t]+([A-Za-z_]\w*)[ \t]*[(<\[]'
 )
 
 
