@@ -80,7 +80,7 @@ const HOST_TOKEN = 'host-token-aaaaaaaaaaaa';
 const GUEST_TOKEN = 'guest-token-bbbbbbbbbbb';
 const ROOM = 'codexr-session:resume';
 
-test('a message for many is written once for all who get the same, and who is behind misses only positions (#1269)', () => {
+test('a message for many is written once for all who get the same, and who is behind misses only positions (#1269)', async () => {
     const { CollaborationRoomRegistry } = require(path.join(outDir, 'roomRegistry.js'));
     const registry = new CollaborationRoomRegistry();
     const room = registry.ensureRoom(ROOM);
@@ -98,10 +98,15 @@ test('a message for many is written once for all who get the same, and who is be
     assert.equal(written, 1);
     assert.equal(got.host, undefined);
     assert.equal(got['guest-29'][0].seen, 'guest');
+    room.presence.set('host', { peerId: 'host', position: 1 });
+    room.presence.set('slow', { peerId: 'slow', position: 2 });
     assert.equal(got.slow, undefined, 'an old position is worth nothing to who is behind');
     registry.broadcast(room, { type: 'participant-updated', peerId: 'host' });
     assert.equal(got.slow[0].type, 'participant-updated');
     assert.equal(got.host[0].seen, undefined, 'this computer gets it as it is');
+    registry.peers.get('slow').socket.bufferedAmount = 0;
+    await new Promise((resolve) => { setTimeout(resolve, 700); });
+    assert.deepEqual(got.slow.slice(1).map(({ type, payload, seen }) => [type, payload.position, seen]), [['presence-updated', 1, 'guest']], 'where the others are, once they caught up');
 });
 
 test('a host who drops comes back with the same name and takes the host role back from the interim guest', async () => {

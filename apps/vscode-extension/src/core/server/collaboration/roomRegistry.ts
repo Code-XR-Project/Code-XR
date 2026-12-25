@@ -8,8 +8,10 @@ import {
     SharedPresenceState,
 } from './roomTypes';
 
-/** Whoever has this much waiting is behind: they miss where people are now, which each page says again soon, and nothing else. */
+/** Whoever has this much waiting is behind: they miss where people are on the way, get it once they caught up, and miss nothing else. */
 const MAX_WAITING_BYTES = 64 * 1024;
+/** When to see whether they caught up. */
+const CATCH_UP_MS = 500;
 
 /**
  * Who is connected and which rooms exist: the peer and room maps of one
@@ -21,6 +23,8 @@ const MAX_WAITING_BYTES = 64 * 1024;
 export class CollaborationRoomRegistry {
     public readonly peers = new Map<string, CollaborationPeer>();
     public readonly rooms = new Map<string, CollaborationRoomState>();
+    /** Who missed positions. */
+    private readonly behind = new Set<CollaborationPeer>();
 
     public ensureRoom(roomId: string): CollaborationRoomState {
         const normalizedRoomId = resolveRoomId(roomId, null);
@@ -57,6 +61,7 @@ export class CollaborationRoomRegistry {
                 continue;
             }
             if (passing && peer.socket.bufferedAmount > MAX_WAITING_BYTES) {
+                this.tellPositionsLater(peer);
                 continue;
             }
             // One text for everybody who sees the same: with 60 people, writing it for each took a whole core (#1269).
@@ -65,6 +70,27 @@ export class CollaborationRoomRegistry {
             texts.set(view, text);
             sendText(peer, text);
         }
+    }
+
+    /** Where everybody is, once `peer` caught up: a page nobody looks at does not say it again. */
+    private tellPositionsLater(peer: CollaborationPeer): void {
+        if (this.behind.has(peer)) {
+            return;
+        }
+        this.behind.add(peer);
+        setTimeout(() => {
+            this.behind.delete(peer);
+            const room = this.peers.get(peer.id) === peer ? this.getRoomForPeer(peer) : null;
+            if (room && peer.socket.bufferedAmount > MAX_WAITING_BYTES) {
+                this.tellPositionsLater(peer);
+                return;
+            }
+            for (const presence of room?.presence.values() ?? []) {
+                if (presence.peerId !== (peer.participantId ?? peer.id)) {
+                    sendText(peer, Buffer.from(messageText(peer, { type: 'presence-updated', peerId: presence.peerId, roomId: peer.roomId, revision: room?.revision, payload: presence }), 'utf8'));
+                }
+            }
+        }, CATCH_UP_MS).unref();
     }
 
     public getConnectedParticipants(roomId: string): ConnectedParticipantSummary[] {
