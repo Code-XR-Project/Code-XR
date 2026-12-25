@@ -883,6 +883,45 @@ test('a chart switch follows the sources the entity declares for each chart type
     assert.equal(plain.getAttribute('babia-boats').from, 'tree');
 });
 
+test('a chart whose default field is zero in every file opens on a field that has values', () => {
+    // A folder of HTML, CSS or notes: lines, but not one function.
+    const cyls = [
+        { id: 'x_axis', fields: ['fileName'], currentField: 'fileName' },
+        { id: 'height', fields: ['totalLines'], currentField: 'totalLines', valueRule: 'numeric-finite' },
+        { id: 'radius', fields: ['complexity', 'functionCount', 'totalLines'], currentField: 'complexity', valueRule: 'numeric-positive' },
+    ];
+    const boats = [{ id: 'area', fields: ['functionCount'], currentField: 'functionCount' }];
+    const open = (rows) => {
+        const chart = createChartEntityForSwitchTest({ id: 'chart', 'babia-boats': 'from: tree; area: functionCount' });
+        const { runtime, document } = loadRuntimeWithFakeDom({
+            availableCharts: [{ id: 'boats', dimensions: boats }, { id: 'cyls', dimensions: cyls }],
+            dimensionsByChart: { boats, cyls },
+            dimensions: boats,
+        });
+        const data = document.createElement('a-entity');
+        data.setAttribute('id', 'data');
+        data.sceneEl = document.createElement('a-scene');
+        data.components = { 'babia-queryjson': { notiBuffer: { register(callback) { callback(rows); return 1; } } } };
+        const find = document.getElementById;
+        document.getElementById = (id) => ({ chart, data })[id] || find(id);
+        return { changed: runtime.selectChart('cyls'), chart, runtime };
+    };
+
+    const lines = open([{ fileName: 'a.html', totalLines: 9, functionCount: 0, complexity: 0 }]);
+    assert.equal(lines.changed, true);
+    assert.equal(lines.chart.getAttribute('babia-cyls').radius, 'totalLines');
+    assert.equal(lines.runtime.getState().selectedByDimension.radius, 'totalLines', 'the panel shows the field in use');
+
+    const values = open([{ fileName: 'a.py', totalLines: 9, functionCount: 1, complexity: 2 }]);
+    assert.equal(values.chart.getAttribute('babia-cyls').radius, 'complexity', 'the default stays when it has values');
+
+    // Nothing to draw at all: the chart on the table stays.
+    const nothing = open([{ fileName: 'a.py', totalLines: 0, functionCount: 0, complexity: 0 }]);
+    assert.equal(nothing.changed, false);
+    assert.ok(nothing.chart.getAttribute('babia-boats'));
+    assert.equal(nothing.runtime.getState().chartId, 'boats');
+});
+
 test('chart data slice de-duplicates composite keys without merging neighbouring labels', () => {
     const runtime = loadRuntime();
     const compute = runtime.__testing.computeChartDataSlice;
