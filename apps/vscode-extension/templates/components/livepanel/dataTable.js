@@ -16,8 +16,9 @@
  */
 
 /**
- * Escape a value for safe insertion into HTML as text. Untrusted strings (file
- * paths, dependency labels, warnings) always pass through here before rendering.
+ * Escape a value for safe insertion into HTML, as text or inside a quoted attribute.
+ * Untrusted strings (file paths, dependency labels, warnings) always pass through here
+ * before rendering.
  *
  * @param {unknown} value
  * @returns {string}
@@ -25,7 +26,8 @@
 function escapeHtml(value) {
   const div = document.createElement('div');
   div.textContent = value === null || value === undefined ? '' : String(value);
-  return div.innerHTML;
+  // innerHTML leaves quotes alone, and a file name with one would close its title="...".
+  return div.innerHTML.replace(/"/g, '&quot;').replace(/'/g, '&#39;');
 }
 
 /**

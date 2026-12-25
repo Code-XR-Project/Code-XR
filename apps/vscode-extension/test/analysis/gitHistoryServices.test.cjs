@@ -423,7 +423,10 @@ test('historical compare (directory): decorated payloads, delta, artifacts and t
         ]);
         const rightPayload = readJson(path.join(comparisonDirectory, 'revision-1-right.json'));
         assert.deepEqual(rightPayload.map((entry) => entry.comparisonKey), ['file:main.js', 'file:util/helper.js', 'file:feature.js']);
-        assert.deepEqual(readJson(path.join(comparisonDirectory, 'revision-1.json')), JSON.parse(JSON.stringify(result)));
+        // The file also names what changed, for the table of the LivePanel.
+        const { delta: { modifiedKeys, ...delta }, ...written } = readJson(path.join(comparisonDirectory, 'revision-1.json'));
+        assert.deepEqual({ ...written, delta }, JSON.parse(JSON.stringify(result)));
+        assert.deepEqual(modifiedKeys, ['file:util/helper.js']);
 
         assert.deepEqual(progress.map((entry) => entry.message), [
             'Resolving Git references...',

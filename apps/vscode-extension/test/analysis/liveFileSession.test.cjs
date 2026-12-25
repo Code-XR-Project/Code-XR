@@ -5,6 +5,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
+const path = require('node:path');
 
 const { withLiveSession, skipFolderReplacedAtOnce } = require('../helpers/liveSession.cjs');
 
@@ -72,5 +73,15 @@ test('closing the analysis in the middle of a refresh shows no error and does no
         await sleep(500);
         assert.equal(session.status, 'closed');
         assert.deepEqual(fake.messages, []);
+    });
+});
+
+test('a LivePanel of a file without functions has the lines of the file, at launch and after a save', async () => {
+    await withLiveSession({ ...only, control: { noFunctions: true } }, async ({ write, settle, data, session }) => {
+        const summary = () => JSON.parse(fs.readFileSync(path.join(session.savedFilesPath, 'file-summary.json'), 'utf8'));
+        assert.deepEqual([data(), lines(summary)], [[], 1]);
+        write('pkg/a.py', LINE.repeat(3));
+        await settle();
+        assert.deepEqual([data(), lines(summary)], [[], 3]);
     });
 });

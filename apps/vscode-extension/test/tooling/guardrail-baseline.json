@@ -83,9 +83,9 @@
     }
   },
   "informational": {
-    "src.files": 591,
-    "src.lines": 101497,
-    "src.functions": 9012,
+    "src.files": 593,
+    "src.lines": 101597,
+    "src.functions": 9019,
     "src.unreachableLines": 2713,
     "console.byFile": {
       "src/platform/logging/sink.ts": 2
@@ -265,7 +265,7 @@
       },
       {
         "file": "src/core/export/exportManifest.ts",
-        "lines": 751
+        "lines": 768
       },
       {
         "file": "src/core/history/gitRepositoryService.ts",
@@ -285,7 +285,7 @@
       },
       {
         "file": "src/core/server/analysis/analysisFeatureHost.ts",
-        "lines": 611
+        "lines": 612
       },
       {
         "file": "src/core/analysis/python/executePython.ts",

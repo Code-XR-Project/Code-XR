@@ -1,5 +1,6 @@
 import * as path from 'path';
 import { UnifiedAnalysisSession } from '../session/analysisSession';
+import { buildFileSummary, FILE_SUMMARY_FILE } from '../utils/fileSummary';
 import { ExecutePython } from '../python/executePython';
 import { LivePanelParser } from '../parsers/livePanelParser';
 import { VisualizeDOMParser } from '../parsers/visualizeDOMParser';
@@ -52,6 +53,10 @@ export class AnalysisBootstrap {
         const payload = await this.runAnalysis(session);
         const loadedFiles = await this.livePanelParser.loadTemplateFiles(session.targetType, session.analysisMode, theme);
         loadedFiles.set('data.json', JSON.stringify(payload, null, 2));
+        const fileSummary = await buildFileSummary(session, payload, this.executePython);
+        if (fileSummary) {
+            loadedFiles.set(FILE_SUMMARY_FILE, fileSummary);
+        }
         this.assignMainHtmlFileName(session, loadedFiles);
         return { loadedFiles };
     }

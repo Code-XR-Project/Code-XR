@@ -257,6 +257,19 @@ test('DataTable escapes untrusted values through the default renderer', () => {
     assert.doesNotMatch(table.tbody.innerHTML, /<script>alert/);
 });
 
+test('a file name with quotes stays inside the title of its cell', () => {
+    const { api } = loadDirectoryBundle();
+    const name = 'x" onmouseover="alert(1)" y=\'.js';
+    api.setFileData([{ fileName: name, filePath: `/p/${name}`, relativePath: name, cyclomaticComplexityNumber: 1 }]);
+    api.renderFileDetailsTable();
+    api.renderComplexFilesTable();
+    for (const id of ['file-details-table', 'complex-files-table']) {
+        const html = api.dataTables[id].tbody.innerHTML;
+        assert.match(html, /title="[^"]*x&quot; onmouseover=&quot;alert\(1\)&quot; y=&#39;\.js"/);
+        assert.doesNotMatch(html, /" onmouseover="/);
+    }
+});
+
 // ── Classic-analysis aggregation logic ─────────────────────────────────────
 
 test('buildSummaryFromFiles aggregates totals, ratios and weighted averages from the flat file payload', () => {
@@ -567,6 +580,17 @@ test('groupDependencyCycles groups mutually-recursive nodes and ignores acyclic 
     assert.deepEqual([...groups[0].map((node) => node.relativePath).sort()], ['src/a.ts', 'src/b.ts']);
 });
 
+test('two cycles joined by a dependency in one direction are two cycles', () => {
+    const { api } = loadDirectoryBundle();
+    const node = (id) => ({ id, metrics: { cycleSize: 2 } });
+    const edge = (source, target) => ({ source, target });
+    const groups = api.dependencyPanel.groupCycles({
+        nodes: ['a', 'b', 'c', 'd'].map(node),
+        edges: [edge('a', 'b'), edge('b', 'a'), edge('b', 'c'), edge('c', 'd'), edge('d', 'c')],
+    });
+    assert.deepEqual(JSON.parse(JSON.stringify(groups)).map((group) => group.map((n) => n.id).sort()).sort(), [['a', 'b'], ['c', 'd']]);
+});
+
 test('renderDependencyGraphSummary populates the tiles and every dependency table', () => {
     const { api, getElementById } = loadDirectoryBundle();
     api.dependencyPanel.render(sampleDependencyDataset());
@@ -838,6 +862,9 @@ test('CodexrHistoricalPanel joins both payloads by comparisonKey and derives per
     assert.equal(byLabel.get('gone.ts').status, 'removed');
     assert.equal(byLabel.get('new.ts').status, 'added');
     assert.equal(byLabel.get('same.ts').status, 'unchanged');
+    // The status is the one the tiles count: here only a metric without a column changed.
+    const told = api.historicalPanel.buildDetailRows(left, right, metrics, ['file:same']);
+    assert.equal(told.filter((row) => row.status === 'modified').map((row) => row.label).join(), 'same.ts');
     // Sorted by status severity: added/removed/modified before unchanged.
     assert.equal(rows[rows.length - 1].status, 'unchanged');
 });
