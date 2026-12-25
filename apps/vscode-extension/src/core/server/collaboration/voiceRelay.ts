@@ -47,6 +47,24 @@ export function setMicrophone(registry: CollaborationRoomRegistry, peer: Collabo
         }
     }
     publishMicrophone(registry, room, peer);
+    // The tabs of a guest are people apart in the room, and one person all the same (#1490).
+    for (const tab of otherTabsOfGuest(registry, peer, room)) {
+        if ((tab.microphone ?? 'off') !== 'off') {
+            tab.microphone = 'off';
+            send(tab, { type: 'microphone-elsewhere', peerId: participantIdOf(tab), roomId: room.id, payload: {} });
+            publishMicrophone(registry, room, tab);
+        }
+    }
+}
+
+/** By the session they came in with, or by their browser on the local network. */
+function otherTabsOfGuest(registry: CollaborationRoomRegistry, peer: CollaborationPeer, room: CollaborationRoomState): CollaborationPeer[] {
+    if (peer.local) {
+        return [];
+    }
+    const { session, device } = peer;
+    return Array.from(registry.peers.values()).filter((other) => other !== peer && !other.local && other.joinedRoom && other.roomId === room.id
+        && (session ? other.session?.sessionId === session.sessionId : !other.session && !!device.id && other.device.id === device.id));
 }
 
 /** The microphone of a participant is the most open of their views' ones; told when it changed. */
