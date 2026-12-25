@@ -68,6 +68,8 @@ Somebody who had not taken part in rounds 1 and 2 looked for ways to break a sha
 | #1341 | Removing somebody whose device was asleep did nothing for 30 seconds, and letting them back in needed two tries | `servers/peoplePanel` |
 | #1342 | Stopping a server twice said that it did not stop cleanly | `servers/peoplePanel` |
 
+The review of these fixes, by somebody else, found that four of them stopped short, and each got its test: a share whose page came back to the room last stayed closed for the others (#1340), a role given away could go back to a host who had been away (#1339), who was removed could join by a connection opened before (#1341, access), and a server that ran out of files could not be stopped afterwards (#1338).
+
 Checked with nothing found: 34 addresses with 6 methods as this computer, a visitor and a guest; about 270 kinds of message before and after joining; 400 people who join, speak, share and leave (nothing stays behind); invitation codes (one use, five tries, five minutes).
 
 Known and left: an admitted guest who wanted to could fill the memory with things of their own making. The administrator can expel them.

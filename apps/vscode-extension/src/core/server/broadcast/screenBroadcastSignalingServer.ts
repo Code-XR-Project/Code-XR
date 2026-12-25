@@ -173,18 +173,7 @@ export class ScreenBroadcastSignalingServer {
         } else if (client.role === 'viewer') {
             this.removeViewer(client);
         }
-        const requestedId = this.normalizeId(message.clientId);
-        const lost = this.clients.get(requestedId);
-        if (lost && lost !== client && client.deviceId && lost.deviceId === client.deviceId) {
-            // A page draws its name when it opens: this is the same one, whose connection fell without a word.
-            this.handleDisconnect(lost);
-            lost.socket.terminate();
-        }
-        if (requestedId && requestedId !== client.id && !this.clients.has(requestedId)) {
-            this.clients.delete(client.id);
-            client.id = requestedId;
-            this.clients.set(client.id, client);
-        }
+        this.takeName(client, this.normalizeId(message.clientId));
 
         client.screenId = this.normalizeScreenId(message.screenId);
         client.roomId = this.normalizeRoomId(message.roomId);
@@ -207,6 +196,20 @@ export class ScreenBroadcastSignalingServer {
                 broadcasterId: screen.broadcasterId,
                 hasAudio: screen.hasAudio,
             });
+        }
+    }
+
+    /** The name a page draws when it opens. If somebody has it, it is this page before its connection fell, or a stranger. */
+    private takeName(client: BroadcastClient, name: string): void {
+        const lost = this.clients.get(name);
+        if (lost && lost !== client && client.deviceId && lost.deviceId === client.deviceId) {
+            this.handleDisconnect(lost);
+            lost.socket.terminate();
+        }
+        if (name && name !== client.id && !this.clients.has(name)) {
+            this.clients.delete(client.id);
+            client.id = name;
+            this.clients.set(client.id, client);
         }
     }
 
