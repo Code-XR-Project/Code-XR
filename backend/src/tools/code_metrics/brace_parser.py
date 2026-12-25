@@ -48,6 +48,7 @@ class Block:
     opened: int = -1               # fold: index of the `{`; its header goes on after the `}`
     is_type: bool = False          # TypeScript: a type literal, where nothing is a function
     owner: Function | None = None  # the innermost function here: its own, or the one around it
+    after_condition: bool = False  # PowerShell's switch: the `{ $_ -gt 5 }` before a body was read
     is_operand: bool = False       # `c ? { ... } : other`: the expression around it goes on after the `}`
 
 
@@ -286,9 +287,10 @@ class BraceParser:
     def _opens_arm(self, index: int) -> bool:
         """An arm of a switch or a match that is not the default one."""
         before = self.text(index - 1)
-        if self.t[index].text == '{' and before in ('{', '}'):
+        if self.t[index].text == '{' and (self.block.after_condition or before in ('{', '}', ';')):
             # PowerShell's `{ $_ -gt 5 } { ... }`: the condition is a block too, and does not count
-            return before == '}' and self.t[index - 1].end_line == self.t[index].line
+            self.block.after_condition = not self.block.after_condition
+            return not self.block.after_condition
         return before not in ('else', 'default', '_')
 
     def _ends_expression(self, text: str) -> bool:

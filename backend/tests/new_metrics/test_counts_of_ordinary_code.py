@@ -140,6 +140,16 @@ class ConditionalOperatorTests(unittest.TestCase):
         self.assertEqual(only('TypeScript', 'function f(this: Window, a: number) { }').to_record()['parameter_count'], 1)
 
 
+class PowerShellSwitchTests(unittest.TestCase):
+    def test_conditions_in_braces_however_they_are_laid_out(self):
+        for arms in ('{ $_ -gt 3 }\n {\n 1 }\n { $_ -gt 2 }\n {\n 2 }\n default\n {\n 4 }',
+                     '{ $_ -gt 3 } { 1 } { $_ -gt 2 } { 2 } default { 4 }',
+                     '"a" { 1 } { $_ -gt 2 } { if ($b) { 2 } }',
+                     '{ $_ -gt 3 } { 1 }; { $_ -gt 2 } { 2 }'):
+            expected = 4 if 'if' in arms else 3
+            self.assertEqual(only('PowerShell', f'function f($a) {{ switch ($a) {{\n {arms} }} }}').complexity, expected, arms)
+
+
 class BracelessBodyTests(unittest.TestCase):
     def test_nesting_of_statements_one_per_line(self):
         for language in ('C', 'JavaScript', 'Java'):
