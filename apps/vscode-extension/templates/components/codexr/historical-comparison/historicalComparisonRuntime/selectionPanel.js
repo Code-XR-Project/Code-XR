@@ -311,10 +311,10 @@
     setRowVisible(refs.companionEmpty, false);
     refs.companionRoot.appendChild(refs.companionEmpty);
 
-    // File-delta dashboard: a "Files changed" heading over four stat cells
-    // (Added / Removed / Modified / Unchanged) so it's clear the counts are
-    // files. Values filled in updateMappingCompanion.
-    refs.companionFilesLabel = createText('Files (right vs left)', '0 0 0.01', 2.1, '#cbd5e1', 'center', 24);
+    // File-delta dashboard: a heading over four stat cells (Added / Removed /
+    // Modified / Unchanged) so it's clear what the counts are: files, or the
+    // functions of a file. Values filled in updateMappingCompanion.
+    refs.companionFilesLabel = createText(getConfig()?.targetType === 'file' ? 'Functions (right vs left)' : 'Files (right vs left)', '0 0 0.01', 2.1, '#cbd5e1', 'center', 24);
     refs.companionRoot.appendChild(refs.companionFilesLabel);
     refs.companionStats = COMPANION_STAT_META.map(function (meta) {
       var cell = buildStatCell(meta.label, meta.color);

@@ -837,6 +837,8 @@ test('XR historical runtime renders two contained charts and restores the single
     assert.match(runtime, /mappingState\.lastKnownGoodMapping/);
     assert.match(runtime, /state\.selectedMapping = getLiveMapping\(\)/);
     assert.match(runtime, /getMappedMetricDeltas\(state\.selectedMapping, state\.payloads\)/);
+    // The counts of a single file are of its functions.
+    assert.match(runtime, /targetType === 'file' \? 'Functions \(right vs left\)' : 'Files \(right vs left\)'/);
     assert.match(runtime, /function handleMappingConfirmed\(event\)[\s\S]*updateMappingCompanion\(\)/);
     assert.match(runtime, /refs\.companionRows/);
     // The companion is a framed card that fills the whole column: registered
