@@ -7,12 +7,15 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
+const net = require('node:net');
 const os = require('node:os');
 const path = require('node:path');
 const { spawn } = require('node:child_process');
+const { once } = require('node:events');
 const { loadTs } = require('./helpers/loadTs.cjs');
 
 const { stopSceneProcess, ownedBySession, processAncestors, parentPid, readRawSceneRecord, writeSceneRecord, SYSTEM_PROCESS_OPS } = loadTs('runtime/sceneStop.ts');
+const { findScene } = loadTs('runtime/projectScene.ts');
 
 const sceneFile = (record) => {
     const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'codexr-stop-')), 'scene.json');
@@ -32,6 +35,7 @@ function fakeOps({ stubborn = false } = {}) {
             alive: (pid) => alive.has(pid),
             signal: (pid, signal) => { signals.push(signal); if (signal === 'SIGKILL' || !stubborn) { alive.delete(pid); } },
             sleep: async () => undefined,
+            answers: async () => true,
         },
     };
 }
@@ -48,6 +52,31 @@ test('a record whose process is gone is removed', async () => {
     const result = await stopSceneProcess(file, { ops: { alive: () => false, signal: () => assert.fail('no signal'), sleep: async () => undefined } });
     assert.equal(result.stopped, false);
     assert.equal(fs.existsSync(file), false);
+});
+
+test('#1260: the number of a killed process, now another program\'s: it is never signalled, and the record goes', async () => {
+    const stranger = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'ignore' });
+    const taken = net.createServer().listen(0, '127.0.0.1');
+    await Promise.all([once(stranger, 'spawn'), once(taken, 'listening')]);
+    const busy = `http://127.0.0.1:${taken.address().port}`;
+    try {
+        for (const record of [
+            { url: 'http://127.0.0.1:1', pid: stranger.pid },
+            { url: 'not an address', pid: stranger.pid },
+            // Its port may be another program's by now too; its link's address never is.
+            { url: busy, pid: stranger.pid, link: { path: process.platform === 'win32' ? '\\\\.\\pipe\\codexr-gone' : '/nowhere/codexr-gone.sock', token: 'x' } },
+        ]) {
+            const file = sceneFile(record);
+            assert.equal(await findScene(file), null, record.url);
+            assert.equal((await stopSceneProcess(file, { timeoutMs: 300 })).stopped, false, record.url);
+            assert.equal(fs.existsSync(file), false);
+        }
+        assert.equal(stranger.exitCode ?? stranger.signalCode, null);
+        assert.equal((await findScene(sceneFile({ url: busy, pid: stranger.pid }))).url, busy, 'one that answers is there');
+    } finally {
+        stranger.kill('SIGKILL');
+        taken.close();
+    }
 });
 
 test('AI-24: who reads the scene record while it is written again finds the old one or the new one', async () => {

@@ -42,7 +42,7 @@ import { SceneShare, type ShareNews, type ShareStatus } from './sceneShare';
 import { TurnSnapshots } from './turnSnapshots';
 import { ChatFollower } from './chatFollower';
 import { HeadsetAccess } from './headsetAccess';
-import { ProjectScene, readSceneRecord, type SceneRecord } from './projectScene';
+import { ProjectScene, findScene, type SceneRecord } from './projectScene';
 import type { SceneLinkAnswer, SceneLinkRequest } from './sceneLink';
 import { stopSceneProcess } from './sceneStop';
 
@@ -387,7 +387,7 @@ export class KitRuntime implements AgentActions {
         const own = this.scene;
         return {
             pythonReady: this.pythonReady(),
-            scene: own ?? readSceneRecord(this.options.paths.sceneFile),
+            scene: own ?? await findScene(this.options.paths.sceneFile),
             servedHere: !!own,
             viewers: own ? sceneViewerCount([own.serverId]) : null,
             agentFlow: own ? this.chats.current : null,

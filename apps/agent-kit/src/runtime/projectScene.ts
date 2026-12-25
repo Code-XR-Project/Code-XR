@@ -1,7 +1,7 @@
 import * as fs from 'node:fs';
 import type { AnalysisDepth } from '@codexr/core/agent-context/agentActions';
 import { SceneLink, askSceneLink, type SceneLinkAddress, type SceneLinkAnswer, type SceneLinkRequest } from './sceneLink';
-import { isProcessAlive, processAncestors, stopSceneProcess, writeSceneRecord, type SceneOwner } from './sceneStop';
+import { isProcessAlive, processAncestors, sceneAnswers, servesPage, stopSceneProcess, writeSceneRecord, type SceneOwner } from './sceneStop';
 
 /**
  * One scene per project (#1188): the record that names the scene and the
@@ -36,6 +36,12 @@ export function readSceneRecord(sceneFile: string, alive: (pid: number) => boole
     } catch {
         return null;
     }
+}
+
+/** The same, once its scene was seen to be there: the number of a killed process may be another program's by now (#1260). */
+export async function findScene(sceneFile: string): Promise<SceneRecord | null> {
+    const record = readSceneRecord(sceneFile);
+    return record && await sceneAnswers(record) ? record : null;
 }
 
 export class ProjectScene {
@@ -100,12 +106,13 @@ export class ProjectScene {
         if (!record) {
             return;
         }
+        // Serving nothing, it is another program with the number of a process that is gone.
+        const serves = async (): Promise<boolean> => isProcessAlive(record.pid) && await servesPage(record.url);
         // One from before the link is not closing on its own.
-        for (let waited = 0; record.link && waited < OTHER_CLOSING_MS && isProcessAlive(record.pid); waited += 100) {
+        for (let waited = 0; record.link && waited < OTHER_CLOSING_MS && await serves(); waited += 100) {
             await new Promise((resolve) => { setTimeout(resolve, 100); });
         }
-        // Serving nothing, it is another program with the number of a process that is gone.
-        if (isProcessAlive(record.pid) && await fetch(record.url, { method: 'HEAD' }).then(() => true, () => false)) {
+        if (await serves()) {
             await stopSceneProcess(this.sceneFile, { selfPid: process.pid });
         }
     }
