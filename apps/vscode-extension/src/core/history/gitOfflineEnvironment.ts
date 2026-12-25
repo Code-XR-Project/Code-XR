@@ -15,6 +15,12 @@
  * that ignores the first variable still cannot reach the remote: the lazy
  * fetch fails with the same "could not fetch … from promisor remote" (#105).
  * History commands only read local objects, so nothing legitimate needs one.
+ *
+ * `LC_ALL=C` keeps Git's messages in English, the language this module
+ * recognises them in. `GIT_OPTIONAL_LOCKS=0` keeps `git status` from taking
+ * index.lock, which made a commit the user runs at that moment fail.
+ * `GIT_LITERAL_PATHSPECS=1`: every path passed to Git is a real path, so a
+ * folder called `:(top)x` or `[slug]` is that folder and not a pattern.
  */
 export function gitOfflineEnvironment(base: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
     return {
@@ -23,6 +29,9 @@ export function gitOfflineEnvironment(base: NodeJS.ProcessEnv = process.env): No
         GIT_ALLOW_PROTOCOL: 'codexr-offline',
         GIT_TERMINAL_PROMPT: '0',
         GCM_INTERACTIVE: 'never',
+        LC_ALL: 'C',
+        GIT_OPTIONAL_LOCKS: '0',
+        GIT_LITERAL_PATHSPECS: '1',
     };
 }
 

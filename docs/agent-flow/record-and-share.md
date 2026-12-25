@@ -115,7 +115,8 @@ descriptor (`appName`, `appVersion`); null when unknown.
   (a file name stays, it says what was read) or `<path>` (a folder name
   could be a user name). POSIX (`/home/...`, `/Users/...`, `~/...`), Windows
   (`C:\Users\...`, `C:/...`), UNC shares (`\\server\share\...`) and
-  `file://` URLs are recognised, also when a folder name has spaces
+  `file://` URLs are recognised, also right after `>`, `&`, `|`, `@`, `!`, a
+  curly quote or a flag (`-I/home/...`), and when a folder name has spaces
   (`C:\Users\Ana Lopez\Desktop\app\main.ts` becomes `<path>/main.ts`).
   Relative paths, URLs and one-segment paths such as `/tmp` stay.
 

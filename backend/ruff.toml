@@ -51,6 +51,7 @@ select = [
 "src/export/git_export_analysis_worker.py" = ["E402"]
 "src/html/html_dom_parser.py" = ["E402", "FA100"]
 "src/summaryFiles/file_reanalysis_coordinator.py" = ["E402"]
+"src/utils/dependency_analysis_engine.py" = ["E402"]
 "src/utils/file_analysis_engine.py" = ["E402"]
 # The suites import the code under test (and their sandbox helper) after the
 # same sys.path bootstrap.

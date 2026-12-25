@@ -83,6 +83,11 @@ function patchOf(name: string, args: Json, command: string | undefined): string 
     return patchBody ?? embeddedPatch;
 }
 
+/** `cd src && apply_patch <<EOF`: the folder the patch starts from. */
+function patchFolder(command: string | undefined): string {
+    return simpleCommands(command ?? '').find(({ words }) => words[0] === 'apply_patch')?.dir ?? '';
+}
+
 function patchStep(id: string, at: number, patch: string, dir: string): StepEvent {
     const { plus, minus, ...files } = parseApplyPatch(patch);
     const [updated, added, deleted] = [files.updated, files.added, files.deleted].map((paths) => paths.map((path) => under(dir, path))) as [string[], string[], string[]];
@@ -300,8 +305,7 @@ export class CodexRolloutParser {
         const patch = patchOf(name, args, command);
         if (patch) {
             this.calls.set(id, 'write');
-            const dir = command ? simpleCommands(command).find(({ words }) => words[0] === 'apply_patch')?.dir : '';
-            return patchStep(id, at, patch, dir ?? '');
+            return patchStep(id, at, patch, patchFolder(command));
         }
         if (command) {
             const step = shellStep(id, at, name, command);

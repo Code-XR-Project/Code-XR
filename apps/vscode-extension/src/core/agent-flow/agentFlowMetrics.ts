@@ -14,6 +14,8 @@ import {
     type AgentStepKind,
 } from './agentFlowModels';
 import { type MutableStep } from './agentFlowSteps';
+import { type StepLines, stepLineNets } from './stepLines';
+import { isTestStep } from './testCommands';
 
 export const TOUCHING_KINDS = new Set<AgentStepKind>(['read', 'write', 'search', 'execute']);
 
@@ -28,6 +30,8 @@ export interface TouchSummary {
     transitions: AgentFlowTransition[];
     revisits: number;
     failures: number;
+    /** Files the session removed or moved away, also those that came back. */
+    filesDeleted: number;
     /** Files written before the agent ever read them (and not created by it). */
     blindWrites: number;
     unverifiedEdits: number;
@@ -39,6 +43,7 @@ interface TouchState {
     previousFile: number;
     readSoFar: Set<number>;
     writtenBeforeRead: Set<number>;
+    everDeleted: Set<number>;
     revisits: number;
     failures: number;
     lastExecuteSeq: number;
@@ -59,10 +64,12 @@ function countStepKind(state: TouchState, turn: AgentFlowTurn, step: MutableStep
         case 'read': turn.reads += 1; break;
         case 'write':
             turn.writes += 1;
+            // `sed -i ... && npm test` edits and checks in one line.
+            if (isTestStep(step)) { state.lastExecuteSeq = step.seq; }
             if (!step.noEffect) { state.writeSeqs.push(step.seq); state.lastWriteSeq = step.seq; }
             break;
         case 'search': turn.searches += 1; break;
-        case 'execute': turn.executes += 1; state.lastExecuteSeq = step.seq; break;
+        case 'execute': turn.executes += 1; if (!step.notRun) { state.lastExecuteSeq = step.seq; } break;
         default: break;
     }
 }
@@ -78,10 +85,11 @@ function touchFile(state: TouchState, step: MutableStep, index: number, removes:
     const file = state.files[index];
     if (step.kind === 'read') {
         file.touches.reads += 1;
-        if (state.readSoFar.has(index)) { state.revisits += 1; }
         state.readSoFar.add(index);
     } else if (step.kind === 'write') {
         file.touches.writes += 1;
+        // Something written to exists: a write after a delete brings the file back.
+        file.deleted = false;
         // Creating, deleting or moving a file is not editing what it says: never blind.
         if (!state.readSoFar.has(index) && !file.created && !removes.has(index)) { state.writtenBeforeRead.add(index); }
     } else if (step.kind === 'search') {
@@ -108,7 +116,8 @@ function recordHop(state: TouchState, step: MutableStep): void {
 }
 
 function foldStepTouches(state: TouchState, step: MutableStep, indexByPath: Map<string, number>): void {
-    markFiles(step.createdPaths, indexByPath, (index) => { state.files[index].created = true; });
+    markFiles(step.createdPaths, indexByPath, (index) => { state.files[index].created = true; state.files[index].deleted = false; });
+    if (step.kind === 'read' && step.files.some((index) => state.readSoFar.has(index))) { state.revisits += 1; }
     const set = state.turnFiles.get(step.turn) ?? new Set<number>();
     const removes = new Set<number>();
     markFiles(step.deletedPaths, indexByPath, (index) => { removes.add(index); });
@@ -116,7 +125,7 @@ function foldStepTouches(state: TouchState, step: MutableStep, indexByPath: Map<
         set.add(index);
         touchFile(state, step, index, removes);
     }
-    markFiles(step.deletedPaths, indexByPath, (index) => { state.files[index].deleted = true; });
+    markFiles(step.deletedPaths, indexByPath, (index) => { state.files[index].deleted = true; state.everDeleted.add(index); });
     state.turnFiles.set(step.turn, set);
     recordHop(state, step);
 }
@@ -133,6 +142,7 @@ export function foldTouches(
         previousFile: -1,
         readSoFar: new Set(),
         writtenBeforeRead: new Set(),
+        everDeleted: new Set(),
         revisits: 0,
         failures: 0,
         lastExecuteSeq: -1,
@@ -154,6 +164,7 @@ export function foldTouches(
         transitions: [...state.transitions.values()],
         revisits: state.revisits,
         failures: state.failures,
+        filesDeleted: state.everDeleted.size,
         blindWrites: state.writtenBeforeRead.size,
         unverifiedEdits: state.lastWriteSeq < 0 ? 0 : state.writeSeqs.filter((seq) => seq > lastExecuteSeq).length,
     };
@@ -169,6 +180,8 @@ export interface DeltaInput {
     baseByPath: Map<string, AgentFlowFileMetrics>;
     currentByPath: Map<string, AgentFlowFileMetrics>;
     turnDeltas: Map<number, Map<string, AgentFlowMetricDelta>>;
+    /** When the base metrics were measured: the edits of before are in them already. */
+    baseMeasuredAt: number;
 }
 
 function addDelta(a: AgentFlowMetricDelta, codeLines: number, complexity: number): AgentFlowMetricDelta {
@@ -177,6 +190,11 @@ function addDelta(a: AgentFlowMetricDelta, codeLines: number, complexity: number
 
 function isChanged(file: AgentFlowFile): boolean {
     return file.touches.writes > 0 || file.created || file.deleted;
+}
+
+/** Whether the live re-analysis (current vs base) says what a change made at `at` did to the file. */
+function isMeasuredLive(input: DeltaInput, file: AgentFlowFile, at: number): boolean {
+    return at > input.baseMeasuredAt && (input.currentByPath.has(file.path) || (file.deleted && input.baseByPath.has(file.path)));
 }
 
 /** Best source: the live re-analysis (current vs base). */
@@ -199,11 +217,12 @@ function liveDeltas(input: DeltaInput): Map<number, AgentFlowMetricDelta> {
 /** Then the deltas the host measured per turn: they also set each turn's delta. */
 function applyTurnDeltas(input: DeltaInput, fileDelta: Map<number, AgentFlowMetricDelta>): void {
     for (const [turnIndex, map] of input.turnDeltas) {
+        const endedAt = input.turns[turnIndex]?.endedAt ?? Infinity;
         let sum: AgentFlowMetricDelta = { codeLines: 0, complexity: 0 };
         for (const [path, delta] of map) {
             sum = addDelta(sum, delta.codeLines, delta.complexity);
             const index = input.indexByPath.get(path);
-            if (index === undefined || input.currentByPath.has(path)) { continue; }
+            if (index === undefined || (input.currentByPath.has(path) && endedAt > input.baseMeasuredAt)) { continue; }
             const prior = fileDelta.get(index) ?? { codeLines: 0, complexity: 0 };
             fileDelta.set(index, addDelta(prior, delta.codeLines, delta.complexity));
         }
@@ -211,57 +230,54 @@ function applyTurnDeltas(input: DeltaInput, fileDelta: Map<number, AgentFlowMetr
     }
 }
 
-function hasDiffCounts(step: MutableStep): boolean {
-    return step.kind === 'write' && (step.added !== undefined || step.removed !== undefined);
-}
-
-function diffLines(step: MutableStep): number {
-    return (step.added ?? 0) - (step.removed ?? 0);
-}
-
-/** Last resort: the diff line counts. */
-function applyDiffDeltas(input: DeltaInput, fileDelta: Map<number, AgentFlowMetricDelta>): void {
+/** Last resort: the diff line counts of the changes nothing measured. Returns the lines no single file can be given. */
+function applyDiffDeltas(input: DeltaInput, fileDelta: Map<number, AgentFlowMetricDelta>, nets: ReadonlyMap<number, StepLines>): number | null {
+    const measured = new Set(fileDelta.keys());
+    const isMeasured = (step: MutableStep, file: AgentFlowFile): boolean => measured.has(file.index)
+        && (isMeasuredLive(input, file, step.at) || input.turnDeltas.has(step.turn));
+    let shared: number | null = null;
     for (const step of input.steps) {
-        if (!hasDiffCounts(step)) { continue; }
-        for (const index of step.files) {
-            const path = input.files[index].path;
-            // Measured already: the live re-analysis (still there, or deleted from the base) or the host's turn deltas.
-            const measured = input.currentByPath.has(path) || (input.files[index].deleted && input.baseByPath.has(path)) || input.turnDeltas.size > 0;
-            if (fileDelta.has(index) && measured) { continue; }
-            const prior = fileDelta.get(index) ?? { codeLines: 0, complexity: 0 };
-            fileDelta.set(index, addDelta(prior, diffLines(step), 0));
+        const lines = nets.get(step.seq);
+        if (!lines) { continue; }
+        for (const [path, net] of lines.byFile) {
+            const index = input.indexByPath.get(path);
+            if (index === undefined || isMeasured(step, input.files[index])) { continue; }
+            fileDelta.set(index, addDelta(fileDelta.get(index) ?? { codeLines: 0, complexity: 0 }, net, 0));
         }
+        if (lines.shared !== undefined && !step.files.some((index) => isMeasured(step, input.files[index]))) { shared = (shared ?? 0) + lines.shared; }
+    }
+    return shared;
+}
+
+/** A file that was there before and is gone took lines nobody counted with it. */
+function dropUnknownDeletions(input: DeltaInput, fileDelta: Map<number, AgentFlowMetricDelta>): void {
+    for (const file of input.files) {
+        if (file.deleted && !file.created && !input.baseByPath.has(file.path)) { fileDelta.delete(file.index); }
     }
 }
 
 /** Turns with no measured delta get the diff estimate of their own writes. */
-function estimateTurnDeltas(steps: MutableStep[], turns: AgentFlowTurn[]): void {
+function estimateTurnDeltas(steps: MutableStep[], turns: AgentFlowTurn[], nets: ReadonlyMap<number, StepLines>): void {
     for (const turn of turns) {
         if (turn.delta || turn.stepStart < 0) { continue; }
-        let lines = 0;
-        let any = false;
-        for (let seq = turn.stepStart; seq <= turn.stepEnd; seq += 1) {
-            const step = steps[seq];
-            if (hasDiffCounts(step)) {
-                any = true;
-                lines += diffLines(step);
-            }
-        }
-        if (any) { turn.delta = { codeLines: lines, complexity: 0 }; }
+        const own = steps.slice(turn.stepStart, turn.stepEnd + 1).map((step) => nets.get(step.seq)).filter((lines) => lines !== undefined);
+        if (own.length > 0) { turn.delta = { codeLines: own.reduce((sum, lines) => sum + lines.net, 0), complexity: 0 }; }
     }
 }
 
 /** Sets every file's and turn's delta; returns the session total (null when nothing changed). */
 export function applyMetricDeltas(input: DeltaInput): AgentFlowMetricDelta | null {
+    const nets = stepLineNets(input.steps);
     const fileDelta = liveDeltas(input);
     applyTurnDeltas(input, fileDelta);
-    applyDiffDeltas(input, fileDelta);
-    let totalDelta: AgentFlowMetricDelta | null = null;
+    const shared = applyDiffDeltas(input, fileDelta, nets);
+    dropUnknownDeletions(input, fileDelta);
+    let totalDelta: AgentFlowMetricDelta | null = shared === null ? null : { codeLines: shared, complexity: 0 };
     for (const [index, delta] of fileDelta) {
         input.files[index].delta = delta;
         totalDelta = addDelta(totalDelta ?? { codeLines: 0, complexity: 0 }, delta.codeLines, delta.complexity);
     }
-    estimateTurnDeltas(input.steps, input.turns);
+    estimateTurnDeltas(input.steps, input.turns, nets);
     return totalDelta;
 }
 
@@ -328,7 +344,8 @@ export interface SessionMetricsInput {
 }
 
 function sessionDurationMs(steps: MutableStep[], turns: AgentFlowTurn[], sessionStartedAt: number): number {
-    const firstAt = steps[0]?.at ?? turns[0]?.startedAt ?? sessionStartedAt;
+    const starts = [steps[0]?.at, turns[0]?.startedAt].filter((at) => at !== undefined);
+    const firstAt = starts.length > 0 ? Math.min(...starts) : sessionStartedAt;
     const lastAt = Math.max(steps[steps.length - 1]?.at ?? 0, ...turns.map((turn) => turn.endedAt ?? turn.startedAt), firstAt);
     return Math.max(0, lastAt - firstAt);
 }
@@ -351,7 +368,7 @@ export function sessionMetrics(input: SessionMetricsInput): AgentFlowSessionMetr
         unverifiedEdits: touches.unverifiedEdits,
         unreadDependents: input.unreadDependents,
         filesCreated: files.filter((file) => file.created).length,
-        filesDeleted: files.filter((file) => file.deleted).length,
+        filesDeleted: touches.filesDeleted,
         durationMs: sessionDurationMs(steps, turns, input.sessionStartedAt),
         delta: input.totalDelta,
     };

@@ -57,7 +57,8 @@ appears at its first step and a deleted file goes at its last.
 
 The shell classifier also marks the files written by `>`, `>>`, `tee`,
 `sed -i` and `Set-Content` as written. It ignores `git rm --cached`, stderr
-redirects and `/dev/null`.
+redirects and `/dev/null`. A test run that keeps its output in a file
+(`npm test > test.log`) stays an execute step; the log is one of its files.
 
 A line is read as a shell reads it (`shellWords.ts`): what is inside quotes, a
 here-document or `$(...)` is text; `bash -lc "..."`, `sudo`, `timeout 60` and

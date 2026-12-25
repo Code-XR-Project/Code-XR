@@ -45,7 +45,7 @@ codexr stop               Stop the scene another codexr process serves for this 
 codexr mcp                MCP server on stdio (read tools + action tools + show_city); --read-only for the read tools only
 ```
 
-The analysis needs Python 3.9+ and the Code-XR Python environment. Nothing is
+The analysis needs Python 3.10+ and the Code-XR Python environment. Nothing is
 downloaded without a yes: at a terminal `codexr` asks; through MCP,
 `analyze_project` answers that the environment is missing and tells the agent
 to ask the person, then to call it again with `setup_python: true`.

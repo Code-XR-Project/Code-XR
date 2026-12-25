@@ -22,7 +22,7 @@ import type {
     AgentFlowTurnSummary,
     AgentFlowTurnTestRun,
 } from './agentFlowTurnSummaryTypes';
-import { isTestCommand } from './testCommands';
+import { isTestStep, stepCommand } from './testCommands';
 
 /** Most test runs a summary lists (the latest are kept); the count stays exact. */
 export const TURN_SUMMARY_MAX_TESTS = 12;
@@ -50,6 +50,12 @@ interface FileChanges {
     recreated: Set<number>;
     moves: Array<[number, number]>;
     written: Set<number>;
+    /** Written by a step that moved nothing: its content changed, not only its name. */
+    edited: Set<number>;
+}
+
+function isGone(changes: FileChanges, index: number): boolean {
+    return changes.deleted.has(index) || changes.transient.has(index);
 }
 
 function noteDeleted(changes: FileChanges, index: number): void {
@@ -75,21 +81,37 @@ function noteCreated(changes: FileChanges, index: number): void {
 /** Folds the turn's steps, in order, into the net change to which files exist. */
 function foldFileChanges(steps: AgentFlowStep[]): FileChanges {
     const changes: FileChanges = {
-        created: new Set(), deleted: new Set(), transient: new Set(), recreated: new Set(), moves: [], written: new Set(),
+        created: new Set(), deleted: new Set(), transient: new Set(), recreated: new Set(), moves: [], written: new Set(), edited: new Set(),
     };
     for (const step of steps.filter((candidate) => candidate.kind === 'write' && !candidate.noEffect)) {
         (step.deleted ?? []).forEach((index) => noteDeleted(changes, index));
         (step.created ?? []).forEach((index) => noteCreated(changes, index));
         (step.moves ?? []).forEach(([from, to]) => changes.moves.push([from, to]));
+        // Something written to exists: a write after a delete brings the file back.
+        step.files.filter((index) => isGone(changes, index) && !step.deleted?.includes(index)).forEach((index) => noteCreated(changes, index));
         step.files.forEach((index) => changes.written.add(index));
+        if (!step.moves?.length) { step.files.forEach((index) => changes.edited.add(index)); }
     }
     return changes;
+}
+
+/** Every move of the turn from its first name to its last: `a` to `b` to `c` is `a` to `c`. */
+function joinedMoves(moves: ReadonlyArray<[number, number]>): Array<[number, number]> {
+    const cameFrom = new Map<number, number>();
+    for (const [from, to] of moves) {
+        const origin = cameFrom.get(from) ?? from;
+        cameFrom.delete(from);
+        cameFrom.set(to, origin);
+    }
+    return [...cameFrom].map(([to, from]) => [from, to]);
 }
 
 /** Moves whose two ends survived the turn (the source gone, the destination there). */
 function netMoves(changes: FileChanges): Array<[number, number]> {
     const moved: Array<[number, number]> = [];
-    for (const [from, to] of changes.moves) {
+    for (const [from, to] of joinedMoves(changes.moves)) {
+        // Back under its first name, and nothing else wrote it: the turn left it as it was.
+        if (from === to && !changes.moves.flat().some((index) => changes.edited.has(index))) { changes.written.delete(to); }
         if (!changes.deleted.has(from) || !changes.created.has(to)) { continue; }
         changes.deleted.delete(from);
         changes.created.delete(to);
@@ -153,10 +175,7 @@ function linesByFile(steps: AgentFlowStep[]): Map<number, { added: number; remov
 function testRuns(steps: AgentFlowStep[]): { runs: AgentFlowTurnTestRun[]; total: number } {
     const runs: AgentFlowTurnTestRun[] = [];
     for (const step of steps) {
-        if (step.kind !== 'execute') { continue; }
-        const command = step.command || step.title || '';
-        if (!isTestCommand(command)) { continue; }
-        runs.push({ seq: step.seq, command, result: stepResult(step) });
+        if (isTestStep(step)) { runs.push({ seq: step.seq, command: stepCommand(step) ?? '', result: stepResult(step) }); }
     }
     return { runs: runs.slice(-TURN_SUMMARY_MAX_TESTS), total: runs.length };
 }
@@ -169,10 +188,10 @@ function lastResult(runs: AgentFlowTurnTestRun[]): AgentFlowTestResult {
     return 'none';
 }
 
-/** The seqs of the steps that moved `from` to `to` (none without a `from`). */
+/** The seqs of the steps that moved a file to `to` (none without a `from`). */
 function moveSteps(steps: AgentFlowStep[], from: number | undefined, to: number): Set<number> {
     if (from === undefined) { return new Set(); }
-    return new Set(steps.filter((step) => (step.moves ?? []).some(([a, b]) => a === from && b === to)).map((step) => step.seq));
+    return new Set(steps.filter((step) => (step.moves ?? []).some(([, end]) => end === to)).map((step) => step.seq));
 }
 
 /** What every row of one turn reads. */

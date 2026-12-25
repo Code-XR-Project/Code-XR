@@ -1,5 +1,5 @@
-import * as fs from 'fs';
 import { getLogger } from '../../../platform/logging/sink';
+import { readJsonText } from './jsonText';
 
 const logger = getLogger('JSON_FIELD_ANALYZER');
 
@@ -43,6 +43,19 @@ export interface JsonAnalysisResult {
     filePath: string;
 }
 
+const SAMPLE_LENGTH = 60;
+
+/**
+ * The value as the picker shows it: long texts cut, and no sample of a large
+ * list or object, since samples are kept in the workspace state.
+ */
+function shortSample(value: unknown): unknown {
+    if (typeof value === 'string') {
+        return value.length > SAMPLE_LENGTH ? `${value.slice(0, SAMPLE_LENGTH)}…` : value;
+    }
+    return typeof value === 'object' && JSON.stringify(value).length > SAMPLE_LENGTH ? undefined : value;
+}
+
 /**
  * JSON Field Analyzer
  * Analyzes JSON files to extract available fields and their types
@@ -57,8 +70,7 @@ export class JsonFieldAnalyzer {
         
         try {
             // Read and parse JSON file
-            const fileContent = fs.readFileSync(filePath, 'utf8');
-            const jsonData = JSON.parse(fileContent);
+            const jsonData = JSON.parse(readJsonText(filePath));
             
             logger.debug(`DIMENSION-MAPPING: JSON parsed successfully`);
             
@@ -136,7 +148,7 @@ export class JsonFieldAnalyzer {
             
             // Skip null/undefined values
             if (value === null || value === undefined) {
-                return;
+                continue;
             }
             
             fieldInfo.valueCount++;
@@ -156,12 +168,19 @@ export class JsonFieldAnalyzer {
             }
             
             // Collect sample values
-            if (collectSamples && fieldInfo.sampleValues.length < 5) {
-                fieldInfo.sampleValues.push(value);
+            if (collectSamples) {
+                this.addSample(fieldInfo, value);
             }
         }
     }
     
+    private static addSample(field: JsonFieldInfo, value: unknown): void {
+        const sample = shortSample(value);
+        if (sample !== undefined && field.sampleValues.length < 5) {
+            field.sampleValues.push(sample);
+        }
+    }
+
     /**
      * Get the type of a value
      */
@@ -183,8 +202,8 @@ export class JsonFieldAnalyzer {
             return !isNaN(value) && isFinite(value);
         }
         if (typeof value === 'string') {
-            const num = parseFloat(value);
-            return !isNaN(num) && isFinite(num) && value.trim() !== '';
+            // The whole text: "12 Main St" and "2024-01-01" are no numbers.
+            return value.trim() !== '' && isFinite(Number(value));
         }
         return false;
     }

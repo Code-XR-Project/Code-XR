@@ -6,6 +6,7 @@
  */
 import type { AgentStepKind } from './agentFlowModels';
 import { pathsFrom, simpleCommands, type SimpleCommand, under } from './shellWords';
+import { separateTestLogs } from './testCommands';
 
 export interface ClassifiedCommand {
     kind: AgentStepKind;
@@ -186,12 +187,15 @@ interface FileEffects {
 const noEffects = (): FileEffects => ({ written: [], created: [], deleted: [], restored: [] });
 
 export function classifyShellCommand(command: string): ClassifiedCommand {
-    const commands = simpleCommands(command);
+    const { commands, logs } = separateTestLogs(simpleCommands(command));
+    const testLogs = unique(outputFiles(logs));
     const effects = noEffects();
     for (const part of commands) { applyEffects(effects, effectsOf(part)); }
     if (effects.written.length + effects.created.length + effects.deleted.length > 0) {
+        effects.written.push(...testLogs);
         return fileChange(effects);
     }
+    if (testLogs.length > 0) { return { kind: 'execute', paths: testLogs }; }
     const primary = primaryCommand(commands);
     if (!primary) {
         return { kind: 'execute', paths: [] };
@@ -311,7 +315,7 @@ function destinations(operands: string[]): { sources: string[]; targets: string[
 
 /** The files a command's output goes to (`/dev/null` and `nul` are no files). */
 function outputFiles(outputs: string[]): string[] {
-    return outputs.filter((target) => looksLikePath(target) && !/^\/dev\//.test(target) && target.toLowerCase() !== 'nul');
+    return outputs.filter((target) => looksLikePath(target) && !/^\/dev\//.test(target) && baseName(target).toLowerCase() !== 'nul');
 }
 
 /** The folders a command line makes (`mkdir -p a/b`), as it writes them: what is moved there later goes inside. */

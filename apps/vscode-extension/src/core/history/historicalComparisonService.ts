@@ -425,6 +425,15 @@ export class HistoricalComparisonService {
             'fileName',
             'functionName',
             'relativePath',
+            // Facts about the copy that was read, not about its code: when the
+            // file was written, and its git heat, which a snapshot outside the
+            // repository never has. With them every file of a clean working
+            // copy counted as modified.
+            'modifiedAtMs',
+            'modifiedAtIso',
+            'heat',
+            'recentCommits',
+            'recentLines',
         ]);
         const keys = new Set([...Object.keys(left), ...Object.keys(right)]);
         for (const key of keys) {

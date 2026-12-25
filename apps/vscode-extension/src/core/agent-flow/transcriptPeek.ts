@@ -86,6 +86,11 @@ function peekState(file: string, size: number, createParser: () => ClaudeCodeTra
     return state;
 }
 
+/** The folder a transcript is listed under; '' for a sub-agent's, which is no chat of any project. */
+function chatFolder(parser: PeekState['parser']): string | null {
+    return !(parser instanceof ClaudeCodeTranscriptParser) && parser.isSubagent ? '' : parser.cwd;
+}
+
 /** Peeks a transcript: its cwd and title prompt (the first typed prompt, else the first slash command). */
 export function peekTranscript(file: string, createParser: () => ClaudeCodeTranscriptParser | CodexRolloutParser, maxBytes = PEEK_BYTES): { cwd: string | null; prompt: string } {
     let size = 0;
@@ -100,9 +105,7 @@ export function peekTranscript(file: string, createParser: () => ClaudeCodeTrans
     }
     const parser = state.parser;
     const prompt = parser instanceof ClaudeCodeTranscriptParser ? (parser.firstPrompt ?? parser.firstCommand ?? '') : state.prompt;
-    // A sub-agent's transcript is no chat of any project.
-    const cwd = !(parser instanceof ClaudeCodeTranscriptParser) && parser.isSubagent ? '' : parser.cwd;
-    return { cwd, prompt };
+    return { cwd: chatFolder(parser), prompt };
 }
 
 /** Codex puts its instructions in the first line, before the cwd: that line is read to its end. */

@@ -47,10 +47,14 @@ def main():
     if len(sys.argv) < 2:
         print('Usage: python file_reanalysis_coordinator.py <file_path>', file=sys.stderr)
         print('   or: python file_reanalysis_coordinator.py <file1> <file2> ... [--relative-paths path1 path2 ...]', file=sys.stderr)
+        print('   or: python file_reanalysis_coordinator.py --files-from-stdin < files.json', file=sys.stderr)
         sys.exit(1)
 
     args = sys.argv[1:]
     relative_paths = None
+    if args == ['--files-from-stdin']:
+        # More paths than a command line can hold (32 767 characters on Windows).
+        args = json.load(sys.stdin.buffer)
 
     if '--relative-paths' in args:
         rel_index = args.index('--relative-paths')
@@ -62,10 +66,14 @@ def main():
     else:
         file_paths = args
 
-    for file_path in file_paths:
-        if not os.path.isfile(file_path):
-            print(json.dumps({'error': f'File not found: {file_path}'}), file=sys.stderr)
-            sys.exit(1)
+    # A file deleted since the host asked (a save by rename, a git checkout) must
+    # not cost the others their numbers. It keeps its place in the answer, with
+    # status 'error' and zeros as in the full analysis: the host pairs by index.
+    missing = [file_path for file_path in file_paths if not os.path.isfile(file_path)]
+    for file_path in missing:
+        print(json.dumps({'error': f'File not found: {file_path}'}), file=sys.stderr)
+    if len(missing) == len(file_paths):
+        sys.exit(1)
 
     try:
         if len(file_paths) == 1 and relative_paths is None:

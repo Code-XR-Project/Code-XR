@@ -4,6 +4,7 @@ import path from 'node:path';
 import { MAIN_METHODS, type DialogRequest, type QuickPickItemData, type StatusBarItemData } from '../shared/extensionHostProtocol.ts';
 import { HOST_VSCODE_API_VERSION, type ExtensionId } from '../shared/extensions.ts';
 import { TextEditorImpl } from './documents.ts';
+import { watchFolder } from './folderWatch.ts';
 import { matchGlob } from './glob.ts';
 import type { ExtensionHost, ExtensionRecord } from './host.ts';
 import { missingNamespace, withFallback } from './inert.ts';
@@ -647,42 +648,13 @@ export function createVscodeApi(record: ExtensionRecord, host: ExtensionHost): u
         const changed = new EventEmitter<Uri>();
         const deleted = new EventEmitter<Uri>();
         const resolved = typeof pattern === 'string' ? (workspaceRoot ? { base: workspaceRoot, pattern } : null) : pattern instanceof types.RelativePattern ? { base: pattern.baseUri.fsPath, pattern: pattern.pattern } : null;
-        let watcher: fs.FSWatcher | null = null;
-        if (resolved && fs.existsSync(resolved.base)) {
-            const known = new Set<string>();
-            try {
-                watcher = fs.watch(resolved.base, { recursive: true, persistent: false }, (_event, name) => {
-                    if (!name) {
-                        return;
-                    }
-                    const relative = name.toString().split(path.sep).join('/');
-                    if (!matchGlob(resolved.pattern, relative) || relative.startsWith('.git/') || relative.includes('/node_modules/') || relative.startsWith('node_modules/')) {
-                        return;
-                    }
-                    const full = path.join(resolved.base, name.toString());
-                    const uri = Uri.file(full);
-                    const exists = fs.existsSync(full);
-                    if (!exists) {
-                        known.delete(full);
-                        if (!ignoreDelete) {
-                            deleted.fire(uri);
-                        }
-                    } else if (known.has(full)) {
-                        if (!ignoreChange) {
-                            changed.fire(uri);
-                        }
-                    } else {
-                        known.add(full);
-                        if (!ignoreCreate) {
-                            created.fire(uri);
-                        }
-                    }
-                });
-                watcher.on('error', () => undefined);
-            } catch {
-                watcher = null;
+        const events = { created: ignoreCreate ? null : created, changed: ignoreChange ? null : changed, deleted: ignoreDelete ? null : deleted };
+        // As in VS Code, a pattern of one name looks only at the folder itself: the folder may be the person's home.
+        const stop = resolved && watchFolder(resolved.base, /\*\*|[\\/]/.test(resolved.pattern), (event, relative) => {
+            if (matchGlob(resolved.pattern, relative)) {
+                events[event]?.fire(Uri.file(path.join(resolved.base, relative)));
             }
-        }
+        });
         return {
             ignoreCreateEvents: ignoreCreate,
             ignoreChangeEvents: ignoreChange,
@@ -691,7 +663,7 @@ export function createVscodeApi(record: ExtensionRecord, host: ExtensionHost): u
             onDidChange: changed.event,
             onDidDelete: deleted.event,
             dispose() {
-                watcher?.close();
+                stop?.();
                 created.dispose();
                 changed.dispose();
                 deleted.dispose();

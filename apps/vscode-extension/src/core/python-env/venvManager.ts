@@ -1,6 +1,7 @@
 import * as cp from 'child_process';
 import * as fs from 'fs';
 import * as os from 'os';
+import * as path from 'path';
 import { PythonEnvStorage, PythonEnvMetadata } from './pythonEnvStorage';
 import { ExecutableCommand, PythonEnvUtils } from './pythonEnvUtils';
 import { PythonEnvUiStateService } from './pythonEnvUiState';
@@ -8,11 +9,14 @@ import { getLogger } from '../../platform/logging/sink';
 import {
     CODEXR_PYTHON_PACKAGES,
     CodeXRPythonPackage,
+    NEEDED_PYTHON,
     getPinnedPythonRequirement,
+    isPythonNewEnough,
 } from './pythonPackageManifest';
 import { PARSER_DOWNLOAD_TIMEOUT_MS, parseParserDownload } from './parserDownload';
 import { resolveBackendScriptPath } from '../host/backendScriptPath';
 import { InstallProgress } from './installProgress';
+import { waitForSetup, withSetupLock } from './setupLock';
 import { getHost } from '../host/hostRegistry';
 import type { GlobalStorageContext } from '../host/hostPaths';
 
@@ -48,6 +52,9 @@ class PythonCommandExecutionError extends Error {
     }
 }
 
+/** For what downloads or writes thousands of files: a slow network or an antivirus takes minutes. */
+const INSTALL_TIMEOUT_MS = 10 * 60 * 1000;
+
 /**
  * Core virtual environment management functionality.
  */
@@ -68,18 +75,22 @@ export class VenvManager {
         this.logInfo('PYTHON_ENV: Initializing Python environment...');
 
         try {
-            const venvExists = this.storage.isVenvValid();
-
-            if (venvExists) {
+            // Every window checks at once; only one that has something to install takes the lock.
+            await waitForSetup(this.setupFolder(), () => this.showWaiting());
+            if (this.storage.isVenvValid() && await this.verifyRequiredPackages()) {
                 this.logInfo('PYTHON_ENV: Existing valid environment found, verifying current installation');
-                await this.ensureRequiredPackagesAvailable();
-                await this.refreshEnvironmentMetadata();
-                this.uiState.setReady('Python environment is ready.');
+                await this.verifyExisting();
                 return;
             }
-
-            this.logInfo('PYTHON_ENV: No valid environment found, creating new one...');
-            await this.createEnvironment();
+            await withSetupLock(this.setupFolder(), () => this.showWaiting(), async () => {
+                if (this.storage.isVenvValid() && await this.canBeRepairedInPlace()) {
+                    this.logInfo('PYTHON_ENV: Environment with missing packages found, installing them');
+                    await this.verifyExisting();
+                    return;
+                }
+                this.logInfo('PYTHON_ENV: No usable environment found, creating new one...');
+                await this.buildEnvironment();
+            });
         } catch (error) {
             const detail = this.getErrorDetails(error);
             const isPermissionError = this.isPermissionError(detail);
@@ -98,11 +109,41 @@ export class VenvManager {
         }
     }
 
+    private setupFolder(): string {
+        return path.dirname(this.storage.getVenvPath());
+    }
+
+    private showWaiting(): void {
+        this.uiState.beginInstallation('Another window is setting up the Python environment...');
+    }
+
+    /** Installs what a valid environment lacks, and notes what it holds. */
+    private async verifyExisting(): Promise<void> {
+        await this.ensureRequiredPackagesAvailable();
+        await this.refreshEnvironmentMetadata();
+        this.uiState.setReady('Python environment is ready.');
+    }
+
+    /**
+     * False for an environment nothing can be installed into: its Python was
+     * replaced under it (a system upgrade leaves the packages in the folder of
+     * the old version, pip with them) or is too old for the packages.
+     */
+    private async canBeRepairedInPlace(): Promise<boolean> {
+        const version = PythonEnvUtils.extractPythonVersion(this.storage.getVenvPath());
+        return isPythonNewEnough(version) && await this.isVenvPipAvailable();
+    }
+
+    /** Create a new virtual environment, once no other window is setting it up. */
+    public async createEnvironment(): Promise<void> {
+        await withSetupLock(this.setupFolder(), () => this.showWaiting(), () => this.buildEnvironment());
+    }
+
     /**
      * Create a new virtual environment.
      * Handles Windows permission issues with retry logic and --clear flag.
      */
-    public async createEnvironment(): Promise<void> {
+    private async buildEnvironment(): Promise<void> {
         this.logInfo('PYTHON_ENV: Creating new virtual environment...');
         this.uiState.beginInstallation('Checking Python installation...');
 
@@ -171,7 +212,7 @@ export class VenvManager {
             if (targetState === 'directory') {
                 this.logInfo('PYTHON_ENV: Existing venv directory found, using --clear flag to recreate');
                 progress.message('Clearing existing environment...');
-                await this.executeCommand(PythonEnvUtils.appendArgs(pythonCommand, ['-m', 'venv', '--clear', venvPath]));
+                await this.executeCommand(PythonEnvUtils.appendArgs(pythonCommand, ['-m', 'venv', '--clear', venvPath]), INSTALL_TIMEOUT_MS);
             } else {
                 if (targetState === 'file') {
                     this.logWarn('PYTHON_ENV: Non-directory item found at venv path, removing blocker before recreation');
@@ -179,7 +220,7 @@ export class VenvManager {
                     this.removePathIfExists(venvPath);
                 }
 
-                await this.executeCommand(PythonEnvUtils.appendArgs(pythonCommand, ['-m', 'venv', venvPath]));
+                await this.executeCommand(PythonEnvUtils.appendArgs(pythonCommand, ['-m', 'venv', venvPath]), INSTALL_TIMEOUT_MS);
             }
 
             this.logInfo('PYTHON_ENV: Venv created successfully (attempt 1)');
@@ -204,7 +245,7 @@ export class VenvManager {
             }
 
             progress.message('Recreating environment...');
-            await this.executeCommand(PythonEnvUtils.appendArgs(pythonCommand, ['-m', 'venv', venvPath]));
+            await this.executeCommand(PythonEnvUtils.appendArgs(pythonCommand, ['-m', 'venv', venvPath]), INSTALL_TIMEOUT_MS);
             this.logInfo('PYTHON_ENV: Venv created successfully (attempt 2 - after manual cleanup)');
             return;
         } catch (secondError: any) {
@@ -252,9 +293,9 @@ export class VenvManager {
     }
 
     /**
-     * Delete the virtual environment.
+     * Delete the virtual environment, after asking. False when the person said no.
      */
-    public async deleteEnvironment(): Promise<void> {
+    public async deleteEnvironment(): Promise<boolean> {
         this.logInfo('PYTHON_ENV: Deleting virtual environment...');
 
         try {
@@ -265,7 +306,7 @@ export class VenvManager {
 
             if (result !== 'Delete Environment') {
                 this.logInfo('PYTHON_ENV: Environment deletion cancelled by user');
-                return;
+                return false;
             }
 
             await getHost().withProgress({
@@ -284,6 +325,7 @@ export class VenvManager {
             this.logError('PYTHON_ENV: Failed to delete environment:', error);
             void getHost().notifier.notify('error', `Failed to delete environment: ${this.getErrorDetails(error)}`);
         }
+        return true;
     }
 
     /**
@@ -446,7 +488,8 @@ export class VenvManager {
         const isValid = this.storage.isVenvValid();
 
         return {
-            exists: metadata !== null,
+            // A set-up that stopped halfway leaves the folder without its metadata.
+            exists: metadata !== null || fs.existsSync(this.storage.getVenvPath()),
             isValid,
             metadata,
         };
@@ -475,15 +518,19 @@ export class VenvManager {
      */
     private async executeCommand(
         command: ExecutableCommand,
-        cwd?: string,
         timeoutMs = 60000,
     ): Promise<CommandExecutionResult> {
         return new Promise((resolve, reject) => {
             const displayCommand = PythonEnvUtils.formatCommand(command);
             this.logInfo(`PYTHON_ENV: Executing command: ${displayCommand}`);
 
+            // Not the folder the editor was started from: `python -m venv` and `-c`
+            // look for modules in the current folder first, so a project's own
+            // venv.py or json.py would run in their place.
+            const cwd = this.setupFolder();
+            PythonEnvUtils.ensureDirectoryExists(cwd);
             const child = cp.spawn(command.executable, command.args, {
-                cwd: cwd || process.cwd(),
+                cwd,
                 windowsHide: true,
                 stdio: ['ignore', 'pipe', 'pipe'],
                 shell: false,
@@ -585,18 +632,28 @@ export class VenvManager {
      */
     private async resolveSystemPython(): Promise<{ command: ExecutableCommand; version: string }> {
         const candidates = PythonEnvUtils.getSystemPythonCandidates();
+        const tooOld: string[] = [];
 
-        for (const candidate of candidates) {
+        for (const candidate of [...candidates, ...PythonEnvUtils.getVersionedPythonCandidates()]) {
             const version = await this.checkPythonVersion(candidate);
-            if (version) {
-                this.logInfo(`PYTHON_ENV: Using system Python launcher ${PythonEnvUtils.formatCommand(candidate)} (${version})`);
+            if (!version) {
+                continue;
+            }
+            const launcher = PythonEnvUtils.formatCommand(candidate);
+            if (isPythonNewEnough(version)) {
+                this.logInfo(`PYTHON_ENV: Using system Python launcher ${launcher} (${version})`);
                 return { command: candidate, version };
             }
+            this.logInfo(`PYTHON_ENV: ${launcher} is Python ${version}, too old for the analysis packages`);
+            tooOld.push(`${launcher} is ${version}`);
         }
 
+        if (tooOld.length > 0) {
+            throw new Error(`The Python of this computer is too old: ${tooOld.join(', ')}. Please install ${NEEDED_PYTHON}.`);
+        }
         const triedCommands = candidates.map(candidate => PythonEnvUtils.formatCommand(candidate)).join(', ');
         throw new Error(
-            `Python not found. Please install Python 3.7+ and ensure one of these launchers works: ${triedCommands}.`,
+            `Python not found. Please install ${NEEDED_PYTHON} and ensure one of these launchers works: ${triedCommands}.`,
         );
     }
 
@@ -629,7 +686,7 @@ export class VenvManager {
             progress.message('Bootstrapping pip inside the Code-XR virtual environment...');
         }
 
-        await this.executeCommand(PythonEnvUtils.getEnsurePipCommand(venvPath));
+        await this.executeCommand(PythonEnvUtils.getEnsurePipCommand(venvPath), INSTALL_TIMEOUT_MS);
 
         if (!(await this.isVenvPipAvailable())) {
             throw new Error(
@@ -724,7 +781,6 @@ export class VenvManager {
             const venvPath = this.storage.getVenvPath();
             const result = await this.executeCommand(
                 PythonEnvUtils.getVenvPythonCommand(venvPath, [script]),
-                undefined,
                 PARSER_DOWNLOAD_TIMEOUT_MS,
             );
             const summary = parseParserDownload(result.stdout);
@@ -796,7 +852,7 @@ export class VenvManager {
 
     private async runVenvPip(args: string[]): Promise<CommandExecutionResult> {
         const venvPath = this.storage.getVenvPath();
-        return this.executeCommand(PythonEnvUtils.getVenvPipCommand(venvPath, args));
+        return this.executeCommand(PythonEnvUtils.getVenvPipCommand(venvPath, args), INSTALL_TIMEOUT_MS);
     }
 
     private async isVenvPipAvailable(): Promise<boolean> {

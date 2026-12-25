@@ -143,7 +143,7 @@ test('each signal fires the VS Code command the core fires today', () => withHos
         { id: 'codeXR.activeServers.refreshServers', args: [] },
         { id: 'setContext', args: ['codeXR.pythonEnv.uiLocked', true] },
         { id: 'setContext', args: ['codeXR.pythonEnv.retryAvailable', false] },
-        { id: 'workbench.view.extension.codeXRView', args: [] },
+        { id: 'workbench.view.extension.codexr', args: [] },
         { id: 'codexr.server.configure', args: [] },
     ]);
 }));
@@ -378,3 +378,9 @@ test('no file under src/core calls vscode.window, vscode.env, vscode.commands or
     assert.ok(scanned > 100, `canary: scanned ${scanned} files`);
     assert.deepEqual(offenders, []);
 });
+
+test('revealSidebar opens the container that package.json contributes', () => withHost({}, ({ host, fake }) => {
+    const [container] = require('../../package.json').contributes.viewsContainers.activitybar;
+    host.signal({ kind: 'revealSidebar' });
+    assert.deepEqual(fake.executedCommands.map(({ id }) => id), [`workbench.view.extension.${container.id}`]);
+}));

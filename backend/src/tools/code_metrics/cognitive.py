@@ -70,7 +70,8 @@ def _is_do_while_tail(tokens: list[Token], index: int) -> bool:
     if index == 0 or tokens[index - 1].text != '}':
         return False
     depth = 0
-    for token in tokens[index + 1:]:
+    for later in range(index + 1, len(tokens)):    # by position: no copy of the rest per `while`
+        token = tokens[later]
         if token.kind == 'op' and token.text in '([':
             depth += 1
         elif token.kind == 'op' and token.text in ')]':
@@ -180,7 +181,7 @@ def cognitive_complexity(lang: Language, items: list[tuple[Token, int]]) -> int:
             last_boolean = kind
             continue
         if token.kind == 'op':
-            if text == '?' and lang.ternary and is_ternary(tokens, index):
+            if text == '?' and lang.ternary and is_ternary(lang, tokens, index):
                 total += 1 + level
             continue
         if token.kind != 'id':

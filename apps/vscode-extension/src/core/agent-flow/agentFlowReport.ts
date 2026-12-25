@@ -23,7 +23,7 @@ import {
     type AgentStepStatus,
 } from './agentFlowModels';
 import { agentFlowCodebookMarkdown } from './agentFlowReportCodebook';
-import { isTestCommand } from './testCommands';
+import { isTestCommand, isTestStep, stepCommand } from './testCommands';
 
 export { AGENT_FLOW_CODEBOOK, agentFlowCodebookMarkdown, type AgentFlowCodebookEntry } from './agentFlowReportCodebook';
 export { isTestCommand };
@@ -157,11 +157,6 @@ function testResultOf(step: AgentFlowStep): AgentFlowTestResult {
     return step.status === 'done' ? 'pass' : null;
 }
 
-/** The command a step ran: its own field, or an execute step's title (the IDE's ACP chats). */
-function commandOf(step: AgentFlowStep): string | undefined {
-    return step.command ?? (step.kind === 'execute' ? step.title : undefined);
-}
-
 // ---- Helpers ----------------------------------------------------------------
 
 /** FNV-1a, 32 bits, as 8 hex digits. */
@@ -185,6 +180,23 @@ function sessionStart(dataset: AgentFlowDataset): number {
     return candidates.length > 0 ? Math.min(...candidates) : dataset.session.startedAt;
 }
 
+/**
+ * A permission wait lasts until the person answers; what is left until the
+ * next step is time of the tool that asked, the step before it.
+ */
+function splitAnsweredWaits(steps: AgentFlowStep[], durations: Array<number | null>): void {
+    const askedBy = new Map<string, number>();
+    steps.forEach((step, index) => {
+        const key = `${step.turn}:${step.actor}`;
+        const held = durations[index];
+        if (step.kind !== 'wait') { askedBy.set(key, index); return; }
+        if (step.waitMs === undefined || held === null || held <= step.waitMs) { return; }
+        durations[index] = step.waitMs;
+        const asker = askedBy.get(key);
+        if (asker !== undefined) { durations[asker] = (durations[asker] ?? 0) + held - step.waitMs; }
+    });
+}
+
 /** Each step's duration: until the same actor's next step in the turn, or the turn's end. */
 function stepDurations(dataset: AgentFlowDataset): Array<number | null> {
     const durations: Array<number | null> = dataset.steps.map(() => null);
@@ -200,11 +212,24 @@ function stepDurations(dataset: AgentFlowDataset): Array<number | null> {
         const endedAt = dataset.turns[step.turn]?.endedAt;
         if (typeof endedAt === 'number') { durations[index] = Math.max(0, endedAt - step.at); }
     }
+    splitAnsweredWaits(dataset.steps, durations);
     return durations;
 }
 
 function stepsOfTurn(dataset: AgentFlowDataset, turn: AgentFlowTurn): AgentFlowStep[] {
     return dataset.steps.filter((step) => step.turn === turn.index);
+}
+
+/** The moments of a turn a pause is measured between, in order. What a sub-agent does after the turn ended is outside it. */
+function turnMarks(turn: AgentFlowTurn, steps: AgentFlowStep[]): Array<{ at: number; wait: boolean }> {
+    const end = turn.endedAt ?? Infinity;
+    const marks = [{ at: turn.startedAt, wait: false }];
+    for (const step of steps) {
+        marks.push({ at: step.at, wait: step.kind === 'wait' });
+        if (step.waitMs !== undefined) { marks.push({ at: step.at + step.waitMs, wait: false }); }
+    }
+    const inside = marks.filter((mark) => mark.at <= end).sort((a, b) => a.at - b.at);
+    return turn.endedAt === null ? inside : [...inside, { at: turn.endedAt, wait: false }];
 }
 
 /**
@@ -213,9 +238,7 @@ function stepsOfTurn(dataset: AgentFlowDataset, turn: AgentFlowTurn): AgentFlowS
  * at a permission wait is the person's time and counted there instead.
  */
 function turnIdle(turn: AgentFlowTurn, steps: AgentFlowStep[], thresholdMs: number): { idleMs: number; idleGaps: number } {
-    const marks: Array<{ at: number; wait: boolean }> = [{ at: turn.startedAt, wait: false }];
-    for (const step of [...steps].sort((a, b) => a.at - b.at || a.seq - b.seq)) { marks.push({ at: step.at, wait: step.kind === 'wait' }); }
-    if (turn.endedAt !== null) { marks.push({ at: turn.endedAt, wait: false }); }
+    const marks = turnMarks(turn, steps);
     let idleMs = 0;
     let idleGaps = 0;
     for (let i = 1; i < marks.length; i += 1) {
@@ -243,7 +266,7 @@ function mcpServerOf(dataset: AgentFlowDataset, step: AgentFlowStep): string | n
 }
 
 function reportStep(dataset: AgentFlowDataset, step: AgentFlowStep, index: number, t0: number, durationMs: number | null): AgentFlowReportStep {
-    const isTest = step.kind === 'execute' && isTestCommand(commandOf(step));
+    const isTest = isTestStep(step);
     return {
         step: index + 1,
         turn: step.turn + 1,
@@ -268,7 +291,7 @@ function reportStep(dataset: AgentFlowDataset, step: AgentFlowStep, index: numbe
 function reportSteps(dataset: AgentFlowDataset, t0: number, durations: Array<number | null>, includeCommands: boolean): AgentFlowReportStep[] {
     return dataset.steps.map((step, index) => {
         const row = reportStep(dataset, step, index, t0, durations[index] ?? null);
-        if (includeCommands) { row.command = step.kind === 'execute' ? commandOf(step) ?? null : null; }
+        if (includeCommands) { row.command = step.kind === 'execute' ? stepCommand(step) ?? null : null; }
         return row;
     });
 }

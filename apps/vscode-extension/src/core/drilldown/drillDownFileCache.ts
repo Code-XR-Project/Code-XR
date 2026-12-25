@@ -22,10 +22,14 @@ export interface FileCacheIo {
     hash(absolutePath: string): Promise<string>;
 }
 
-interface Entry<T> {
+/** The content a result was computed from. */
+export interface FileMark {
     hash: string | null;
     size: number | null;
     mtimeMs: number | null;
+}
+
+interface Entry<T> extends FileMark {
     value: T;
 }
 
@@ -126,19 +130,29 @@ export class DrillFileCache<T> {
         return { reused, stale, missing };
     }
 
-    /** Stores fresh results, with the stat and hash they were computed from. */
-    public async store(results: Iterable<{ filePath: string; value: T }>): Promise<void> {
+    /**
+     * The stat and hash of each file, to take before analysing it: a file saved
+     * during the analysis then no longer matches its stored entry, and the old
+     * rows are never served for the new content.
+     */
+    public async mark(files: readonly string[]): Promise<Map<string, FileMark>> {
+        const marks = new Map<string, FileMark>();
+        for (const file of files) {
+            const stat = await this.io.stat(file);
+            const hash = await this.io.hash(file).catch(() => null);
+            marks.set(this.keyOf(file), { hash, size: stat?.size ?? null, mtimeMs: stat?.mtimeMs ?? null });
+        }
+        return marks;
+    }
+
+    /** Stores fresh results with the marks taken before they were computed (read now when none are given). */
+    public async store(results: readonly { filePath: string; value: T }[], marks?: ReadonlyMap<string, FileMark>): Promise<void> {
+        const known = marks ?? await this.mark(results.map((result) => result.filePath));
         for (const result of results) {
-            const stat = await this.io.stat(result.filePath);
-            let hash: string | null = null;
-            try {
-                hash = await this.io.hash(result.filePath);
-            } catch {
-                hash = null;
-            }
             const key = this.keyOf(result.filePath);
+            const mark = known.get(key) ?? { hash: null, size: null, mtimeMs: null };
             this.entries.delete(key);
-            this.entries.set(key, { hash, size: stat?.size ?? null, mtimeMs: stat?.mtimeMs ?? null, value: result.value });
+            this.entries.set(key, { ...mark, value: result.value });
         }
         this.trim();
     }

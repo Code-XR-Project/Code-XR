@@ -27,8 +27,6 @@ export interface MutableStep extends AgentFlowStep {
     hitPaths: string[];
     /** An MCP step's server and tool, as the event named them. */
     mcpRef?: { server: string; tool: string };
-    /** It failed before running (see the event's `notRun`). */
-    notRun?: boolean;
 }
 
 type StepEvent = Extract<AgentTraceEvent, { type: 'step' }>;
@@ -152,10 +150,18 @@ function foldTurnEnd(state: FoldState, at: number, stopReason: string | undefine
     }
 }
 
-function foldMetricDelta(state: FoldState, files: Extract<AgentTraceEvent, { type: 'metric-delta' }>['files']): void {
-    const target = state.turns.length > 0 ? state.turns[state.turns.length - 1].index : 0;
+type MetricDeltaEvent = Extract<AgentTraceEvent, { type: 'metric-delta' }>;
+
+/** The turn a measure is of: the one that ended when it says, else the last one. */
+function measuredTurn(state: FoldState, event: MetricDeltaEvent): number {
+    const ended = event.turnEndedAt === undefined ? undefined : state.turns.filter((turn) => turn.endedAt === event.turnEndedAt).pop();
+    return (ended ?? state.turns[state.turns.length - 1])?.index ?? 0;
+}
+
+function foldMetricDelta(state: FoldState, event: MetricDeltaEvent): void {
+    const target = measuredTurn(state, event);
     const map = state.turnDeltas.get(target) ?? new Map<string, AgentFlowMetricDelta>();
-    for (const file of files) {
+    for (const file of event.files) {
         const rel = pathInRoot(state, file.path);
         if (!rel) { continue; }
         map.set(rel, { codeLines: file.codeLines ?? 0, complexity: file.complexity ?? 0 });
@@ -236,8 +242,15 @@ function updateStep(state: FoldState, existing: MutableStep, event: StepEvent): 
     }
 }
 
+/** The person answered a permission request: the wait ends there, whatever the agent does next. */
+function noteAnswer(existing: MutableStep, event: StepEvent): void {
+    const answered = event.status === 'done' || event.status === 'failed';
+    if (existing.kind === 'wait' && answered && existing.waitMs === undefined) { existing.waitMs = Math.max(0, event.at - existing.at); }
+}
+
 /** How the call is going: what an update says of it wins. */
 function applyOutcome(existing: MutableStep, event: StepEvent): void {
+    noteAnswer(existing, event);
     if (event.status) { existing.status = event.status; }
     if (event.exitCode !== undefined) { existing.exitCode = event.exitCode; }
     if (event.command) { existing.command = event.command; }
@@ -293,7 +306,7 @@ function foldEvent(state: FoldState, event: AgentTraceEvent): void {
     switch (event.type) {
         case 'turn-start': foldTurnStart(state, event.at, event.prompt); return;
         case 'turn-end': foldTurnEnd(state, event.at, event.stopReason); return;
-        case 'metric-delta': foldMetricDelta(state, event.files); return;
+        case 'metric-delta': foldMetricDelta(state, event); return;
         case 'mcp-servers': foldMcpServers(state, event.servers); return;
         default: break;
     }

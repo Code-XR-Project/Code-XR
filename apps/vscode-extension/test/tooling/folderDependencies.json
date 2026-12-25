@@ -69,6 +69,7 @@
       "core/metrics"
     ],
     "core/agent-flow": [
+      "core/agent-review",
       "core/artefacts",
       "core/common"
     ],
@@ -82,6 +83,7 @@
     "core/agent-transcript": [],
     "core/analysis": [
       "core/charts",
+      "core/common",
       "core/host",
       "core/python-env",
       "core/server",
@@ -110,8 +112,7 @@
       "shared"
     ],
     "core/chat-sync": [
-      "core/agent-flow",
-      "core/common"
+      "core/agent-flow"
     ],
     "core/claude-sessions": [],
     "core/collaboration": [
@@ -157,7 +158,9 @@
       "core/host"
     ],
     "core/host": [],
-    "core/metrics": [],
+    "core/metrics": [
+      "core/common"
+    ],
     "core/python-env": [
       "core/host",
       "platform"
@@ -227,6 +230,7 @@
     "features/analysis": [
       "core/analysis",
       "core/charts",
+      "core/common",
       "core/experiment",
       "core/export",
       "core/forecast",

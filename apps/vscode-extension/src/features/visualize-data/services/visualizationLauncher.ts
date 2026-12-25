@@ -4,6 +4,7 @@ import * as fs from 'fs';
 import { BabiaChartRegistry } from '../../../core/charts/chartRegistry';
 import { VisualizeDataStateManager, VisualizeDataState } from '../model/visualizeDataState';
 import { JsonFieldAnalyzer } from './jsonFieldAnalyzer';
+import { copyJsonAsUtf8 } from './jsonText';
 import { DimensionMapping } from '../../../core/charts/chartModels';
 import { generateNonce } from '../../../shared/nonceGenerator';
 import { TemplateProcessor } from '../../../core/charts/processing/templateProcessor';
@@ -424,7 +425,7 @@ export class VisualizationLauncher {
 
             // Copy JSON file as data.json
             const dataJsonPath = path.join(visualizationDir, 'data.json');
-            fs.copyFileSync(state.selectedJsonPath, dataJsonPath);
+            copyJsonAsUtf8(state.selectedJsonPath, dataJsonPath);
             logger.debug('Copied data file to:', dataJsonPath);
 
             // Use centralized TemplateProcessor to generate the complete XR visualization

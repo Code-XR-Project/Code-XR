@@ -485,14 +485,20 @@ export class AnalysisRefreshCoordinator {
             state.snapshotAvailable[mode] = true;
             succeeded = true;
         } catch (error) {
+            // What arrived during the run comes after what the run had taken.
+            const newer = this.toBatch(sessionId, targetRevision, new Map(pending), force);
+            pending.clear();
             this.mergeChanges(pending, batch);
+            this.mergeChanges(pending, newer);
             state.errors[mode] = error instanceof Error ? error.message : String(error);
             logger.error(`[CodeXR][RefreshCoordinator] ${mode} refresh failed:`, error);
         } finally {
             delete state.running[mode];
             this.emitState(sessionId, state);
             const rerun = state.rerunRequested.delete(mode);
-            if (succeeded && (rerun || this.needsRefresh(state, mode))) {
+            // A failed run is not repeated by itself, but the changes that
+            // arrived during it (a run that failed on a half-saved file) get theirs.
+            if (succeeded ? rerun || this.needsRefresh(state, mode) : state.sourceRevision > targetRevision) {
                 void this.runIfNeeded(sessionId, mode);
             }
         }
@@ -500,7 +506,7 @@ export class AnalysisRefreshCoordinator {
 
     /**
      * A registered mode runs when its refresh is enabled and it is the active
-     * mode, unless the caller forces it or allows a background (inactive) run.
+     * mode or a background one, unless the caller forces it or allows an inactive run.
      */
     private canRun(
         state: SessionRefreshState,
@@ -508,7 +514,8 @@ export class AnalysisRefreshCoordinator {
         force: boolean,
         allowInactive: boolean,
     ): boolean {
-        return !!state.refreshEnabled[mode] && (force || allowInactive || state.activeMode === mode);
+        return !!state.refreshEnabled[mode]
+            && (force || allowInactive || state.activeMode === mode || state.backgroundModes.has(mode));
     }
 
     private needsRefresh(state: SessionRefreshState, mode: AnalysisRefreshMode): boolean {

@@ -282,7 +282,15 @@ async function startWatcher(ctx: StepContext, savedPath: string): Promise<void> 
     log(`Starting watcher...`);
     registry.updateSessionStatus(session.id, 'analyzing', config.progress.serverOrWatcher);
 
-    const watcherId = await step(config.startWatcher(savedPath));
+    const starting = config.startWatcher(savedPath);
+    // As with the server: a watcher that starts after the launch was aborted
+    // has no other owner, and would follow the folder for a closed analysis.
+    void starting.then(() => {
+        if (control.signal(session.id)?.aborted !== false) {
+            void SessionWatcherManager.stopSession(session.id);
+        }
+    }, () => undefined);
+    const watcherId = await step(starting);
     if (watcherId) {
         log(`Watcher started successfully with ID: ${watcherId}`);
         session.watcherId = watcherId;

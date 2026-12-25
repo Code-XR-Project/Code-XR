@@ -60,6 +60,7 @@ test('the files of a shell line are those of the folder each command runs in', (
         ['cd apps/x && git -C lib rm a.ts', ['apps/x/lib/a.ts']],
         ['cd "$(git rev-parse --show-toplevel)/apps" && touch a.ts', ['apps/a.ts']],
         ['cd "$CLAUDE_PROJECT_DIR" && touch a.ts', ['a.ts']],
+        ['cd app && npm run build > nul; touch b.ts', ['app/b.ts']],
         ['cd $S && touch a.ts /work/b.ts', ['/work/b.ts'], 'nobody knows the folder: only the absolute path is sure'],
         ['Set-Location -Path C:\\w\\x; Set-Content a.ts "x"', ['C:\\w\\x/a.ts']],
         ['cd /d C:\\w && del a.ts', ['C:\\w/a.ts']],

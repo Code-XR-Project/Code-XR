@@ -19,7 +19,7 @@ import { buildAgentFlowForecast, type AgentFlowForecastState } from './agentFlow
 import type { CityLayout } from './agentFlowLayout';
 import { type AgentTraceSource, agentTraceSourcesWith, type DiscoveryOptions, listAgentTraceSources, onLiveAgentTraceSourcesChanged, summarizeSource } from './agentTraceSources';
 import type { AgentChatMessage } from './chatMessages';
-import { readAnalysisRows, readArtefact, rowPath } from '../artefacts/analysisRows';
+import { analysisMeasuredAt, readAnalysisRows, readArtefact, rowPath } from '../artefacts/analysisRows';
 import type { JsonRecord } from '../common/jsonRecord';
 import { deleteClaudeCodeChatOrExplain, type DeletedClaudeCodeChat } from './claudeCodeChats';
 import { namesOfRoot } from './sessionStores';
@@ -137,6 +137,7 @@ export class AgentFlowService {
     private stopFollow: (() => void) | null = null;
     private events: AgentTraceEvent[] = [];
     private baseMetrics: AgentFlowFileMetrics[] = [];
+    private baseMeasuredAt: number | undefined;
     private layout: CityLayout | undefined;
     private revision = 0;
     private timer: NodeJS.Timeout | null = null;
@@ -250,6 +251,7 @@ export class AgentFlowService {
         this.source = source;
         this.events = [];
         this.layout = undefined;
+        this.baseMeasuredAt = analysisMeasuredAt(this.options.staticRoot);
         this.baseMetrics = readAnalysisMetrics(this.options.staticRoot);
         this.functions = new Map();
         this.requestFunctions(null);
@@ -407,6 +409,7 @@ export class AgentFlowService {
                 },
                 events: this.events,
                 baseMetrics: this.baseMetrics,
+                baseMeasuredAt: this.baseMeasuredAt,
                 currentMetrics: readAnalysisMetrics(this.options.staticRoot),
                 dependencyEdges: readDependencyEdges(this.options.staticRoot),
                 revision: this.revision,

@@ -136,12 +136,10 @@ interface ToolCallShape {
 function applyCommand(shape: ToolCallShape, command: string): void {
     shape.command = command;
     const classified = classifyShellCommand(command);
-    if (classified.kind !== 'execute') {
-        shape.kind = classified.kind;
-        for (const path of classified.paths) { shape.locations.push({ path }); }
-        if (classified.created?.length) { shape.created = classified.created; }
-        if (classified.deleted?.length) { shape.deleted = classified.deleted; }
-    }
+    shape.kind = classified.kind;
+    for (const path of classified.paths) { shape.locations.push({ path }); }
+    if (classified.created?.length) { shape.created = classified.created; }
+    if (classified.deleted?.length) { shape.deleted = classified.deleted; }
     shape.title = command.length > 80 ? `${command.slice(0, 77)}...` : command;
 }
 

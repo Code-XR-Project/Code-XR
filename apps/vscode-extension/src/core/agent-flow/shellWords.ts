@@ -167,12 +167,13 @@ class ShellReader {
     /** What ends a command: `;`, `|`, `||`, `&&`, `&` and the parentheses of a subshell. */
     private control(ch: string): void {
         this.endCommand();
-        const doubled = '|&'.includes(ch) && this.text[this.i + 1] === ch;
-        if (ch === '&' && !doubled && this.text[this.i - 1] !== '|') { this.toBackground(); }
-        if (ch === '(') { this.groups = [...this.groups, this.groupCount += 1]; }
-        if (ch === ')') { this.groups = this.groups.slice(0, -1); }
-        if (!'|&'.includes(ch) || (ch === '&' && !doubled)) { this.listStart = this.commands.length; }
-        this.i += doubled ? 2 : 1;
+        // `|&` pipes the errors too.
+        const operator = /^(\|\||&&|\|&)/.exec(this.text.slice(this.i, this.i + 2))?.[0] ?? ch;
+        if (operator === '&') { this.toBackground(); }
+        if (operator === '(') { this.groups = [...this.groups, this.groupCount += 1]; }
+        if (operator === ')') { this.groups = this.groups.slice(0, -1); }
+        if ('&();'.includes(operator)) { this.listStart = this.commands.length; }
+        this.i += operator.length;
     }
 
     /** `cd server && npm start &`: a shell of its own runs the list. */
@@ -377,11 +378,15 @@ function folderAfter(words: string[], folder: Folder): Folder {
     if (RETURN_COMMANDS.has(name)) { return { at: folder.before, before: folder.at }; }
     if (!ENTER_COMMANDS.has(name)) { return folder; }
     const target = words.slice(1).find((word) => !/^(-[A-Za-z-]+|--|\/d)$/i.test(word)) ?? '~';
-    if (target === '-') { return { at: folder.before, before: folder.at }; }
+    return { at: target === '-' ? folder.before : folderNamed(target, folder.at), before: folder.at };
+}
+
+/** The folder a `cd` names, from `at`; null when nobody can know it. */
+function folderNamed(target: string, at: string | null): string | null {
     const project = PROJECT_FOLDER.exec(target)?.[0];
     const path = project ? target.slice(project.length).replace(/^[\\/]+/, '') : target;
-    if (/[$*]/.test(path)) { return { at: null, before: folder.at }; }
-    return { at: project ? path : pathsFrom(folder.at, [path])[0] ?? null, before: folder.at };
+    if (/[$*]/.test(path)) { return null; }
+    return project ? path : pathsFrom(at, [path])[0] ?? null;
 }
 
 /** The folder of every shell a line starts: the line's own, and one for each `(...)` and `... &`. */

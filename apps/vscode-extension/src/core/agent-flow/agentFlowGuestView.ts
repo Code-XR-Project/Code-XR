@@ -109,7 +109,8 @@ export function isAgentFlowDataset(value: unknown): value is AgentFlowDataset {
 function namedFiles(dataset: AgentFlowDataset): Set<number> {
     const named = new Set(dataset.files.filter((file) => file.language !== undefined || file.loc > 0).map((file) => file.index));
     for (const step of dataset.steps) {
-        if (step.command === undefined) { step.files.forEach((index) => named.add(index)); }
+        // A permission request names what its command does: it carries the same pieces.
+        if (step.command === undefined && step.kind !== 'wait') { step.files.forEach((index) => named.add(index)); }
     }
     return named;
 }

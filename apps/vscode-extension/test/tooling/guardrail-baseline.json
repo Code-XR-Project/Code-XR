@@ -24,7 +24,7 @@
     },
     "catch.consoleOnly": 0,
     "catch.emptyNoComment": 0,
-    "any.total": 62,
+    "any.total": 60,
     "any.byModule": {
       "app": 8,
       "core/analysis": 6,
@@ -32,8 +32,8 @@
       "core/python-env": 4,
       "core/server": 7,
       "features/active-servers": 1,
-      "features/analysis": 10,
-      "features/visualize-data": 9,
+      "features/analysis": 9,
+      "features/visualize-data": 8,
       "platform": 12
     },
     "suppressions.total": 0,
@@ -52,8 +52,8 @@
       "src/features/active-servers/views/activeServerItems.ts",
       "src/features/active-servers/views/handleServerActions.ts"
     ],
-    "functions.over80Lines": 26,
-    "complexity.over10": 47,
+    "functions.over80Lines": 25,
+    "complexity.over10": 45,
     "complexity.over15": 7,
     "complexity.over20": 0,
     "complexity.over30": 0,
@@ -83,10 +83,10 @@
     }
   },
   "informational": {
-    "src.files": 587,
-    "src.lines": 100608,
-    "src.functions": 8906,
-    "src.unreachableLines": 2713,
+    "src.files": 594,
+    "src.lines": 102099,
+    "src.functions": 9121,
+    "src.unreachableLines": 2758,
     "console.byFile": {
       "src/platform/logging/sink.ts": 2
     },
@@ -114,14 +114,13 @@
       "src/core/server/serverFactory.ts": 1,
       "src/core/server/serverSettingsManager.ts": 3,
       "src/features/active-servers/views/activeServerItems.ts": 1,
-      "src/features/analysis/commands/analysisCommandRegistrations.ts": 5,
+      "src/features/analysis/commands/analysisCommandRegistrations.ts": 4,
       "src/features/analysis/commands/dom/uriPathConverter.ts": 1,
       "src/features/analysis/sections/files-by-language/filesByLanguageSorting.ts": 1,
       "src/features/analysis/sections/settings/settingModel.ts": 2,
       "src/features/analysis/views/AnalysisSectionProvider.ts": 1,
       "src/features/visualize-data/services/jsonFieldAnalyzer.ts": 5,
       "src/features/visualize-data/services/visualizationLauncher.ts": 1,
-      "src/features/visualize-data/services/visualizationRestorer.ts": 1,
       "src/features/visualize-data/views/visualizeDataSectionItems.ts": 2,
       "src/platform/commands/commandBuilder.ts": 5,
       "src/platform/commands/commandRegistry.ts": 2,
@@ -130,10 +129,6 @@
     "any.topFiles": [
       {
         "file": "src/app/sidebar/ModularTreeDataProvider.ts",
-        "count": 5
-      },
-      {
-        "file": "src/features/analysis/commands/analysisCommandRegistrations.ts",
         "count": 5
       },
       {
@@ -150,6 +145,10 @@
       },
       {
         "file": "src/core/python-env/venvManager.ts",
+        "count": 4
+      },
+      {
+        "file": "src/features/analysis/commands/analysisCommandRegistrations.ts",
         "count": 4
       },
       {
@@ -254,7 +253,7 @@
     "size.largest10": [
       {
         "file": "src/core/python-env/venvManager.ts",
-        "lines": 889
+        "lines": 945
       },
       {
         "file": "src/core/server/httpServer.ts",
@@ -270,7 +269,7 @@
       },
       {
         "file": "src/core/history/gitRepositoryService.ts",
-        "lines": 676
+        "lines": 723
       },
       {
         "file": "src/core/remote-access/remoteSessionAuthority.ts",
@@ -289,8 +288,8 @@
         "lines": 611
       },
       {
-        "file": "src/core/remote-access/remoteAccessManager.ts",
-        "lines": 554
+        "file": "src/core/analysis/python/executePython.ts",
+        "lines": 575
       }
     ]
   },

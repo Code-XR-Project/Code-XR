@@ -21,6 +21,9 @@ async function withProfileCommands(body) {
     const context = fakeExtensionContext();
     try {
         await withFakeVscode(fake, async ({ requireOut }) => {
+            const { SessionWatcherManager } = requireOut('core/analysis/watchers/sessionWatcherManager.js');
+            let watcherRefreshes = 0;
+            SessionWatcherManager.refreshActiveWatcherConfigurations = async () => { watcherRefreshes += 1; return 0; };
             const { profileSetting } = requireOut('features/analysis/sections/settings/profileSettings.js');
             const updates = [];
             const storage = { updateConfiguration: async (configuration) => { updates.push(configuration); } };
@@ -32,6 +35,7 @@ async function withProfileCommands(body) {
                 profilesDir: path.join(context.globalStorageUri.fsPath, 'analysis_settings'),
                 updates,
                 refreshes: () => refreshes,
+                watcherRefreshes: () => watcherRefreshes,
             });
         });
     } finally {
@@ -174,5 +178,30 @@ test('delete profile: picking and confirming removes the file; cancelling keeps 
             },
             { kind: 'info', message: 'Configuration profile "nameless" deleted successfully', items: [] },
         ]);
+    });
+});
+
+test('loading a profile and resetting reach the analyses that are running', async () => {
+    await withProfileCommands(async ({ fake, run, profilesDir, watcherRefreshes }) => {
+        fake.queueAnswer(writeProfiles(profilesDir).alpha);
+        fake.queueAnswer('Load Profile');
+        await run('codeXR.analysis.loadProfile');
+        assert.equal(watcherRefreshes(), 1);
+        fake.queueAnswer('Reset to Defaults');
+        await run('codeXR.analysis.resetToDefaults');
+        assert.equal(watcherRefreshes(), 2);
+    });
+});
+
+test('a file that holds no configuration is not said to be loaded', async () => {
+    await withProfileCommands(async ({ fake, run, profilesDir, updates }) => {
+        writeProfiles(profilesDir);
+        const profilePath = path.join(profilesDir, 'other.json');
+        fs.writeFileSync(profilePath, '{"name":"other"}');
+        fake.queueAnswer({ label: 'other', profilePath });
+        fake.queueAnswer('Load Profile');
+        await run('codeXR.analysis.loadProfile');
+        assert.deepEqual(updates, []);
+        assert.deepEqual([fake.messages[1].kind, fake.messages[1].message], ['error', 'Failed to load profile: "other" holds no configuration']);
     });
 });
