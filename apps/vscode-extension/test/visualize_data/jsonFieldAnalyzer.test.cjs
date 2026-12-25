@@ -9,6 +9,7 @@ const os = require('node:os');
 const path = require('node:path');
 
 const { JsonFieldAnalyzer } = require('../../out/features/visualize-data/services/jsonFieldAnalyzer.js');
+const { copyJsonAsUtf8 } = require('../../out/features/visualize-data/services/jsonText.js');
 
 async function analyze(content) {
     const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'codexr-json-'));
@@ -32,4 +33,26 @@ test('a text that starts with digits is a text', async () => {
     const result = await analyze([{ address: '12 Main St', date: '2024-01-01', zip: '28933', price: '9.5', size: 3 }]);
     assert.deepEqual(namesFor(result, 'numeric'), ['zip', 'price', 'size']);
     assert.deepEqual(namesFor(result, 'text'), ['address', 'date']);
+});
+
+test('a file with a byte order mark, in UTF-8 or UTF-16, is read, and copied as the page reads it', async () => {
+    const text = JSON.stringify([{ name: 'Peña', size: 3 }]);
+    const files = {
+        'UTF-8 with a mark': Buffer.from(`\ufeff${text}`, 'utf8'),
+        'UTF-16 LE': Buffer.from(`\ufeff${text}`, 'utf16le'),
+        'UTF-16 BE': Buffer.from(`\ufeff${text}`, 'utf16le').swap16(),
+        'plain UTF-8': Buffer.from(text, 'utf8'),
+    };
+    for (const [name, bytes] of Object.entries(files)) {
+        const result = await analyze(bytes);
+        assert.deepEqual(namesFor(result, 'any'), ['name', 'size'], `${name}: ${result.error}`);
+        const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'codexr-json-'));
+        try {
+            fs.writeFileSync(path.join(folder, 'in.json'), bytes);
+            copyJsonAsUtf8(path.join(folder, 'in.json'), path.join(folder, 'data.json'));
+            assert.equal(fs.readFileSync(path.join(folder, 'data.json'), 'utf8'), text, name);
+        } finally {
+            fs.rmSync(folder, { recursive: true, force: true });
+        }
+    }
 });

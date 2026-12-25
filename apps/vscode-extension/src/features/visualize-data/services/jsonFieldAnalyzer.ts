@@ -1,5 +1,5 @@
-import * as fs from 'fs';
 import { getLogger } from '../../../platform/logging/sink';
+import { readJsonText } from './jsonText';
 
 const logger = getLogger('JSON_FIELD_ANALYZER');
 
@@ -57,8 +57,7 @@ export class JsonFieldAnalyzer {
         
         try {
             // Read and parse JSON file
-            const fileContent = fs.readFileSync(filePath, 'utf8');
-            const jsonData = JSON.parse(fileContent);
+            const jsonData = JSON.parse(readJsonText(filePath));
             
             logger.debug(`DIMENSION-MAPPING: JSON parsed successfully`);
             
