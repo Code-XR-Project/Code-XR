@@ -1,4 +1,4 @@
-"""Names that every file of a project sees, whatever file declares them: Godot's `class_name` and Fortran's modules."""
+"""Names that every file of a project sees, whatever file declares them: Godot's `class_name`, the modules of Fortran and Erlang."""
 
 from __future__ import annotations
 
@@ -12,6 +12,8 @@ from source_text import read_source_text     # in tools/, which the engine puts 
 _DECLARES = {
     "GDScript": re.compile(r'(?m)^[ \t]*(?:@\w+(?:\([^()\n]*\))?[ \t]+)*class_name[ \t]+(\w+)'),
     "Fortran": re.compile(r'(?im)^[ \t]*module[ \t]+(\w+)[ \t]*(?:!.*)?\r?$'),
+    # Not the name of the file: the include/store.hrl of store.erl has the same.
+    "Erlang": re.compile(r"(?m)^[ \t]*-[ \t]*module[ \t]*\([ \t]*'?([\w@]+)"),
 }
 
 

@@ -962,9 +962,9 @@ def _resolve_targets(
         elif language == "GDScript" and (relation != "call" or project.shared_name(reference, importer)):
             base = project.shared_name(reference, importer)     # none: `extends Control` is Godot's, not a control.gd
             resolved.append(([base] if base else [], True))
-        elif reference.endswith(":"):
-            target_id = names.get(reference[:-1])
-            resolved.append(([target_id] if target_id else [], True))
+        elif language == "Erlang" and reference.endswith(":"):
+            module = project.shared_name(reference[:-1], importer)
+            resolved.append(([module] if module else [], True))
         else:
             target_id = _first_match(reference, names)
             name = reference.split(".", 1)[0]

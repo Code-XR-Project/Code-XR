@@ -619,6 +619,11 @@ class OtherLanguagesTests(ImportFormsCase):
             "src/app.erl": "-module(app).\nstart(X) -> store:get(X), lists:map(X), app:stop(), ?MODULE:stop().\n%% old:get()\n",
             "src/store.erl": "-module(store).\nget(X) -> X.\n", "src/old.erl": "-module(old).\n",
         }), {("src/app.erl", "src/store.erl", "call")})
+        # The records of a module are in a header of the same name.
+        self.assertEqual(self.edges({
+            "src/app.erl": '-module(app).\n-include("store.hrl").\nstart(X) -> store:get(X).\n',
+            "src/store.erl": "-module(store).\nget(X) -> X.\n", "include/store.hrl": "-record(item, {id}).\n",
+        }), {("src/app.erl", "src/store.erl", "call"), ("src/app.erl", "include/store.hrl", "import")})
 
     def test_a_class_name_of_godot_is_known_in_every_script(self):
         self.assertEqual(self.edges({
