@@ -361,22 +361,25 @@ def _lexical_function_entry(name: str, line_start: int, line_end: int) -> dict[s
     }
 
 
+# A function declared without a body, which the analyzer does not measure: `declare function f(a): T;`, an
+# interface or trait method. In code only: "the function is called (twice)" in a comment declares nothing.
+_BODILESS_FUNCTION = re.compile(
+    r'^[ \t]*(?!//|/?\*|#|--|%|!|;|end\b)[^"\'`/#]*?\b(?:def|function|func|fn|sub)[ \t]+([A-Za-z_]\w*)[ \t]*[(<\[]'
+)
+
+
 def _build_file_dependency_snapshot(file_path: str, text: str) -> tuple[dict[str, object], str | None]:
     try:
         from file_analysis_engine import build_file_snapshot
         snapshot = build_file_snapshot(file_path)
         language = str(snapshot.get("language") or get_metric_language(file_path))
         source_lines = split_lines(text)
-        existing = {
-            (str(item.get("functionName") or ""), int(item.get("lineStart", 0) or 0))
-            for item in snapshot.get("functions", [])
-        }
-        for line_number, line in enumerate(source_lines, start=1):
-            function_match = re.search(
-                r'\b(?:def|function|func|fn|sub)[ \t]+([A-Za-z_]\w*)',
-                line,
-            )
-            if not function_match or (function_match.group(1), line_number) in existing:
+        measured_lines = {int(item.get("lineStart", 0) or 0) for item in snapshot.get("functions", [])}
+        # The analyzer finds every Python function; what is left is an example in a docstring.
+        undeclared = [] if language == "Python" else source_lines
+        for line_number, line in enumerate(undeclared, start=1):
+            function_match = _BODILESS_FUNCTION.search(line)
+            if not function_match or line_number in measured_lines:
                 continue
             line_end = _find_block_end(source_lines, line_number, line, language)
             snapshot.setdefault("functions", []).append(
@@ -531,6 +534,7 @@ def _add_function_symbols(
     """One function/method node and its contains edge per function; returns the line ranges."""
     function_ranges: list[tuple[int, int, str]] = []
     balance = _brace_balance(source_lines)
+    leaves: list[tuple[str, str]] = []
     for ordinal, function in enumerate(functions):
         name = str(function.get("functionName") or "unknown")
         qualified = str(function.get("qualifiedName") or name)
@@ -560,6 +564,10 @@ def _add_function_symbols(
         symbol_lookup.setdefault(name.lower(), symbol_id)
         symbol_lookup.setdefault(qualified.lower(), symbol_id)
         function_ranges.append((line_start, line_end, symbol_id))
+        leaves.append((re.split(r"::|\.", name)[-1].lower(), symbol_id))
+    # `add(` in the source calls `Cart::add`; a function of exactly that name goes first.
+    for leaf, symbol_id in leaves:
+        symbol_lookup.setdefault(leaf, symbol_id)
     return function_ranges
 
 

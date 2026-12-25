@@ -76,9 +76,6 @@ keeps them, and a fix shows up as a reviewed diff.
 * In a brace language a function declared after a class becomes that class's
   method (shapes.ts: compute, standalone): the brace count includes the
   function's own opening line.
-* A nested Python function appears twice (``pong.inner`` from the metrics
-  analyzer, ``inner`` from the lexical top-up): the merge matches by (name,
-  first line) and the analyzer qualifies nested names, as Lizard did.
 * Directory mode turns an unresolved call into an external node; file mode
   drops it.
 * The owner-by-name rule is a substring test on the qualified name, so
