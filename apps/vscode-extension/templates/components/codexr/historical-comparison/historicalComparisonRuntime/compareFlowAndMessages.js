@@ -22,6 +22,7 @@
   }
 
   async function loadOfflineComparison(entry) {
+    var request = state.offlineRequest = (state.offlineRequest || 0) + 1;
     try {
       setStatus('Loading exported comparison #' + entry.revision + '...', 'info');
       var response = await fetch(String(entry.url), { cache: 'no-store' });
@@ -29,6 +30,7 @@
         throw new Error('Exported comparison #' + entry.revision + ' could not be loaded.');
       }
       var result = await response.json();
+      if (request !== state.offlineRequest) { return; }
       await applySharedState({
         entityKind: 'historical-comparison',
         entityId: 'main',
@@ -186,6 +188,13 @@
     setStatus(friendlyMessage, 'error');
   }
 
+  // Asked after every wait, the drawing (seconds) included: the person may be in
+  // another analysis by then, and the panel and the table are that one's.
+  function isLoadCurrent(loadGeneration) {
+    if (loadGeneration !== state.loadGeneration || !isHistoricalModeActiveOrActivating()) { return false; }
+    return true;
+  }
+
   async function applySharedState(snapshot, options) {
     var signal = options?.signal || null;
     var fetchOptions = signal ? { cache: 'no-store', signal: signal } : { cache: 'no-store' };
@@ -212,12 +221,7 @@
         throw new Error('Comparison datasets could not be loaded.');
       }
       var datasets = await Promise.all(responses.map(function (response) { return response.json(); }));
-      if (
-        loadGeneration !== state.loadGeneration
-        || !isHistoricalModeActiveOrActivating()
-      ) {
-        return;
-      }
+      if (!isLoadCurrent(loadGeneration)) { return; }
       // Decide against what is MOUNTED, not against state.result: a result
       // stored while the mode was parked would otherwise be compared with
       // itself, and only the live side would be refreshed (HIST-4a).
@@ -226,11 +230,13 @@
       } else {
         await renderComparison(result, datasets[0], datasets[1]);
       }
-      // The datasets are on screen: the loading text must not stay (HIST-10).
+      if (!isLoadCurrent(loadGeneration)) { return; }
+      // Drawn: no loading text stays (HIST-10).
       setStatus('', 'info');
       closePanel();
     } catch (error) {
-      if (signal?.aborted) { return; }
+      // An older load that fails says nothing about the comparison asked for since.
+      if (signal?.aborted || loadGeneration !== state.loadGeneration) { return; }
       setStatus(error && typeof error.message === 'string' ? error.message : String(error), 'error');
       if (options?.rethrow) { throw error; }
     }

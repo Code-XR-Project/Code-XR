@@ -501,6 +501,15 @@
 - **Code-XR no longer gives a maintainability of 0** to a file without functions in its dossier, its risk and its list of metrics.
 - **Code-XR comparison table in the scene:** ratios and densities below 0.05 no longer read 0.
 - **A file you empty while Code-XR follows the folder** keeps its language; `.mjs`, `.h`, `.lua` and others turned into Unknown.
+- **The analyses of the XR scene, when you move on before they have loaded.** In Code-XR the title and the chart are now always of the same thing:
+  - Leaving a comparison while it draws no longer takes the table and the controller from the analysis you went to.
+  - Leaving the project evolution on its way to another commit, and coming back, no longer shows one commit's chart under another's title.
+  - With two tabs or two people on one movie, the title on the table follows whoever moves it.
+  - The chart keeps the last data asked for when an older answer arrives later.
+  - An exported comparison is titled with the revisions it was asked for.
+  - The classic chart comes back as the type the controller says, also when you leave it just after a save.
+- **Bars or cylinders in the drill-down** are drawn in every folder, not only in the first one you open.
+- **Generate in the project evolution** works before the list of revisions has arrived, and a movie that fails leaves the previous one on the table.
 
 #### Removed
 

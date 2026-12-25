@@ -205,7 +205,11 @@
       // A producer that was removed and rebuilt under the same id (project
       // evolution re-entry) leaves the record subscribed to a dead buffer:
       // the slice would never see the new frames. Re-subscribe instead.
-      if (!producer || existing.producer === producer) {
+      // The same holds while the new one has not run its init yet (a second
+      // drilled folder): the old slice left the page with the old producer, and
+      // a chart pointed at it draws nothing.
+      var replaced = !!producerEl && producerEl !== existing.producerEl;
+      if (!replaced && (!producer || existing.producer === producer)) {
         return existing;
       }
       try {
@@ -228,6 +232,7 @@
     var record = {
       el: sliceEl,
       producer: producer,
+      producerEl: producerEl,
       notiBufferId: undefined,
       rows: null,
       lastChartId: null,
@@ -329,6 +334,8 @@
         ? chartEntity.getAttribute(componentName)
         : null;
       if (!currentData || typeof currentData !== 'object' || !currentData.from) {
+        // A chart put on the table just now (a drilled folder): look again.
+        synced = false;
         return;
       }
       var currentSource = String(currentData.from);
@@ -352,15 +359,26 @@
   var chartDataSliceSyncTimer = null;
   var chartDataSliceSyncAttempts = 0;
 
+  var chartDataSliceSyncing = false;
+
   function scheduleChartDataSliceSync() {
+    // The limit is for one wait that does not end; each new chart has its own.
+    if (!chartDataSliceSyncing) {
+      chartDataSliceSyncAttempts = 0;
+    }
     if (chartDataSliceSyncTimer || chartDataSliceSyncAttempts >= 25) {
       return;
     }
     chartDataSliceSyncTimer = root.setTimeout?.(function () {
       chartDataSliceSyncTimer = null;
       chartDataSliceSyncAttempts += 1;
-      if (!syncActiveChartDataSlice()) {
-        scheduleChartDataSliceSync();
+      chartDataSliceSyncing = true;
+      try {
+        if (!syncActiveChartDataSlice()) {
+          scheduleChartDataSliceSync();
+        }
+      } finally {
+        chartDataSliceSyncing = false;
       }
     }, 400);
   }

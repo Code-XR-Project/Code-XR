@@ -155,8 +155,12 @@
     if (!gitData) {
       return;
     }
-    var leftUrl = resolveOfflinePayloadUrl(gitData, state.selected.left);
-    var rightUrl = resolveOfflinePayloadUrl(gitData, state.selected.right);
+    // Read once: the picker stays usable while the payloads load, and what is
+    // picked meanwhile is not what these rows are of.
+    var selected = { left: state.selected.left, right: state.selected.right };
+    var request = state.offlineRequest = (state.offlineRequest || 0) + 1;
+    var leftUrl = resolveOfflinePayloadUrl(gitData, selected.left);
+    var rightUrl = resolveOfflinePayloadUrl(gitData, selected.right);
     if (!leftUrl || !rightUrl) {
       setStatus('One of the selected revisions is not part of this export.', 'error');
       return;
@@ -164,22 +168,23 @@
     try {
       setStatus('Comparing exported revisions...', 'info');
       var payloads = await Promise.all([fetchOfflinePayload(leftUrl), fetchOfflinePayload(rightUrl)]);
+      if (request !== state.offlineRequest) { return; }
       var targetType = getOfflineTargetType();
       state.offlineCompareRevision = (state.offlineCompareRevision || 0) + 1;
       var result = {
         revision: state.offlineCompareRevision,
         mode: 'historical-compare',
         left: {
-          source: resolveOfflineSource(gitData, state.selected.left)
-            || { id: state.selected.left, kind: 'workingCopy', label: 'Working copy' },
+          source: resolveOfflineSource(gitData, selected.left)
+            || { id: selected.left, kind: 'workingCopy', label: 'Working copy' },
           url: leftUrl,
           itemCount: payloads[0].length,
           missingTarget: false,
           warnings: []
         },
         right: {
-          source: resolveOfflineSource(gitData, state.selected.right)
-            || { id: state.selected.right, kind: 'workingCopy', label: 'Working copy' },
+          source: resolveOfflineSource(gitData, selected.right)
+            || { id: selected.right, kind: 'workingCopy', label: 'Working copy' },
           url: rightUrl,
           itemCount: payloads[1].length,
           missingTarget: false,
@@ -195,6 +200,7 @@
         result: result
       });
     } catch (error) {
+      if (request !== state.offlineRequest) { return; }
       setStatus(error instanceof Error ? error.message : String(error), 'error');
     }
   }
