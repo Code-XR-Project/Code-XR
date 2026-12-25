@@ -136,7 +136,7 @@ export class JsonFieldAnalyzer {
             
             // Skip null/undefined values
             if (value === null || value === undefined) {
-                return;
+                continue;
             }
             
             fieldInfo.valueCount++;
