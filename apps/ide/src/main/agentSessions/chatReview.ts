@@ -10,6 +10,7 @@ import { errorMessage } from './acpMapping.ts';
 import type { AgentSessionServiceOptions, ChangeReview, WindowPort } from './agentSessionPorts.ts';
 import { MAX_READ_FILE, requireString } from './agentCalls.ts';
 import type { ChatHost, Live } from './liveChat.ts';
+import { decodeText } from '../workspace/textEncoding.ts';
 
 const MAX_REVIEW_PATHS = 5000;
 const MAX_HUNK_IDS = 5000;
@@ -202,7 +203,7 @@ export class ChatReview {
         const { root, git } = await this.compareContext(window, sessionId);
         const [oldText, newText] = await Promise.all([
             readBaseVersion(git, commit, previous),
-            fs.promises.readFile(path.join(root, ...relative.split('/')), 'utf8').catch(() => null),
+            fs.promises.readFile(path.join(root, ...relative.split('/'))).then(decodeText).catch(() => null),
         ]);
         return { path: relative, oldText, newText };
     }

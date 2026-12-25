@@ -4,6 +4,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { slashPathInside } from '@codexr/core/common/containment';
 import { KeyedSerialQueue } from '@codexr/core/common/serialTasks';
+import { decodeText, encodeTextLike } from '../workspace/textEncoding.ts';
 
 /**
  * Snapshots of a project's working tree in a shadow git repository the IDE
@@ -332,7 +333,7 @@ export class CheckpointStore {
     fileAt(commitId: string, filePath: string): Promise<string | null> {
         return this.locked(async () => {
             const content = await this.readBlob(await this.resolveCommit(commitId), normalizeProjectPath(filePath));
-            return content === null ? null : content.toString('utf8');
+            return content === null ? null : decodeText(content);
         });
     }
 
@@ -347,7 +348,7 @@ export class CheckpointStore {
                 }
                 throw error;
             });
-            return { oldText: old === null ? null : old.toString('utf8'), newText: current === null ? null : current.toString('utf8') };
+            return { oldText: old === null ? null : decodeText(old), newText: current === null ? null : decodeText(current) };
         });
     }
 
@@ -376,7 +377,8 @@ export class CheckpointStore {
                 if (content === null) {
                     await this.run(['update-index', '--force-remove', '--', relative], { indexFile });
                 } else {
-                    const blob = (await this.run(['hash-object', '-w', '--no-filters', '--stdin'], { input: Buffer.from(content, 'utf8') })).stdout.toString('utf8').trim();
+                    const like = await this.readBlob(commit, relative) ?? await fs.readFile(this.absolute(relative)).catch(() => null);
+                    const blob = (await this.run(['hash-object', '-w', '--no-filters', '--stdin'], { input: encodeTextLike(content, like) })).stdout.toString('utf8').trim();
                     const mode = (await this.treeEntries(commit, [relative])).get(relative)?.mode ?? '100644';
                     await this.run(['update-index', '--add', '--cacheinfo', `${mode},${blob},${relative}`], { indexFile });
                 }
@@ -409,7 +411,8 @@ export class CheckpointStore {
                 throw new Error(`${relative} is a symbolic link now; undo the whole file instead.`);
             }
             const executable = current?.isFile() === true && (current.mode & 0o111) !== 0;
-            await this.writeFile(relative, executable ? '100755' : '100644', Buffer.from(content, 'utf8'));
+            const like = current?.isFile() ? await fs.readFile(this.absolute(relative)) : null;
+            await this.writeFile(relative, executable ? '100755' : '100644', encodeTextLike(content, like));
         });
     }
 

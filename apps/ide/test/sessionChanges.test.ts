@@ -173,6 +173,23 @@ describe('SessionChanges', () => {
         await changes.dispose();
     });
 
+    it('keeps and undoes hunks of a Latin-1 file without touching its accents', async () => {
+        const { root, changes } = setup({});
+        const file = path.join(root, 'old.c');
+        const latin = (text: string): Buffer => Buffer.from(text, 'latin1');
+        fs.writeFileSync(file, latin('// año\n1\n2\n3\n4\n5\n// señal\n'));
+        await changes.beforePrompt('s1', root);
+        fs.writeFileSync(file, latin('// años\n1\n2\n3\n4\n5\n// señales\n'));
+        const diff = await changes.diff('s1', root, 'old.c');
+        assert.equal(diff.oldText, '// año\n1\n2\n3\n4\n5\n// señal\n');
+        const [first, last] = splitHunks(diff.oldText ?? '', diff.newText ?? '');
+        await changes.undoHunks('s1', root, 'old.c', [first?.id ?? '']);
+        assert.deepEqual(fs.readFileSync(file), latin('// año\n1\n2\n3\n4\n5\n// señales\n'));
+        await changes.keepHunks('s1', root, 'old.c', [last?.id ?? '']);
+        assert.deepEqual((await changes.pending('s1', root)).files, []);
+        await changes.dispose();
+    });
+
     it('previews and restores the project to a checkpoint', async () => {
         const { root, changes } = setup({ 'a.txt': 'a\n' });
         const first = await changes.beforePrompt('s1', root);
