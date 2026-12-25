@@ -10,6 +10,7 @@ import { ExecutePython } from '../python/executePython';
 import { liveChannelHub } from '../../server/live/liveChannelHub';
 import { FileRequirementProcessor } from '../processors/FileRequirementProcessor';
 import { fileExists } from '../utils/fileExists';
+import { replaceFile } from '../../common/replaceFile';
 import { SaveFiles } from '../utils/saveFiles';
 import { publishAnalysisData } from '../refresh/publishAnalysisData';
 import { ANALYSIS_STORAGE_FOLDERS } from '../launch/storageFolders';
@@ -42,7 +43,8 @@ export class ReAnalysisManager {
             const newDataJsonContent = JSON.stringify(analysisData, null, 2);
             const dataJsonPath = path.join(session.savedFilesPath, 'data.json');
 
-            await fs.writeFile(dataJsonPath, newDataJsonContent, 'utf-8');
+            // Whole or not at all: an open page reads this file while it is written.
+            await replaceFile(dataJsonPath, newDataJsonContent);
             publishAnalysisData(session, options);
 
             return true;

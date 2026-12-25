@@ -1,0 +1,230 @@
+'use strict';
+
+/**
+ * A directory session while its project changes under it, end to end: the
+ * bootstrap, the watchers, the refresh and data.json are the real ones, and
+ * the files are really saved, moved and deleted (test/helpers/liveSession.cjs).
+ */
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+
+const { withLiveSession, skipFolderReplacedAtOnce } = require('../helpers/liveSession.cjs');
+
+const LINE = 'x = 1\n';
+const skipLinks = process.platform === 'win32' && 'links to files need a special right on Windows';
+
+test('saving a file changes that file only: nothing the analysis left out comes in, and nothing moves', async () => {
+    const files = { 'a.py': LINE, 'b.ts': LINE, 'style.css': 'a {}\n', 'view.jsx': LINE, 'lib/z.py': LINE };
+    await withLiveSession({ files }, async ({ write, settle, rows }) => {
+        assert.deepEqual(Object.keys(rows()), ['a.py', 'b.ts', 'lib/z.py']);
+        write('a.py', LINE.repeat(3));
+        await settle();
+        assert.equal(JSON.stringify(rows()), JSON.stringify({ 'a.py': 3, 'b.ts': 1, 'lib/z.py': 1 }));
+
+        // A file left out joins when the person works on it, as before.
+        write('view.jsx', LINE.repeat(2));
+        await settle();
+        assert.equal(rows()['view.jsx'], 2);
+        assert.equal(rows()['style.css'], undefined);
+    });
+});
+
+test('over the file limit of the analysis, a save does not bring in the rest of the project', async () => {
+    const files = Object.fromEntries(Array.from({ length: 30 }, (_, index) => [`f${String(index).padStart(2, '0')}.py`, LINE]));
+    await withLiveSession({ files, control: { limit: 10 } }, async ({ write, settle, rows, runs }) => {
+        write('f03.py', LINE.repeat(2));
+        await settle();
+        assert.equal(Object.keys(rows()).length, 10);
+        assert.equal(runs().at(-1).length, 1, 'only the saved file is analysed again');
+    });
+});
+
+test('a file saved while the first analysis runs, or before the watcher starts, is analysed again', async () => {
+    const files = { 'a.py': LINE, 'b.py': LINE, 'c.py': LINE };
+    await withLiveSession({
+        files,
+        control: { fullMs: 500 },
+        duringLaunch: async ({ write }) => {
+            await new Promise((resolve) => setTimeout(resolve, 350)); // read already, not finished
+            write('a.py', LINE.repeat(4));
+            write('new.py', LINE.repeat(2));
+        },
+        launched: ({ write }) => write('b.py', LINE.repeat(5)),
+    }, async ({ settle, rows }) => {
+        await settle();
+        assert.deepEqual(rows(), { 'a.py': 4, 'b.py': 5, 'c.py': 1, 'new.py': 2 });
+    });
+});
+
+test('a folder that is deleted and written again is still followed', { skip: skipFolderReplacedAtOnce }, async () => {
+    await withLiveSession({ files: { 'a.py': LINE, 'pkg/sub/b.py': LINE }, delayMs: 250 }, async ({ write, at, settle, rows }) => {
+        fs.rmSync(at('pkg'), { recursive: true });
+        write('pkg/sub/b.py', LINE.repeat(2));
+        await settle();
+        assert.equal(rows()['pkg/sub/b.py'], 2);
+        write('pkg/sub/b.py', LINE.repeat(3));
+        await settle();
+        assert.equal(rows()['pkg/sub/b.py'], 3);
+    });
+});
+
+test('the analysed folder goes away and comes back: the analysis waits for it', { skip: skipFolderReplacedAtOnce }, async () => {
+    await withLiveSession({ files: { 'a.py': LINE } }, async ({ root, write, settle, rows, sleep }) => {
+        fs.rmSync(root, { recursive: true });
+        await settle();
+        assert.deepEqual(rows(), { 'a.py': 1 });
+        write('a.py', LINE.repeat(2));
+        await sleep(2300);
+        await settle();
+        assert.deepEqual(rows(), { 'a.py': 2 });
+        write('a.py', LINE.repeat(3));
+        await settle();
+        assert.deepEqual(rows(), { 'a.py': 3 });
+    });
+});
+
+test('files in links and in folders with a name like a file stay in the analysis after a save', { skip: skipLinks }, async () => {
+    await withLiveSession({
+        files: { 'a.py': LINE, 'Company.lib/m.py': LINE, 'old.log/n.py': LINE },
+        links: { 'link.py': 'a.py' },
+    }, async ({ write, settle, rows }) => {
+        assert.deepEqual(Object.keys(rows()), ['Company.lib/m.py', 'a.py', 'link.py', 'old.log/n.py']);
+        write('a.py', LINE.repeat(2));
+        await settle();
+        assert.deepEqual(rows(), { 'Company.lib/m.py': 1, 'a.py': 2, 'link.py': 2, 'old.log/n.py': 1 });
+    });
+});
+
+test('a checkout that changes hundreds of files fits in the command line of Windows', async () => {
+    const names = Array.from({ length: 1200 }, (_, index) => `src/some/deeply/nested/package/folder/module_number_${index}.py`);
+    await withLiveSession({ files: { 'keep.py': LINE, ...Object.fromEntries(names.slice(0, 600).map((name) => [name, LINE])) }, delayMs: 300 }, async ({ write, until, settle, rows, runs }) => {
+        names.forEach((name) => write(name, LINE.repeat(2)));
+        await until(() => Object.keys(rows()).length > names.length); // hashing them takes a while
+        await settle();
+        const now = rows();
+        assert.equal(Object.keys(now).length, 1201);
+        assert.equal(names.every((name) => now[name] === 2), true);
+        for (const args of runs()) {
+            assert.ok(args.join(' ').length < 32_000, `a command line of ${args.join(' ').length} characters`);
+        }
+    });
+});
+
+test('new files are not stored with zeros when the backend fails: they wait for the next change', async () => {
+    await withLiveSession({ files: { 'a.py': LINE } }, async ({ write, tune, settle, rows }) => {
+        tune({ fail: true });
+        write('b.py', LINE.repeat(2));
+        await settle();
+        assert.deepEqual(rows(), { 'a.py': 1 });
+        tune({});
+        write('c.py', LINE);
+        await settle();
+        assert.deepEqual(rows(), { 'a.py': 1, 'b.py': 2, 'c.py': 1 });
+    });
+});
+
+test('a save that arrives while a refresh is failing is not lost', async () => {
+    await withLiveSession({ files: { 'a.py': LINE, 'b.py': LINE } }, async ({ write, tune, settle, rows, sleep }) => {
+        tune({ fail: true, beforeReadMs: 600 });
+        write('a.py', LINE.repeat(2));
+        await sleep(350); // its backend run has started, and will fail
+        tune({});
+        write('b.py', LINE.repeat(3));
+        await settle(1200);
+        assert.deepEqual(rows(), { 'a.py': 2, 'b.py': 3 });
+    });
+});
+
+test('two comparisons with the disk never overlap: a new file is not taken for deleted by an older listing', async () => {
+    await withLiveSession({ files: { 'a.py': LINE }, delayMs: 0 }, async ({ write, settle, rows, load }) => {
+        const snapshots = load('core/analysis/watchers/directorySnapshot.js');
+        const scan = snapshots.scanDirectoryScope;
+        let running = 0;
+        let most = 0;
+        let first = true;
+        snapshots.scanDirectoryScope = async (...args) => {
+            running += 1;
+            most = Math.max(most, running);
+            const slow = first;
+            first = false;
+            const snapshot = await scan(...args);
+            await new Promise((resolve) => setTimeout(resolve, slow ? 400 : 10)); // a big folder, a busy disk
+            running -= 1;
+            return snapshot;
+        };
+        write('a.py', LINE.repeat(2));
+        await new Promise((resolve) => setTimeout(resolve, 100));
+        write('new.py', LINE.repeat(2));
+        await settle(900);
+        snapshots.scanDirectoryScope = scan;
+        assert.deepEqual(rows(), { 'a.py': 2, 'new.py': 2 });
+        assert.equal(most, 1);
+    });
+});
+
+test('a watcher that fails is dropped, not an uncaught exception', async () => {
+    const opened = [];
+    const watch = fs.watch;
+    fs.watch = (...args) => {
+        const watcher = watch(...args);
+        opened.push([args[0], watcher]);
+        return watcher;
+    };
+    try {
+        await withLiveSession({ files: { 'a.py': LINE, 'pkg/b.py': LINE } }, async ({ write, at, settle, rows }) => {
+            const [, watcher] = opened.find(([folder]) => folder === at('pkg'));
+            // What Windows does when a watched folder is deleted.
+            assert.doesNotThrow(() => watcher.emit('error', Object.assign(new Error('EPERM'), { code: 'EPERM' })));
+            write('a.py', LINE.repeat(2)); // the next comparison watches the folder again
+            await settle();
+            write('pkg/b.py', LINE.repeat(3));
+            await settle();
+            assert.deepEqual(rows(), { 'a.py': 2, 'pkg/b.py': 3 });
+        });
+    } finally {
+        fs.watch = watch;
+    }
+});
+
+test('closing the analysis in the middle of a refresh leaves nothing running and nothing written', async () => {
+    const opened = new Set();
+    const watch = fs.watch;
+    fs.watch = (...args) => {
+        const watcher = watch(...args);
+        opened.add(watcher);
+        watcher.on('close', () => opened.delete(watcher));
+        return watcher;
+    };
+    try {
+        await withLiveSession({ files: { 'a.py': LINE } }, async ({ write, tune, session, registry, sleep, data, fake, SessionWatcherManager, LaunchControl }) => {
+            tune({ partialMs: 1500 });
+            write('a.py', LINE.repeat(2));
+            await sleep(450);
+            await LaunchControl.getInstance().close(session.id);
+            await SessionWatcherManager.stopSession(session.id);
+            registry.closeSession(session.id);
+            await sleep(500);
+            assert.equal(data()[0].totalLines, 1);
+            assert.equal(session.status, 'closed');
+            assert.deepEqual(fake.messages, []);
+            await sleep(50);
+            assert.equal(opened.size, 0);
+        });
+    } finally {
+        fs.watch = watch;
+    }
+});
+
+test('data.json is replaced whole when the view is recomputed', async () => {
+    await withLiveSession({ files: { 'a.py': LINE } }, async ({ session, coordinator, settle }) => {
+        const file = path.join(session.savedFilesPath, 'data.json');
+        const before = fs.statSync(file, { bigint: true }).ino;
+        await coordinator.forceRefreshModeAndWait(session.id, 'single');
+        await settle();
+        assert.notEqual(fs.statSync(file, { bigint: true }).ino, before, 'the page that has the file open keeps the old text whole');
+        assert.deepEqual(fs.readdirSync(session.savedFilesPath).filter((name) => name.endsWith('.tmp')), []);
+    });
+});

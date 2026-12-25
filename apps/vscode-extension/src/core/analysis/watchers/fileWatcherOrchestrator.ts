@@ -11,11 +11,12 @@ import { ReAnalysisManager } from './reAnalysisManager';
 import { DebounceManager } from './debounceManager';
 import { AnalysisConfigurationStorage } from '../configuration/analysisConfigurationStorage';
 import { loadAutoAnalysisDelay } from './configurationConverter';
-import { getFileStatSnapshot } from './directorySnapshot';
+import { getFileStatSnapshot, MISSING_TARGET_RETRY_MS } from './directorySnapshot';
 import { SHA256Generator } from '../utils/sha256Generator';
 import { AnalysisSourceChangeBatch, analysisRefreshCoordinator } from '../refresh/analysisRefreshCoordinator';
 import { getLogger } from '../../../platform/logging/sink';
 import { getHost } from '../../host/hostRegistry';
+import { SerialQueue } from '../../common/serialTasks';
 import type { CoreContext } from '../../host/hostPaths';
 
 const logger = getLogger('FILE_WATCHER_ORCHESTRATOR');
@@ -31,6 +32,11 @@ export class FileWatcherOrchestrator {
     private lastKnownSize?: number;
     private lastDetectedHash: string;
     private refreshDisposables: Array<() => void> = [];
+    /** The session is over: a refresh that was running must not touch it again. */
+    private stopped = false;
+    private parentTimer: NodeJS.Timeout | undefined;
+    /** Refreshes of the views that share data.json, one after another. */
+    private readonly refreshes = new SerialQueue();
 
     constructor(
         private session: UnifiedAnalysisSession,
@@ -39,7 +45,7 @@ export class FileWatcherOrchestrator {
         this.reAnalysisManager = new ReAnalysisManager(context);
         this.configurationStorage = AnalysisConfigurationStorage.getInstance(context);
         this.lastDetectedHash = session.hash256;
-        const refresh = this.applyRefresh.bind(this);
+        const refresh = (batch: AnalysisSourceChangeBatch) => this.refreshes.run(() => this.applyRefresh(batch));
         this.refreshDisposables.push(
             analysisRefreshCoordinator.registerHandler(session.id, 'single', refresh),
             analysisRefreshCoordinator.registerHandler(session.id, 'historical-compare', refresh),
@@ -57,29 +63,65 @@ export class FileWatcherOrchestrator {
             return null;
         }
 
-        const initialSnapshot = await getFileStatSnapshot(targetPath);
-        if (initialSnapshot) {
-            this.lastKnownMtimeMs = initialSnapshot.mtimeMs;
-            this.lastKnownSize = initialSnapshot.size;
-        }
-
-        const parentDirectory = path.dirname(targetPath);
-        const targetName = path.basename(targetPath);
-
         try {
-            this.watcher = fs.watch(parentDirectory, (eventType, filename) => {
-                if (!filename || filename === targetName) {
-                    void this.onFileChanged(eventType);
-                }
-            });
-
+            this.watchParentFolder();
             this.isWatching = true;
             this.watcherId = `watcher_${this.session.id}_${Date.now()}`;
-            return this.watcherId;
         } catch (error) {
             logger.error('Error starting file watcher:', error);
             this.isWatching = false;
             return null;
+        }
+
+        const initialSnapshot = await getFileStatSnapshot(targetPath);
+        const currentHash = await SHA256Generator.generateFileHash(targetPath).catch(() => undefined);
+        if (currentHash !== this.lastDetectedHash) {
+            // Saved while the analysis ran, before anything watched it.
+            void this.onFileChanged('changed-during-analysis');
+        } else if (initialSnapshot) {
+            this.lastKnownMtimeMs = initialSnapshot.mtimeMs;
+            this.lastKnownSize = initialSnapshot.size;
+        }
+        return this.watcherId;
+    }
+
+    private watchParentFolder(): void {
+        const parentDirectory = path.dirname(this.session.targetPath);
+        const targetName = path.basename(this.session.targetPath);
+        const watcher = fs.watch(parentDirectory, (eventType, filename) => {
+            if (!filename || filename === targetName) {
+                void this.onFileChanged(eventType);
+            } else if (eventType === 'rename' && filename === path.basename(parentDirectory)) {
+                this.followParentFolder();
+            }
+        });
+        // Windows reports a deleted folder as an error, and an error nobody
+        // listens to is an uncaught exception.
+        watcher.on('error', (error) => {
+            logger.warn(`Lost the watcher of ${parentDirectory}`, error);
+            this.followParentFolder();
+        });
+        this.watcher = watcher;
+    }
+
+    /**
+     * The folder of the file was deleted or moved, as by a checkout of a
+     * branch without it: a watcher follows the old folder, so this opens
+     * another on the path, now or once there is a folder there again.
+     */
+    private followParentFolder(): void {
+        this.watcher?.close();
+        this.watcher = null;
+        clearTimeout(this.parentTimer);
+        if (this.stopped) {
+            return;
+        }
+        try {
+            this.watchParentFolder();
+            void this.onFileChanged('folder-is-back');
+        } catch {
+            this.parentTimer = setTimeout(() => this.followParentFolder(), MISSING_TARGET_RETRY_MS);
+            this.parentTimer.unref?.();
         }
     }
 
@@ -104,6 +146,10 @@ export class FileWatcherOrchestrator {
         const delayMs = await loadAutoAnalysisDelay(this.configurationStorage);
         if (delayMs === -1) {
             this.debounceManager?.cancel();
+            return;
+        }
+
+        if (this.stopped) {
             return;
         }
 
@@ -176,6 +222,9 @@ export class FileWatcherOrchestrator {
     }
 
     private async applyRefresh(_batch: AnalysisSourceChangeBatch): Promise<void> {
+        if (this.stopped) {
+            return;
+        }
         const sessionRegistry = UnifiedSessionRegistry.getInstance(this.context);
         sessionRegistry.updateSessionStatus(this.session.id, 'analyzing', 50);
         const success = this.session.analysisMode === 'VisualizeDOM'
@@ -184,6 +233,9 @@ export class FileWatcherOrchestrator {
                 this.session,
                 { notifyClients: this.session.analysisMode !== 'XR', silent: true },
             );
+        if (this.stopped) {
+            return; // closed meanwhile, which also stops Python: neither an error nor a session to reopen
+        }
         if (!success) {
             void getHost().notifier.notify('error', `Failed to update analysis for ${path.basename(this.session.targetPath)}`);
             sessionRegistry.updateSessionStatus(this.session.id, 'monitoring', 100);
@@ -199,6 +251,8 @@ export class FileWatcherOrchestrator {
     }
 
     stopWatching(): void {
+        this.stopped = true;
+        clearTimeout(this.parentTimer);
         if (this.watcher) {
             this.watcher.close();
             this.watcher = null;

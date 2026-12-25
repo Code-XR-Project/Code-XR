@@ -356,6 +356,15 @@
 - **Drill-down, dependency graph and metrics follow a file saved while it was being analysed**; the graph of one file also follows changes in the files it imports.
 - **Compare Branch Metrics** does not count a file over 1 MB as deleted, and many files in deep folders work on Windows.
 - **DOM visualisation** opens pages that contain `$'` or `$&`, for example in a script.
+- **Auto-analysis of a project follows your files** (audit of December 2026):
+  - Saving one file changes that file only: style sheets, or the files over the limit of 5000, no longer come in with it, and links and folders such as `Company.lib/` no longer go away. In a very big project the first save took minutes and froze VS Code.
+  - A saved file keeps its place in the scene and in the LivePanel. It moved to the end.
+  - What you save while the first analysis runs, or while a refresh fails, is analysed.
+  - A folder that is deleted and comes back, as after changing branch, is still followed. If it is the analysed one, the analysis waits for it.
+  - Windows: changing branch with hundreds of changed files updates the analysis, and an open page no longer makes a refresh fail.
+  - New files no longer stay at zero when an update fails.
+  - Closing an analysis during an update shows no error and leaves nothing running.
+  - The progress message no longer shows pieces of internal data.
 
 #### Removed
 

@@ -92,20 +92,81 @@ export function matchesAnalysisEntryPath(entry: AnalysisFileEntry | null | undef
     return getAnalysisEntryPathCandidates(entry).includes(normalizedTarget);
 }
 
-function removeMatchingEntries(entries: AnalysisFileEntry[], targetPath: string): number {
-    const indexesToRemove: number[] = [];
-
-    entries.forEach((entry, index) => {
-        if (matchesAnalysisEntryPath(entry, targetPath)) {
-            indexesToRemove.push(index);
+/** Takes the entries of these files out of `entries`, in place; one pass, whatever the number of files. */
+function removeEntries(entries: AnalysisFileEntry[], targetPaths: Iterable<string>): boolean {
+    const removed = new Set<string>();
+    for (const targetPath of targetPaths) {
+        const normalized = normalizeAnalysisPath(targetPath);
+        if (normalized) {
+            removed.add(normalized);
         }
-    });
+    }
+    const kept = entries.filter((entry) => !getAnalysisEntryPathCandidates(entry).some((candidate) => removed.has(candidate)));
+    if (kept.length === entries.length) {
+        return false;
+    }
+    replaceContents(entries, kept);
+    renormalizeHeat(entries);
+    return true;
+}
 
-    for (const index of indexesToRemove.reverse()) {
-        entries.splice(index, 1);
+function replaceContents(entries: AnalysisFileEntry[], next: readonly AnalysisFileEntry[]): void {
+    entries.length = next.length;
+    next.forEach((entry, index) => {
+        entries[index] = entry;
+    });
+}
+
+/** The order of a full analysis: by path, with the separator of this system (`sorted()` in the backend). */
+function orderKey(entry: AnalysisFileEntry): string {
+    return (getAnalysisEntryPathCandidates(entry)[0] ?? '').split('/').join(path.sep);
+}
+
+/**
+ * Puts each new entry where a full analysis would: a file already there keeps
+ * its place, a new one goes in by path. Appending moved the building (or the
+ * row) of the saved file to the end on every save.
+ */
+function upsertEntries(entries: AnalysisFileEntry[], incoming: readonly AnalysisFileEntry[]): void {
+    const byPath = new Map<string, AnalysisFileEntry>();
+    const withoutPath: AnalysisFileEntry[] = [];
+    for (const entry of incoming) {
+        const key = getAnalysisEntryPathCandidates(entry)[0];
+        if (key) {
+            byPath.set(key, entry);
+        } else {
+            withoutPath.push(entry);
+        }
     }
 
-    return indexesToRemove.length;
+    const placed = new Set<string>();
+    const kept: AnalysisFileEntry[] = [];
+    for (const entry of entries) {
+        const key = getAnalysisEntryPathCandidates(entry).find((candidate) => byPath.has(candidate));
+        if (key === undefined) {
+            kept.push(entry);
+        } else if (!placed.has(key)) {
+            placed.add(key);
+            kept.push(byPath.get(key)!);
+        }
+    }
+
+    const added = [...byPath].filter(([key]) => !placed.has(key))
+        .map(([, entry]) => ({ key: orderKey(entry), entry }))
+        .sort((left, right) => (left.key < right.key ? -1 : left.key > right.key ? 1 : 0));
+    const merged: AnalysisFileEntry[] = [];
+    let next = 0;
+    for (const entry of kept) {
+        if (next < added.length) {
+            const key = orderKey(entry);
+            while (next < added.length && added[next].key < key) {
+                merged.push(added[next++].entry);
+            }
+        }
+        merged.push(entry);
+    }
+    replaceContents(entries, [...merged, ...added.slice(next).map(({ entry }) => entry), ...withoutPath]);
+    renormalizeHeat(entries);
 }
 
 export function hasMatchingXRFile(data: XRAnalysisData, filePath: string): boolean {
@@ -121,19 +182,17 @@ export function hasMatchingLivePanelFile(data: LivePanelAnalysisData, filePath: 
 }
 
 export function removeDeletedFileFromXRFormat(data: XRAnalysisData, deletedPath: string): boolean {
-    const removed = removeMatchingEntries(data, deletedPath) > 0;
-    if (removed) {
-        renormalizeHeat(data);
-    }
-    return removed;
+    return removeDeletedFiles(data, [deletedPath]);
 }
 
 export function removeDeletedFileFromLivePanelFormat(data: LivePanelAnalysisData, deletedPath: string): boolean {
-    if (!data.files || !Array.isArray(data.files)) {
-        return false;
-    }
+    return removeDeletedFiles(data, [deletedPath]);
+}
 
-    return removeMatchingEntries(data.files, deletedPath) > 0;
+/** Takes the entries of deleted files out of a data.json, in either layout. */
+export function removeDeletedFiles(data: XRAnalysisData | LivePanelAnalysisData, deletedPaths: Iterable<string>): boolean {
+    const entries = isXRDataFormat(data) ? data : data.files;
+    return Array.isArray(entries) && removeEntries(entries, deletedPaths);
 }
 
 /**
@@ -146,47 +205,21 @@ export function renormalizeHeat(entries: AnalysisFileEntry[]): void {
     if (tracked.length === 0) {
         return;
     }
-    const peak = Math.max(0, ...tracked.map((entry) => entry.recentCommits as number));
+    const peak = tracked.reduce((highest, entry) => Math.max(highest, entry.recentCommits as number), 0);
     for (const entry of tracked) {
         entry.heat = peak > 0 ? Math.round((Math.max(0, entry.recentCommits as number) / peak) * 1000) / 1000 : 0;
     }
 }
 
 export function upsertXRFiles(data: XRAnalysisData, entries: AnalysisFileEntry[]): boolean {
-    let changed = false;
-
-    for (const entry of entries) {
-        const publicPath = entry?.filePath ?? entry?.file_path;
-        if (typeof publicPath === 'string' && publicPath.length > 0) {
-            removeMatchingEntries(data, publicPath);
-        }
-
-        data.push(entry);
-        changed = true;
-    }
-
-    renormalizeHeat(data);
-    return changed;
+    upsertEntries(data, entries);
+    return entries.length > 0;
 }
 
 export function upsertLivePanelFiles(data: LivePanelAnalysisData, entries: AnalysisFileEntry[]): boolean {
-    if (!data.files) {
-        data.files = [];
-    }
-
-    let changed = false;
-    for (const entry of entries) {
-        const publicPath = entry?.filePath ?? entry?.file_path;
-        if (typeof publicPath === 'string' && publicPath.length > 0) {
-            removeMatchingEntries(data.files, publicPath);
-        }
-
-        data.files.push(entry);
-        changed = true;
-    }
-
-    renormalizeHeat(data.files);
-    return changed;
+    data.files ??= [];
+    upsertEntries(data.files, entries);
+    return entries.length > 0;
 }
 
 export function resolveTrackedSystemPath(rootPath: string, entry: AnalysisFileEntry | null | undefined): string | null {

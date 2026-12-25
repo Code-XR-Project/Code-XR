@@ -5,7 +5,7 @@ import { UnifiedAnalysisSession } from '../session/analysisSession';
 import { VenvManager } from '../../python-env/venvManager';
 import { getBackendScriptCandidates, resolveBackendScriptPath } from '../../host/backendScriptPath';
 import { hostPathsFromContext, type ExtensionContextPaths } from '../../host/hostPaths';
-import { classifyStderrLine, type FileLimit } from './pythonStderrStream';
+import { StderrLines, type FileLimit } from './pythonStderrStream';
 import { EXCLUDED_FOLDERS_VARIABLE, excludedFoldersValue } from '../watchers/excludedFolders';
 import { currentLaunchSignal } from '../launch/launchControl';
 import { getLogger } from '../../../platform/logging/sink';
@@ -67,6 +67,20 @@ function scriptFailureOf(result: unknown): Partial<PythonScriptFailure> | undefi
         return {};
     }
     return (result as { success?: unknown }).success === false ? result as PythonScriptFailure : undefined;
+}
+
+/** Windows refuses a command line of 32 767 characters or more; the rest of ours is far below the difference. */
+const MAX_FILE_ARGUMENTS_LENGTH = 24_000;
+
+/**
+ * The files of a run: as arguments, or on stdin (a JSON array) when they do
+ * not fit in a command line, as after a checkout that changes hundreds.
+ */
+function fileListArguments(files: readonly string[]): { args: string[]; input?: string } {
+    const length = files.reduce((total, file) => total + file.length + 3, 0);
+    return length > MAX_FILE_ARGUMENTS_LENGTH
+        ? { args: ['--files-from-stdin'], input: JSON.stringify(files) }
+        : { args: [...files] };
 }
 
 /**
@@ -290,12 +304,8 @@ export class ExecutePython {
         logger.debug(() => `Starting file re-analysis for ${filePaths.length} files`);
 
         try {
-            const args = [
-                ...filePaths,
-            ];
-
-            logger.debug(() => `Executing file re-analysis with args: ${args.join(' ')}`);
-            const result = await this.executePythonScript('summaryFiles/file_reanalysis_coordinator.py', args);
+            const { args, input } = fileListArguments(filePaths);
+            const result = await this.executePythonScript('summaryFiles/file_reanalysis_coordinator.py', args, undefined, input);
 
             if (result && Array.isArray(result)) {
                 logger.debug(() => `File re-analysis completed successfully for ${result.length} files`);
@@ -317,6 +327,7 @@ export class ExecutePython {
         scriptName: string,
         args: string[],
         progress?: RunReporter,
+        input?: string,
     ): Promise<PythonPayload> {
         logger.debug(() => `Executing Python script: ${scriptName}`);
         logger.debug(() => `Script arguments: ${args.join(' ')}`);
@@ -327,7 +338,7 @@ export class ExecutePython {
         try {
             const pythonExecutable = this.resolvePythonExecutable();
             const scriptPath = this.resolveScriptPath(scriptName);
-            const outcome = await this.spawnAndCollect(pythonExecutable, [scriptPath, ...args], path.dirname(scriptPath), progress);
+            const outcome = await this.spawnAndCollect(pythonExecutable, [scriptPath, ...args], path.dirname(scriptPath), progress, input);
             return this.toScriptResult(outcome, scriptName);
         } catch (error) {
             logger.error('Error executing Python script:', error);
@@ -401,6 +412,7 @@ export class ExecutePython {
         fullArgs: string[],
         cwd: string,
         progress?: RunReporter,
+        input?: string,
     ): Promise<SpawnOutcome> {
         logger.debug(() => `Full command: ${executable} ${fullArgs.join(' ')}`);
         logger.debug(() => `Working directory: ${cwd}`);
@@ -446,8 +458,21 @@ export class ExecutePython {
                 resolve({ kind: 'spawn-error', error });
             });
 
+            // A process that ended before reading its input is reported by its exit code.
+            childProcess.stdin.on('error', (error) => logger.debug('stdin closed early:', error));
+            childProcess.stdin.end(input);
+
             let stdout = '';
             let stderr = '';
+            const stderrLines = new StderrLines((classified) => {
+                classified.logLines.forEach((logLine) => logger.debug(logLine));
+                if (classified.report) {
+                    progress?.report(classified.report);
+                }
+                if (classified.fileLimit) {
+                    progress?.fileLimit?.(classified.fileLimit);
+                }
+            });
 
             childProcess.stdout.on('data', (data) => {
                 stdout += String(data);
@@ -455,27 +480,12 @@ export class ExecutePython {
             });
 
             childProcess.stderr.on('data', (data) => {
-                const stderrChunk = String(data);
-                stderr += stderrChunk;
-
-                for (const line of stderrChunk.split('\n')) {
-                    const classified = classifyStderrLine(line);
-                    if (!classified) {
-                        continue;
-                    }
-                    for (const logLine of classified.logLines) {
-                        logger.debug(logLine);
-                    }
-                    if (classified.report && progress) {
-                        progress.report(classified.report);
-                    }
-                    if (classified.fileLimit) {
-                        progress?.fileLimit?.(classified.fileLimit);
-                    }
-                }
+                stderr += String(data);
+                stderrLines.push(String(data));
             });
 
             childProcess.on('close', (code) => {
+                stderrLines.end();
                 resolve({ kind: 'closed', code, stdout, stderr });
             });
         });

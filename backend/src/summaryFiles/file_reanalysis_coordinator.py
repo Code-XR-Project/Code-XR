@@ -47,10 +47,14 @@ def main():
     if len(sys.argv) < 2:
         print('Usage: python file_reanalysis_coordinator.py <file_path>', file=sys.stderr)
         print('   or: python file_reanalysis_coordinator.py <file1> <file2> ... [--relative-paths path1 path2 ...]', file=sys.stderr)
+        print('   or: python file_reanalysis_coordinator.py --files-from-stdin < files.json', file=sys.stderr)
         sys.exit(1)
 
     args = sys.argv[1:]
     relative_paths = None
+    if args == ['--files-from-stdin']:
+        # More paths than a command line can hold (32 767 characters on Windows).
+        args = json.load(sys.stdin.buffer)
 
     if '--relative-paths' in args:
         rel_index = args.index('--relative-paths')

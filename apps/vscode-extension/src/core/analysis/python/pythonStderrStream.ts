@@ -54,6 +54,36 @@ export function classifyStderrLine(line: string): ClassifiedStderrLine | null {
     return classifyJson(parsed as JsonRecord);
 }
 
+/**
+ * Splits the stream into lines and hands over each one that matters. A chunk
+ * may end in the middle of a line: that part waits for the rest, or half a
+ * progress record would be shown to the person as text.
+ */
+export class StderrLines {
+    private open = '';
+
+    constructor(private readonly onLine: (line: ClassifiedStderrLine) => void) {}
+
+    push(chunk: string): void {
+        const lines = (this.open + chunk).split('\n');
+        this.open = lines.pop() ?? '';
+        lines.forEach((line) => this.read(line));
+    }
+
+    /** The stream ended: what is left is the last line. */
+    end(): void {
+        this.read(this.open);
+        this.open = '';
+    }
+
+    private read(line: string): void {
+        const classified = classifyStderrLine(line);
+        if (classified) {
+            this.onLine(classified);
+        }
+    }
+}
+
 function classifyJson(parsed: JsonRecord): ClassifiedStderrLine | null {
     if (parsed.progress) {
         return classifyProgress(parsed.progress as JsonRecord);

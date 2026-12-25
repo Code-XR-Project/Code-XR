@@ -13,11 +13,11 @@ import { loadAutoAnalysisDelay } from './configurationConverter';
 import { FileHashTracker } from './fileHashTracker';
 import { DirectoryReAnalyzer } from './directoryReAnalyzer';
 import { ReAnalysisManager } from './reAnalysisManager';
-import { SHA256Generator } from '../utils/sha256Generator';
 import { isRelevantDirectoryEvent, shouldIgnoreDirectoryName } from './analysisFilePolicy';
-import { scanDirectoryScope } from './directorySnapshot';
+import { changedSince, DirectoryScopeSnapshot, FileStatSnapshot, MISSING_TARGET_RETRY_MS, scanDirectoryScope } from './directorySnapshot';
 import { AnalysisSourceChangeBatch, analysisRefreshCoordinator } from '../refresh/analysisRefreshCoordinator';
 import { getLogger } from '../../../platform/logging/sink';
+import { SerialQueue } from '../../common/serialTasks';
 import type { CoreContext } from '../../host/hostPaths';
 
 const logger = getLogger('DIRECTORY_WATCHER_ORCHESTRATOR');
@@ -27,6 +27,13 @@ export class DirectoryWatcherOrchestrator {
     private debounceManager: DebounceManager | null = null;
     private watcherId: string | null = null;
     private isWatching = false;
+    /** The session is over: nothing that was waiting may start a watcher or publish again. */
+    private stopped = false;
+    private targetTimer: NodeJS.Timeout | undefined;
+    private reconciling: Promise<boolean> | null = null;
+    private nextReconcile: Promise<boolean> | null = null;
+    /** Refreshes of the views that share data.json, one after another. */
+    private readonly refreshes = new SerialQueue();
 
     private configurationStorage: AnalysisConfigurationStorage;
     private sourceHashTracker: FileHashTracker;
@@ -44,7 +51,7 @@ export class DirectoryWatcherOrchestrator {
         this.normalHashTracker = new FileHashTracker(session.filesToHash);
         this.reAnalyzer = new DirectoryReAnalyzer(context);
         this.fullReAnalysisManager = new ReAnalysisManager(context);
-        const runNormalRefresh = this.applyNormalRefresh.bind(this);
+        const runNormalRefresh = (batch: AnalysisSourceChangeBatch) => this.refreshes.run(() => this.applyNormalRefresh(batch));
         this.refreshDisposables.push(
             analysisRefreshCoordinator.registerHandler(session.id, 'single', runNormalRefresh),
             analysisRefreshCoordinator.registerHandler(session.id, 'historical-compare', runNormalRefresh),
@@ -66,16 +73,40 @@ export class DirectoryWatcherOrchestrator {
             this.watcherId = `directory_watcher_${this.session.id}_${Date.now()}`;
 
             const snapshot = await scanDirectoryScope(this.session.targetPath, this.session.isDeep);
+            if (this.stopped) {
+                return null;
+            }
+            this.leaveOutUnanalysedFiles(snapshot.files);
             await this.syncDirectoryWatchers(snapshot.watchedDirectories);
 
             this.isWatching = this.watchers.size > 0;
             logger.debug(() => `Started with ${this.watchers.size} watched directories`);
+            if (this.isWatching) {
+                // What was saved while the analysis ran, before anything watched.
+                void this.reconcileSource(true);
+            }
             return this.isWatching ? this.watcherId : null;
         } catch (error) {
             logger.error(`WATCHER: Error starting watcher`, error);
             this.cleanup();
             return null;
         }
+    }
+
+    /**
+     * A file older than the analysis that is not in its results was left out
+     * by the backend, not created since. Counting it as new filled the scene
+     * with style sheets, or with every file over the limit, on the first save.
+     */
+    private leaveOutUnanalysedFiles(files: FileStatSnapshot[]): void {
+        const { readingStartedAt } = this.session;
+        if (readingStartedAt === undefined) {
+            return;
+        }
+        const tracked = this.sourceHashTracker.getTrackedPaths();
+        this.sourceHashTracker.leaveOut(
+            files.filter((file) => !tracked.has(file.filePath) && !changedSince(file, readingStartedAt)),
+        );
     }
 
     public async stopWatching(): Promise<void> {
@@ -97,6 +128,9 @@ export class DirectoryWatcherOrchestrator {
     }
 
     private async handleDirectoryChange(dirPath: string, eventType: string, filename?: string): Promise<void> {
+        if (this.stopped) {
+            return;
+        }
         const registry = UnifiedSessionRegistry.getInstance(this.context);
         if (!registry.getSession(this.session.id)) {
             await this.stopWatching();
@@ -125,6 +159,10 @@ export class DirectoryWatcherOrchestrator {
         }
 
         if (eventType === 'rename') {
+            this.forgetWatchersUnder(fullPath);
+            if (entryName === path.basename(dirPath)) {
+                this.forgetWatchersUnder(dirPath); // the folder itself went away
+            }
             this.scheduleDebouncedReanalysis(`rename-${entryName}`);
             return;
         }
@@ -175,7 +213,50 @@ export class DirectoryWatcherOrchestrator {
         }
     }
 
-    private async reconcileSource(stopWhenSessionMissing: boolean): Promise<boolean> {
+    /**
+     * One comparison with the disk at a time: with two, the older listing
+     * could take a file the newer one had just found for deleted. Requests
+     * that arrive meanwhile share the next one.
+     */
+    private reconcileSource(stopWhenSessionMissing: boolean): Promise<boolean> {
+        if (this.reconciling) {
+            this.nextReconcile ??= this.reconciling.then(() => {
+                this.nextReconcile = null;
+                return this.reconcileSource(stopWhenSessionMissing);
+            });
+            return this.nextReconcile;
+        }
+        this.reconciling = this.compareWithDisk(stopWhenSessionMissing).finally(() => {
+            this.reconciling = null;
+        });
+        return this.reconciling;
+    }
+
+    /**
+     * The analysed folder is gone, as after a checkout of a branch without it.
+     * The analysis stays as it was, and follows the folder again once it is back.
+     */
+    private waitForTarget(): void {
+        this.forgetWatchersUnder(this.session.targetPath);
+        clearTimeout(this.targetTimer);
+        this.targetTimer = setTimeout(() => void this.reconcileSource(true), MISSING_TARGET_RETRY_MS);
+        this.targetTimer.unref?.();
+    }
+
+    /** What is in the analysed folder now; null when there is nothing to compare with. */
+    private async listTarget(): Promise<DirectoryScopeSnapshot | null> {
+        const snapshot = await scanDirectoryScope(this.session.targetPath, this.session.isDeep);
+        if (this.stopped) {
+            return null;
+        }
+        if (!fs.existsSync(this.session.targetPath)) {
+            this.waitForTarget();
+            return null;
+        }
+        return snapshot;
+    }
+
+    private async compareWithDisk(stopWhenSessionMissing: boolean): Promise<boolean> {
         try {
             const registry = UnifiedSessionRegistry.getInstance(this.context);
             if (!registry.getSession(this.session.id)) {
@@ -185,47 +266,49 @@ export class DirectoryWatcherOrchestrator {
                 return false;
             }
 
-            const snapshot = await scanDirectoryScope(this.session.targetPath, this.session.isDeep);
-            await this.syncDirectoryWatchers(snapshot.watchedDirectories);
+            const snapshot = await this.listTarget();
+            if (!snapshot) {
+                return false;
+            }
+            if (await this.syncDirectoryWatchers(snapshot.watchedDirectories) > 0) {
+                // Something may have been saved there between the listing and its watcher.
+                this.scheduleDebouncedReanalysis('new-folders');
+            }
 
-            const currentByPath = new Map(snapshot.files.map((entry) => [entry.filePath, entry]));
-            const diff = this.sourceHashTracker.diffAgainst(snapshot.files);
-            const actuallyChanged = await this.sourceHashTracker.resolveActuallyChanged(diff.suspectedChanged, currentByPath);
-            for (const filePath of diff.added) {
-                try {
-                    const hash = await SHA256Generator.generateFileHash(filePath);
-                    await this.sourceHashTracker.trackNewFile(filePath, hash);
-                } catch {
-                    await this.sourceHashTracker.trackNewFile(filePath, '');
-                }
-            }
-            for (const filePath of diff.removed) {
-                this.sourceHashTracker.untrackFile(filePath);
-            }
-            for (const [filePath, entry] of currentByPath) {
-                if (!actuallyChanged.includes(filePath) && !diff.added.includes(filePath)) {
-                    this.sourceHashTracker.syncUnchangedFile(filePath, entry);
-                }
+            const { changed, added, removed } = await this.trackChanges(snapshot.files);
+            if (this.stopped) {
+                return false;
             }
             this.session.filesToHash = this.sourceHashTracker.getTrackedFiles();
 
-            if (actuallyChanged.length === 0 && diff.added.length === 0 && diff.removed.length === 0) {
+            if (changed.length === 0 && added.length === 0 && removed.length === 0) {
                 logger.debug(() => `No actual changes detected for ${this.session.targetPath}`);
                 return false;
             }
 
             const sourceRevision = analysisRefreshCoordinator.publishChanges(this.session.id, {
-                changedFiles: actuallyChanged,
-                addedFiles: diff.added,
-                removedFiles: diff.removed,
+                changedFiles: changed,
+                addedFiles: added,
+                removedFiles: removed,
             });
             logger.debug(() => `Source revision ${sourceRevision} queued `
-                + `(${actuallyChanged.length} changed, ${diff.added.length} added, ${diff.removed.length} removed)`);
+                + `(${changed.length} changed, ${added.length} added, ${removed.length} removed)`);
             return true;
         } catch (error) {
             logger.error(`WATCHER: Error reconciling directory source`, error);
             return false;
         }
+    }
+
+    /** What differs from the tracked files, which from here on are these. */
+    private async trackChanges(files: FileStatSnapshot[]): Promise<{ changed: string[]; added: string[]; removed: string[] }> {
+        const currentByPath = new Map(files.map((entry) => [entry.filePath, entry]));
+        const { suspectedChanged, added, removed } = this.sourceHashTracker.diffAgainst(files);
+        const changed = await this.sourceHashTracker.resolveActuallyChanged(suspectedChanged, currentByPath);
+        // A new file has nothing to compare with: this only starts tracking it.
+        await this.sourceHashTracker.resolveActuallyChanged(added, currentByPath);
+        removed.forEach((filePath) => this.sourceHashTracker.untrackFile(filePath));
+        return { changed, added, removed };
     }
 
     private async applyNormalRefresh(batch: AnalysisSourceChangeBatch): Promise<void> {
@@ -245,29 +328,44 @@ export class DirectoryWatcherOrchestrator {
             this.normalHashTracker.replaceAll(this.sourceHashTracker.getTrackedFiles());
             return;
         }
-        const filesToAnalyze = batch.changedFiles.filter((filePath) => fs.existsSync(filePath));
+        // Changed and new files in one run. When it fails nothing is written and
+        // the batch waits for the next refresh, instead of new files staying at zero.
+        const filesToAnalyze = [...batch.changedFiles, ...batch.addedFiles].filter((filePath) => fs.existsSync(filePath));
         const reanalysisResult = filesToAnalyze.length > 0
             ? await this.reAnalyzer.reAnalyzeFiles(filesToAnalyze, this.session.targetPath)
             : [];
         if (reanalysisResult === null) {
             throw new Error('Normal incremental analysis failed.');
         }
-        const updatedResults = reanalysisResult;
-        await this.reAnalyzer.applyIncrementalChanges(
+        if (this.stopped) {
+            return;
+        }
+        await this.reAnalyzer.mergeIncrementalChanges(
             this.session,
-            {
-                removedFiles: batch.removedFiles,
-                updatedResults,
-                addedFiles: batch.addedFiles.filter((filePath) => fs.existsSync(filePath)),
-            },
+            { removedFiles: batch.removedFiles, updatedResults: reanalysisResult },
             this.normalHashTracker,
             { notifyClients: this.session.analysisMode !== 'XR' },
         );
         this.normalHashTracker.replaceAll(this.sourceHashTracker.getTrackedFiles());
     }
 
-    private async syncDirectoryWatchers(nextDirectories: Iterable<string>): Promise<void> {
+    /** Closes the watchers of a folder that was deleted, moved or replaced: they follow the old one, even when another takes its name. */
+    private forgetWatchersUnder(folder: string): void {
+        if (!this.watchers.has(folder)) {
+            return;
+        }
+        for (const [dirPath, watcher] of this.watchers) {
+            if (dirPath === folder || dirPath.startsWith(folder + path.sep)) {
+                this.watchers.delete(dirPath);
+                watcher.close();
+            }
+        }
+    }
+
+    /** Watches exactly these folders, and returns how many of them were not watched yet. */
+    private async syncDirectoryWatchers(nextDirectories: Iterable<string>): Promise<number> {
         const targetDirectories = new Set(nextDirectories);
+        let opened = 0;
 
         for (const currentDir of Array.from(this.watchers.keys())) {
             if (targetDirectories.has(currentDir)) {
@@ -291,16 +389,29 @@ export class DirectoryWatcherOrchestrator {
                 const watcher = fs.watch(dirPath, (eventType, filename) => {
                     void this.handleDirectoryChange(dirPath, eventType, filename?.toString());
                 });
+                // Windows reports a deleted folder as an error, and an error nobody
+                // listens to is an uncaught exception. The next listing watches it again.
+                watcher.on('error', (error) => {
+                    logger.warn(`WATCHER: Lost the watcher of ${dirPath}`, error);
+                    watcher.close();
+                    if (this.watchers.get(dirPath) === watcher) {
+                        this.watchers.delete(dirPath);
+                    }
+                });
                 this.watchers.set(dirPath, watcher);
+                opened += 1;
             } catch (watchError) {
                 logger.error(`WATCHER: Failed to watch ${dirPath}`, watchError);
             }
         }
 
         this.isWatching = this.watchers.size > 0;
+        return opened;
     }
 
     private cleanup(): void {
+        this.stopped = true;
+        clearTimeout(this.targetTimer);
         for (const watcher of this.watchers.values()) {
             try {
                 watcher.close();

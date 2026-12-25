@@ -52,8 +52,8 @@
       "src/features/active-servers/views/activeServerItems.ts",
       "src/features/active-servers/views/handleServerActions.ts"
     ],
-    "functions.over80Lines": 26,
-    "complexity.over10": 47,
+    "functions.over80Lines": 25,
+    "complexity.over10": 45,
     "complexity.over15": 7,
     "complexity.over20": 0,
     "complexity.over30": 0,
@@ -233,6 +233,12 @@
       },
       {
         "ccn": 15,
+        "lines": 60,
+        "function": "handleDirectoryChange",
+        "file": "src/core/analysis/watchers/directoryWatcherOrchestrator.ts"
+      },
+      {
+        "ccn": 15,
         "lines": 159,
         "function": "launchServer",
         "file": "src/core/server/multiServerLauncher.ts"
@@ -242,12 +248,6 @@
         "lines": 37,
         "function": "handlePairingRequest",
         "file": "src/core/server/remote/remotePairingApi.ts"
-      },
-      {
-        "ccn": 15,
-        "lines": 88,
-        "function": "startLocalServer",
-        "file": "src/features/servers/commands/serverCommands.ts"
       }
     ],
     "size.largest10": [
@@ -289,7 +289,7 @@
       },
       {
         "file": "src/core/analysis/python/executePython.ts",
-        "lines": 549
+        "lines": 559
       }
     ]
   },
