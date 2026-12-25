@@ -3,12 +3,14 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 UTILS = Path(__file__).resolve().parents[3] / "backend" / "src" / "utils"
 if str(UTILS) not in sys.path:
     sys.path.insert(0, str(UTILS))
 
 from dependency_analysis_engine import analyze_dependencies, analyze_file_dependencies  # noqa: E402
+from script_imports import _read_json  # noqa: E402
 
 
 class ImportFormsCase(unittest.TestCase):
@@ -226,6 +228,31 @@ class ModuleNameTests(ImportFormsCase):
         self.assertEqual(self.edges_to(files, "packages/web/src/main.ts"), {
             "packages/lib/src/money.ts", "packages/lib/src/index.ts", "packages/lib/src/tax.ts",
             "packages/web/src/lib/cart/index.tsx", "packages/web/src/late.ts", "packages/web/src/chunk.ts"})
+
+    def test_projects_that_reference_each_other_are_read_once(self):
+        """Following the references of the references read a repository of 8 packages for 17 s, and one of 12 for hours."""
+        count = 9
+        files = {}
+        for index in range(count):
+            others = ", ".join(f'{{"path": "../p{other}"}}' for other in range(count) if other != index)
+            files[f"packages/p{index}/tsconfig.json"] = f'{{"compilerOptions": {{"composite": true}}, "references": [{others}]}}'
+            files[f"packages/p{index}/a.ts"] = "import x from 'y';\n"
+        read = []
+
+        def counted(path):
+            read.append(path)
+            return {} if len(read) > 500 else _read_json(path)
+
+        with mock.patch("script_imports._read_json", counted):
+            self.graph(files)
+        self.assertLess(len(read), 100)
+
+    def test_the_aliases_of_a_tsconfig_that_only_lists_others(self):
+        self.assertEqual(self.edges_to({
+            "tsconfig.json": '{"files": [], "references": [{"path": "./tsconfig.node.json"}, {"path": "./tsconfig.app.json"}]}',
+            "tsconfig.app.json": '{"compilerOptions": {"paths": {"#ui/*": ["./src/ui/*"]}}, "include": ["src"]}',
+            "tsconfig.node.json": "{}", "src/main.ts": "import '#ui/button';\n", "src/ui/button.ts": "",
+        }, "src/main.ts"), {"src/ui/button.ts"})
 
     def test_an_include_reaches_the_header_and_not_the_source_beside_it(self):
         files = {

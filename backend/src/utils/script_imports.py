@@ -154,10 +154,13 @@ class ScriptImports:
         if isinstance(base, str):
             aliases.append(("*", [posixpath.join(base_folder, "*")]))
         if not isinstance(paths, dict):
-            references = config.get("references")
-            others = [*_strings(config.get("extends")), *(
-                str(item.get("path", "")) for item in (references if isinstance(references, list) else [])
-                if isinstance(item, dict))]
+            others = _strings(config.get("extends"))
+            # A tsconfig.json with no files of its own only lists the ones that have them (Vite's tsconfig.app.json).
+            # The references of any other are separate projects, and following theirs too never ends in a monorepo.
+            if depth == 0 and config.get("files") == [] and not config.get("include"):
+                references = config.get("references")
+                others += [str(item.get("path", "")) for item in (references if isinstance(references, list) else [])
+                           if isinstance(item, dict)]
             for other in others:
                 if other.startswith("."):
                     target = posixpath.normpath(posixpath.join(folder, other))
