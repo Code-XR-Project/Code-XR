@@ -21,7 +21,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
-from code_metrics.common import is_decision
+from code_metrics.common import is_decision, is_member_access
 from code_metrics.languages import Language
 from code_metrics.lexer import Token
 from code_metrics.model import Function, join_tokens, split_params
@@ -314,7 +314,7 @@ class BraceParser:
     def _control_keyword(self, index: int) -> None:
         lang = self.lang
         text = self.text(index)
-        if self.text(index - 1) in ('.', '->', '::', '?.', '$'):
+        if self.text(index - 1) == '$' or is_member_access(lang, self.text(index - 1)):
             return
         if self.text(index - 1) in lang.function_keywords or (
                 lang.method_shorthand and self.level == 0 and self.text(index + 1) == '('

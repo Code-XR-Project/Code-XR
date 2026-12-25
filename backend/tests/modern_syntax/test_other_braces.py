@@ -70,6 +70,15 @@ class GoRustPhpTest(unittest.TestCase):
 
 class KotlinSwiftScalaDartTest(unittest.TestCase):
 
+    def test_what_follows_an_arrow_of_kotlin_counts(self):
+        # The arrow is no `a->if` of PHP: a lambda or an arm that starts with `when`, `if` or `for`.
+        source = ('fun a() { on { call, result ->\n  when (call) {\n    is A -> 1\n    is B -> 2\n    else -> 3\n  }\n} }\n'
+                  'fun b(x: X) = x.map { y ->\n  if (y > 1 && z) 1 else 2\n}\n'
+                  'fun c(x: X) = when (x) {\n  1 -> if (q) 2 else 3\n  else -> for (i in x) { go(i) }\n}\n')
+        self.assertEqual([(f.name, f.complexity, f.max_nesting) for f in measure('.kt', source)],
+                         [('a', 3, 1), ('b', 3, 1), ('c', 4, 2)])
+        self.assertEqual([f.complexity for f in measure('.php', '<?php\nfunction a($x) { return $x->if + $x->for; }\n')], [1])
+
     def test_kotlin_nullable_receivers_and_constructors(self):
         self.assertEqual(found('.kt', 'fun String?.orEmpty2(): String = this ?: ""\nfun f(): List<Int>?\nfun g(a: Int) { }\n'
                                       'class P(val a: Int) {\n  constructor(q: Int, r: Int) : this(q) { go() }\n}\n'),
