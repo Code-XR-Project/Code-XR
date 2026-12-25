@@ -170,7 +170,7 @@ The changes of rounds 1 to 4 were read again as if somebody else had written the
 
 Nothing to correct in the language servers, the local preview, or the sign-in and installation of agents.
 
-## Round 7: explorer, MCP servers, local models, shortcuts and settings, sync of chats
+## Round 7: explorer, MCP servers, local models, shortcuts and settings, sync of chats, tabs
 
 | Issue | What the person saw | Test |
 |---|---|---|
@@ -180,5 +180,7 @@ Nothing to correct in the language servers, the local preview, or the sign-in an
 | #1414 | Two folders opened in a row: the files of the first under the name of the second. A new file missing from the explorer | a real browser, before and after |
 | #1414 | Stop did not end a command of a local model while its terminal was being opened | `localModels.test.ts` |
 | #1414 | A message written in Claude Code while the IDE was reading its chats was not seen until the next one | `chatSync.test.ts` |
+| #1416 | Renaming a file or folder moved its tabs to the end, back to line 1, and could change the active tab | a real browser, before and after |
+| #1416 | The mark of where a tab is dropped stayed after moving it to the other group | a real browser, before and after |
 
 Nothing to correct in the Settings and Keyboard Shortcuts editors, the catalog of agents, the store of keys or the translation of the agent protocol.

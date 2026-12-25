@@ -841,7 +841,7 @@ export function createEditorGroup(
             activate(group, tab);
             callbacks.showTabMenu?.(doc.path, event.clientX, event.clientY);
         });
-        group.strip.insertBefore(element, before);
+        group.strip.insertBefore(element, before?.parentElement === group.strip ? before : null);
         group.tabs.set(doc.path, tab);
         refreshDoc(doc);
         return tab;
@@ -1226,6 +1226,12 @@ export function createEditorGroup(
         }
     };
 
+    const endDrag = (): void => {
+        dragged?.element.classList.remove('is-dragging');
+        dragged = null;
+        clearDropMarks();
+    };
+
     /** Opens `doc` in `group` (a tab of its own there), or activates the tab it already has. */
     function showDoc(group: Group, doc: Doc, options: { preview?: boolean; before?: Element | null; viewState?: monaco.editor.ICodeEditorViewState | null; focus?: boolean } = {}): Tab {
         const existing = group.tabs.get(doc.path);
@@ -1378,6 +1384,8 @@ export function createEditorGroup(
             }
             event.preventDefault();
             const { before } = dropTarget(event);
+            // The strip hears no dragend when the tab leaves it for the other group.
+            endDrag();
             if (moving.group !== group) {
                 moveTabToGroup(moving, group, before);
                 return;
@@ -1391,11 +1399,7 @@ export function createEditorGroup(
             moving.element.scrollIntoView({ block: 'nearest', inline: 'nearest' });
             sessionChanged();
         });
-        strip.addEventListener('dragend', () => {
-            dragged?.element.classList.remove('is-dragging');
-            dragged = null;
-            clearDropMarks();
-        });
+        strip.addEventListener('dragend', endDrag);
         // A vertical wheel scrolls an overflowing strip sideways, as in VS Code.
         strip.addEventListener('wheel', (event) => {
             if (Math.abs(event.deltaY) > Math.abs(event.deltaX) && strip.scrollWidth > strip.clientWidth) {
@@ -1638,12 +1642,16 @@ export function createEditorGroup(
         current.editor.focus();
     }
 
+    /** Counts the resets (another folder): what was still being opened or restored then belongs to the old one. */
+    let resets = 0;
+
     /** Opens `path` in `group`: the document if it is already open (in either group), else read from disk. */
     async function openIn(group: Group, path: string, options: OpenOptions & { viewState?: monaco.editor.ICodeEditorViewState | null; focus?: boolean; before?: Element | null } = {}): Promise<Tab | null> {
         const known = docs.get(path) ?? customDocFor(path);
         if (known) {
             return showDoc(group, known, options);
         }
+        const during = resets;
         let content: FileContent;
         try {
             content = await api.readFile(path);
@@ -1656,16 +1664,13 @@ export function createEditorGroup(
             callbacks.onStatus(content.kind === 'binary' ? `${path} is a binary file.` : `${path} is too large to edit (${size}).`);
             return null;
         }
-        if (!groups.includes(group)) {
-            return null; // the group went while reading
+        if (during !== resets || !groups.includes(group)) {
+            return null; // another folder was opened, or the group went, while reading
         }
         // Opened meanwhile (a double click's first click opened the preview): reuse it.
         const doc = docs.get(path) ?? createDoc(content);
         return showDoc(group, doc, options);
     }
-
-    /** Counts the resets (another folder): a session still being restored then belongs to the old one. */
-    let resets = 0;
 
     /** Restores one group's saved tabs into `group`. */
     async function restoreGroup(group: Group, saved: GroupSession): Promise<void> {
@@ -2258,7 +2263,8 @@ export function createEditorGroup(
         openPaths: () => [...new Set([...docs.values()].flatMap(watchedPaths))],
         async entryMoved(from: string, to: string | null): Promise<void> {
             const affected = [...docs.values()].filter((doc) => doc.path === from || doc.path.startsWith(`${from}/`));
-            const reopen: { group: Group; path: string; active: boolean }[] = [];
+            const reopen: { group: Group; path: string; active: boolean; viewState: monaco.editor.ICodeEditorViewState | null; before: Element | null }[] = [];
+            const wasActive = new Set(groups.map((group) => group.active));
             for (const doc of affected) {
                 if (isDirty(doc)) {
                     doc.diskState = 'deleted';
@@ -2267,7 +2273,14 @@ export function createEditorGroup(
                 }
                 for (const tab of tabsOf(doc)) {
                     if (to !== null) {
-                        reopen.push({ group: tab.group, path: to + doc.path.slice(from.length), active: tab.group.active === tab });
+                        const active = wasActive.has(tab);
+                        // A renamed file keeps its place in the strip and where it was scrolled.
+                        const after = ordered(tab.group).slice(ordered(tab.group).indexOf(tab) + 1);
+                        reopen.push({
+                            group: tab.group, path: to + doc.path.slice(from.length), active,
+                            viewState: tab.group.active === tab && !tab.view ? tab.group.editor.saveViewState() : tab.viewState,
+                            before: after.find((next) => !affected.includes(next.doc) || isDirty(next.doc))?.element ?? null,
+                        });
                     }
                     closeTabs(tab.group, [tab], true, false);
                 }
@@ -2276,7 +2289,7 @@ export function createEditorGroup(
             }
             const focused = current;
             for (const entry of reopen) {
-                await openIn(entry.group, entry.path, { focus: false });
+                await openIn(entry.group, entry.path, { focus: false, viewState: entry.viewState, before: entry.before });
             }
             for (const entry of reopen.filter((item) => item.active)) {
                 await openIn(entry.group, entry.path, { focus: false });
