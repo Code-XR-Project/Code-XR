@@ -375,6 +375,13 @@
   - New files no longer stay at zero when an update fails.
   - Closing an analysis during an update shows no error and leaves nothing running.
   - The progress message no longer shows pieces of internal data.
+- **Code-XR LivePanel: a finished comparison appears.** Every Compare ended in "Failed to load comparison: HTTP 404" until the page was reloaded; its table now also agrees with the counts above it.
+- **Code-XR comparisons count the functions that changed.** Editing one function of a file marked every function of that file as modified, in the panel, the scene and the exports.
+- **Code-XR LivePanel: a file without functions** shows its lines, size and language, not "Unknown File" and zeros, and emptied content leaves no old numbers in the charts.
+- **Code-XR LivePanel: dependency cycles are counted right.** Two cycles joined by a one-way dependency counted as one.
+- **Code-XR LivePanel: a file name with quotes** can no longer add attributes to the page.
+- **Code-XR scene: a chart sized by a metric that is zero everywhere** (Cylinders over a folder of HTML) opens on a field that has values; it left the table empty until a reload.
+- **Code-XR exports:** a LivePanel copy no longer says "Disconnected" or "HTTP 404", and a quote in a folder name no longer leaves the local path in the data.
 
 #### Removed
 
