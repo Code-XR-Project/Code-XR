@@ -64,6 +64,8 @@
   }
 
   function showNotice(message) {
+    // The newest thing said: an error of before would stay over it.
+    state.lastError = '';
     state.notice = String(message || '');
     state.noticeAt = now();
     renderBar();
