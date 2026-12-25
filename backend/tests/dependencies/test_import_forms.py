@@ -319,6 +319,15 @@ class ModuleNameTests(ImportFormsCase):
             "std", "crates/app/src/error.rs", "crates/app/src/glob/mod.rs", "crates/app/src/glob/set.rs",
             "crates/app/src/walk.rs", "crates/matcher/src/lib.rs"})
 
+    def test_the_super_of_a_rust_module_inside_the_file_is_the_file(self):
+        """`mod tests { use super::*; }`, in nearly every file of Rust, is no import of the lib.rs above it."""
+        tests = "\n#[cfg(test)]\nmod tests {\n    use super::*;\n    use super::super::tax;\n    mod deep {\n        use super::super::Cart;\n    }\n}\n"
+        files = {"src/lib.rs": "mod cart;\n" + tests, "src/tax.rs": "", "src/cart.rs": "use super::Shop;\n" + tests,
+                 "src/main.rs": "use self::Args;\nuse crate::run;\n", "src/stock.rs": tests}
+        self.assertEqual(self.edges_to(files, "src/stock.rs"), {"src/tax.rs"})
+        self.assertEqual(self.edges_to(files, "src/cart.rs"), {"src/lib.rs", "src/tax.rs"})
+        self.assertEqual(self.edges_to(files, "src/main.rs"), set())
+
     def test_dart_and_ruby_packages(self):
         self.assertEqual(self.edges_to({
             "pubspec.yaml": "name: shop\n", "lib/cart.dart": "", "lib/material.dart": "", "lib/http.cpp": "",

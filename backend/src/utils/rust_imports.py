@@ -8,6 +8,8 @@ import posixpath
 import re
 
 _USE = re.compile(r'(?m)^[ \t]*(?:pub(?:\([^)\n]*\))?[ \t]+)?use\s+([^;"\'()]+);')
+# `mod tests {` in the file itself, whose `super` is the file.
+_INNER_MODULE = re.compile(r'(?m)^([ \t]*)(?:pub(?:\([^)\n]*\))?[ \t]+)?mod[ \t]+\w+[ \t]*\{[^}\n]*$')
 _COMMENT = re.compile(r'//[^\n]*|/\*.*?\*/', re.S)
 _CRATE_NAME = re.compile(r'(?ms)^\[package\][^\[]*?^name\s*=\s*"([^"]+)"')
 _CRATE_FILES = ("lib.rs", "main.rs", "mod.rs")
@@ -15,8 +17,18 @@ _CRATE_FILES = ("lib.rs", "main.rs", "mod.rs")
 
 def rust_imports(text: str) -> list[tuple[str, int]]:
     """(path, offset) of each name a `use` takes: `use a::{b, c::d}` gives `a::b` and `a::c::d`."""
-    return [(path, match.start(1)) for match in _USE.finditer(text)
-            for path in _paths(_COMMENT.sub("", match.group(1)))]
+    inner = [(match.end(), text.find(f"\n{match.group(1)}}}", match.end())) for match in _INNER_MODULE.finditer(text)]
+    return [(_from_the_file(path, sum(start <= match.start() < end for start, end in inner)), match.start(1))
+            for match in _USE.finditer(text) for path in _paths(_COMMENT.sub("", match.group(1)))]
+
+
+def _from_the_file(path: str, depth: int) -> str:
+    """`path` as it would be written out of the `depth` modules of the file it is in."""
+    while depth and path.startswith("super::"):
+        path, depth = path[len("super::"):], depth - 1
+        if not path.startswith("super::"):
+            return f"self::{path}"
+    return path
 
 
 def _paths(tree: str) -> list[str]:
@@ -50,11 +62,13 @@ class RustImports:
         folder, file = posixpath.split(importer)
         own = folder if file in _CRATE_FILES else posixpath.join(folder, file[:-3])
         if names and names[0] in ("crate", "self", "super"):
+            itself = own
             if names[0] == "crate":
                 own = self._crate_folder(folder)
             while names and names[0] in ("crate", "self", "super"):
                 own = posixpath.dirname(own) if names.pop(0) == "super" else own
-            return self._module(own, names) or self._module_file(own), True
+            file_itself = self._nodes.get(importer) if own == itself else None
+            return self._module(own, names) or file_itself or self._module_file(own), True
         if not names or names[0] in ("std", "core", "alloc"):
             return None, True
         beside = self._module(own, names)

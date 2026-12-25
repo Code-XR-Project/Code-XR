@@ -44,7 +44,8 @@ RELATIONS = ("import", "include", "require", "inheritance", "implementation", "c
 # 5: keywords (`import static`, `using namespace`) and words of comments are no modules.
 # 6: a Python import carries the names it takes (`shop:cart`), and strings and comments import nothing.
 # 7: the names that a script takes from its imports are a target of their own.
-CACHE_VERSION = 7
+# 8: `super` in a module written inside a file of Rust is that file.
+CACHE_VERSION = 8
 
 CAPABILITIES = {
     language: {
@@ -203,6 +204,8 @@ def _extract_structured_targets(language: str, text: str) -> tuple[bool, list[tu
                 target
                 for target in _extract_targets(source, language)
                 if target[0] in {"import", "include", "require"}
+                # Alone, a line of Rust does not say which module of the file its `super` is written in.
+                and not (language == "Rust" and target[1].startswith("super::"))
             )
         return True, structured
     except Exception:
