@@ -270,6 +270,26 @@ test('#1298 a sentence with no answer is told to the scene, which waits for one'
     await m.hooks['session.end'](m.$, {}, async () => ({}));
 });
 
+test('#1336 sentences that /clear leaves with no answer are told to the scene, under the chat that ended', async () => {
+    let id = 'chat-1';
+    const m = await loadModule((n) => (n <= 3 ? { utterance: { id: `u${n}`, text: `sentence ${n}`, lang: 'en' } } : 'wait'), {
+        id: async () => id, submit: (input) => (input.text === 'sentence 1' ? { text: '' } : new Promise(() => undefined)),
+    });
+    await m.hooks['session.start'](m.$, {}, async () => ({}));
+    await settled();
+    await m.hooks['turn.start'](m.$, { text: 'sentence 1', turnId: 't1' }, async () => undefined);
+    id = 'chat-2';
+    await m.hooks['session.end'](m.$, { reason: 'clear', sessionId: 'chat-1' }, async () => ({}));
+    assert.deepEqual(repliesOf(m), [
+        ['u1', 'The answer was stopped in the chat.', true],
+        ['u2', 'The chat did not take it.', true],
+        ['u3', 'The chat did not take it.', true],
+    ]);
+    const after = m.calls.filter((call) => call.tool !== 'voice_listen').map((call) => [call.tool, call.input.session]);
+    assert.deepEqual(after, [['voice_reply', 'chat-1'], ['voice_reply', 'chat-1'], ['voice_reply', 'chat-1'], ['voice_leave', 'chat-1']]);
+    await m.hooks['session.end'](m.$, {}, async () => ({}));
+});
+
 test('#1296 the scene a window opened goes on with it after /clear', { skip }, async () => {
     const f = project();
     const owners = path.join(f.home, 'agent-voice', 'owners');

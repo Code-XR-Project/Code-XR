@@ -148,12 +148,12 @@ export function startVoice($) {
   void listen($);
 }
 
-/** Sends one message of the answering turn to the scene, after the ones before it. */
-function sendToScene($, turn, text, final) {
+/** Sends one message of the answering turn to the scene, after the ones before it; `over` is the chat it was of, once that is over. */
+function sendToScene($, turn, text, final, over) {
   turn.chain = turn.chain.then(async () => {
     const server = await connectWhileOpen($);
     if (server) {
-      await call($, server, TOOL_REPLY, { session: await $.session.id(), utterance: turn.id ?? '', text, final });
+      await call($, server, TOOL_REPLY, { session: over ?? await $.session.id(), utterance: turn.id ?? '', text, final });
     }
   }).catch((error) => {
     $.ui.log(`Code-XR voice: a message did not reach the scene (${error?.message ?? error})`, { to: 'debug' });
@@ -218,10 +218,21 @@ export const registerVoice = (on) => {
     const goesOn = e.reason === 'clear' || e.reason === 'resume';
     ended = !goesOn;
     left = goesOn ? session : null;
+    const stopped = answering?.byItself ? null : answering;
+    const waiting = [...pending, ...said];
     said = [];
     pending = [];
     answering = null;
     following = null;
+    if (goesOn) {
+      // The scene waits for an answer to each: it is told there is none (#1336).
+      if (stopped) {
+        await sendToScene($, stopped, noAnswer('aborted', stopped.lang), true, session);
+      }
+      for (const sentence of waiting) {
+        await sendToScene($, { id: sentence.id, chain: Promise.resolve() }, noAnswer('notTaken', sentence.lang), true, session);
+      }
+    }
     try {
       const { server } = await connect($, 1);
       if (server) {
