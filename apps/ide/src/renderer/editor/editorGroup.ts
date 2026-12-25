@@ -1664,19 +1664,24 @@ export function createEditorGroup(
         return showDoc(group, doc, options);
     }
 
+    /** Counts the resets (another folder): a session still being restored then belongs to the old one. */
+    let resets = 0;
+
     /** Restores one group's saved tabs into `group`. */
     async function restoreGroup(group: Group, saved: GroupSession): Promise<void> {
+        const during = resets;
         for (const entry of saved.tabs) {
             if (group.tabs.has(entry.path)) {
                 continue;
             }
             let doc = docs.get(entry.path) ?? customDocFor(entry.path) ?? undefined;
             if (!doc) {
-                let content: FileContent;
-                try {
-                    content = await api.readFile(entry.path);
-                } catch {
-                    continue; // gone since: skipped
+                const content = await api.readFile(entry.path).catch(() => null); // null: gone since, skipped
+                if (during !== resets) {
+                    return;
+                }
+                if (content === null) {
+                    continue;
                 }
                 if (content.kind !== 'text' || group.tabs.has(entry.path)) {
                     continue;
@@ -2102,12 +2107,19 @@ export function createEditorGroup(
             return { ...firstSession, second: groupSession(second), split, focus: current === second ? 1 : 0 };
         },
         async restore(session: TabSession): Promise<void> {
+            const during = resets;
             const first = groups[0] ?? current;
             await restoreGroup(first, session);
+            if (during !== resets) {
+                return;
+            }
             if (session.second && session.second.tabs.length > 0) {
                 split = clampSplit(session.split ?? DEFAULT_SPLIT);
                 const second = groups[1] ?? createGroup();
                 await restoreGroup(second, session.second);
+                if (during !== resets) {
+                    return;
+                }
                 collapseEmptyGroups();
             }
             const focus = groups[session.focus ?? 0] ?? groups[0];
@@ -2219,6 +2231,7 @@ export function createEditorGroup(
             }
         },
         reset(): void {
+            resets += 1;
             closePreview();
             for (const group of [...groups].reverse()) {
                 for (const tab of group.tabs.values()) {
