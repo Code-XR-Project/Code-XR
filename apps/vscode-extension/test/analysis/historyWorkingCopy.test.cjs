@@ -171,3 +171,29 @@ test('Git answers in English and never holds a lock the user needs', () => {
     assert.equal(environment.LC_ALL, 'C', 'the messages of a partial clone are recognised by their English text');
     assert.equal(environment.GIT_OPTIONAL_LOCKS, '0', 'git status takes index.lock to refresh the index');
 });
+
+test('revisions of a partial clone are offered again once their files were fetched', () => withRepository(async ({ base, repo }) => {
+    fs.writeFileSync(path.join(repo, 'a.py'), 'a = 1\n');
+    git(repo, 'add', '-A');
+    git(repo, 'commit', '--quiet', '-m', 'one');
+    fs.writeFileSync(path.join(repo, 'a.py'), 'a = 2\n');
+    git(repo, 'commit', '--quiet', '-am', 'two');
+    git(repo, 'config', 'uploadpack.allowFilter', 'true');
+    const clone = path.join(base, 'clone');
+    git(base, 'clone', '--quiet', '--filter=blob:none', `file://${repo}`, clone);
+    fs.writeFileSync(path.join(base, 'data.json'), '[{"filePath":"a.py"}]');
+    const service = new GitRepositoryService(clone, path.join(base, 'snapshots'));
+    const catalog = new GitAnalysisSourceCatalog('directory', true, path.join(base, 'data.json'));
+    const offered = async () => {
+        const { sources, repositoryRoot, targetRelativePath } = await service.listReferences();
+        const filtered = await catalog.filterSources({ repositoryRoot, targetRelativePath, sources });
+        return filtered.sources.filter((source) => source.refType === 'commit').length;
+    };
+    try {
+        assert.equal(await offered(), 1);
+        git(clone, 'fetch', '--quiet', '--refetch', '--no-filter');
+        assert.equal(await offered(), 2);
+    } finally {
+        await catalog.dispose();
+    }
+}));
