@@ -171,3 +171,14 @@ test('the last commit mode compares the working tree with HEAD, and the limit le
     await assert.rejects(compareBranchMetrics({ mode: 'branch', ref: '--output=x' }, { git: run, run: fakeRun(), root }), /not a branch name/);
     await assert.rejects(compareBranchMetrics({ mode: 'branch', ref: 'nope' }, { git: run, run: fakeRun(), root }), /was not found/);
 });
+
+test('a comparison of the most files, with long paths, fits the command line of Windows', async () => {
+    const calls = [];
+    const versions = Array.from({ length: 80 }, (_, index) => ({
+        path: `services/ordering/src/main/java/com/example/company/platform/ordering/infrastructure/persistence/repositories/internal/OrderLineRepositoryCustomImplementation${index}.js`, before: 'function a() {}\n', after: 'function a() { if (x) y(); }\n',
+    }));
+    const result = await measureFileVersions(versions, fakeRun(calls));
+    assert.equal(result.filter((file) => file.measured).length, 80);
+    const longest = Math.max(...calls.map(({ files }) => files.join('" "').length));
+    assert.ok(longest < 30_000, `${longest} characters in one command line; Windows takes 32,767`);
+});

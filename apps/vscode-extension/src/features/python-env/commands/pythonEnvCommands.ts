@@ -10,8 +10,9 @@ const logger = CodeXRLogger.getLogger('PYTHON_ENV_COMMANDS');
  */
 export class PythonEnvCommands {
     private readonly venvManager: VenvManager;
+    private detailsChannel: vscode.OutputChannel | undefined;
 
-    constructor(context: vscode.ExtensionContext) {
+    constructor(private readonly context: vscode.ExtensionContext) {
         this.venvManager = new VenvManager(context);
         logger.debug('Python environment commands initialized.');
     }
@@ -96,7 +97,9 @@ export class PythonEnvCommands {
                     return;
                 }
 
-                await this.venvManager.deleteEnvironment();
+                if (!await this.venvManager.deleteEnvironment()) {
+                    return;
+                }
             }
 
             await this.venvManager.createEnvironment();
@@ -244,7 +247,11 @@ export class PythonEnvCommands {
         status: ReturnType<VenvManager['getEnvironmentStatus']>,
         stats: ReturnType<VenvManager['getStorageStats']>,
     ): void {
-        const outputChannel = vscode.window.createOutputChannel('Code-XR Python Environment Details');
+        if (!this.detailsChannel) {
+            this.detailsChannel = vscode.window.createOutputChannel('Code-XR Python Environment Details');
+            this.context.subscriptions.push(this.detailsChannel);
+        }
+        const outputChannel = this.detailsChannel;
 
         outputChannel.clear();
         outputChannel.appendLine('=== Python Virtual Environment Details ===\n');

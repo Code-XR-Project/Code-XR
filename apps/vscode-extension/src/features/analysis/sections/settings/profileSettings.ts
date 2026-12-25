@@ -1,8 +1,10 @@
 import * as vscode from 'vscode';
 import * as fs from 'fs';
 import * as path from 'path';
-import { DEFAULT_ANALYSIS_CONFIGURATION } from '../../../../core/analysis/configuration/analysisConfiguration';
+import { type AnalysisConfiguration, DEFAULT_ANALYSIS_CONFIGURATION } from '../../../../core/analysis/configuration/analysisConfiguration';
 import type { AnalysisConfigurationStorage } from '../../../../core/analysis/configuration/analysisConfigurationStorage';
+import { SessionWatcherManager } from '../../../../core/analysis/watchers/sessionWatcherManager';
+import { asRecord } from '../../../../core/common/jsonRecord';
 import { type AnalysisSetting, errorText, settingCommand, settingRow, type SettingRowSpec } from './settingModel';
 
 interface StoredProfileItem extends vscode.QuickPickItem {
@@ -49,6 +51,12 @@ const ROWS: readonly SettingRowSpec[] = [
 class ProfileActions {
     constructor(private readonly storage: AnalysisConfigurationStorage, private readonly profilesDir: string) {}
 
+    /** Saves the settings and hands them to the analyses that are running. */
+    private async apply(configuration: Partial<AnalysisConfiguration>): Promise<void> {
+        await this.storage.updateConfiguration(configuration);
+        await SessionWatcherManager.refreshActiveWatcherConfigurations();
+    }
+
     async reset(): Promise<void> {
         const answer = await vscode.window.showWarningMessage(
             'This will reset all analysis settings to their default values. Are you sure?',
@@ -56,7 +64,7 @@ class ProfileActions {
             'Cancel',
         );
         if (answer === 'Reset to Defaults') {
-            await this.storage.updateConfiguration(DEFAULT_ANALYSIS_CONFIGURATION);
+            await this.apply(DEFAULT_ANALYSIS_CONFIGURATION);
             void vscode.window.showInformationMessage('Analysis settings reset to default values');
         }
     }
@@ -123,7 +131,11 @@ class ProfileActions {
             question: (label) => `This will replace your current configuration with "${label}". Are you sure?`,
         });
         if (picked) {
-            await this.storage.updateConfiguration(JSON.parse(fs.readFileSync(picked.profilePath, 'utf8')).configuration);
+            const configuration = asRecord(JSON.parse(fs.readFileSync(picked.profilePath, 'utf8'))?.configuration);
+            if (!configuration) {
+                throw new Error(`"${picked.label}" holds no configuration`);
+            }
+            await this.apply(configuration);
             void vscode.window.showInformationMessage(`Configuration profile "${picked.label}" loaded successfully`);
         }
     }

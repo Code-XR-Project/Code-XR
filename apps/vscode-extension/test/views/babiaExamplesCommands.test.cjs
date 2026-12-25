@@ -76,3 +76,24 @@ test('the details of an invalid example are shown on lines of their own', async 
     }
     assert.deepEqual(opened[0].content.split('\n').slice(0, 5), ['Example: pie', 'Category: pie', 'Directory: /d', 'HTML File: Not found', 'Valid: No']);
 });
+
+test('from the palette, launching an example or showing its details asks which one', async () => {
+    await withExamples(async ({ fake }) => {
+        for (const id of ['codeXR.babiaExamples.launchExample', 'codeXR.babiaExamples.showDetails']) {
+            fake.dialogs.length = 0;
+            await fake.registeredCommands.get(id)();
+            assert.deepEqual(fake.dialogs.map(({ kind, options }) => [kind, options.items?.map(({ label }) => label)]), [['quickPick', ['Pie']]], id);
+        }
+        assert.deepEqual(fake.messages, [], 'a cancelled picker says nothing');
+    });
+});
+
+test('Open Examples Folder opens the examples of the extension in a window of its own', async () => {
+    await withExamples(async ({ fake, extensionPath }) => {
+        fake.vscode.workspace.workspaceFolders = [{ name: 'mine', uri: fake.vscode.Uri.file('/work/mine') }];
+        fake.executedCommands.length = 0;
+        await fake.registeredCommands.get('codeXR.babiaExamples.openFolder')();
+        const [{ id, args }] = fake.executedCommands;
+        assert.deepEqual([id, args[0].fsPath, args[1]], ['vscode.openFolder', path.join(extensionPath, 'examples', 'charts'), { forceNewWindow: true }]);
+    });
+});

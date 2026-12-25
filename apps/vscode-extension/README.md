@@ -18,7 +18,7 @@ Everything runs on your machine: local analysis, local servers, no telemetry, no
 [![BabiaXR](https://img.shields.io/badge/BabiaXR-Powered-purple)](https://babiaxr.gitlab.io/)
 [![VS Code](https://img.shields.io/badge/VS%20Code-1.98%2B-007ACC?logo=visualstudiocode&logoColor=white)](https://code.visualstudio.com/)
 [![HTTPS](https://img.shields.io/badge/HTTPS-Supported-green)](https://developer.mozilla.org/en-US/docs/Web/Security/Secure_Contexts)
-[![Python](https://img.shields.io/badge/Python-3.7%2B-blue)](https://www.python.org/)
+[![Python](https://img.shields.io/badge/Python-3.10%2B-blue)](https://www.python.org/)
 [![Documentation](https://img.shields.io/badge/Docs-Official%20Website-blue)](https://code-xr.adrianmonteslinares.com/)
 [![Author](https://img.shields.io/badge/Author-adrianmonteslinares.com-lightgrey)](https://adrianmonteslinares.com/)
 [![Support](https://img.shields.io/badge/Support-Buy%20Me%20a%20Coffee-FFDD00?logo=buy-me-a-coffee&logoColor=black)](https://buymeacoffee.com/adrianadyrx)
@@ -674,7 +674,7 @@ Customize your scene:
 ### End-User Requirements
 - **Visual Studio Code**: 1.98.0 or higher
 - **Node.js**: 16+ for extension runtime
-- **Python**: 3.7+ (automatically managed through virtual environment)
+- **Python**: 3.10+ (automatically managed through virtual environment)
 - **Memory**: 4GB RAM minimum, 8GB recommended for large projects
 - **Storage**: 100MB for extension, additional space for analysis results
 
@@ -734,7 +734,7 @@ npm run test
 
 ### Development Requirements (Contributors)
 - **Node.js**: 16+
-- **Python**: 3.7+ (for analysis components)
+- **Python**: 3.10+ (for analysis components)
 - **TypeScript**: For extension development
 - **Webpack**: For bundling (configured automatically)
 

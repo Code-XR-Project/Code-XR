@@ -4,8 +4,8 @@ import * as path from 'path';
 import { AFTER_DIR, BEFORE_DIR, fileVersionDeltas, type FileVersionDelta, type FileVersions } from './fileVersionMetrics';
 
 /**
- * #946 (M6), reused by #948: measures two versions of a set of files with one
- * run of the backend's `functions` mode. The versions are written to a
+ * #946 (M6), reused by #948: measures two versions of a set of files with a
+ * run of the backend's `functions` mode (several for a long list). The versions are written to a
  * temporary folder outside the project (`b/<path>` before, `h/<path>`
  * after), the backend is given exactly those files (`--files`, so no folder
  * scan and none of its excluded folder names apply), and the folder is
@@ -39,6 +39,22 @@ async function writeVersion(root: string, side: string, relative: string, text: 
     return target;
 }
 
+/** The files in runs whose command line fits Windows (32,767 characters, with room for the interpreter and the options). */
+function commandLineBatches(files: readonly string[]): string[][] {
+    const batches: string[][] = [];
+    let length = Infinity;
+    for (const file of files) {
+        // A separator and two quotes each.
+        length += file.length + 3;
+        if (length > 28_000) {
+            batches.push([]);
+            length = file.length + 3;
+        }
+        batches.at(-1)?.push(file);
+    }
+    return batches;
+}
+
 const isSafe = (version: FileVersions): boolean => isSafeRelativePath(version.path) && (!version.oldPath || isSafeRelativePath(version.oldPath));
 
 /**
@@ -62,7 +78,15 @@ export async function runOnFileVersions(versions: readonly FileVersions[], run: 
                 files.push(await writeVersion(root, AFTER_DIR, version.path.replace(/\\/g, '/'), version.after));
             }
         }
-        return files.length > 0 ? await run(root, files, options.signal) : [];
+        const answers: unknown[] = [];
+        for (const batch of commandLineBatches(files)) {
+            const answer = await run(root, batch, options.signal);
+            if (!Array.isArray(answer)) {
+                return answer;
+            }
+            answers.push(...answer);
+        }
+        return answers;
     } finally {
         await fs.promises.rm(root, { recursive: true, force: true }).catch(() => undefined);
     }

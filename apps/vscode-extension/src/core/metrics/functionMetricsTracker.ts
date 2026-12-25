@@ -1,3 +1,4 @@
+import { SerialQueue } from '../common/serialTasks';
 import { mergeFileMetrics, parseFunctionMetrics, type FileFunctionMetrics, type FunctionMetricsSnapshot } from './functionMetrics';
 
 /**
@@ -14,8 +15,11 @@ export interface FunctionMetricsTrackerHooks {
     onLog?(level: 'info' | 'warn', message: string): void;
 }
 
-/** A burst of saves of one file costs one run. */
+/** A burst of saves costs one run per file. */
 const SAVE_DEBOUNCE_MS = 400;
+
+/** Past this, one run over the folder costs less than a run per file: a branch switch, a formatter over the project. */
+const MAX_SINGLE_FILES = 20;
 
 /**
  * The per-function metrics of one folder (#173, #178), for one window of the
@@ -30,7 +34,10 @@ export class FunctionMetricsTracker {
     private root: string | null = null;
     private files: FileFunctionMetrics[] = [];
     private run: AbortController | null = null;
-    private readonly saves = new Map<string, ReturnType<typeof setTimeout>>();
+    /** The files changed since the last measure, by relative path. */
+    private readonly changed = new Map<string, string>();
+    private changedTimer: ReturnType<typeof setTimeout> | undefined;
+    private readonly remeasures = new SerialQueue();
     /** Bumped whenever the folder changes, so a late answer for the old one is dropped. */
     private generation = 0;
 
@@ -81,19 +88,19 @@ export class FunctionMetricsTracker {
         if (this.root !== root) {
             return;
         }
-        clearTimeout(this.saves.get(relativePath));
-        const generation = this.generation;
-        this.saves.set(relativePath, setTimeout(() => {
-            this.saves.delete(relativePath);
-            this.runner(absolutePath, 'file', root).then((payload) => {
-                if (generation !== this.generation) {
-                    return;
-                }
-                const fresh = parseFunctionMetrics(payload).filter((file) => file.path === relativePath);
-                this.files = mergeFileMetrics(this.files, fresh, [relativePath]);
-                this.hooks.onChange(this.snapshot);
-            }, (error: unknown) => this.hooks.onLog?.('warn', `Could not re-measure ${relativePath}: ${error instanceof Error ? error.message : String(error)}`));
-        }, SAVE_DEBOUNCE_MS));
+        this.changed.set(relativePath, absolutePath);
+        clearTimeout(this.changedTimer);
+        this.changedTimer = setTimeout(() => this.measureChanged(root), SAVE_DEBOUNCE_MS);
+    }
+
+    private measureChanged(root: string): void {
+        const files = [...this.changed].map(([relativePath, absolutePath]) => ({ relativePath, absolutePath }));
+        this.changed.clear();
+        if (files.length > MAX_SINGLE_FILES) {
+            this.analyse(root);
+        } else {
+            void this.remeasures.run(() => this.remeasure(root, files));
+        }
     }
 
     /**
@@ -156,10 +163,8 @@ export class FunctionMetricsTracker {
         this.generation++;
         this.run?.abort();
         this.run = null;
-        for (const timer of this.saves.values()) {
-            clearTimeout(timer);
-        }
-        this.saves.clear();
+        clearTimeout(this.changedTimer);
+        this.changed.clear();
         this.root = null;
         this.files = [];
     }
