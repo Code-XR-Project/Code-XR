@@ -4,6 +4,8 @@ Audits in cycles, bug fixes and changes that help the code grow, done while nobo
 
 Working branch: `audit/holidays-2026-12`. None of the branches above is changed or merged; the fixes stay here until the maintainer has tried them.
 
+Epic: #1249. Stories: sharing #1250, Agent Flow #1251, analyses #1252, `/code-xr` #1253, IDE and integration #1254.
+
 ## Areas
 
 | Area | Owns | Report |
@@ -36,7 +38,7 @@ An area ends after two rounds in a row with no new bug of importance.
 - One issue per bug, as a sub-issue of the area's story. Bugs too small for a story of their own can share one.
 - Tests are not skipped or loosened to get a green run. Browser harnesses of Agent Flow run section by section; the full one fails in the cloud, before and after.
 - `CHANGELOG`: one line per bug that a user could notice.
-- `scripts/guardrail-baseline.json` is regenerated with `npm run guardrails:update` when it conflicts, never merged by hand.
+- `apps/vscode-extension/test/tooling/guardrail-baseline.json` is regenerated with `npm run guardrails:update` when it conflicts, never merged by hand.
 - Commits, pull requests and issues carry no attribution to an AI tool.
 
 ## Area report
