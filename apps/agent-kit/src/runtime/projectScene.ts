@@ -176,6 +176,17 @@ export class ProjectScene {
         if (!await this.claim()) {
             return false;
         }
+        try {
+            return await this.makeHere();
+        } catch (error) {
+            // The record could not be written: the place is left for who asks next (#1334).
+            await this.endMaking();
+            throw error;
+        }
+    }
+
+    /** With the claim: sees off a scene nobody answers for and says that this one is being made. */
+    private async makeHere(): Promise<boolean> {
         const record = this.recordOfOther();
         if (record && this.isSilent(record.pid)) {
             // Nothing to wait for.

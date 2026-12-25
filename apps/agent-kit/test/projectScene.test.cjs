@@ -11,6 +11,7 @@ const { once } = require('node:events');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
+const { loadTs } = require('./helpers/loadTs.cjs');
 const { startWindow } = require('./helpers/sceneWindow.cjs');
 
 /** Two windows of a project; `making` says the first one is already making the scene. */
@@ -111,4 +112,18 @@ test('the claim of a window that is gone, or that never says it makes a scene, d
     await once(a.child, 'exit');
     fs.writeFileSync(`${sceneFile}.claim`, String(a.pid));
     assert.equal(await b.run('takePlace'), true);
+});
+
+test('#1334 a scene file that cannot be written leaves the place to the next window, and to this one later', async (t) => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'codexr-refused-'));
+    t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+    const sceneFile = path.join(dir, 'scene.json');
+    const { ProjectScene } = loadTs('runtime/projectScene.ts');
+    const scene = new ProjectScene(sceneFile, () => false);
+    // As on Windows while an antivirus holds the file.
+    const refused = t.mock.method(fs.promises, 'rename', async () => { throw Object.assign(new Error('operation not permitted'), { code: 'EPERM' }); });
+    await assert.rejects(scene.takePlace(), /operation not permitted/);
+    refused.mock.restore();
+    assert.deepEqual([scene.isMaking, fs.existsSync(`${sceneFile}.claim`)], [false, false]);
+    assert.equal(await scene.takePlace(), true);
 });
