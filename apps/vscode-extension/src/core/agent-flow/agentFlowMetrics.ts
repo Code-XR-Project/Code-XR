@@ -267,7 +267,7 @@ function estimateTurnDeltas(steps: MutableStep[], turns: AgentFlowTurn[], nets: 
 
 /** Sets every file's and turn's delta; returns the session total (null when nothing changed). */
 export function applyMetricDeltas(input: DeltaInput): AgentFlowMetricDelta | null {
-    const nets = stepLineNets(input.steps);
+    const nets = stepLineNets(input.steps, input);
     const fileDelta = liveDeltas(input);
     applyTurnDeltas(input, fileDelta);
     const shared = applyDiffDeltas(input, fileDelta, nets);

@@ -18,6 +18,8 @@ export interface SimpleCommand {
     dir: string | null;
     /** It reads what the command before it printed (`npm test | tee a.log`). */
     piped?: boolean;
+    /** It runs only when the command before it went well (`a && b`). */
+    needsPrevious?: boolean;
 }
 
 /** A command as it is written, and the `(...)` and `... &` it is in: a `cd` there changes nothing outside. */
@@ -398,7 +400,7 @@ function commandsOf({ words, outputs: written, groups, after }: WrittenCommand, 
     const outputs = pathsFrom(dir, written.map((word) => variables.expand(word, dir)));
     variables.learn(words, plain, dir, groups.length > 0 ? '(' : after);
     folders.enter(groups, words, command);
-    const piped = after === '|' || after === '|&' ? { piped: true } : {};
+    const piped = after === '|' || after === '|&' ? { piped: true } : after === '&&' ? { needsPrevious: true } : {};
     const inner = depth < MAX_WRAPPER_DEPTH ? wrappedCommand(command) : null;
     if (inner === null) { return command.length + outputs.length > 0 ? [{ words: command, outputs, dir, ...piped }] : []; }
     return [...simpleCommands(inner, depth + 1, dir), ...(outputs.length > 0 ? [{ words: [], outputs, dir, ...piped }] : [])];

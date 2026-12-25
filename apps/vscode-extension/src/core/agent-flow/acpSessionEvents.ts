@@ -190,8 +190,8 @@ function withLineTouches(step: StepEvent, locations: AgentTraceLocation[], creat
 }
 
 /** A terminal command read as the step it really was (a read, a search, a change to the tree). */
-function applyShellCommand(command: string, locations: AgentTraceLocation[], created: string[], deleted: string[]): AgentStepKind {
-    const classified = classifyShellCommand(command);
+function applyShellCommand({ line, cwd }: { line: string; cwd?: string }, locations: AgentTraceLocation[], created: string[], deleted: string[]): AgentStepKind {
+    const classified = classifyShellCommand(line, cwd);
     for (const path of classified.paths) { locations.push({ path }); }
     created.push(...(classified.created ?? []));
     deleted.push(...(classified.deleted ?? []));
@@ -411,7 +411,7 @@ export class AcpSessionEventMapper {
         const command = kind === 'execute' ? parseRawCommand(event.rawInput) : undefined;
         if (command) {
             this.commands.set(event.id, command);
-            kind = applyShellCommand(command.line, locations, content.created, deleted);
+            kind = applyShellCommand(command, locations, content.created, deleted);
         }
         this.kinds.set(event.id, kind);
         if (locations.length > 0) { this.locations.set(event.id, locations); }

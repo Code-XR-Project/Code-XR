@@ -124,3 +124,13 @@ test('a planet\'s card is away while its planet is not in the sky', () => {
     assert.equal(planetAway(v, 'hangar'), false);
     assert.equal(planetAway(v, null), false);
 });
+
+test('the replay does not start while another analysis is shown (#1409)', async () => {
+    const { runtime, state } = table();
+    const calls = [];
+    state.playback = new Proxy({}, { get: (_, name) => () => { calls.push(name); return true; } });
+    state.active = false;
+    runtime.play();
+    runtime.togglePlay();
+    assert.deepEqual(calls, []);
+});

@@ -15,7 +15,8 @@ const path = require('path');
 const projectRoot = path.resolve(__dirname, '..', '..');
 const out = (...parts) => require(path.join(projectRoot, 'out', 'core', 'agent-flow', ...parts));
 
-const { classifyShellCommand, foldersMade, parseApplyPatch, searchHitsFromOutput, searchHitsFromText } = out('shellCommandClassifier.js');
+const { classifyShellCommand, searchHitsFromOutput, searchHitsFromText } = out('shellCommandClassifier.js');
+const { parseApplyPatch } = out('applyPatch.js');
 const { simpleCommands } = out('shellWords.js');
 const { parseClaudeCodeTranscript, encodeClaudeProjectDir, claudeToolKind } = out('claudeCodeTranscript.js');
 const { parseCodexRollout } = out('codexRollout.js');
@@ -69,7 +70,7 @@ test('the files of a shell line are those of the folder each command runs in', (
     for (const [line, paths, why] of cases) { assert.deepEqual(classifyShellCommand(line).paths, paths, why ?? line); }
     assert.deepEqual(classifyShellCommand('cd $S && cat a.ts'), { kind: 'read', paths: [] });
     assert.deepEqual(searchHitsFromOutput('cd $S && grep -rn x .', './a.ts:1:x'), []);
-    assert.deepEqual(foldersMade('cd apps && mkdir -p x/{a,b}'), ['apps/x/a', 'apps/x/b']);
+    assert.deepEqual(out('shellCommandEffects.js').treeOpsOf('cd apps && mkdir -p x/{a,b}'), [{ op: 'folder', path: 'apps/x/a' }, { op: 'folder', path: 'apps/x/b' }]);
 });
 
 test('the commands of a line count in their order', () => {
@@ -229,7 +230,7 @@ test('a Bash grep in a Claude Code transcript and a shell rg in Codex carry thei
 
 test('apply_patch headers name the edited, added and deleted files', () => {
     const patch = ['*** Begin Patch', '*** Update File: src/a.ts', '@@', '-old', '+new', '+more', '*** Add File: src/b.ts', '+x', '*** Delete File: src/c.ts', '*** End Patch'].join('\n');
-    assert.deepEqual(parseApplyPatch(patch), { updated: ['src/a.ts'], added: ['src/b.ts'], deleted: ['src/c.ts'], plus: 3, minus: 1 });
+    assert.deepEqual(parseApplyPatch(patch), { updated: ['src/a.ts'], added: ['src/b.ts'], deleted: ['src/c.ts'], moved: [], plus: 3, minus: 1 });
 });
 
 // ---- Claude Code ------------------------------------------------------------
