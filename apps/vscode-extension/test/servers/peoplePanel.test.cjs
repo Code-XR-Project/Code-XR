@@ -323,7 +323,7 @@ test('#1339 a role handed over on purpose stays with that person when an earlier
     await until(() => hosts()[0] === me.id, 'while she is away, this computer');
     me.send('host-transfer', { peerId: eva.id });
     await until(() => hosts()[0] === eva.id, 'Eva has it');
-    await anasBrowser.enter('ana-'.repeat(6));
+    const back = await anasBrowser.enter('ana-'.repeat(6));
     assert.deepEqual(hosts(), [eva.id]);
     back.socket.terminate();
     await until(() => server.getConnectedParticipants().length === 2, 'Ana is away again');

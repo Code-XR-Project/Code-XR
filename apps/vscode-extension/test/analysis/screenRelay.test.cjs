@@ -145,3 +145,17 @@ test('#1315 the picture keeps its proportions inside the screen', () => {
     refs.videoSource = { videoWidth: 0 };
     assert.deepEqual(fitPicture(3, 2), { width: 3, height: 2 }, 'nothing is shared yet');
 });
+
+test('#1340 the page that goes on sharing says so when the room had counted it as gone', () => {
+    const published = [];
+    const state = { streamSourceType: 'local', broadcastRole: 'sender', broadcastStatus: 'live', hasAudio: true };
+    const refs = { config: { labels: {} }, broadcastState: {}, managerCallbacks: { onStateChange: (shared) => published.push(shared) } };
+    const { applySharedScreenState } = part('sharedState', 'applySharedScreenState', {
+        refs, state, normalizeBroadcastState: (broadcast) => ({ ...broadcast }), ensureFaceCameraLoop: nothing, layout: nothing, refreshUi: nothing,
+        isFixedContent: () => false, getOwnPeerId: () => 'me', getOwnerPeerId: nothing, getScreenId: () => 'main', getDisplayName: () => 'main', cloneVector: nothing, updateStatus: nothing,
+    });
+    applySharedScreenState({ broadcast: { active: false, broadcasterPeerId: '' }, hasAudio: false, broadcastStatus: 'idle' });
+    assert.deepEqual(published.map(({ broadcast, hasAudio }) => [broadcast.active, broadcast.broadcasterPeerId, hasAudio]), [[true, 'me', true]]);
+    applySharedScreenState({ broadcast: published[0].broadcast, hasAudio: true, broadcastStatus: 'live' });
+    assert.equal(published.length, 1, 'once');
+});
