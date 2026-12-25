@@ -558,6 +558,9 @@
 - A project whose code is only in subfolders is no longer said to have nothing to draw in its dependency graph.
 - Bars and cylinders whose height is zero in the whole project say so, or start with another metric, instead of leaving bare axes.
 - A historical comparison in the LivePanel lists metrics only, without a column for the file name.
+- Two quick jumps between folders and files of a Code-XR scene no longer leave the table empty for everyone in it, also after a reload.
+- The list of active analyses in the Code-XR sidebar stays open when an analysis starts or is closed.
+- A git checkout, commit or rebase of yours no longer fails with "index.lock: File exists" when Code-XR measures the heat of a saved file at that moment.
 
 #### Removed
 
