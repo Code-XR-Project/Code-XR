@@ -257,6 +257,14 @@ export class GitRepositoryService {
         ) !== null;
     }
 
+    /** Whether the analyzed file or folder exists in a commit. */
+    public async hasTarget(commitSha: string): Promise<boolean> {
+        const repositoryRoot = await this.resolveRepositoryRoot();
+        const target = this.resolveTargetRelativePath(repositoryRoot);
+        return this.isCommitSha(commitSha)
+            && this.gitObjectExists(repositoryRoot, target === '.' ? `${commitSha}^{tree}` : `${commitSha}:${target}`);
+    }
+
     /** The best common ancestor of two commits, or null for unrelated histories. */
     public async mergeBase(first: string, second: string): Promise<string | null> {
         const base = this.isCommitSha(first) && this.isCommitSha(second)
