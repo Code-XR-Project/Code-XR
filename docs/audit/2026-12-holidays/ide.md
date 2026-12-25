@@ -199,3 +199,14 @@ Nothing to correct in the Settings and Keyboard Shortcuts editors, the Connector
 | #1423 | Pressing "Set up Python" while the IDE was already doing it by itself started again and deleted what was installed | `pythonEnvironment.test.ts` |
 
 Nothing to correct in the tasks, the search, the Problems panel, the layout, the symbols and files of quick open, the notes and highlights of the scene, the checkpoints, the update check, the log files, or the folder trust.
+
+## Round 9: the Code-XR view, extension trees and webviews, viewers, usage and budget
+
+| Issue | What the person saw | Test |
+|---|---|---|
+| #1426 | Opening a server with the keyboard lost the focus, and so did every update of the servers and the analyses | a real browser, before and after |
+| #1426 | A folder of an extension's tree that was closed during a refresh showed the old content when it was opened | a real browser, before and after |
+
+`renderer/keepFocus.ts` is the one place that keeps the keyboard when a list is drawn again: use it in any list that follows live data.
+
+Nothing to correct in the usage and budget, the context inspector, the image viewer, the webviews of extensions, the sync of open documents or the local preview. Rounds 8 and 9 found only small faults, so the area is closed.
