@@ -59,6 +59,17 @@ function describeGitFailure(error: unknown): Error {
     return new Error(`git-command-failed: ${message}`);
 }
 
+/** Why git itself does not work here; null when it does and the folder is simply outside a repository. */
+function gitProblem(error: unknown): string | null {
+    const message = error instanceof Error ? error.message : String(error);
+    // macOS has a `git` that only says that the developer tools are missing.
+    if (/spawn git ENOENT|xcode-select|xcrun: error/.test(message)) {
+        return 'Git was not found on this computer. Install it to see the history of the project.';
+    }
+    const trust = /git config --global --add safe\.directory .+/.exec(message);
+    return trust && `Git does not open this repository because its folder belongs to another user. If you trust it, run: ${trust[0]}`;
+}
+
 interface GitCommandResult {
     stdout: string;
     stderr: string;
@@ -257,6 +268,14 @@ export class GitRepositoryService {
         ) !== null;
     }
 
+    /** Whether the analyzed file or folder exists in a commit. */
+    public async hasTarget(commitSha: string): Promise<boolean> {
+        const repositoryRoot = await this.resolveRepositoryRoot();
+        const target = this.resolveTargetRelativePath(repositoryRoot);
+        return this.isCommitSha(commitSha)
+            && this.gitObjectExists(repositoryRoot, target === '.' ? `${commitSha}^{tree}` : `${commitSha}:${target}`);
+    }
+
     /** The best common ancestor of two commits, or null for unrelated histories. */
     public async mergeBase(first: string, second: string): Promise<string | null> {
         const base = this.isCommitSha(first) && this.isCommitSha(second)
@@ -370,8 +389,8 @@ export class GitRepositoryService {
         try {
             await this.resolveRepositoryRoot();
             return { enabled: true, reason: null };
-        } catch {
-            return { enabled: false, reason };
+        } catch (error) {
+            return { enabled: false, reason: gitProblem(error) ?? reason };
         }
     }
 

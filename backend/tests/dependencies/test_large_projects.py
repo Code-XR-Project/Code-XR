@@ -22,7 +22,7 @@ class TextNotCounted(str):
 
 class LongFileTests(unittest.TestCase):
     def test_lines_of_references_are_found_without_reading_the_file_again(self):
-        text = TextNotCounted("import a\n\n\nb(1)\nc(2); d(3)\n")
+        text = TextNotCounted("import 'a'\n\n\nb(1)\nc(2); d(3)\n")
         found = engine._extract_targets_with_lines(text, "JavaScript")
         self.assertEqual([(value, line) for kind, value, _confidence, line in found if kind == "call"],
                          [("b", 4), ("c", 5), ("d", 5)])
@@ -38,6 +38,14 @@ class LongFileTests(unittest.TestCase):
         seconds(1500)                           # compiled patterns
         small = min(seconds(1500) for _ in range(3))
         self.assertLess(seconds(12000), max(small, 0.02) * 20)      # 8 times the lines; it took 64 times as long
+
+    def test_an_import_that_is_still_being_written_does_not_hang(self):
+        """Saved without its `from`, each name with a comment took the analysis twenty times as long."""
+        text = "import {\n" + "  a, // the thing that it is\n" * 5 + "}\nlet x = 1\nimport { b, // it's b\n } from './b';\n"
+        start = time.process_time()
+        found = engine._extract_targets(text, "TypeScript")
+        self.assertLess(time.process_time() - start, 1)
+        self.assertIn(("import", "./b", "exact"), found)
 
 
 class LongChainTests(unittest.TestCase):

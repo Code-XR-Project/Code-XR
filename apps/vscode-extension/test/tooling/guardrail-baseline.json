@@ -84,8 +84,8 @@
   },
   "informational": {
     "src.files": 605,
-    "src.lines": 104015,
-    "src.functions": 9457,
+    "src.lines": 104081,
+    "src.functions": 9466,
     "src.unreachableLines": 2803,
     "console.byFile": {
       "src/platform/logging/sink.ts": 2
@@ -253,7 +253,7 @@
     "size.largest10": [
       {
         "file": "src/core/python-env/venvManager.ts",
-        "lines": 946
+        "lines": 951
       },
       {
         "file": "src/core/server/httpServer.ts",
@@ -269,7 +269,7 @@
       },
       {
         "file": "src/core/history/gitRepositoryService.ts",
-        "lines": 723
+        "lines": 742
       },
       {
         "file": "src/core/remote-access/remoteSessionAuthority.ts",
