@@ -150,3 +150,61 @@ test('an exported comparison is titled with the revisions it was asked for', asy
     await settle();
     assert.deepEqual(titles(), ['three ./three.json', 'two ./two.json']);
 });
+
+/** The mapping runtime over a page whose data entities come and go, and the timers it set. */
+function slicedScene() {
+    const byId = {};
+    const timers = [];
+    const scene = fakeElement('a-scene');
+    const sandbox = {
+        document: { readyState: 'loading', addEventListener() {}, createElement: fakeElement, querySelector: () => scene, querySelectorAll: () => [], getElementById: (id) => byId[id] || null, body: scene },
+        console,
+        setTimeout: (callback) => timers.push(callback),
+        clearTimeout() {},
+    };
+    sandbox.window = sandbox;
+    vm.runInNewContext(readAssembledRuntime('xr-chart-mapping-ui', 'xrChartMappingUiRuntime.js'), sandbox, { filename: 'xrChartMappingUiRuntime.js' });
+    const mount = (id) => {
+        const holder = fakeElement('a-entity');
+        const data = fakeElement('a-entity');
+        data.id = id;
+        holder.appendChild(data);
+        const append = holder.appendChild;
+        holder.appendChild = (child) => { byId[child.id] = child; return append(child); };
+        byId[id] = data;
+        return {
+            data,
+            /** A-Frame runs a component's init a moment after its entity is in the page. */
+            initialise(rows) { data.components = { 'babia-queryjson': { notiBuffer: { data: rows, register(listener) { listener(rows); return 0; }, unregister() {} } } }; },
+            remove() { holder.children.forEach((child) => { child.isConnected = false; delete byId[child.id]; }); },
+        };
+    };
+    return { runtime: sandbox.CodeXRMappingUiRuntime, mount, timers };
+}
+
+test('a folder opened a second time as bars reads its own rows, not a list that left with the first', () => {
+    const { runtime, mount } = slicedScene();
+    const mapping = { height: 'totalLines', x_axis: 'fileName' };
+    const first = mount('folder');
+    first.initialise([{ fileName: 'a', totalLines: 1 }]);
+    const slice = runtime.prepareChartDataSlice('folder', 'bars', mapping);
+    assert.ok(slice.isConnected);
+    first.remove();
+
+    const second = mount('folder');
+    assert.equal(runtime.prepareChartDataSlice('folder', 'bars', mapping), null, 'not live yet: the chart starts on the rows themselves');
+    second.initialise([{ fileName: 'b', totalLines: 2 }]);
+    const again = runtime.prepareChartDataSlice('folder', 'bars', mapping);
+    assert.ok(again.isConnected, 'a list that is in the page');
+    assert.notEqual(again, slice);
+});
+
+test('the thirtieth folder opened as bars still gets its list of the biggest rows', () => {
+    const { runtime, timers } = slicedScene();
+    // Asked for on a page whose data entity is not live yet, as each folder does.
+    for (let folder = 1; folder <= 30; folder += 1) {
+        runtime.__testing.resolveChartDataSourceId('bars', 'folder', { height: 'totalLines' });
+        assert.equal(timers.length, 1, `folder ${folder} waits for its rows`);
+        timers.pop()();
+    }
+});
