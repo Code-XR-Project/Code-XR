@@ -97,7 +97,7 @@ prompt and the first step.
 | `files`, `file_count` | paths, count | The step's files, relative, `;`-separated. |
 | `lines_added`, `lines_removed` | lines | A write's diff counts, when the source states them. |
 | `exit_code` | number | A shell step's exit code, when reported. |
-| `is_test` | 0/1 | 1 for an execute step whose command runs tests: `npm/pnpm/yarn/bun test`, `npm run test*`, `jest`, `vitest`, `mocha`, `pytest`, `python -m pytest/unittest`, `go/cargo/dotnet/mvn/mix/swift/deno test`, `gradle(w) test/check`, `node --test`, `make test/check`, `npx jest/vitest/mocha/playwright test`, `phpunit`, `rspec`, `ctest`, `tox`, `nox` (`isTestCommand`). An IDE chat's execute step is classified from its title, which is the command. |
+| `is_test` | 0/1 | 1 for an execute step whose command runs tests: `npm/pnpm/yarn/bun test`, `npm run test*`, `jest`, `vitest`, `mocha`, `pytest`, `python -m pytest/unittest`, `go/cargo/dotnet/mvn/mix/swift/deno test`, `gradle(w) test/check`, `node --test`, `make test/check`, `npx jest/vitest/mocha/playwright test`, `phpunit`, `rspec`, `ctest`, `tox`, `nox`, also behind `uv run`, `poetry run`, `docker exec`, `cross-env`, `c8`, `xvfb-run` and the like (`testCommands.ts`). An IDE chat's execute step is classified from its title, which is the command. |
 | `test_result` | category | For a test step: `pass` (exit code 0, or done with no code), `fail` (non-zero exit code, or failed); empty otherwise. |
 | `mcp_server`, `mcp_tool` | text | For an `mcp` step: the server and tool called. |
 

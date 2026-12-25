@@ -320,6 +320,21 @@
   - Letters such as "ñ" are no longer broken now and then in a chat.
   - The review guidelines count the changed files with accents in their names.
   - Sessions are found also when `CLAUDE_CONFIG_DIR` or `CODEX_HOME` is set but empty.
+- **Agent Flow, what each step did**:
+  - The buildings keep their place in projects with more than 900 files (#1284).
+  - Text inside quotes or a here-document is not read as a command: a commit message no longer demolishes a building (#1285).
+  - A call that you reject, or that never ran, changes nothing in the city (#1286).
+  - A turn begins with what you typed and ends with the answer or with Escape (#1287).
+  - Overwriting a file counts the lines that changed, removing or moving a folder takes its files, and Windows paths find their building (#1288).
+- **Agent Flow, long sessions**: an update costs less than half (#1289).
+- **Agent Flow, live**:
+  - LIVE goes when the agent ends, and a session that cannot be read says why (#1290).
+  - The timeline stays on its step, plays the last steps of a session and keeps its pace when a new file appears (#1291).
+  - The texts, the heat view, the tower and the UFOs show the same as when the session is opened again (#1292).
+- **Chat panel of the call**:
+  - It scrolls to the end of a long answer and keeps following the chat. A trackpad moves it as far as the fingers do (#1293).
+  - Names, tables, code with emoji or Chinese letters, indentation, Arabic and Hebrew are written right (#1294).
+- **Open cards of the buildings** follow the new analysis, and an old load that fails no longer covers a good one (#1295).
 
 #### Removed
 
