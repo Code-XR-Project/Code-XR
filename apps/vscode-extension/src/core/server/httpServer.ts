@@ -1,4 +1,5 @@
 import * as http from 'http';
+import type { Duplex } from 'stream';
 import type { HostDisposable } from '../host/codeXRHost';
 import { fileToServerMap } from './fileToServerMap';
 import { NetworkAccess, type NetworkCertificate, type NetworkOpening } from './networkListener';
@@ -17,6 +18,7 @@ import { hostMessageContext, sceneModeOptions, switchSceneMode, type SceneModeRe
 import { refactorMarkersPayload, type AbsoluteRefactorMarker } from './analysis/handsRefactor';
 import { REFACTOR_MARKERS_KIND } from '../agent-prompts/handsRefactor';
 import { configPayload, statusPayload } from './http/serverInfo';
+import { requestPath } from './http/requestPath';
 import { addCorsHeaders, sendErrorResponse, sendJsonResponse } from './http/httpRespond';
 import { StaticAssetServer } from './http/staticAssets';
 import { GuestView } from './remote/guestView';
@@ -35,12 +37,17 @@ import { AnalysisMessageRouter } from './analysis/analysisMessageRouter';
 import { DependencyGraphBridge } from './analysis/dependencyGraphBridge';
 import { HistoricalComparisonBridge } from './analysis/historicalComparisonBridge';
 import { ProjectEvolutionBridge } from './analysis/projectEvolutionBridge';
+import { LIVE_CHANNEL_PATH } from './live/liveChannelProtocol';
 import { attachLiveChannelEndpoint, type LiveChannelEndpoint } from './live/liveChannelEndpoint';
 import { getLogger } from '../../platform/logging/sink';
 import { resolveTemplatePath } from '../../platform/templatePaths';
 import type { CoreContext } from '../host/hostPaths';
 
 const logger = getLogger('SERVER');
+
+const ROOM_PATH = '/codexr-room';
+const BROADCAST_PATH = '/codexr-broadcast';
+const SOCKET_PATHS: ReadonlySet<string> = new Set([ROOM_PATH, BROADCAST_PATH, LIVE_CHANNEL_PATH]);
 
 /** What the host learns after removing a participant from the session. */
 export interface ParticipantRemovalOutcome {
@@ -548,8 +555,12 @@ export class HttpServer {
     public handleRequest(req: http.IncomingMessage, res: http.ServerResponse): void {
         const startTime = Date.now();
         const requestUrl = req.url || '/';
-        const safeRequestUrl = new URL(requestUrl, 'http://codexr.local').pathname;
+        const safeRequestUrl = requestPath(requestUrl);
         const method = req.method || 'GET';
+        if (safeRequestUrl === null) {
+            sendErrorResponse(res, 400, 'Bad request');
+            return;
+        }
         
         logger.debug(() => `${method} ${safeRequestUrl} - Processing request`);
 
@@ -759,13 +770,19 @@ export class HttpServer {
             return;
         }
         this.nodeServer = server;
+        // Each endpoint leaves the other paths to their owner; one that nobody has would stay open for ever.
+        server.on('upgrade', (request: http.IncomingMessage, socket: Duplex) => {
+            if (!SOCKET_PATHS.has(requestPath(request.url) ?? '')) {
+                socket.destroy();
+            }
+        });
         // Live updates (live reload, LivePanel) share the upgrade event and the
         // room's authorisation policy; channels are keyed like the watchers publish.
         this.liveChannelEndpoint = attachLiveChannelEndpoint(server, {
             authorize: (request) => this.letIn(request),
             resolveChannel: () => fileToServerMap.findFileByPort(this.config.port) ?? null,
         });
-        this.collaborationRoomServer = new CollaborationRoomServer(server, '/codexr-room', {
+        this.collaborationRoomServer = new CollaborationRoomServer(server, ROOM_PATH, {
             authorizeUpgrade: (request) => this.letIn(request),
             resolveSession: (request) => this.remoteSessionAuthority.resolveCookie(request.headers.cookie),
             resolveProfile: (request) => this.visitorNames.profileOf(request),
@@ -795,7 +812,7 @@ export class HttpServer {
         }) ?? null;
         this.broadcastSignalingServer = new ScreenBroadcastSignalingServer(
             server,
-            '/codexr-broadcast',
+            BROADCAST_PATH,
             (request) => this.letIn(request),
             // Guests arriving through the tunnel cannot be reached peer-to-peer,
             // so their media is relayed by this server instead.

@@ -1,0 +1,87 @@
+'use strict';
+
+/**
+ * Who may read a scene served on this computer (#1250): another site open in
+ * the same browser may not, whatever name it gives itself, nor may a guest
+ * read the folder next to the scene's. And everybody who comes to one server
+ * is in one room. Against a real server.
+ */
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const http = require('node:http');
+const net = require('node:net');
+const os = require('node:os');
+const path = require('node:path');
+const WebSocket = require('ws');
+
+const { createFakeVscode, fakeExtensionContext, withFakeVscode } = require('../helpers/fakeVscode.cjs');
+
+const freePort = () => new Promise((resolve, reject) => {
+    const probe = net.createServer().once('error', reject);
+    probe.listen(0, '127.0.0.1', () => { const { port } = probe.address(); probe.close(() => resolve(port)); });
+});
+
+function request(port, url, headers = {}, method = 'GET') {
+    return new Promise((resolve, reject) => {
+        http.request({ host: '127.0.0.1', port, path: url, method, agent: false, headers }, (response) => {
+            let text = '';
+            response.setEncoding('utf8');
+            response.on('data', (chunk) => { text += chunk; });
+            response.on('end', () => resolve({ status: response.statusCode, headers: response.headers, text }));
+        }).once('error', reject).end();
+    });
+}
+
+/** 'open', or the status the upgrade was refused with. */
+function upgrade(port, pathname, headers) {
+    return new Promise((resolve) => {
+        const socket = new WebSocket(`ws://127.0.0.1:${port}${pathname}`, { headers });
+        socket.once('open', () => { socket.terminate(); resolve('open'); });
+        socket.once('unexpected-response', (_request, response) => { resolve(response.statusCode); socket.terminate(); });
+        socket.once('error', () => resolve('refused'));
+    });
+}
+
+async function withScene(body) {
+    const parent = fs.mkdtempSync(path.join(os.tmpdir(), 'codexr-doors-'));
+    const folder = path.join(parent, 'shop');
+    fs.mkdirSync(folder);
+    fs.mkdirSync(path.join(parent, 'shop-private'));
+    fs.writeFileSync(path.join(folder, 'data.json'), '[{"name":"a.ts"}]');
+    fs.writeFileSync(path.join(folder, '..notes.txt'), 'inside');
+    fs.writeFileSync(path.join(parent, 'shop-private', 'keys.txt'), 'private');
+    try {
+        await withFakeVscode(createFakeVscode(), async ({ requireOut }) => {
+            const { HttpServer } = requireOut('core/server/httpServer.js');
+            const port = await freePort();
+            const server = new HttpServer({ port, host: '127.0.0.1', staticRoot: folder, enableCors: true, extensionContext: fakeExtensionContext({ root: folder }) });
+            await server.start();
+            try {
+                await body({ port, server });
+            } finally {
+                await server.stop();
+            }
+        });
+    } finally {
+        fs.rmSync(parent, { recursive: true, force: true });
+    }
+}
+
+test('an address no browser would write is refused, and the server goes on', () => withScene(async ({ port }) => {
+    const host = `localhost:${port}`;
+    const thrown = [];
+    const note = (error) => thrown.push(error.message);
+    process.on('uncaughtException', note);
+    try {
+        for (const headers of [{ host }, { host: 'some-words.trycloudflare.com', 'cf-connecting-ip': '203.0.113.7' }]) {
+            const asked = await Promise.race([request(port, '//', headers), new Promise((resolve) => { setTimeout(() => resolve({ status: 'no answer' }), 1000); })]);
+            assert.equal(asked.status, 400, headers.host);
+            assert.notEqual(await upgrade(port, '//', headers), 'open');
+        }
+        assert.deepEqual(thrown, [], 'nothing reaches the process of VS Code, the IDE or /code-xr');
+        assert.equal((await request(port, '/data.json', { host })).status, 200);
+    } finally {
+        process.off('uncaughtException', note);
+    }
+}));
