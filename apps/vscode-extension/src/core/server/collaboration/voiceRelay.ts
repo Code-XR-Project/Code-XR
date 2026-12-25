@@ -1,6 +1,7 @@
 import { Buffer } from 'buffer';
 import { RawData, WebSocket } from 'ws';
 import { otherViewsOf, participantIdOf } from './localDevice';
+import { send } from './roomMessageCodec';
 import type { CollaborationRoomRegistry } from './roomRegistry';
 import type { CollaborationPeer, CollaborationRoomState, MicrophoneState, ParticipantState } from './roomTypes';
 
@@ -38,6 +39,13 @@ export function setMicrophone(registry: CollaborationRoomRegistry, peer: Collabo
     }
     // Only somebody on this computer can talk to its AI.
     peer.microphone = state === 'prompt' && !peer.local ? 'on' : state;
+    // One person, one microphone (#1458): what they do in this window counts for the others.
+    for (const view of otherViewsOf(registry, peer, room)) {
+        if ((view.microphone ?? 'off') !== 'off') {
+            view.microphone = 'off';
+            send(view, { type: 'microphone-elsewhere', peerId: participantIdOf(peer), roomId: room.id, payload: {} });
+        }
+    }
     publishMicrophone(registry, room, peer);
 }
 
@@ -115,7 +123,10 @@ function withinRate(peer: CollaborationPeer, now: number): boolean {
     return true;
 }
 
-/** One view of every other participant: two views of one person are on the same loudspeakers, so the one they used last plays. */
+/**
+ * One view of every other participant, as two views of one person are on the same loudspeakers. The one with the open
+ * microphone plays, because its echo guard only knows what it plays itself (#1464); with none, the one they used last.
+ */
 function listenersOf(registry: CollaborationRoomRegistry, room: CollaborationRoomState, speakerId: string): CollaborationPeer[] {
     const views = new Map<string, CollaborationPeer>();
     for (const peer of registry.peers.values()) {
@@ -124,9 +135,14 @@ function listenersOf(registry: CollaborationRoomRegistry, room: CollaborationRoo
             continue;
         }
         const chosen = views.get(participantId);
-        if (!chosen || (peer.activeAt ?? 0) > (chosen.activeAt ?? 0)) {
+        if (!chosen || playsBefore(peer, chosen)) {
             views.set(participantId, peer);
         }
     }
     return Array.from(views.values());
+}
+
+function playsBefore(peer: CollaborationPeer, other: CollaborationPeer): boolean {
+    const [open, otherOpen] = [peer, other].map((view) => (view.microphone ?? 'off') !== 'off');
+    return open === otherOpen ? (peer.activeAt ?? 0) > (other.activeAt ?? 0) : open;
 }

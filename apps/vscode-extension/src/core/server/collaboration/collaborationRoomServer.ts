@@ -15,6 +15,7 @@ import {
     otherViewsOf,
     participantIdOf,
     relaySelfView,
+    relayVoiceEars,
     releaseLocalParticipant,
 } from './localDevice';
 import {
@@ -126,6 +127,7 @@ const PEER_HANDLERS = new Map<string, PeerHandler>([
     ['shared-interaction', shareInteraction],
     ['microphone', setMicrophone],
     ['microphone-apart', setApart],
+    ['voice-ears', relayVoiceEars],
     ['presenter-started', (registry, peer) => sharedState.startPresenter(registry, peer)],
     ['presenter-stopped', sharedState.stopPresenter],
 ]);

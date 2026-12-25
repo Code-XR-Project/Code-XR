@@ -965,9 +965,10 @@ const foreignBroadcast = {
 // widths of the look-at, share, join and Enable Audio buttons changed (atlas glyphs, same order
 // and number of writes).
 // #1191 re-recorded: only the writes of the new sound button were added.
+// #1460 re-recorded: only the places of the header buttons changed (same writes, same order).
 const SCREEN_CHROME_CHARACTERIZATION = {
-    broadcast: [3201, '55c8e99c46567d94aa5b3b32d8c9f6d5e810227ec5eecc2ee1fe58d4c76be12a'],
-    fixed: [972, '77d7dcfaef3f4245adc21951061e34c12966fe32471b03a70c01f95bec285b0f'],
+    broadcast: [3201, '2ea2a6f69edd762fe08f7c98d7fcdd8b4ee0ba4179176e9431adf0a5b7a285ca'],
+    fixed: [972, '97c1cabd5983eb3f5099a88070ee3ef00974781271562a5f6d54f2e6b894cbbc'],
 };
 
 test('the screen chrome renders identically through every state (characterization)', () => {
@@ -998,6 +999,27 @@ test('the screen chrome renders identically through every state (characterizatio
         { broadcast: [broadcastScreen.length, digest(broadcastScreen)], fixed: [fixedScreen.length, digest(fixedScreen)] },
         SCREEN_CHROME_CHARACTERIZATION,
     );
+});
+
+test('#1460 no button of the header stands in front of a handle, at any size', () => {
+    let created = [];
+    const elementNamed = (id) => created.filter((entity) => entity.attrs.id === id).at(-1);
+    const boxOf = (entity) => { const [x, y] = entity.attrs.position.split(' ').map(Number); return { x, y, w: Number(entity.attrs.width) / 2, h: Number(entity.attrs.height) / 2 }; };
+    const overlap = (a, b) => Math.abs(a.x - b.x) < a.w + b.w - 1e-6 && Math.abs(a.y - b.y) < a.h + b.h - 1e-6;
+    const checked = [];
+    const check = () => {
+        const handles = ['codexrResizeTopRight', 'codexrMoveTop'].map((id) => boxOf(elementNamed(id)));
+        const buttons = created.filter((entity) => /^codexrHeader/.test(entity.attrs.id || ''));
+        buttons.forEach((button) => assert.equal(handles.some((handle) => overlap(handle, boxOf(button))), false, button.attrs.id));
+        checked.push(buttons.length);
+    };
+    const sizes = [-1, -1, -1, -1, -1, -1, 1, 1, 1, 1, 1, 1, 1, 1].map((step) => ['size', (screen) => { screen.adjustSize(step); check(); }]);
+    screenChromeTranscript({ screenId: 'corners' }, sizes, (win) => {
+        const create = win.document.createElement;
+        created = [];
+        win.document.createElement = (tag) => { const entity = create(tag); created.push(entity); return entity; };
+    });
+    assert.deepEqual(checked, sizes.map(() => 4));
 });
 
 // #707 (VR review, frameloop): a standalone headset fires no window animation

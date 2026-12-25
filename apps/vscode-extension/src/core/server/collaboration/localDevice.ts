@@ -81,27 +81,42 @@ export function releaseLocalParticipant(room: CollaborationRoomState, participan
     }
 }
 
+/** What one view tells the others is a camera or a list of who is silenced. */
+const MAX_OWN_VIEWS_BYTES = 16 * 1024;
 const MAX_SELF_VIEW_BYTES = 2048;
+
+type Payload = Record<string, unknown>;
+
+/** The room of a local view of the local person, when `payload` is no bigger than `limit`. */
+function ownRoom(registry: CollaborationRoomRegistry, peer: CollaborationPeer, payload: Payload, limit: number): CollaborationRoomState | null {
+    const room = registry.getRoomForPeer(peer);
+    const own = room && peer.local && participantIdOf(peer) === localParticipantOf(room);
+    return own && JSON.stringify(payload).length <= limit ? room : null;
+}
+
+function tellOwnViews(registry: CollaborationRoomRegistry, peer: CollaborationPeer, room: CollaborationRoomState, type: string, payload: Payload): void {
+    for (const view of otherViewsOf(registry, peer, room)) {
+        send(view, { type, peerId: participantIdOf(peer), roomId: room.id, payload });
+    }
+}
 
 /**
  * Relays the camera of the view the person is using to their other local
  * views, and keeps it for a view opened later. Only a local view of the
  * local person may send one; it never reaches anyone else.
  */
-export function relaySelfView(
-    registry: CollaborationRoomRegistry,
-    peer: CollaborationPeer,
-    payload: Record<string, unknown>,
-): void {
-    const room = registry.getRoomForPeer(peer);
-    if (!room || !peer.local || participantIdOf(peer) !== localParticipantOf(room)) {
-        return;
+export function relaySelfView(registry: CollaborationRoomRegistry, peer: CollaborationPeer, payload: Payload): void {
+    const room = ownRoom(registry, peer, payload, MAX_SELF_VIEW_BYTES);
+    if (room) {
+        room.selfView = payload;
+        tellOwnViews(registry, peer, room, 'self-view', payload);
     }
-    if (JSON.stringify(payload).length > MAX_SELF_VIEW_BYTES) {
-        return;
-    }
-    room.selfView = payload;
-    for (const view of otherViewsOf(registry, peer, room)) {
-        send(view, { type: 'self-view', peerId: participantIdOf(peer), roomId: room.id, payload });
+}
+
+/** `voice-ears`: whom the person silences or turns down, for their other views alone (#1459). */
+export function relayVoiceEars(registry: CollaborationRoomRegistry, peer: CollaborationPeer, payload: Payload): void {
+    const room = ownRoom(registry, peer, payload, MAX_OWN_VIEWS_BYTES);
+    if (room) {
+        tellOwnViews(registry, peer, room, 'voice-ears', payload);
     }
 }

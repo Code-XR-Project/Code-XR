@@ -531,17 +531,20 @@
       refs.legendToggle.setAttribute('position', `${legendToggleOffset} 0 0.03`);
 
       refreshSoundRow();
-      refs.headerButtons.lookAt.setAttribute('position', `${halfWidth - 0.80} ${headerY} 0.05`);
-      refs.headerButtons.follow.setAttribute('position', `${halfWidth - 0.54} ${headerY} 0.05`);
-      refs.headerButtons.minimize.setAttribute('position', `${halfWidth - 0.28} ${headerY} 0.05`);
-      refs.headerButtons.stop.setAttribute('position', `${halfWidth - 0.02} ${headerY} 0.05`);
+      // The last one ends where the handle of the corner begins (#1460); minimized, there are no handles.
+      const headerEnd = halfWidth - (minimized ? 0.02 : 0.14);
+      refs.headerButtons.lookAt.setAttribute('position', `${headerEnd - 0.78} ${headerY} 0.05`);
+      refs.headerButtons.follow.setAttribute('position', `${headerEnd - 0.52} ${headerY} 0.05`);
+      refs.headerButtons.minimize.setAttribute('position', `${headerEnd - 0.26} ${headerY} 0.05`);
+      refs.headerButtons.stop.setAttribute('position', `${headerEnd} ${headerY} 0.05`);
 
       refs.cornerHandles.topLeft.setAttribute('position', `${-(halfWidth + 0.08)} ${halfHeight + 0.08} 0.05`);
       refs.cornerHandles.topRight.setAttribute('position', `${halfWidth + 0.08} ${halfHeight + 0.08} 0.05`);
       refs.cornerHandles.bottomLeft.setAttribute('position', `${-(halfWidth + 0.08)} ${-(halfHeight + 0.08)} 0.05`);
       refs.cornerHandles.bottomRight.setAttribute('position', `${halfWidth + 0.08} ${-(halfHeight + 0.08)} 0.05`);
 
-      refs.edgeHandles.top.setAttribute('width', String(Math.max(0.65, width * 0.36)));
+      // Nor under the buttons: they take the last 0.9 of the header.
+      refs.edgeHandles.top.setAttribute('width', String(Math.min(Math.max(0.65, width * 0.36), 2 * (headerEnd - 0.9))));
       refs.edgeHandles.bottom.setAttribute('width', String(Math.max(0.65, width * 0.36)));
       refs.edgeHandles.left.setAttribute('height', String(Math.max(0.65, height * 0.42)));
       refs.edgeHandles.right.setAttribute('height', String(Math.max(0.65, height * 0.42)));

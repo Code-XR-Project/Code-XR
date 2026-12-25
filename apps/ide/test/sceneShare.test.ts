@@ -1,7 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { SerialQueue } from '@codexr/core/common/serialTasks';
-import { isQuickTunnelUrl, sameShareState, shareInTurn, STOPPED, toSceneShareState } from '../src/main/analysis/sceneShare.ts';
+import { isQuickTunnelUrl, sameShareState, shareIfAgreed, shareInTurn, STOPPED, toSceneShareState } from '../src/main/analysis/sceneShare.ts';
 
 describe('isQuickTunnelUrl', () => {
     it('accepts a Cloudflare quick tunnel', () => {
@@ -62,6 +62,18 @@ describe('sameShareState', () => {
     it('compares the visible fields', () => {
         assert.equal(sameShareState({ status: 'stopped' }, STOPPED), true);
         assert.equal(sameShareState({ status: 'shared', publicUrl: 'https://a.trycloudflare.com' }, { status: 'shared', publicUrl: 'https://b.trycloudflare.com' }), false);
+    });
+});
+
+describe('shareIfAgreed', () => {
+    it('#1461 opens no link before the person agrees, nor when they do not', async () => {
+        const did: string[] = [];
+        const answer = (yes: boolean) => async () => { did.push('asked'); return yes; };
+        const share = async () => { did.push('shared'); return { status: 'shared', publicUrl: 'https://calm-river-42.trycloudflare.com' }; };
+        assert.deepEqual(await shareIfAgreed(answer(false), share), STOPPED);
+        assert.deepEqual(did, ['asked']);
+        assert.equal((await shareIfAgreed(answer(true), share)).status, 'shared');
+        assert.deepEqual(did, ['asked', 'asked', 'shared']);
     });
 });
 

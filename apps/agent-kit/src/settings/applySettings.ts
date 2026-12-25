@@ -7,6 +7,7 @@ import { defaultChartMapping } from '@codexr/core/charts/processing/mappingUiSch
 import { setScenePreferences } from '@codexr/core/charts/scenePreferences';
 import type { ChartPalette, EnvironmentPreset } from '@codexr/core/charts/settings/settingsModel';
 import { VisualizationSettingsStorage } from '@codexr/core/charts/settings/settingsStorage';
+import type { CollaborationProfile } from '@codexr/core/collaboration/collaborationProfile';
 import { CollaborationProfileManager } from '@codexr/core/collaboration/collaborationProfileManager';
 import { replaceFile } from '@codexr/core/common/replaceFile';
 import type { CoreContext } from '@codexr/core/host/hostPaths';
@@ -47,7 +48,17 @@ function analysisUpdates(settings: KitSettings): Partial<AnalysisConfiguration> 
     };
 }
 
-export async function applyToCore(context: CoreContext, settings: KitSettings): Promise<void> {
+/** The person also chooses their name in the scene (#1463): the settings only say it when they changed. */
+function profileUpdates(settings: KitSettings, before: KitSettings): Partial<CollaborationProfile> {
+    const name = String(settings['name']);
+    return {
+        ...(settings['name'] !== before['name'] && { identityMode: name ? 'custom' : 'anonymous', customName: name }),
+        ...(settings['avatar'] !== before['avatar'] && { avatarId: AVATAR_IDS[String(settings['avatar'])] ?? 'auto' }),
+    };
+}
+
+/** `before` are the settings the core had, null when it never had any. */
+export async function applyToCore(context: CoreContext, settings: KitSettings, before: KitSettings | null): Promise<void> {
     setExcludedFolders(settings['excludedFolders']);
     await new VisualizationSettingsStorage(context).saveSettings({
         backgroundColor: String(settings['backgroundColor']),
@@ -57,10 +68,10 @@ export async function applyToCore(context: CoreContext, settings: KitSettings): 
     });
     await AnalysisConfigurationStorage.getInstance(context).updateConfiguration(analysisUpdates(settings));
     await ServerSettingsManager.getInstance(context).updateServerSettings({ defaultPort: Number(settings['port']) });
-    const name = String(settings['name']);
-    await CollaborationProfileManager.getInstance()?.updateProfile({
-        identityMode: name ? 'custom' : 'anonymous', customName: name, avatarId: AVATAR_IDS[String(settings['avatar'])] ?? 'auto',
-    });
+    const profile = profileUpdates(settings, before ?? DEFAULT_KIT_SETTINGS);
+    if (Object.keys(profile).length) {
+        await CollaborationProfileManager.getInstance()?.updateProfile(profile);
+    }
     setScenePreferences(scenePreferencesPayload((key) => sharedPreference(settings, key)));
     pushScenePreferences();
 }

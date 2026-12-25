@@ -233,13 +233,15 @@ function roomPage(others = []) {
     const room = { peerId: 'me', connectionStatus: 'connected', participants: [{ peerId: 'me' }, ...others] };
     const sent = [];
     let binary = null;
+    const told = {};
     const client = {
         getState: () => room,
-        sendMessage: (type, payload) => { sent.push([type, payload.state ?? plain(payload.people)]); return true; },
+        sendMessage: (type, payload) => { sent.push([type, payload.state ?? plain(payload.people ?? payload)]); return true; },
+        onMessage: (type, listener) => { told[type] = listener; },
         sendBinary: (bytes) => { sent.push(bytes); return true; },
         onBinary: (listener) => { binary = listener; },
     };
-    const page = { room, sent, played, log, sound, contexts, prompting: false, blocked: [], states: [], sameRoom: [] };
+    const page = { room, sent, told, played, log, sound, contexts, prompting: false, blocked: [], states: [], sameRoom: [] };
     const microphone = runtime.createMicrophone(runtime.sandbox, () => 0);
     const voice = runtime.createRoomVoice(runtime.sandbox, { microphone, prompting: () => page.prompting, lang: () => 'es', onMicrophone: (state, reason) => page.states.push([state, reason]), onBlocked: (blocked) => page.blocked.push(blocked), onSameRoom: (name) => page.sameRoom.push(name) });
     voice.connect(client, 'room-changed');
@@ -286,6 +288,36 @@ test('#367 everybody arrives muted; open, the voice goes while they speak and th
     page.api.setMuted(false);
     await settled();
     assert.deepEqual(plain(page.api.microphone()), { muted: true, state: 'unavailable', reason: 'Se ha denegado el permiso del micrófono', level: 0 });
+});
+
+test('#1458 opened in another window of this person, this one closes, says the others hear them, and can mute them', async () => {
+    const page = roomPage([{ peerId: 'ana', displayName: 'Ana' }]);
+    page.api.setMuted(false);
+    await settled();
+    page.sent.length = 0;
+    page.told['microphone-elsewhere']();
+    assert.equal(page.log.closed, true);
+    assert.deepEqual(page.sent, [], 'saying "off" would mute the other window');
+    page.room.participants[0].microphone = 'on';
+    page.changed();
+    assert.deepEqual(plain(page.api.microphone()), { muted: false, state: 'on', reason: '', level: 0 });
+    page.api.setMuted(true);
+    assert.deepEqual(page.sent, [['microphone', 'off']]);
+    page.room.participants[0].microphone = 'off';
+    page.changed();
+    assert.equal(page.api.microphone().state, 'off');
+});
+
+test('#1459 a silence and a volume count in every window of the person', () => {
+    const page = roomPage([{ peerId: 'ana', displayName: 'Ana' }]);
+    assert.deepEqual(page.sent, [['voice-ears', { ask: true }]], 'opened later, it asks the others');
+    page.told['voice-ears']({ payload: { ears: [{ peerId: 'ana', silenced: true, volume: 0.5 }] } });
+    assert.deepEqual([page.api.person('ana').silenced, page.api.person('ana').volume, page.sent.length], [true, 0.5, 1], 'taken, and not sent back');
+    page.told['voice-ears']({ payload: { ask: true } });
+    assert.deepEqual(page.sent.at(-1), ['voice-ears', { ears: [{ peerId: 'ana', silenced: true, volume: 0.5 }] }]);
+    page.api.setSilenced('ana', false);
+    assert.deepEqual(page.sent.at(-1), ['voice-ears', { ears: [{ peerId: 'ana', silenced: false, volume: 0.5 }] }]);
+    page.told['voice-ears']({ payload: { ears: 'no list' } });
 });
 
 test('#1362 on, off and on again before it opens: the last press counts, and the page says what is true', async () => {

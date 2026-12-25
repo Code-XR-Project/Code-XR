@@ -198,6 +198,32 @@ A guest of the internet sent 35 kinds of messages and requests by hand (the room
 
 Found sound: the chat panel beside a shared screen, moved and folded by three people; two people with one name, names in Arabic, with emojis or with HTML; a shared DOM visualization, which gives a guest the same by HTTP and live; a program that holds the port when a scene is launched.
 
+## Round 14: one person in two windows, and what a guest receives
+
+| Issue | What the person saw | Test |
+|---|---|---|
+| #1458 | With two windows open, muting in one did not mute the other, which went on sending; opened in both, the voice arrived chopped | `servers/voiceRelay`, `analysis/roomVoice` |
+| #1459 | Somebody silenced in a window sounded again in the other | `servers/voiceRelay`, `analysis/roomVoice` |
+| #1460 | The red X of a shared screen covered half of its top right corner: the resize failed, or a click ended the share | `analysis/virtualScreenRuntime` |
+| #1461 | The IDE opened a scene to the internet without saying what the guests will see, as VS Code and `/code-xr` do | `apps/ide` `sceneShare` |
+
+Found sound: sharing turned off and on three times, with the old links and pages dead each time; resizing with the chat panel open; a guest who closes the page with a corner in the hand; sharing from the second window; a held port at launch.
+
+Left as it is: a guest without the chat receives the path of a file that the agent points at, highlights or puts a note on, also when the city shows that building as "File". The rule hides the names read off a command line, which may be pieces of the command; here the agent names a file as a file, as with its reading and editing tools.
+
+## Round 15
+
+Two or three windows of the host with one of them closed or reloaded, scenes opened again on another port, three analyses shared at once, and the IDE and `/code-xr` as hosts.
+
+| Issue | What the person saw | Test |
+|---|---|---|
+| #1463 | With `/code-xr`, the name chosen in the scene went back to "User1" on the next change of any setting, or when another chat started | `apps/agent-kit` `profileName` |
+| #1464 | With two windows, the voices could sound in the one without the microphone, where the echo guard of the other does not know them. Measured in the guard on its own, not heard | `servers/voiceRelay` |
+
+Found sound: closing or reloading the window that leads the playback, shares a screen or has the microphone; expelling from the second window; words planted in prompts, commands, tokens, MCP calls and edits, which never reached a guest without the chat; three scenes at once, each with its visitors, chat, voice and expulsions; old links after a scene opens on another port. The sharing of the IDE and of `/code-xr` was read, not driven.
+
+Left as it is: the IDE has no way to let the guests of the internet read the chat, as VS Code and `/code-xr` have. It is a new feature.
+
 ## Checked with real browsers
 
 Host, a visitor of the local network and guests through a stand-in for Cloudflare, each with a browser of their own: shared screen with sound, and the people panel complete (codes, names, administrator, expulsion, and that whoever was expelled does not come back with the same link, a new one or by reloading).

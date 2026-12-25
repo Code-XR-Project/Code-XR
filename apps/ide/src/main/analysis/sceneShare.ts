@@ -57,6 +57,11 @@ export function sameShareState(a: SceneShareState, b: SceneShareState): boolean 
     return a.status === b.status && a.publicUrl === b.publicUrl && a.error === b.error;
 }
 
+/** #1461: the person is told what the guests will see before there is a link, and may say no. */
+export async function shareIfAgreed(agree: () => Promise<boolean>, share: () => Promise<unknown>): Promise<SceneShareState> {
+    return await agree() ? toSceneShareState(await share()) : STOPPED;
+}
+
 /**
  * Starts a share when its turn comes, behind the analyses that are starting.
  * Whether sharing is allowed is asked first, to answer at once, and again in

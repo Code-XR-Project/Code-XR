@@ -36,7 +36,7 @@ import { prepareHeadlessSettings } from '@codexr/core/server/headlessSettings';
 import { attachLogTarget, setVerboseLogging } from '@codexr/platform/logging/sink';
 import type { HeadlessHost } from '../host/headlessHost';
 import type { ProjectPaths } from '../host/kitPaths';
-import { applyToCore, storeSettings } from '../settings/applySettings';
+import { applyToCore, readStoredSettings, storeSettings } from '../settings/applySettings';
 import { DEFAULT_KIT_SETTINGS, launchFingerprint, sameSettings, type KitSettings } from '../settings/kitSettings';
 import { readLastTurn, type LastTurn } from '@codexr/core/server/analysis/lastTurn';
 import { exportSession } from './sceneExport';
@@ -246,7 +246,9 @@ export class KitRuntime implements AgentActions {
         // It shares nothing on its own: only what /code-xr share internet asks for (#1166).
         RemoteAccessManager.initialize(this.context);
         if (this.options.settings) {
-            await applyToCore(this.context, this.settings);
+            const { globalStorageDir } = this.options.host.paths;
+            await applyToCore(this.context, this.settings, readStoredSettings(globalStorageDir));
+            await storeSettings(globalStorageDir, this.settings);
         }
         await this.writeNoScene();
     }
@@ -278,8 +280,9 @@ export class KitRuntime implements AgentActions {
             if (settings['network'] === false) {
                 this.headset.close(this.scene?.serverId);
             }
+            const before = this.settings;
             this.settings = settings;
-            await applyToCore(this.context, settings);
+            await applyToCore(this.context, settings, before);
             await storeSettings(this.options.host.paths.globalStorageDir, settings);
         });
     }
