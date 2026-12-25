@@ -860,14 +860,18 @@ def _names_of_files(files: Iterable[str], relative_by_node: dict[str, str]) -> d
     return names
 
 
-def _names_taken(targets: Sequence[tuple], imported: dict[str, tuple[list[str], bool]], language: str) -> set[str]:
-    """The names that a file takes from others of the project: `list(...)` is not the list.py that a package also reads."""
+def _names_taken(targets: Sequence[tuple], imported: dict[str, tuple[list[str], bool]], language: str) -> dict[str, list[str]]:
+    """Each name that a file takes from others of the project -> the files it asks for it.
+
+    `list(...)` is not the list.py that a package also reads, nor a name of one package the file that another has.
+    """
     if language == "Python":
-        listed = [reference.partition(":")[::2] for reference in imported]
-        return {name for module, names in listed if imported[f"{module}:{names}" if names else module][0]
-                for name in names.split(",")}
-    pairs = [value.split("\t", 1) for relation, value, *_rest in targets if relation == _TAKEN_NAMES]
-    return {name for reference, names in pairs if imported.get(reference, ([], True))[0] for name in names.split(" ")}
+        listed = [(reference, reference.partition(":")[2].split(",")) for reference in imported]
+    else:
+        pairs = [value.split("\t", 1) for relation, value, *_rest in targets if relation == _TAKEN_NAMES]
+        listed = [(reference, names.split(" ")) for reference, names in pairs]
+    return {name: imported[reference][0] for reference, names in listed if reference in imported and imported[reference][0]
+            for name in names}
 
 
 def _resolve_targets(
@@ -915,8 +919,9 @@ def _resolve_targets(
             name = reference.split(".", 1)[0]
             if not target_id and name.lower() not in packages:
                 target_id = _first_match(reference, automatic)
-            if not target_id and (language == "Dart" or name in taken):
-                target_id = project.passed_on(list(reached), source_id, _normalize_reference(reference))
+            behind = list(reached) if language == "Dart" else taken.get(name)
+            if not target_id and behind:
+                target_id = project.passed_on(behind, source_id, _normalize_reference(reference))
             resolved.append(([target_id] if target_id else [], True))
     return resolved
 

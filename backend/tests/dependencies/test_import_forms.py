@@ -445,6 +445,15 @@ class NameTests(ImportFormsCase):
             "lib/main.dart": "import 'package:shop/shop.dart';\nclass A extends Base {}\n",
         }), {("lib/main.dart", "lib/src/base.dart", "inheritance")})
 
+    def test_a_name_behind_a_package_is_the_file_and_of_that_package(self):
+        """As in NestJS: server/index.ts beside server/server.ts, and two packages that both have a `module`."""
+        self.assertEqual(self.named({
+            "net/index.ts": "export * from './server/index';\nexport * from './module/index';\n",
+            "net/server/index.ts": "export * from './server';\n", "net/server/server.ts": "", "net/module/index.ts": "",
+            "core/index.ts": "export * from './deep/index';\n", "core/deep/index.ts": "",
+            "app.ts": "import { Server } from './net';\nimport { Module } from './core';\nclass A extends Server {}\nModule();\n",
+        }), {("app.ts", "net/server/server.ts", "inheritance")})
+
     def test_a_piece_of_a_dart_library_uses_its_names(self):
         """What json_serializable and freezed write: `class _User implements User` is not of a package called User."""
         files = {"lib/user.dart": "part 'user.g.dart';\nclass User {}\n",

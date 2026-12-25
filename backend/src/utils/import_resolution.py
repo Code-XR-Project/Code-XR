@@ -108,7 +108,8 @@ class ProjectImports:
         from the cart.ts that shop/index.ts names in `export * from './cart'`."""
         if self._by_name is None:
             self._by_name = defaultdict(list)
-            for node, path in sorted(self.path_by_node.items(), key=lambda item: item[1]):
+            # server/server.ts goes before server/index.ts, which has the name of its folder.
+            for node, path in sorted(self.path_by_node.items(), key=lambda item: (Path(item[1]).stem in _FOLDER_FILES, item[1])):
                 for name in names_of_file(path):
                     self._by_name[name].append(node)
         return next((node for name in names for node in self._by_name.get(name, ()) if node != importer
