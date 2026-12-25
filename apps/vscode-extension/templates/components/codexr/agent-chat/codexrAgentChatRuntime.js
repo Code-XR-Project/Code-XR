@@ -66,7 +66,8 @@
     timer: null, client: null, entries: [], receivedAt: 0, active: false, shown: false,
     lang: 'en', agent: null, draft: null, readingAt: 0, pending: 0, immersive: false, shownFor: 0,
     // Metres scrolled from the top; `follow`: the panel keeps up with the newest by itself.
-    scroll: 0, follow: true, unseen: false,
+    // `stay`: the person read down to the end, and what was being read aloud then ({ reading }), or null.
+    scroll: 0, follow: true, unseen: false, stay: null,
     design: null, panel: null, view: null, bodies: new Map(), drawnKey: '', draws: 0
   };
 
@@ -562,6 +563,14 @@
     return state.bodies;
   }
 
+  /**
+   * The person read down to the end of what there is: a long answer must not
+   * take them back to its start. It lasts until something else is said or read aloud.
+   */
+  function stays() {
+    return !!state.stay && [0, state.stay.reading, state.entries[state.entries.length - 1]?.at].includes(state.readingAt);
+  }
+
   /** Draws the panel again if anything on it changed. */
   function render() {
     if (!state.panel) { return; }
@@ -576,7 +585,7 @@
     }
     let view = state.view;
     let limits = canScroll(view);
-    state.scroll = state.follow ? followScroll(view.layout, view.room, state.readingAt) : clamp(state.scroll, 0, limits.end);
+    state.scroll = state.follow && !stays() ? followScroll(view.layout, view.room, state.readingAt) : clamp(state.scroll, 0, limits.end);
     limits = canScroll(view);
     if (!limits.down) { state.unseen = false; }
     view.title = agentName();
@@ -596,6 +605,7 @@
     state.scroll = clamp(state.scroll + metres, 0, end);
     // Back at the end, the panel keeps up again. A step back leaves it, however small, unless there is nowhere to go.
     state.follow = state.scroll >= end - (metres > 0 ? 0.01 : 0);
+    state.stay = state.follow && end > 0 ? { reading: state.readingAt } : null;
     render();
   }
 
@@ -664,6 +674,8 @@
     let before = state.entries[state.entries.length - 1];
     if (last && last.id !== before?.id) {
       state.receivedAt = Date.now();
+      // What was said while working may turn out to be the answer itself: the same words, nothing new to go to.
+      if (!before || before.final || before.text !== last.text) { state.stay = null; }
       // Their own sentence takes the person back to the end; somebody who is reading back stays where they are.
       if (last.who === 'person' && last.name === ownName()) { state.follow = true; }
       if (!state.follow) { state.unseen = true; }
@@ -696,7 +708,7 @@
     state.draft = draftOf(seen);
     state.readingAt = seen?.readingAt || 0;
     state.pending = seen?.pendingReplies || 0;
-    if (state.draft && !state.drafting) { state.follow = true; }
+    if (state.draft && !state.drafting) { state.follow = true; state.stay = null; }
     state.drafting = !!state.draft;
     // Beside the video call as soon as there is somebody to talk to; anywhere once something was said.
     let active = !seen?.disabledByHost && (state.entries.length > 0 || !!state.draft || (!!state.agent && !!root.CodeXRAgentFlowRuntime?.representedChat?.()));

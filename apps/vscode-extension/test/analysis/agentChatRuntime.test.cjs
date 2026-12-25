@@ -154,7 +154,7 @@ function drawnPanel(entries, more = {}) {
     ctx.save = () => saved.push(ctx.textAlign);
     ctx.restore = () => { ctx.textAlign = saved.pop(); };
     Object.assign(chat.state, {
-        client: null, receivedAt: Date.now(), agent: { label: 'Claude Code' }, draft: null, readingAt: 0, pending: 0, scroll: 0, follow: true, unseen: false, view: null, drawnKey: '',
+        client: null, receivedAt: Date.now(), agent: { label: 'Claude Code' }, draft: null, readingAt: 0, pending: 0, scroll: 0, follow: true, stay: null, unseen: false, view: null, drawnKey: '',
         design: { width: 3.4, height: 3.6 }, panel: { ctx, paint: (_buttons, draw) => draw() }, ...more,
     });
     const panel = {
@@ -179,4 +179,26 @@ test('a wheel turned where there is nothing to scroll, or sideways, does not sto
     assert.equal(panel.state.follow, true, 'a swipe to the side');
     chat.scrollBy(-0.005);
     assert.equal(panel.state.follow, false, 'the least step back is a step back');
+});
+
+test('the end of a long answer can be read: the panel stays there until something new comes', () => {
+    const before = [said('person', 'Hi', 1), said('agent', LONG, 2)];
+    const panel = drawnPanel([before[0], { ...before[1], id: 'working', final: false }]);
+    assert.equal(panel.state.scroll, panel.bubble(LONG).top, 'a long answer opens at its start');
+    for (let step = 0; step < 20 && chat.state.view.controls[0].on; step += 1) { chat.press('down'); }
+    assert.ok(Math.abs(panel.state.scroll - panel.end()) < 1e-9);
+    panel.show(before);
+    assert.ok(Math.abs(panel.state.scroll - panel.end()) < 1e-9, 'the same words, now as the answer');
+    chat.state.readingAt = before[1].at;
+    chat.render();
+    assert.ok(Math.abs(panel.state.scroll - panel.end()) < 1e-9, 'also while that answer is read aloud');
+    chat.state.readingAt = 0;
+    chat.render();
+    assert.ok(Math.abs(panel.state.scroll - panel.end()) < 1e-9, 'and after');
+    panel.show([...before, said('agent', `${LONG}Bye`, 3)]);
+    assert.equal(panel.state.scroll, panel.bubble(`${LONG}Bye`).top, 'the next one is followed, from its start');
+    chat.scrollBy(99);
+    chat.state.readingAt = before[1].at;
+    chat.render();
+    assert.equal(panel.state.scroll, panel.bubble(LONG).top, 'reading another message aloud goes to it');
 });
