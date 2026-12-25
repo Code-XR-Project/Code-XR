@@ -68,20 +68,26 @@ test('the runtime reads the payload the shared package builds, and rejects value
     assert.deepEqual({ ...odd.hostPreferences() }, { enabled: true, language: 'auto', readAloud: 'all' });
 });
 
-test('voice off in the host: the runtime does not mount', () => {
-    const { runtime } = runtimeWith(JSON.stringify({ voice: { enabled: false } }));
-    const sandboxDocument = { body: {}, getElementById: (id) => (id === 'codexr-scene-preferences' ? { textContent: '{"voice":{"enabled":false}}' } : null) };
-    // Mount reads the document of its root; swap in one with a body.
-    const loaded = (() => {
-        const sandbox = { console: { log() {}, warn() {}, error() {} }, setTimeout: () => 0, clearTimeout: () => {}, document: sandboxDocument };
+test('voice off in the host: nothing of the AI chat, and the people of the room still talk (#1445)', () => {
+    // A document whose every element takes whatever the page asks of it.
+    const element = () => new Proxy(function anything() {}, { get: (_target, key) => (key === Symbol.toPrimitive ? () => '' : element()), set: () => true, apply: () => element() });
+    const mounted = (enabled) => {
+        const asked = [];
+        const sandbox = {
+            console: { log() {}, warn() {}, error() {} }, setTimeout: () => 0, clearTimeout() {}, setInterval: () => 0, clearInterval() {},
+            location: { protocol: 'http:', hostname: 'localhost' }, navigator: {}, addEventListener() {},
+            CodeXRAgentVoiceHost: { status: () => { asked.push('status'); return new Promise(() => {}); }, send() {} },
+            document: { body: element(), head: element(), addEventListener() {}, createElement: element, querySelector: () => null, querySelectorAll: () => [],
+                getElementById: (id) => (id === 'codexr-scene-preferences' ? { textContent: JSON.stringify({ voice: { enabled } }) } : null) },
+        };
         sandbox.window = sandbox;
         vm.runInNewContext(source, sandbox, { filename: 'codexrVoiceRuntime.js' });
-        return sandbox.CodeXRVoiceRuntime;
-    })();
-    assert.equal(loaded.getState().mounted, false);
-    assert.equal(loaded.getState().disabledByHost, true);
-    assert.equal(loaded.mount(), false);
-    assert.equal(runtime.getState().mounted, false);
+        return { state: sandbox.CodeXRVoiceRuntime.getState(), room: sandbox.CodeXRRoomVoice, asked: asked.length };
+    };
+    const off = mounted(false);
+    assert.deepEqual([off.state.mounted, off.state.disabledByHost, off.state.available, off.asked], [true, true, false, 0]);
+    assert.equal(typeof off.room.setMuted, 'function', 'the voice between people is there');
+    assert.ok(mounted(true).asked > 0, 'with it on, the scene asks for the chats');
 });
 
 /** A voice runtime with stand-ins for its parts, told of changes as the room tells it. */
