@@ -188,8 +188,8 @@ export class TemplateProcessor {
     }
 
     private static extractChartEntityId(chartHtml: string): string | undefined {
-        const idMatch = chartHtml.match(/id="([^"]+)"/i);
-        return idMatch?.[1];
+        // The rows of bars, pies... come before the chart, in an entity with an id of its own.
+        return /id="([^"]+)"\s+data-codexr-active-chart-id=/.exec(chartHtml)?.[1];
     }
 
     private static buildBabiaUiPlaceholders(

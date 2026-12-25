@@ -400,6 +400,36 @@ test('start: during the run every server makes as it opens, it waits for that ru
     });
 });
 
+test('opening: the graph every server makes as it opens carries the scope and the defaults of a start', async () => {
+    await withBridge(async ({ DependencyGraphBridge }) => {
+        const initialScope = { kind: 'file', relativePath: 'a.java' };
+        const service = createService({
+            initialScope,
+            hasGeneratedDataset: () => false,
+            analyze: async () => ({ revision: 1, sourceRevision: 0, targetType: 'file' }),
+        });
+        const host = createHost(service);
+        let entity;
+        const room = {
+            getServerEntity: () => entity,
+            upsertServerEntity: (_room, patch) => { entity = { ...entity, ...patch }; },
+            broadcastServerMessage() {},
+        };
+        new DependencyGraphBridge(host, { getRoom: () => room, getRoomId: () => 'room-1' });
+        await host.refreshHandler({ sourceRevision: 0, changedFiles: [], addedFiles: [], removedFiles: [] });
+        assert.equal(entity.status, 'ready');
+        assert.deepEqual(entity.scope, initialScope, 'the graph of a file is not drawn as an empty folder');
+        assert.deepEqual(entity.relationFilters, DEFAULT_START_ENTITY.relationFilters);
+        assert.equal(entity.layout, 'force-3d');
+
+        // What the room has chosen since then stays in the next refresh.
+        entity = { ...entity, layout: 'layers', relationFilters: { ...entity.relationFilters, call: true } };
+        await host.refreshHandler({ sourceRevision: 1, changedFiles: ['a.java'], addedFiles: [], removedFiles: [] });
+        assert.equal(entity.layout, 'layers');
+        assert.equal(entity.relationFilters.call, true);
+    });
+});
+
 test('start: an empty room gets the full defaults table, a view switch and a refresh request', async () => {
     await withBridge(async ({ DependencyGraphBridge, coordinatorCalls }) => {
         const service = createService();

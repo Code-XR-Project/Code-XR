@@ -4,10 +4,10 @@ import * as fs from 'fs';
 import { BabiaChartRegistry } from '../../../core/charts/chartRegistry';
 import { VisualizeDataStateManager, VisualizeDataState } from '../model/visualizeDataState';
 import { JsonFieldAnalyzer } from './jsonFieldAnalyzer';
-import { copyJsonAsUtf8 } from './jsonText';
+import { writeVisualizationScene } from './visualizationScene';
+import { copyJsonAsUtf8, prepareRowsForScene } from './jsonText';
 import { DimensionMapping } from '../../../core/charts/chartModels';
 import { generateNonce } from '../../../shared/nonceGenerator';
-import { TemplateProcessor } from '../../../core/charts/processing/templateProcessor';
 import { launchServerWithFile } from '../../../core/server/launchServerWithFile';
 import { getLogger } from '../../../platform/logging/sink';
 
@@ -423,26 +423,21 @@ export class VisualizationLauncher {
 
             logger.debug('Using centralized TemplateProcessor for HTML generation');
 
-            // Copy JSON file as data.json
             const dataJsonPath = path.join(visualizationDir, 'data.json');
             copyJsonAsUtf8(state.selectedJsonPath, dataJsonPath);
+            prepareRowsForScene(dataJsonPath);
             logger.debug('Copied data file to:', dataJsonPath);
 
-            // Use centralized TemplateProcessor to generate the complete XR visualization
-            const { html, error } = await TemplateProcessor.generateXRVisualization(
-                state.selectedChart.id,
-                state.dimensionMappings,
-                userVisualizationName,
-                './data.json',
-                this.context,
-            );
-
-            if (html === undefined) {
+            const error = await writeVisualizationScene(this.context, visualizationDir, {
+                chart: state.selectedChart,
+                mappings: state.dimensionMappings,
+                fields: state.jsonAnalysis?.fields ?? [],
+                title: userVisualizationName,
+            });
+            if (error !== undefined) {
                 logger.error('TemplateProcessor failed:', error);
                 return { success: false, error: `Template processing failed: ${error}` };
             }
-
-            fs.writeFileSync(path.join(visualizationDir, 'index.html'), html, 'utf8');
             logger.debug('Successfully generated index.html using TemplateProcessor');
             return { success: true };
 

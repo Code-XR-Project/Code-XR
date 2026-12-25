@@ -104,6 +104,21 @@ Restarts, the Python set-up, cancelled work, the history of whole repositories, 
 - The movie of a file younger than its project had few frames: 4 of 24 for `src/bitroar.c` in Redis.
 - A Python process killed by the system stopped a movie for two minutes. Now it is replaced at once (122 s → 6.5 s).
 
+## Round 5
+
+Every command of a real VS Code with a clean profile, three ordinary projects in Chromium, exports, and Visualize Data. A reviewer then attacked the fixes.
+
+| Issue | Area | Fixes |
+|---|---|---|
+| #1454 | Visualize Data, metrics that are zero | 9 |
+| #1455 | The views of one file | 6 |
+
+- **Visualize Data never drew a chart, and 1.2.1, the published version, has the same error.** The folder of the visualization lacked the runtimes. The 16 visualizations stored by 1.2.0 and 1.2.1 that were tried open now with their chart.
+- **The scene of one file missed functions**: 109 buildings for the 160 functions of `core.py` in click, because functions with the same name shared one.
+- The dependency graph of one file was an empty table (a regression of 1.3.0, never published).
+- The numbers of click, express and gson on screen are the ones of their code, and the comparisons agree with `git diff`.
+- An upgrade from 1.2.1 keeps charts, mappings, theme, profiles and stored visualizations.
+
 ## Numbers of round 1
 
 4 shared cores, Linux. Repositories: Django (3,037 source files), Kubernetes (18,487), TypeScript (70,138 files on disk).
@@ -150,6 +165,9 @@ To repeat a measurement: `python backend/src/main.py --mode xr --type directory 
 - A drill-down whose data file fails to load leaves the table empty until the next jump.
 - Dependency graph: Rust `mod x;` and Objective-C `#import` give no edge, browser scripts without imports no longer reach each other by name, and `./Button` does not find `Button.ios.tsx`. In Vue and Excalidraw some calls are still not the ones the compiler sees.
 - On Linux, a file with a backslash in its name is missing from the working copy of a comparison.
+- Two functions with the same name and number of parameters: inserting another one above can mark the others as modified.
+- Bars, cylinders and pie keep one element per name (by design); the labels are huge with one or two bars, and negative heights are drawn upwards (BabiaXR).
+- Visualize Data: a field name with `;` is only drawn by Boats, and it does not read CSV.
 
 ## Decisions for the maintainer
 
@@ -166,6 +184,7 @@ To repeat a measurement: `python backend/src/main.py --mode xr --type directory 
 11. The changes of a turn in the IDE use the average of the files, not of the functions.
 12. A closure of Go is a function of its own, and the specification says so only for JavaScript, TypeScript and R.
 13. A Shell script shows 0 classes instead of "not supported".
+14. Visualize Data does not work in the published 1.2.1. Waiting for 1.3.0 or publishing a 1.2.2 with that fix is a choice.
 
 ## Not verified
 
@@ -179,3 +198,5 @@ To repeat a measurement: `python backend/src/main.py --mode xr --type directory 
 2. Windows: historical comparison of `HEAD` with an unchanged working copy says that nothing changed.
 3. Windows: export an analysis and open it. No folder of the user appears in its files.
 4. Remove the Python environment of Code-XR and let it be set up again.
+5. Visualize Data with a JSON file of your own: the chart is drawn.
+6. Dependency graph of a project you know well: the arrows are the imports of its files.

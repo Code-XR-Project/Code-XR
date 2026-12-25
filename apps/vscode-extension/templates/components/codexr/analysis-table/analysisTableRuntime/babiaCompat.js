@@ -192,6 +192,33 @@
     return patched;
   }
 
+  // With no rows these charts measure the tallest of nothing: cylinders throw
+  // half-way and bubbles draw NaN, with the axes of the previous rows left on
+  // the table. There is nothing to build: the containment is asked to look
+  // again, and it hides the chart and says that there is no data.
+  var BABIA_AXIS_CHART_COMPONENT_NAMES = ['babia-bars', 'babia-barsmap', 'babia-cyls', 'babia-cylsmap', 'babia-bubbles'];
+
+  function installBabiaEmptyChartCompat(aframe) {
+    BABIA_AXIS_CHART_COMPONENT_NAMES.forEach(function (name) {
+      var registered = aframe && aframe.components && aframe.components[name];
+      var proto = registered && registered.Component && registered.Component.prototype;
+      if (!proto || typeof proto.updateChart !== 'function' || proto.updateChart[BABIA_COMPAT_PATCH_FLAG]) {
+        return;
+      }
+      var originalUpdateChart = proto.updateChart;
+      var patchedUpdateChart = function () {
+        var rows = this.currentData || this.newData;
+        if (Array.isArray(rows) && rows.length === 0) {
+          notifyContainmentOfAxisResize(this.el);
+          return undefined;
+        }
+        return originalUpdateChart.apply(this, arguments);
+      };
+      patchedUpdateChart[BABIA_COMPAT_PATCH_FLAG] = true;
+      proto.updateChart = patchedUpdateChart;
+    });
+  }
+
   // babia-treebuilder splits the full path of every row, so a folder analysis
   // of /home/ana/proj grew a district for home, ana and every folder above
   // the project: empty terraces stacked under the city. The tree it hands its
@@ -278,4 +305,5 @@
   installBabiaQueryJsonCompat(AFRAME);
   installBabiaLegendCompat(AFRAME);
   installBabiaTreeBuilderCompat(AFRAME);
+  installBabiaEmptyChartCompat(AFRAME);
 

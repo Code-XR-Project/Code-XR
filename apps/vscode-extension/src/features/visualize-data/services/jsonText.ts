@@ -22,3 +22,35 @@ function encodingOf(bytes: Buffer): 'utf-8' | 'utf-16le' | 'utf-16be' | undefine
 function decode(bytes: Buffer): string {
     return new TextDecoder(encodingOf(bytes) ?? 'utf-8').decode(bytes);
 }
+
+/**
+ * Leaves the copied file as the rows the scene reads: a list, although the file
+ * is one object, and each row with a place in the tree the boats are built
+ * from (its first text, or its number), unless the data brings one.
+ */
+export function prepareRowsForScene(filePath: string): void {
+    const data: unknown = JSON.parse(readJsonText(filePath));
+    const objects = (Array.isArray(data) ? data : [data])
+        .filter((row): row is Record<string, unknown> => typeof row === 'object' && row !== null);
+    const taken = new Set(objects.map((row) => row.treePath).filter((treePath) => typeof treePath === 'string'));
+    // The number the last row with this text took: trying them all from 2 again hangs a long file.
+    const copies = new Map<string, number>();
+    const rows = objects.map((row, index) => {
+        if (typeof row.treePath === 'string') {
+            return row;
+        }
+        const text = Object.values(row).find((value) => typeof value === 'string' && value.trim() !== '');
+        // The tree is split by '/'.
+        const name = String(text ?? `Row ${index + 1}`).replaceAll('/', '-');
+        let copy = copies.get(name) ?? 1;
+        let unique = copy === 1 ? name : `${name} (${copy})`;
+        while (taken.has(unique)) {
+            copy++;
+            unique = `${name} (${copy})`;
+        }
+        copies.set(name, copy);
+        taken.add(unique);
+        return { ...row, treePath: unique };
+    });
+    fs.writeFileSync(filePath, JSON.stringify(rows), 'utf8');
+}

@@ -885,9 +885,10 @@ test('a chart switch follows the sources the entity declares for each chart type
 
 test('a chart whose default field is zero in every file opens on a field that has values', () => {
     // A folder of HTML, CSS or notes: lines, but not one function.
+    const height = { id: 'height', fields: ['classCount', 'totalLines'], currentField: 'totalLines', valueRule: 'numeric-finite' };
     const cyls = [
         { id: 'x_axis', fields: ['fileName'], currentField: 'fileName' },
-        { id: 'height', fields: ['totalLines'], currentField: 'totalLines', valueRule: 'numeric-finite' },
+        height,
         { id: 'radius', fields: ['complexity', 'functionCount', 'totalLines'], currentField: 'complexity', valueRule: 'numeric-positive' },
     ];
     const boats = [{ id: 'area', fields: ['functionCount'], currentField: 'functionCount' }];
@@ -915,11 +916,43 @@ test('a chart whose default field is zero in every file opens on a field that ha
     const values = open([{ fileName: 'a.py', totalLines: 9, functionCount: 1, complexity: 2 }]);
     assert.equal(values.chart.getAttribute('babia-cyls').radius, 'complexity', 'the default stays when it has values');
 
+    // Bars and cylinders divide by the tallest one: zero in every row drew bare axes and an error per frame.
+    height.currentField = 'classCount';
+    const flat = open([{ fileName: 'a.js', totalLines: 9, classCount: 0, functionCount: 1, complexity: 2 }]);
+    assert.equal(flat.chart.getAttribute('babia-cyls').height, 'totalLines');
+    assert.equal(flat.chart.getAttribute('babia-cyls').radius, 'complexity');
+    const both = open([{ fileName: 'a.html', totalLines: 9, classCount: 0, functionCount: 0, complexity: 0 }]);
+    assert.equal(both.chart.getAttribute('babia-cyls').height, 'totalLines');
+    assert.equal(both.chart.getAttribute('babia-cyls').radius, 'totalLines');
+    height.currentField = 'totalLines';
+
     // Nothing to draw at all: the chart on the table stays.
     const nothing = open([{ fileName: 'a.py', totalLines: 0, functionCount: 0, complexity: 0 }]);
     assert.equal(nothing.changed, false);
     assert.ok(nothing.chart.getAttribute('babia-boats'));
     assert.equal(nothing.runtime.getState().chartId, 'boats');
+});
+
+test('a metric that is zero in every row leaves no rows: a save or one revision of the movie can bring it to zero', () => {
+    const compute = loadRuntime().__testing.computeChartDataSlice;
+    const rows = [{ fileName: 'a.js', classCount: 0, functionCount: 1 }, { fileName: 'b.js', classCount: 0, functionCount: 2 }];
+    for (const chartId of ['bars', 'barsmap', 'cyls', 'cylsmap', 'bubbles']) {
+        const mapping = { x_axis: 'fileName', z_axis: 'fileName', height: 'classCount', radius: 'functionCount' };
+        assert.equal(compute(chartId, rows, mapping).length, 0, chartId);
+        assert.equal(compute(chartId, [...rows, { fileName: 'c.js', classCount: 1, functionCount: 1 }], mapping).length, 3, chartId);
+    }
+    // The numbers of a person's own file may be all below zero: they have a height.
+    assert.equal(compute('bars', [{ city: 'Oslo', degrees: -3 }], { x_axis: 'city', height: 'degrees' }).length, 1);
+});
+
+test('a number written as a text is a number for the chart, and nothing is no number', () => {
+    const compute = loadRuntime().__testing.computeChartDataSlice;
+    const rows = [{ city: 'Oslo', people: '12', code: '007' }, { city: 'Bern', people: '9.50' }, { city: 'Rome', people: null }, { city: 'Kyiv', people: '' }];
+    for (const [chartId, mapping] of [['pie', { key: 'city', size: 'people' }], ['bars', { x_axis: 'city', height: 'people' }]]) {
+        assert.deepEqual(compute(chartId, rows, mapping).map(({ city, people }) => [city, people]), [['Oslo', 12], ['Bern', 9.5]], chartId);
+    }
+    assert.equal(compute('bars', rows, { x_axis: 'code', height: 'people' })[0].code, '007', 'a label stays as it is written');
+    assert.equal(rows[0].people, '12', 'the rows of the source are not changed');
 });
 
 test('chart data slice de-duplicates composite keys without merging neighbouring labels', () => {

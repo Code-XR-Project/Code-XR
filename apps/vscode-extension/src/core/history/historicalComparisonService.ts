@@ -360,8 +360,8 @@ export class HistoricalComparisonService {
             const functionName = String(entry.functionName || 'unknown').trim() || 'unknown';
             const parameters = Number(entry.parameters || 0);
             const signature = `${functionName}#${parameters}`;
-            const ordinal = (occurrences.get(signature) || 0) + 1;
-            occurrences.set(signature, ordinal);
+            const ordinal = (occurrences.get(signature.toLocaleLowerCase()) || 0) + 1;
+            occurrences.set(signature.toLocaleLowerCase(), ordinal);
             return {
                 ...entry,
                 filePath: targetKey,
@@ -399,7 +399,13 @@ export class HistoricalComparisonService {
             }
         }
 
+        // The axes of bars, cylinders and pies are names: they have no difference to show.
+        const isText = (metric: string) => {
+            const types = new Set([...left, ...right].map((entry) => typeof entry[metric]));
+            return types.has('string') && !types.has('number');
+        };
         const metrics = Array.from(new Set(selectedMetrics))
+            .filter((metric) => !isText(metric))
             .map((metric) => {
                 const leftValue = combineMetric(left, metric) ?? 0;
                 const rightValue = combineMetric(right, metric) ?? 0;

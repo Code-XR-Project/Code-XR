@@ -39,6 +39,31 @@ class LongFileTests(unittest.TestCase):
         small = min(seconds(1500) for _ in range(3))
         self.assertLess(seconds(12000), max(small, 0.02) * 20)      # 8 times the lines; it took 64 times as long
 
+    def test_a_long_line_of_the_same_words_does_not_stop_the_project(self):
+        """Generated code or data in one line: each `class` of it read the rest of the line again."""
+        def seconds(text, language):
+            start = time.process_time()
+            engine._extract_targets_with_lines(text, language)
+            return time.process_time() - start
+
+        for words, language in (("class ", "Python"), ("class ", "C++"), ("class x: ", "C++"), ("a.", "Java"),
+                                ("implements ", "JavaScript"), ("import a\n", "TypeScript"), ("import a,\n", "Kotlin")):
+            with self.subTest(words=words, language=language):
+                seconds(words * 500, language)
+                small = min(seconds(words * 500, language) for _ in range(3))
+                self.assertLess(seconds(words * 4000, language), max(small, 0.01) * 20)   # 8 times the words
+
+    def test_the_words_of_a_long_line_still_name_their_base(self):
+        def bases(text, language="JavaScript"):
+            return [target[1::2] for target in engine._extract_targets_with_lines(text, language)
+                    if target[0] == "inheritance"]
+
+        self.assertEqual(bases("template <class T, class U> class A : public B<T> {};", "C++"), [("B", 1)])
+        self.assertEqual(bases("class A; return class extends B {}"), [("B", 1)])
+        self.assertEqual(bases("class A {} class B extends C {}\n// class D extends E"), [("C", 1)])
+        found = engine._extract_targets_with_lines("import {\n  a, // one\n  import as b,\n} from './c'\n", "TypeScript")
+        self.assertIn(("import", "./c", "exact", 1), found)
+
     def test_an_import_that_is_still_being_written_does_not_hang(self):
         """Saved without its `from`, each name with a comment took the analysis twenty times as long."""
         text = "import {\n" + "  a, // the thing that it is\n" * 5 + "}\nlet x = 1\nimport { b, // it's b\n } from './b';\n"

@@ -152,7 +152,7 @@ function buildRepeatedBlobRepository() {
     return { temporaryRoot, repositoryPath };
 }
 
-function writeStubPersistentWorker(temporaryRoot) {
+function writeStubPersistentWorker(temporaryRoot, fileRows = []) {
     const workerPath = path.join(temporaryRoot, 'stub-worker.cjs');
     fs.writeFileSync(workerPath, [
         "const fs=require('node:fs');",
@@ -164,11 +164,11 @@ function writeStubPersistentWorker(temporaryRoot) {
         " const job=JSON.parse(line);",
         " if(job.type==='shutdown'){send({type:'stopped'});process.exit(0);}",
         " const text=fs.readFileSync(job.inputPath,'utf8');",
-        " const result=job.targetType==='file'?[]:{filePath:job.inputPath,totalLines:text.split(/\\r?\\n/).length-1};",
+        " const result=job.targetType==='file'?FILE_ROWS:{filePath:job.inputPath,totalLines:text.split(/\\r?\\n/).length-1};",
         " fs.writeFileSync(job.outputPath,JSON.stringify(result),'utf8');",
         " send({type:'complete',id:job.id});",
         "});",
-    ].join('\n'), 'utf8');
+    ].join('\n').replace('FILE_ROWS', () => JSON.stringify(fileRows)), 'utf8');
     return workerPath;
 }
 
@@ -713,6 +713,28 @@ test('the real Git blob pipeline analyzes unchanged files once across revisions'
     assert.ok(latest.entries.every((entry) => entry.modifiedAtMs > 0));
     await store.dispose();
     assert.equal(fs.existsSync(cacheRoot), false, 'the per-export cache must be removed');
+});
+
+test('functions that share a name keep one building each in an exported revision', async (t) => {
+    const { temporaryRoot, repositoryPath } = buildFixtureRepository();
+    t.after(() => fs.rmSync(temporaryRoot, { recursive: true, force: true }));
+    // What the analysis answers for a file with two methods `draw`: a tree path each.
+    const workerPath = writeStubPersistentWorker(temporaryRoot, ['draw', 'draw (2)', 'other']
+        .map((name) => ({ functionName: name.split(' ')[0], treePath: `blob.py/${name}` })));
+    const store = await new GitTimelineBlobAnalyzer({
+        repositoryRoot: repositoryPath,
+        targetRelativePath: 'module.py',
+        originalTargetPath: path.join(repositoryPath, 'module.py'),
+        targetType: 'file',
+        recursive: false,
+        pythonExecutable: process.execPath,
+        workerScriptPath: workerPath,
+        workerCount: 1,
+        temporaryRoot: path.join(temporaryRoot, 'pipeline-cache'),
+    }).prepare([{ id: 'git:head', label: 'HEAD', kind: 'gitRef', commitSha: runGit(repositoryPath, ['rev-parse', 'HEAD']) }]);
+    const { entries } = await store.get({ kind: 'gitRef', commitSha: runGit(repositoryPath, ['rev-parse', 'HEAD']) });
+    await store.dispose();
+    assert.deepEqual(entries.map((entry) => entry.treePath), ['module.py/draw', 'module.py/draw (2)', 'module.py/other']);
 });
 
 test('the persistent worker pool retries a crashed job and respects its worker bound', async (t) => {

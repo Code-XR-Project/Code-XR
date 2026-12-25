@@ -81,7 +81,8 @@
         if (!field || !dimension.valueRule) {
           continue;
         }
-        var value = Number(row[field]);
+        // Nothing (null, an empty text) is no value, and not a zero.
+        var value = row[field] === null || row[field] === '' ? NaN : Number(row[field]);
         if (dimension.valueRule === 'numeric-positive' && !(isFinite(value) && value > 0)) {
           return false;
         }
@@ -109,6 +110,12 @@
           return a.index - b.index;
         })
         .map(function (entry) { return entry.row; });
+      // BabiaXR divides by the tallest one: over zeros (the classes of a project
+      // that has none) it leaves bare axes and an error per frame. No rows at
+      // all is what the table explains, also after a save or in one revision.
+      if (filtered.length && Number(filtered[0][orderField]) === 0) {
+        return [];
+      }
     }
 
     // Babia keys chart elements by the label values of the keyBy dimensions
@@ -131,10 +138,19 @@
       });
     }
 
-    return filtered.slice(0, budget);
+    // A number written as a text ("12", as a sheet exports it) is one for
+    // BabiaXR too: it adds the sizes of a pie, and texts are put one after another.
+    var numberFields = dimensionDefs
+      .map(function (dimension) { return dimension && dimension.valueRule && mapping[dimension.id]; })
+      .filter(Boolean);
+    return filtered.slice(0, budget).map(function (row) {
+      var copy = Object.assign({}, row);
+      numberFields.forEach(function (field) { copy[field] = Number(row[field]); });
+      return copy;
+    });
   }
 
-  /** Whether a chart would have no row left with this mapping: BabiaXR fails to draw it. */
+  /** Whether the chart on the table would be empty with this mapping. */
   function leavesChartEmpty(config, mappingSnapshot) {
     var componentName = getChartComponentName(config);
     return getChartEntities(config).some(function (chartEntity) {
@@ -165,17 +181,21 @@
     if (!opensEmpty(config, chartId, mappingSnapshot)) {
       return mappingSnapshot;
     }
+    var tallest = getChartPresentation(chartId).orderBy;
     var sizes = getChartDimensionDefs(config, chartId).filter(function (dimension) {
-      return dimension && dimension.valueRule === 'numeric-positive';
-    });
-    for (var i = 0; i < sizes.length; i += 1) {
+      return dimension && (dimension.valueRule === 'numeric-positive' || dimension.id === tallest);
+    }).map(function (dimension) { return dimension.id; });
+    // One size at a time first; both with one field when neither has values.
+    var changes = sizes.map(function (id) { return [id]; }).concat(sizes.length > 1 ? [sizes] : []);
+    for (var i = 0; i < changes.length; i += 1) {
+      var firstId = changes[i][0];
       var options = getDimensionsForChart(config, chartId).find(function (dimension) {
-        return dimension && dimension.id === sizes[i].id;
+        return dimension && dimension.id === firstId;
       });
       var fields = (options && options.fields) || [];
       for (var j = 0; j < fields.length; j += 1) {
         var candidate = cloneMapping(mappingSnapshot);
-        candidate[sizes[i].id] = fields[j];
+        changes[i].forEach(function (id) { candidate[id] = fields[j]; });
         if (!opensEmpty(config, chartId, candidate)) {
           return candidate;
         }

@@ -557,6 +557,18 @@
   - The classic chart comes back as the type the controller says, also when you leave it just after a save.
 - **Bars or cylinders in the drill-down** are drawn in every folder, not only in the first one you open.
 - **Generate in the project evolution** works before the list of revisions has arrived, and a movie that fails leaves the previous one on the table.
+- **Visualize Data draws the chart of your JSON file**: every visualization opened on an empty floor, in 1.2.1 as well. The controller of the scene offers the fields of the file, Babia Boats works with any data, and the visualizations already stored open with their chart.
+- **Every function of a file has its building** in the XR scene, also with its name repeated: overloads, methods of the same name and anonymous functions shared one.
+- **The dependency graph of a single file** opens on that file, live and exported: the table was empty.
+- A project whose code is only in subfolders is no longer said to have nothing to draw in its dependency graph.
+- Bars and cylinders whose height is zero in the whole project say so, or start with another metric, instead of leaving bare axes.
+- A historical comparison in the LivePanel lists metrics only, without a column for the file name.
+- **Code-XR scene: a metric that goes to zero while you look at it** empties the table and says so, and the chart is back with the next value; bars, cylinders and bubbles left bare axes.
+- An empty chart in a Code-XR scene says that there is nothing to show, not that a part of the scene is missing.
+- **Visualize Data in Code-XR** draws pies of numbers written as texts and fields with quotes in their name.
+- A long JSON file whose rows start with the same text no longer freezes VS Code when Code-XR draws it.
+- A Code-XR comparison of a file no longer mixes two functions whose names differ only in capitals (`Get` and `get`).
+- One very long line of generated code no longer stops the Code-XR dependency graph of the whole project.
 
 #### Removed
 

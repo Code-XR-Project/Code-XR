@@ -18,7 +18,7 @@ from bisect import bisect_left
 from collections import defaultdict
 from itertools import accumulate
 from pathlib import Path
-from typing import Iterable, Iterator, Sequence, Tuple
+from typing import Callable, Iterable, Iterator, Sequence, Tuple
 
 TOOLS_DIR = Path(__file__).resolve().parent.parent / "tools"
 if str(TOOLS_DIR) not in sys.path:
@@ -32,7 +32,7 @@ from parallel_analysis import map_in_order
 from progress_logger import emit_file_limit
 from python_imports import python_code, python_imports
 from rust_imports import rust_imports
-from script_imports import SCRIPT_REEXPORT, names_taken
+from script_imports import NOT_THE_NEXT_IMPORT, SCRIPT_REEXPORT, names_taken
 from source_text import read_source_text
 from source_text import source_lines as split_lines
 from tree_sitter_parsers import grammar_for
@@ -69,7 +69,8 @@ _NOT_JS_IMPORT = r'(?!type\b|typeof\b)(?![^\n]*\bfrom\s*[\'"])'
 IMPORT_PATTERNS = [
     ("include", re.compile(r'(?m)^[^\S\n]*#\s*include\s*[<"]([^>"]+)[>"]')),
     ("import", re.compile(r'(?m)^[^\S\n]*(?:from\s+([\w.]+)\s+import|import\s+' + _NOT_JS_IMPORT + r'(?:static\s+)?([\w.]+))')),
-    ("import", re.compile(r'(?m)^[^\S\n]*import\s+(?:[\w.*{},\s]+\s+from\s+)?[\'"]([^\'"]+)[\'"]')),
+    ("import", re.compile(
+        r'(?m)^[^\S\n]*import(?:\s+|\s(?:[\w.*{},]|[^\S\n]|' + NOT_THE_NEXT_IMPORT + r')+\sfrom\s+)[\'"]([^\'"]+)[\'"]')),
     # Not the string 'require' (`'import' | 'require'`), and the specifier starts
     # with a non-blank: the gap between two quoted strings is no module (#110).
     ("require", re.compile(r'(?m)(?<![\w\'"`$.])require\s*\(?\s*[\'"]([^\'"\s][^\'"]*)[\'"]')),
@@ -103,6 +104,14 @@ _TYPE_PARAMETERS = r'(?:[ \t]*<(?:[^<>\n]|<(?:[^<>\n]|<[^<>\n]*>)*>)*>)?'
 _CONSTRUCTOR = r'(?:[ \t]*\([^()\n]*\))?'
 # A base type name. `<...>` is not part of it: a generic suffix is a type argument.
 _TYPE_NAME = r'([A-Za-z_][\w.]*(?:::[A-Za-z_]\w*)*)'
+# From a type to its base, in the same line and before the next type of it: a line of generated code or
+# data may name thousands of them, and each one would read the rest of the line.
+# (`class extends Base` has no name, and its base is taken from the type before it.)
+_TYPE = r'\b(?:class|interface|struct)[ \t]+'
+_DECLARED = (
+    _TYPE + r'\w+\b' + _TYPE_PARAMETERS + _CONSTRUCTOR
+    + r'(?:(?!' + _TYPE + r'(?!extends[ \t]+[A-Za-z_])\w)[^{:\n<(])*?'
+)
 # Declaration-line modifiers, so a mixin pattern only fires on a declaration.
 _DECLARATION_START = (
     r'(?m)^[ \t]*(?:(?:export|default|public|private|protected|internal|abstract|final|'
@@ -113,12 +122,10 @@ INHERITANCE_PATTERNS = [
     # `class A extends B`, and `:` bases (C++, C#, Swift, Kotlin, Objective-C). The `:`
     # branch is off for Python and GDScript, where `class X: pass` opens a body.
     ("inheritance", re.compile(
-        r'\b(?:class|interface|struct)[ \t]+\w+' + _TYPE_PARAMETERS + _CONSTRUCTOR
-        + r'[^{:\n<(]*?\bextends[ \t]+' + _TYPE_NAME
+        _DECLARED + r'\bextends[ \t]+' + _TYPE_NAME
     )),
     ("inheritance", re.compile(
-        r'\b(?:class|interface|struct)[ \t]+\w+' + _TYPE_PARAMETERS + _CONSTRUCTOR
-        + r'[^{:\n<(]*?(?<!:):(?!:)[ \t]*(?:(?:public|protected|private|virtual)[ \t]+)*' + _TYPE_NAME
+        _DECLARED + r'(?<!:):(?!:)[ \t]*(?:(?:public|protected|private|virtual)[ \t]+)*' + _TYPE_NAME
     )),
     ("implementation", re.compile(r'\bimplements[ \t]+' + _TYPE_NAME)),
     # A mixin (`class A extends B with C`) only on a declaration line: a bare `with`
@@ -140,7 +147,8 @@ _DECLARED_TYPE = re.compile(
 # Languages whose `class X:` line ends the header: no base follows the colon.
 _NO_COLON_BASES = {"Python", "GDScript"}
 
-CALL_PATTERN = re.compile(r'\b([A-Za-z_][\w.]*)\s*\(')
+# The lookahead asks once for a whole `a.b.c`, and not again from each of its names.
+CALL_PATTERN = re.compile(r'(?<![\w.])(?=[\w.]+\s*\()[\w.]*?\b([A-Za-z_][\w.]*)\s*\(')
 CALL_KEYWORDS = {
     "if", "for", "while", "switch", "catch", "return", "sizeof", "typeof",
     "function", "func", "def", "class", "new", "print", "echo", "match",
@@ -221,7 +229,8 @@ _REQUIRE_PATTERN = IMPORT_PATTERNS[3]
 # Forms that only mean an import in their own language.
 _JS_IMPORTS = [
     ("import", re.compile(
-        r'(?m)^[ \t]*import\s*(?:(?:type\s+)?[\w$*{](?:[^\'"`;()=/]|/\*[^*]*\*/|//[^\n]*$)*?\bfrom\s*)?[\'"]([^\'"\n]+)[\'"]')),
+        r'(?m)^[ \t]*import\s*(?:(?:type\s+)?[\w$*{](?:[^\'"`;()=/\n]|' + NOT_THE_NEXT_IMPORT
+        + r'|/\*[^*]*\*/|//[^\n]*$)*?\bfrom\s*)?[\'"]([^\'"\n]+)[\'"]')),
     ("import", SCRIPT_REEXPORT),
     # `import('./page')`.
     ("import", re.compile(r'(?<![\w$.])import\s*\(\s*(?:/\*[^*]*\*/\s*)*[\'"]([^\'"\n]+)[\'"]\s*\)')),
@@ -264,12 +273,26 @@ def _iter_php_group_uses(text: str) -> Iterator[tuple[str, int]]:
             yield group.group(1) + name.group(1), group.start()
 
 
-def _is_commented(text: str, offset: int) -> bool:
-    return bool(_COMMENTED.search(text[text.rfind("\n", 0, offset) + 1:offset]))
+def _comment_finder(text: str) -> Callable[[int], bool]:
+    """Whether an offset of `text` comes after the start of a comment in its line. Each line is read once."""
+    start, end, code_end = 0, -1, 0
+
+    def is_commented(offset: int) -> bool:
+        nonlocal start, end, code_end
+        if not start <= offset <= end:
+            start = text.rfind("\n", 0, offset) + 1
+            end = text.find("\n", offset)
+            end = len(text) if end < 0 else end
+            comment = _COMMENTED.search(text[start:end])
+            code_end = start + comment.end() if comment else end + 1
+        return offset >= code_end
+
+    return is_commented
 
 
 def _declared_types(text: str) -> set[str]:
-    return {match.group(1) for match in _DECLARED_TYPE.finditer(text) if not _is_commented(text, match.start())}
+    is_commented = _comment_finder(text)
+    return {match.group(1) for match in _DECLARED_TYPE.finditer(text) if not is_commented(match.start())}
 
 
 def _iter_raw_targets(text: str, language: str = "") -> Iterator[tuple[str, str, str, int]]:
@@ -300,6 +323,7 @@ def _iter_raw_targets(text: str, language: str = "") -> Iterator[tuple[str, str,
         for value, offset in _iter_php_group_uses(text) if language == "PHP" else ():
             yield "import", value, "exact", offset
     own_types: set[str] | None = None
+    is_commented = _comment_finder(text)
     for kind, pattern in imports + INHERITANCE_PATTERNS:
         if pattern is _COLON_BASE_PATTERN and language in _NO_COLON_BASES:
             continue
@@ -307,7 +331,7 @@ def _iter_raw_targets(text: str, language: str = "") -> Iterator[tuple[str, str,
             continue
         is_base = kind in {"inheritance", "implementation"}
         for match in pattern.finditer(text):
-            if (is_base or imports is _JS_IMPORTS) and _is_commented(text, match.start()):
+            if (is_base or imports is _JS_IMPORTS) and is_commented(match.start()):
                 continue
             if is_base:
                 own_types = _declared_types(text) if own_types is None else own_types
@@ -326,9 +350,10 @@ def _iter_raw_targets(text: str, language: str = "") -> Iterator[tuple[str, str,
         head, leaf = value.split(".", 1)[0], value.rsplit(".", 1)[-1]
         if leaf.lower() in CALL_KEYWORDS or (head != value and head.lower() in {"this", "self", "super"}):
             continue
-        if DEFINITION_PREFIX.search(text, max(0, match.start() - 16), match.start()):
+        start = match.start(1)
+        if DEFINITION_PREFIX.search(text, max(0, start - 16), start):
             continue
-        yield "call", value, "ambiguous", match.start()
+        yield "call", value, "ambiguous", start
 
 
 def _extract_targets(text: str, language: str = "") -> list[tuple[str, str, str]]:
