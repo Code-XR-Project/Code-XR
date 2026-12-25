@@ -24,9 +24,10 @@ const freePort = () => new Promise((resolve, reject) => {
 
 /** A guest's browser with the invitation open. `address` may change, as a phone's does. */
 async function openInvitation(port, invitation, address = '203.0.113.7') {
-    const guest = { address, offline: false, left: null };
+    const guest = { address, offline: false, tunnelDown: false, left: null };
     const ask = (url, { method = 'GET', headers = {}, body } = {}) => new Promise((resolve, reject) => {
         if (guest.offline) { reject(new TypeError('Failed to fetch')); return; }
+        if (guest.tunnelDown) { resolve({ ok: false, status: 530, json: async () => JSON.parse('<html>') }); return; }
         const sent = http.request({ host: '127.0.0.1', port, path: url, method, agent: false, headers: { ...headers, host: HOST, 'cf-connecting-ip': guest.address } }, (response) => {
             let text = '';
             response.setEncoding('utf8');
@@ -124,6 +125,10 @@ test('each failure says what happened, and the page goes on', (t) => withShare(a
     assert.match(await page.confirm(codeOf()), /did not answer/);
     page.offline = false;
     assert.equal(page.asksForCode(), true, 'the code is still good');
+    page.tunnelDown = true;
+    assert.match(await page.confirm(codeOf()), /did not answer/);
+    assert.equal(page.element('#code').value, codeOf(), 'nor is it called wrong when Cloudflare answers for the tunnel');
+    page.tunnelDown = false;
 
     // A phone that changed from Wi-Fi to its own network.
     page.address = '198.51.100.4';

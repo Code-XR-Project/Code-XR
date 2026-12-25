@@ -196,8 +196,8 @@ document.querySelectorAll('input[name="identity"]').forEach(input=>input.onchang
 function say(text,error){status.className=error?'error':'';status.textContent=text}
 const NO_ANSWER='The session did not answer. Check your connection and try again.';
 const REFUSALS={400:'Use a name between 2 and 32 characters.',403:'The host removed you from this session.',404:'This invitation is not valid or is no longer available.',429:'Too many people are asking to enter. Wait a few minutes and try again.'};
-/** The answer, with status 0 when there was none. */
-async function post(path,body){try{const response=await fetch(path,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body)});return{ok:response.ok,status:response.status,data:await response.json().catch(()=>({}))}}catch{return{ok:false,status:0,data:{}}}}
+/** The answer, with status 0 when there was none, or Cloudflare answered that the tunnel is down. */
+async function post(path,body){try{const response=await fetch(path,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body)});return{ok:response.ok,status:response.status<500?response.status:0,data:await response.json().catch(()=>({}))}}catch{return{ok:false,status:0,data:{}}}}
 function show(step){const asking=step==='identity';document.querySelector('#identity-step').style.display=requestButton.style.display=asking?'':'none';code.style.display=confirmButton.style.display=asking?'none':'block';code.disabled=confirmButton.disabled=asking}
 async function prepareIdentity(){requestButton.disabled=true;say('Preparing identity...');const answer=await post('/api/remote/identity',{invitationToken});requestButton.disabled=answer.status===404;if(!answer.ok){say(REFUSALS[answer.status]||NO_ANSWER,true);return false}identityToken=answer.data.identityToken;anonymousAlias=answer.data.anonymousAlias;if(selectedMode()!=='custom')nameInput.value=anonymousAlias;say('');return true}
 const requestAccess=()=>{const mode=selectedMode();return post('/api/remote/pair/request',{invitationToken,clientKind:'browser',identityToken,identityMode:mode,customName:mode==='custom'?nameInput.value:''})};
