@@ -275,7 +275,7 @@ export class DirectoryWatcherOrchestrator {
                 this.scheduleDebouncedReanalysis('new-folders');
             }
 
-            const { changed, added, removed } = await this.trackChanges(snapshot.files);
+            const { changed, added, removed } = await this.trackChanges(snapshot);
             if (this.stopped) {
                 return false;
             }
@@ -301,14 +301,14 @@ export class DirectoryWatcherOrchestrator {
     }
 
     /** What differs from the tracked files, which from here on are these. */
-    private async trackChanges(files: FileStatSnapshot[]): Promise<{ changed: string[]; added: string[]; removed: string[] }> {
-        const currentByPath = new Map(files.map((entry) => [entry.filePath, entry]));
-        const { suspectedChanged, added, removed } = this.sourceHashTracker.diffAgainst(files);
-        const changed = await this.sourceHashTracker.resolveActuallyChanged(suspectedChanged, currentByPath);
+    private async trackChanges(snapshot: DirectoryScopeSnapshot): Promise<{ changed: string[]; added: string[]; removed: string[] }> {
+        const currentByPath = new Map(snapshot.files.map((entry) => [entry.filePath, entry]));
+        const diff = this.sourceHashTracker.diffAgainst(snapshot.files);
+        const changed = await this.sourceHashTracker.resolveActuallyChanged(diff.suspectedChanged, currentByPath);
         // A new file has nothing to compare with: this only starts tracking it.
-        await this.sourceHashTracker.resolveActuallyChanged(added, currentByPath);
-        removed.forEach((filePath) => this.sourceHashTracker.untrackFile(filePath));
-        return { changed, added, removed };
+        await this.sourceHashTracker.resolveActuallyChanged(diff.added, currentByPath);
+        diff.removed.forEach((filePath) => this.sourceHashTracker.untrackFile(filePath));
+        return { changed, added: diff.added, removed: diff.removed };
     }
 
     private async applyNormalRefresh(batch: AnalysisSourceChangeBatch): Promise<void> {

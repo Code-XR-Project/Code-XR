@@ -38,8 +38,8 @@ test('file and directory watchers use the hybrid stat-plus-hash reanalysis gate'
     assert.match(fileWatcher, /registerHandler\(session\.id, 'historical-compare'/);
 
     assert.match(directoryWatcher, /scanDirectoryScope\(this\.session\.targetPath, this\.session\.isDeep\)/);
-    assert.match(directoryWatcher, /diffAgainst\(files\)/);
-    assert.match(directoryWatcher, /resolveActuallyChanged\(suspectedChanged, currentByPath\)/);
+    assert.match(directoryWatcher, /diffAgainst\(snapshot\.files\)/);
+    assert.match(directoryWatcher, /resolveActuallyChanged\(diff\.suspectedChanged, currentByPath\)/);
     assert.match(directoryWatcher, /session\.filesToHash = this\.sourceHashTracker\.getTrackedFiles\(\)/);
     assert.match(directoryWatcher, /analysisRefreshCoordinator\.publishChanges/);
     assert.match(directoryWatcher, /registerHandler\(session\.id, 'single'/);
