@@ -84,8 +84,8 @@
   },
   "informational": {
     "src.files": 587,
-    "src.lines": 100500,
-    "src.functions": 8875,
+    "src.lines": 100530,
+    "src.functions": 8880,
     "src.unreachableLines": 2717,
     "console.byFile": {
       "src/platform/logging/sink.ts": 2
@@ -233,12 +233,6 @@
       },
       {
         "ccn": 15,
-        "lines": 60,
-        "function": "handleDirectoryChange",
-        "file": "src/core/analysis/watchers/directoryWatcherOrchestrator.ts"
-      },
-      {
-        "ccn": 15,
         "lines": 159,
         "function": "launchServer",
         "file": "src/core/server/multiServerLauncher.ts"
@@ -248,12 +242,18 @@
         "lines": 37,
         "function": "handlePairingRequest",
         "file": "src/core/server/remote/remotePairingApi.ts"
+      },
+      {
+        "ccn": 15,
+        "lines": 88,
+        "function": "startLocalServer",
+        "file": "src/features/servers/commands/serverCommands.ts"
       }
     ],
     "size.largest10": [
       {
         "file": "src/core/python-env/venvManager.ts",
-        "lines": 946
+        "lines": 945
       },
       {
         "file": "src/core/server/collaboration/collaborationRoomServer.ts",
