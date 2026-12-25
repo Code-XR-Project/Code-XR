@@ -115,6 +115,7 @@
     ],
     "core/claude-sessions": [],
     "core/collaboration": [
+      "core/common",
       "core/host",
       "platform"
     ],
