@@ -127,12 +127,12 @@ export function touchFromPatch(path: string, patch: unknown): AgentTraceLineTouc
     return touch;
 }
 
-/** The lines a structured patch adds and removes; null when it has none to count. */
-export function patchLineCounts(patch: unknown): { added: number; removed: number } | null {
+/** The lines a structured patch adds and removes; null when it has none to count. `overwrote`: an empty patch is the same text again. */
+export function patchLineCounts(patch: unknown, overwrote = false): { added: number; removed: number } | null {
     if (!Array.isArray(patch)) { return null; }
     const lines = patch.flatMap((hunk: PatchHunkInput | null) => (Array.isArray(hunk?.lines) ? hunk.lines as unknown[] : []));
     const starting = (mark: string): number => lines.filter((line) => typeof line === 'string' && line.startsWith(mark)).length;
-    return lines.length > 0 ? { added: starting('+'), removed: starting('-') } : null;
+    return lines.length > 0 || (overwrote && patch.length === 0) ? { added: starting('+'), removed: starting('-') } : null;
 }
 
 /** A file written from nothing: every line is new. */

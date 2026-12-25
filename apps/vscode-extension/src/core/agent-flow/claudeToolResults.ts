@@ -69,7 +69,7 @@ export function applyToolResult(update: StepEvent, tool: ToolUse, result: Json):
     }
     if (tool.kind === 'execute') { applyExecuteResult(update, result); }
     // The call names the whole new text; its patch, the lines that changed.
-    const counts = tool.kind === 'write' ? patchLineCounts(result.structuredPatch) : null;
+    const counts = tool.kind === 'write' ? patchLineCounts(result.structuredPatch, result.type === 'update') : null;
     if (counts) { Object.assign(update, counts); }
     const touch = lineTouchOf(tool, result);
     if (touch) { update.lines = [touch]; }

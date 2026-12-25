@@ -260,7 +260,9 @@ export class AgentFlowService {
                 this.schedule();
             }, () => { this.events = []; });
         } catch (error) {
-            this.setEntity({ status: 'error', message: `The agent session could not be read: ${error instanceof Error ? error.message : String(error)}` });
+            // Closed: a later rebuild would put an empty city where the reason is.
+            this.close(false);
+            this.setEntity({ status: 'error', live: false, message: `The agent session could not be read: ${error instanceof Error ? error.message : String(error)}` });
             return this.entity;
         }
         this.followMessages(source);
@@ -291,6 +293,7 @@ export class AgentFlowService {
         this.source = null;
         this.events = [];
         this.lastDataset = null;
+        this.rebuildMs = 0;
         if (this.timer) { clearTimeout(this.timer); this.timer = null; }
         if (this.liveTimer) { clearInterval(this.liveTimer); this.liveTimer = null; }
         if (publish) {
@@ -371,7 +374,8 @@ export class AgentFlowService {
     }
 
     private schedule(delay = Math.max(this.options.throttleMs ?? REBUILD_THROTTLE_MS, this.rebuildMs * REBUILD_REST)): void {
-        if (this.timer || this.disposed) { return; }
+        if (this.disposed || (this.timer && delay > 0)) { return; }
+        if (this.timer) { clearTimeout(this.timer); }
         this.timer = setTimeout(() => {
             this.timer = null;
             this.rebuild();

@@ -57,7 +57,8 @@ test('files that arrive beside the city do not move those already there', () => 
 
 // ---- shell lines as a shell reads them ----------------------------------------
 
-const { classifyShellCommand, isTestCommand } = out('shellCommandClassifier.js');
+const { classifyShellCommand } = out('shellCommandClassifier.js');
+const { isTestCommand } = out('testCommands.js');
 /** What a line did to files, without the lists that are empty. */
 const did = (line) => classifyShellCommand(line);
 const RUN = { kind: 'execute', paths: [] };
@@ -115,6 +116,25 @@ test('Windows paths keep their backslashes', () => {
     assert.deepEqual(did('del src\\a.ts'), { kind: 'write', paths: ['src\\a.ts'], deleted: ['src\\a.ts'] });
     assert.deepEqual(did('rm "C:\\work\\demo\\src\\a.ts"').deleted, ['C:\\work\\demo\\src\\a.ts']);
     assert.deepEqual(did('cat my\\ file.ts'), { kind: 'read', paths: ['my file.ts'] });
+});
+
+test('a Windows folder that ends in a backslash, or whose name is in brackets, is one path', () => {
+    assert.deepEqual(did('Get-Content app\\[id]\\page.tsx'), { kind: 'read', paths: ['app\\[id]\\page.tsx'] });
+    assert.deepEqual(did('rm src\\(group)\\page.tsx').deleted, ['src\\(group)\\page.tsx']);
+    assert.deepEqual(did('Remove-Item src\\old\\ -Recurse').deleted, ['src\\old\\']);
+    assert.deepEqual(did('cd "C:\\w\\p\\"; Remove-Item src\\old\\x.ts').deleted, ['src\\old\\x.ts']);
+    // A shell's own escapes stay escapes.
+    assert.deepEqual(did('cat app/\\[id\\]/page.tsx'), { kind: 'read', paths: ['app/[id]/page.tsx'] });
+    assert.deepEqual(did('cat \\[id\\]/page.tsx'), { kind: 'read', paths: ['[id]/page.tsx'] });
+    assert.deepEqual(did('rm src/My\\ Notes.md').deleted, ['src/My Notes.md']);
+    assert.deepEqual(did('echo "say \\"hi\\""; rm src/a.ts').deleted, ['src/a.ts']);
+});
+
+test('sums, very deep nesting and the empty suffix of a macOS sed', () => {
+    assert.deepEqual(did('echo $((1<<3)); rm src/a.ts').deleted, ['src/a.ts']);
+    assert.deepEqual(did('echo $((2*(1<<3))); rm src/a.ts').deleted, ['src/a.ts']);
+    for (const open of ['(', '"$(', '$(']) { assert.doesNotThrow(() => did(`echo $(${open.repeat(20000)}`)); }
+    assert.deepEqual(did("sed -i '' 's/a/b/' src/a.ts"), { kind: 'write', paths: ['src/a.ts'] });
 });
 
 // ---- calls that failed without doing anything -----------------------------------
@@ -254,6 +274,17 @@ test('Codex says the exit code in words, and runs commands in a folder of its ow
     assert.equal(dataset.files.length, 3);
 });
 
+test('a search of Codex that finds nothing did not fail', () => {
+    const line = (payload, at) => JSON.stringify({ timestamp: new Date(1e12 + at).toISOString(), type: 'response_item', payload });
+    const text = [
+        line({ type: 'function_call', call_id: '1', name: 'shell', arguments: JSON.stringify({ command: ['bash', '-lc', 'rg foo src/a.ts'] }) }, 1),
+        line({ type: 'function_call_output', call_id: '1', output: 'Exit code: 1\nWall time: 0 seconds\nOutput:\n' }, 2),
+    ].join('\n');
+    const { dataset } = build(parseCodexRollout(text).events, [metric('src/a.ts')]);
+    assert.equal(dataset.steps[0].status, 'done');
+    assert.equal(byPath(dataset, 'src/a.ts').touches.searches, 1);
+});
+
 test('relative paths start from the folder the agent was in', () => {
     const { dataset } = build(claude([
         { ...said('Go'), cwd: `${ROOT}/apps/x` },
@@ -287,6 +318,19 @@ test('removing or moving a folder takes its files with it', () => {
     assert.deepEqual(into.files.filter((file) => file.created).map((file) => file.path).sort(), ['src/new/old/a.ts', 'src/new/old/in/b.ts']);
 });
 
+test('a folder moved into a folder just made, with others, or to a name with a dot', () => {
+    const base = [metric('src/old/x.ts'), metric('src/b/x.ts'), metric('src/v1.2/y.ts')];
+    const made = (...commands) => build(claude([said('Go'), ...commands.flatMap((command, i) => [called(`t${i}`, 'Bash', { command }), answered(`t${i}`, '')])]), base)
+        .dataset.files.filter((file) => file.created).map((file) => file.path).sort();
+    assert.deepEqual(made('mkdir -p src/legacy && mv src/old src/legacy/'), ['src/legacy/old/x.ts']);
+    assert.deepEqual(made('mkdir -p archive', 'mv src/old archive/'), ['archive/old/x.ts']);
+    assert.deepEqual(made('mv src/old src/b lib'), ['lib/b/x.ts', 'lib/old/x.ts']);
+    assert.deepEqual(made('git mv src/v1.2 src/v1.3'), ['src/v1.3/y.ts']);
+    assert.deepEqual(made('mv src/old src/new'), ['src/new/x.ts']);
+    // Removed, and something else made: nothing moved.
+    assert.deepEqual(made('rm -rf src/old && touch src/a.ts'), ['src/a.ts']);
+});
+
 test('a clock set back does not reorder the session', () => {
     const line = (time, entry) => JSON.stringify({ timestamp: `2026-12-25T${time}Z`, ...entry });
     const text = [
@@ -315,6 +359,13 @@ test('the report and the turn summary agree on what a test run is', () => {
         './gradlew clean check', 'mvn -q clean verify', 'make -j4 check', 'npx playwright test', 'cypress run', 'bundle exec rspec']) { assert.equal(isTestCommand(line), true, line); }
     for (const line of ['npx playwright install', 'docker run app', 'uv run main.py', 'make build', 'git commit -m "npm test"']) { assert.equal(isTestCommand(line), false, line); }
     assert.equal(out('agentFlowReport.js').isTestCommand, isTestCommand);
+});
+
+test('a runner behind another command is a test run', () => {
+    for (const line of ['cross-env NODE_ENV=test jest', 'npx cross-env A=1 jest', 'npx c8 mocha', 'xvfb-run -a npm test', 'coverage run -m pytest', 'find . | xargs -n 1 jest', 'watch npm test']) {
+        assert.equal(isTestCommand(line), true, line);
+    }
+    for (const line of ['cross-env NODE_ENV=production webpack', 'xargs rm', 'coverage report', 'watch']) { assert.equal(isTestCommand(line), false, line); }
 });
 
 test('a long minified line does not stop the analysis', () => {
@@ -375,6 +426,20 @@ test('a transcript that starts again replaces what was read, and one that cannot
     assert.deepEqual(service.rebuildNow().files.map((file) => file.path), ['c.ts']);
     source.follow = () => { throw new Error('gone'); };
     assert.equal(service.openSource(source).status, 'error');
+});
+
+test('the reason a session cannot be read stays, and the next one opens at once', async (t) => {
+    const { service, source } = served(t, { throttleMs: 5000, functions: async () => [] });
+    const { follow } = source;
+    source.follow = () => { throw new Error('gone'); };
+    service.openSource(source);
+    await service.functionsSettled();
+    service.rebuildNow();
+    assert.equal(service.getEntity().status, 'error');
+    // Its first events come while it is being opened: they do not make it wait.
+    source.follow = function (onEvents) { onEvents([step(1, 1, 'read', 'a.ts')]); return follow.call(this, onEvents); };
+    service.openSource(source);
+    await until(() => service.getEntity().status === 'ready');
 });
 
 test('a guest does not read pieces of a command as file names', () => {

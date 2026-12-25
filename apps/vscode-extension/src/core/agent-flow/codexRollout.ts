@@ -5,7 +5,7 @@
  * patch headers name the files it edits, creates and deletes. Pure: no fs.
  */
 import type { AgentTraceEvent } from './agentFlowModels';
-import { classifyShellCommand, parseApplyPatch, searchHitsFromOutput } from './shellCommandClassifier';
+import { classifyShellCommand, foundNothing, parseApplyPatch, searchHitsFromOutput } from './shellCommandClassifier';
 import { commandLineOf } from './shellWords';
 import { parseCodexMcpToolName } from './mcpServers';
 import { asRecord, parseRecord, type JsonRecord as Json } from '../common/jsonRecord';
@@ -267,6 +267,7 @@ export class CodexRolloutParser {
         this.calls.delete(id);
         const parsedOutput = parseJson(item.output);
         const step: StepEvent = { type: 'step', at, id, kind: stepKind, ...outputStatus(parsedOutput, item.output) };
+        if (foundNothing(this.searchCommands.get(id) ?? '', step.exitCode ?? 0)) { step.status = 'done'; }
         const folder = this.folders.get(id);
         if (folder) { step.cwd = folder; this.folders.delete(id); }
         this.addSearchHits(step, id, parsedOutput, item.output);

@@ -22,7 +22,7 @@ import type {
     AgentFlowTurnSummary,
     AgentFlowTurnTestRun,
 } from './agentFlowTurnSummaryTypes';
-import { isTestCommand } from './shellCommandClassifier';
+import { isTestCommand } from './testCommands';
 
 /** Most test runs a summary lists (the latest are kept); the count stays exact. */
 export const TURN_SUMMARY_MAX_TESTS = 12;

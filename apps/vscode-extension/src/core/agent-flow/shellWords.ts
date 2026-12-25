@@ -16,31 +16,36 @@ export interface SimpleCommand {
 
 /** `bash -c "sh -c '...'"`: how deep a wrapper inside a wrapper is read. */
 const MAX_WRAPPER_DEPTH = 4;
+/** `$($($(...)))`: deeper than any real line, and safe for the stack. */
+const MAX_NESTING = 100;
 /** Characters a backslash escapes outside quotes; before any other one it is part of a Windows path. */
 const ESCAPABLE = /[\s"'`$&|;<>()#*?!{}[\]~=%\\]/;
 
 /** Index just after the quote that opens at `start`. */
-function skipQuote(text: string, start: number): number {
+function skipQuote(text: string, start: number, depth = 0): number {
     const quote = text[start];
     let i = start + 1;
     while (i < text.length && text[i] !== quote) {
         if (quote === '"' && text[i] === '\\') { i += 2; continue; }
-        if (quote === '"' && text.startsWith('$(', i)) { i = skipSubstitution(text, i + 1); continue; }
+        if (quote === '"' && text.startsWith('$(', i)) { i = skipSubstitution(text, i + 1, depth + 1); continue; }
         i += 1;
     }
     return Math.min(text.length, i + 1);
 }
 
 /** Index just after the parenthesis that closes the one at `open`. */
-function skipSubstitution(text: string, open: number): number {
+function skipSubstitution(text: string, open: number, depth = 0, inSum = false): number {
+    if (depth > MAX_NESTING) { return text.length; }
+    // `$((1 << 3))` is a sum: no here-document in it.
+    const sum = inSum || text[open + 1] === '(';
     let i = open + 1;
     while (i < text.length) {
         const ch = text[i];
         if (ch === ')') { return i + 1; }
-        if (ch === '(') { i = skipSubstitution(text, i); continue; }
+        if (ch === '(') { i = skipSubstitution(text, i, depth + 1, sum); continue; }
         if (ch === '\\') { i += 2; continue; }
-        if (ch === '"' || ch === '\'') { i = skipQuote(text, i); continue; }
-        const heredoc = hereDocumentAt(text, i);
+        if ('"\''.includes(ch)) { i = skipQuote(text, i, depth); continue; }
+        const heredoc = sum ? null : hereDocumentAt(text, i);
         if (heredoc) { i = skipHereDocuments(text, lineEnd(text, heredoc.end), [heredoc]); continue; }
         i += 1;
     }
@@ -152,11 +157,26 @@ class ShellReader {
     private escape(): void {
         const lineBreak = /^\\\r?\n/.exec(this.text.slice(this.i, this.i + 3));
         if (lineBreak) { this.i += lineBreak[0].length; return; }
+        if (this.windowsFolder()) { return; }
         const next = this.text[this.i + 1];
         // `\\server\share`: a path of the network keeps both.
         const network = next === '\\' && !this.hasWord;
         if (next !== undefined && ESCAPABLE.test(next) && !network) { this.add(next, 2); return; }
         this.add(network ? '\\\\' : '\\', network ? 2 : 1);
+    }
+
+    /**
+     * The separator of a Windows path, where a shell would read an escape:
+     * `app\[id]\page.tsx`, `src\(group)\page.tsx`, `src\old\ -Recurse`. A shell's
+     * own `\[id\]` escapes the closing one too.
+     */
+    private windowsFolder(): boolean {
+        if (!this.hasWord || this.word.includes('/')) { return false; }
+        const bracketed = /^\\(\[[^\s\\\]]*\]|\([^\s\\)]*\)|\{[^\s\\}]*\})/.exec(this.text.slice(this.i, this.i + 200));
+        if (bracketed) { this.raw(this.i + bracketed[0].length); return true; }
+        if (!this.word.includes('\\') || !/^\\\s/.test(this.text.slice(this.i, this.i + 2))) { return false; }
+        this.add('\\', 1);
+        return true;
     }
 
     private singleQuote(): void {
@@ -169,6 +189,7 @@ class ShellReader {
         const start = this.i + 1;
         this.add('', 1);
         while (this.i < this.text.length && this.text[this.i] !== '"') {
+            if (this.windowsQuoteEnds(start)) { this.add('\\', 1); break; }
             // `"\\server"`: a path of the network keeps both.
             const escaped = /^\\(["$`\n\\])/.exec(this.text.slice(this.i, this.i + 2))?.[1];
             if (escaped && !(escaped === '\\' && this.i === start)) {
@@ -180,6 +201,11 @@ class ShellReader {
             }
         }
         this.i += 1;
+    }
+
+    /** `"C:\x\"; next`: the backslash ends a Windows folder, the quote is not escaped. */
+    private windowsQuoteEnds(start: number): boolean {
+        return /^\\"(?=[\s;|&)]|$)/.test(this.text.slice(this.i, this.i + 3)) && /^([A-Za-z]:|\.{1,2})?\\/.test(this.text.slice(start, start + 4));
     }
 
     /** `$(...)`, `${...}` and backquotes: their text stays in the word as it is, a value nobody can know here. */

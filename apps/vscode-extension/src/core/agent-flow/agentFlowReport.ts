@@ -23,7 +23,7 @@ import {
     type AgentStepStatus,
 } from './agentFlowModels';
 import { agentFlowCodebookMarkdown } from './agentFlowReportCodebook';
-import { isTestCommand } from './shellCommandClassifier';
+import { isTestCommand } from './testCommands';
 
 export { AGENT_FLOW_CODEBOOK, agentFlowCodebookMarkdown, type AgentFlowCodebookEntry } from './agentFlowReportCodebook';
 export { isTestCommand };

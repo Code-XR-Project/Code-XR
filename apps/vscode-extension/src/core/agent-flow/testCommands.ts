@@ -1,0 +1,86 @@
+/**
+ * Which shell commands run tests: the test runs of a turn summary (#1127) and
+ * of the session report. Pure.
+ */
+import { simpleCommands } from './shellWords';
+
+/** Test runners that are a test run on their own (`pytest -k x`, `jest src`). */
+const TEST_RUNNERS = new Set([
+    'jest', 'vitest', 'mocha', 'ava', 'tap', 'jasmine', 'karma', 'pytest', 'py.test', 'nosetests', 'tox', 'nox',
+    'rspec', 'phpunit', 'pest', 'ctest', 'bats', 'busted', 'prove',
+]);
+/** Runners that do more than run tests (`playwright install`), and the subcommands that run them. */
+const BROWSER_RUNNERS = new Map([['playwright', ['test']], ['cypress', ['run', 'open']]]);
+/** Tools that run another command inside an environment (`uv run pytest`, `docker compose exec app npm test`). */
+const ENVIRONMENT_TOOLS = new Set(['uv', 'poetry', 'pipenv', 'pdm', 'hatch', 'rye', 'bundle', 'docker', 'docker-compose', 'podman']);
+/** Build tools that take several tasks at once, `check` and `verify` among those that run the tests. */
+const TASK_TOOLS = new Set(['mvn', 'mvnw', 'gradle', 'gradlew', 'make', 'just']);
+/** Package scripts and task names that run tests: `test`, `test:unit`, `unit-test`, `e2e`, `check:tests`. */
+const TEST_SCRIPT = /^(test|tests|e2e|spec|unit|integration)([:\-_.].*)?$|^[\w.-]*[:\-_](test|tests|spec|e2e)([:\-_.].*)?$/i;
+/** Build tools whose `test` subcommand runs the tests (`go test ./...`, `cargo test`, `mvn test`). */
+const TEST_SUBCOMMAND_TOOLS = new Set(['go', 'cargo', 'dotnet', 'deno', 'bun', 'swift', 'mix', 'zig', 'flutter', 'dart', 'stack', 'cabal', 'sbt', 'lein', 'rake', 'nx', 'turbo']);
+/** Package managers whose scripts (`npm run test:unit`, `yarn test`) may be test scripts. */
+const PACKAGE_MANAGERS = new Set(['npm', 'pnpm', 'yarn', 'bun', 'npx', 'pnpx', 'bunx']);
+
+/** Commands that run the one that follows (`cross-env CI=1 jest`, `c8 mocha`, `xvfb-run -a npm test`, `find . | xargs jest`). */
+const COMMAND_WRAPPERS = new Set(['cross-env', 'dotenv', 'c8', 'nyc', 'xvfb-run', 'xargs', 'watch']);
+
+function wrappedRunsTests(words: string[]): boolean {
+    const at = words.findIndex((word, i) => i > 0 && !/^(-|\d+$|\w+=)/.test(word));
+    return at > 0 && segmentRunsTests(words.slice(at));
+}
+
+/** `node --test`, `python -m pytest`, `coverage run -m unittest`. */
+function interpreterRunsTests(words: string[]): boolean {
+    const module = words.indexOf('-m');
+    return words.includes('--test') || module >= 0 && ['pytest', 'unittest', 'nose', 'tox'].includes((words[module + 1] || '').toLowerCase());
+}
+
+/** `npm test`, `npm run test:unit`, `yarn jest`, `npx jest`, `pnpm --filter x test`. */
+function packageScriptRunsTests(args: string[]): boolean {
+    const at = ['run', 'run-script', 'exec', 'dlx', 'x'].includes(args[0]) ? 1 : 0;
+    const script = args[at];
+    if (!script) { return false; }
+    if (COMMAND_WRAPPERS.has(script)) { return wrappedRunsTests(args.slice(at)); }
+    return runnerRunsTests(script.toLowerCase(), args.slice(at + 1)) || TEST_SCRIPT.test(script) || script === 't';
+}
+
+/** A test runner called by its own name (`jest src`, `playwright test`). */
+function runnerRunsTests(name: string, args: string[]): boolean {
+    return TEST_RUNNERS.has(name) || (BROWSER_RUNNERS.get(name)?.includes(args[0]) ?? false);
+}
+
+/** `gradle :app:test`, `mvn clean verify`, `make -j4 check`. */
+function taskRunsTests(task: string): boolean {
+    const name = task.replace(/^.*:/, '');
+    return TEST_SCRIPT.test(name) || /^(check|verify|\w+Test)$/.test(name);
+}
+
+/** The command after `uv run` or `docker exec app`, wherever its options end. */
+function environmentRunsTests(words: string[]): boolean {
+    const run = words.findIndex((word) => word === 'run' || word === 'exec');
+    return run > 0 && words.some((_, i) => i > run && segmentRunsTests(words.slice(i)));
+}
+
+/** True when one simple command (its words) runs tests. */
+function segmentRunsTests(words: string[]): boolean {
+    const name = (words[0] ?? '').replace(/^.*[/\\]/, '').toLowerCase().replace(/\.(exe|cmd|bat)$/, '');
+    const args = words.slice(1).filter((word) => !word.startsWith('-'));
+    if (runnerRunsTests(name, args) || (COMMAND_WRAPPERS.has(name) && wrappedRunsTests(words))) { return true; }
+    if (ENVIRONMENT_TOOLS.has(name)) { return environmentRunsTests(words); }
+    if (TASK_TOOLS.has(name)) { return args.some(taskRunsTests); }
+    if (/^(node|py(thon[\d.]*)?|coverage)$/.test(name)) { return interpreterRunsTests(words); }
+    if (PACKAGE_MANAGERS.has(name)) { return packageScriptRunsTests(args); }
+    return TEST_SUBCOMMAND_TOOLS.has(name) && TEST_SCRIPT.test(args[0] ?? '');
+}
+
+/**
+ * True when a shell command runs tests (any of its simple commands): the
+ * test runs a turn summary lists. Best effort over the common runners of
+ * JS/TS, Python, Go, Rust, JVM, .NET, Ruby and PHP; `npm run lint` or a
+ * build is not a test.
+ */
+export function isTestCommand(command: string | undefined | null): boolean {
+    if (!command) { return false; }
+    return simpleCommands(command).some((part) => segmentRunsTests(part.words));
+}
