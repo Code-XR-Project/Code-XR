@@ -82,7 +82,6 @@ interface LoopResult {
 interface ToolOutcome {
     readonly text: string;
     readonly isError: boolean;
-    readonly agent?: AgentProfile;
     /** Tokens a sub-agent spent (A11), added to the answer's usage. */
     readonly usage?: Usage;
 }
@@ -111,14 +110,23 @@ async function runPool<T>(items: readonly T[], limit: number, work: (item: T) =>
     await Promise.all(lanes);
 }
 
-interface PendingReview {
-    readonly sessionId: string;
-    resolve(result: EditReviewResult): void;
-}
-
-interface PendingApproval {
-    readonly sessionId: string;
-    resolve(decision: ApprovalDecision): void;
+/** A question to the person by its id, answered with `stopped` when its answer or sub-agent is stopped. */
+function question<T>(pending: Map<string, (answer: T) => void>, signal: AbortSignal, stopped: T, show: (id: string) => void): Promise<T> {
+    if (signal.aborted) {
+        return Promise.resolve(stopped);
+    }
+    return new Promise((resolve) => {
+        const id = randomUUID();
+        const answer = (value: T): void => {
+            pending.delete(id);
+            signal.removeEventListener('abort', stop);
+            resolve(value);
+        };
+        const stop = (): void => answer(stopped);
+        signal.addEventListener('abort', stop);
+        pending.set(id, answer);
+        show(id);
+    });
 }
 
 /**
@@ -135,8 +143,8 @@ export class AgentChat {
     private readonly tools: ToolCatalog;
     private readonly ledger: UsageLedger | null;
     private readonly running = new Map<string, AbortController>();
-    private readonly approvals = new Map<string, PendingApproval>();
-    private readonly reviews = new Map<string, PendingReview>();
+    private readonly approvals = new Map<string, (decision: ApprovalDecision) => void>();
+    private readonly reviews = new Map<string, (result: EditReviewResult) => void>();
     /** Running sub-agents (A11), by `<sessionId>:<tool call id>`. */
     private readonly children = new Map<string, AbortController>();
 
@@ -181,18 +189,6 @@ export class AgentChat {
             return;
         }
         this.running.get(id)?.abort();
-        for (const [requestId, pending] of this.approvals) {
-            if (pending.sessionId === id) {
-                this.approvals.delete(requestId);
-                pending.resolve('deny');
-            }
-        }
-        for (const [requestId, pending] of this.reviews) {
-            if (pending.sessionId === id) {
-                this.reviews.delete(requestId);
-                pending.resolve({ outcome: 'rejected', accepted: 0, total: 0, message: 'The person stopped the answer.' });
-            }
-        }
     }
 
     /** Reports what the person did with a proposed edit; an unknown id is ignored. */
@@ -207,11 +203,7 @@ export class AgentChat {
         }
         const count = (key: string): number => (typeof record[key] === 'number' && Number.isFinite(record[key]) ? Math.max(0, Math.trunc(record[key])) : 0);
         const message = typeof record['message'] === 'string' ? record['message'].slice(0, 2000) : undefined;
-        const pending = this.reviews.get(requestId);
-        if (pending) {
-            this.reviews.delete(requestId);
-            pending.resolve({ outcome, accepted: count('accepted'), total: count('total'), ...(message ? { message } : {}) });
-        }
+        this.reviews.get(requestId)?.({ outcome, accepted: count('accepted'), total: count('total'), ...(message ? { message } : {}) });
     }
 
     /** Answers an approval card; an unknown or stale id is ignored. */
@@ -219,11 +211,7 @@ export class AgentChat {
         if (typeof requestId !== 'string' || (decision !== 'once' && decision !== 'always' && decision !== 'deny')) {
             throw new Error('Invalid approval.');
         }
-        const pending = this.approvals.get(requestId);
-        if (pending) {
-            this.approvals.delete(requestId);
-            pending.resolve(decision);
-        }
+        this.approvals.get(requestId)?.(decision);
     }
 
     async send(workspaceRoot: string | null, id: unknown, text: unknown, attachments: unknown, window: ChatWindow): Promise<void> {
@@ -257,8 +245,11 @@ export class AgentChat {
             await this.sessions.write(workspaceRoot, session);
 
             const answer = await this.answer(session, controller.signal, window);
-            session = { ...session, messages: [...session.messages, answer], updatedAt: answer.at };
-            await this.sessions.write(workspaceRoot, session);
+            // It may have been renamed or deleted while it was answering.
+            const stored = await this.sessions.get(workspaceRoot, sessionId).catch(() => null);
+            if (stored) {
+                await this.sessions.write(workspaceRoot, { ...stored, messages: [...session.messages, answer], updatedAt: answer.at });
+            }
             window.emit({ sessionId, type: 'end', message: answer });
         } finally {
             this.running.delete(sessionId);
@@ -320,8 +311,7 @@ export class AgentChat {
      * of one turn in parallel, the rest in order) and reports each run.
      */
     private async loop(options: LoopOptions): Promise<LoopResult> {
-        let agent = options.agent;
-        const { signal } = options;
+        const { agent, signal } = options;
         let content = '';
         let usage: Usage | undefined;
         const add = (extra: Usage | undefined): void => {
@@ -385,9 +375,6 @@ export class AgentChat {
                     const result = results.get(call.id) ?? { text: 'Error: the tool did not run.', isError: true };
                     messages.push({ role: 'tool', toolCallId: call.id, toolName: call.name, content: result.text, ...(result.isError ? { isError: true } : {}) });
                     add(result.usage);
-                    if (result.agent) {
-                        agent = result.agent;
-                    }
                 }
             }
         } catch (error) {
@@ -416,22 +403,24 @@ export class AgentChat {
         } catch {
             // The run below reports the bad arguments.
         }
-        let updatedAgent: AgentProfile | undefined;
-        if (tool.risk !== 'read' && !tool.reviewsItself && !(agent.alwaysAllow ?? []).includes(tool.name)) {
+        // The profile as it is now: an "always" given in this same turn counts.
+        if (tool.risk !== 'read' && !tool.reviewsItself && !((await this.profiles.get(agent.id))?.alwaysAllow ?? []).includes(tool.name)) {
             report({ id: call.id, name: tool.name, summary, status: 'running', result: 'Waiting for your approval…' });
-            const decision = await this.ask(sessionId, tool, detail, window, options.depth > 0 ? agent.name : undefined);
+            const decision = await this.ask(options, tool, detail, options.depth > 0 ? agent.name : undefined);
             if (decision === 'deny' || signal.aborted) {
                 report({ id: call.id, name: tool.name, summary, status: 'denied' });
                 return { text: 'The person denied this action. Do not retry it; ask them or try another approach.', isError: true };
             }
             if (decision === 'always') {
-                const { id, ...input } = agent;
-                updatedAgent = await this.profiles.save({ ...input, alwaysAllow: [...(agent.alwaysAllow ?? []), tool.name] }, id);
+                const current = await this.profiles.get(agent.id);
+                if (current) {
+                    const { id, ...input } = current;
+                    await this.profiles.save({ ...input, alwaysAllow: [...(current.alwaysAllow ?? []), tool.name] }, id);
+                }
             }
         }
-        const withAgent = updatedAgent ? { agent: updatedAgent } : {};
         if (tool.name === 'delegate_task') {
-            return { ...(await this.runChild(call, summary, args, options)), ...withAgent };
+            return this.runChild(call, summary, args, options);
         }
         report({ id: call.id, name: tool.name, summary, status: 'running', ...(tool.reviewsItself ? { result: 'Waiting for your review…' } : {}) });
         try {
@@ -448,18 +437,17 @@ export class AgentChat {
                         report({ id: call.id, name: tool.name, summary, status: 'running', result: output });
                     }
                 },
-                reviewEdit: (request) => new Promise((resolve) => {
-                    const id = randomUUID();
-                    this.reviews.set(id, { sessionId, resolve });
-                    window.emit({ sessionId, type: 'review', request: { ...request, id, sessionId } });
-                }),
+                reviewEdit: (request) => question(
+                    this.reviews, signal, { outcome: 'rejected', accepted: 0, total: 0, message: 'The person stopped the answer.' },
+                    (id) => window.emit({ sessionId, type: 'review', request: { ...request, id, sessionId } }),
+                ),
             });
             report({ id: call.id, name: tool.name, summary, status: 'done', result: clip(text, RESULT_PREVIEW_CHARS) });
-            return { text, isError: false, ...withAgent };
+            return { text, isError: false };
         } catch (error) {
             const message = errorText(error);
             report({ id: call.id, name: tool.name, summary, status: 'error', result: message });
-            return { text: `Error: ${message}`, isError: true, ...withAgent };
+            return { text: `Error: ${message}`, isError: true };
         }
     }
 
@@ -546,10 +534,8 @@ export class AgentChat {
         this.children.get(`${sessionId}:${runId}`)?.abort();
     }
 
-    private ask(sessionId: string, tool: AgentTool, detail: string, window: ChatWindow, agentName?: string): Promise<ApprovalDecision> {
-        return new Promise((resolve) => {
-            const id = randomUUID();
-            this.approvals.set(id, { sessionId, resolve });
+    private ask({ sessionId, signal, window }: LoopOptions, tool: AgentTool, detail: string, agentName?: string): Promise<ApprovalDecision> {
+        return question<ApprovalDecision>(this.approvals, signal, 'deny', (id) => {
             window.emit({ sessionId, type: 'approval', request: { id, sessionId, tool: tool.name, title: tool.title, detail, ...(agentName ? { agent: agentName } : {}) } });
         });
     }

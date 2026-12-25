@@ -85,8 +85,8 @@ interface Doc {
     lensStale: boolean;
     /** #170: the pending auto save after a delay. */
     autoSaveTimer: ReturnType<typeof setTimeout> | undefined;
-    /** #170: a save is being written (an auto save does not start a second one). */
-    saving: boolean;
+    /** #170: the save being written (an auto save does not start a second one, Save waits for it); null without one. */
+    saving: Promise<boolean> | null;
     readonly listener: monaco.IDisposable;
     /** #256: a custom tab's input (its model is an empty placeholder, never shown); null for a text file. */
     readonly custom: CustomEditorInput | null;
@@ -724,7 +724,7 @@ export function createEditorGroup(
         startupMarkOnce('editor-model-created');
         const doc: Doc = {
             path: content.path, model, savedVersion: model.getAlternativeVersionId(), mtimeMs: content.mtimeMs,
-            diskState: 'same', bom: content.text.startsWith(BOM), config: {}, autoSaveTimer: undefined, saving: false, lensStale: false,
+            diskState: 'same', bom: content.text.startsWith(BOM), config: {}, autoSaveTimer: undefined, saving: null, lensStale: false,
             custom: null, customDirty: false,
             listener: model.onDidChangeContent(() => {
                 refreshDoc(doc);
@@ -762,7 +762,7 @@ export function createEditorGroup(
         const model = monaco.editor.getModel(uri) ?? monaco.editor.createModel('', 'plaintext', uri);
         const doc: Doc = {
             path: input.id, model, savedVersion: model.getAlternativeVersionId(), mtimeMs: 0,
-            diskState: 'same', bom: false, config: {}, autoSaveTimer: undefined, saving: false, lensStale: false,
+            diskState: 'same', bom: false, config: {}, autoSaveTimer: undefined, saving: null, lensStale: false,
             listener: { dispose: () => undefined }, custom: input, customDirty: false,
         };
         docs.set(doc.path, doc);
@@ -1053,7 +1053,15 @@ export function createEditorGroup(
     }
 
     async function saveFile(doc: Doc, reason: SaveReason = 'explicit'): Promise<boolean> {
-        if (!isDirty(doc)) {
+        // The file it is being written over would look changed by someone else.
+        while (doc.saving && reason === 'explicit') {
+            await doc.saving.catch(() => undefined);
+        }
+        if (!isOpen(doc)) {
+            return false;
+        }
+        // A file deleted on disk is written again even when nothing was typed.
+        if (!isDirty(doc) && !(reason === 'explicit' && doc.diskState === 'deleted')) {
             return true;
         }
         if (reason !== 'explicit' && (doc.saving || doc.diskState !== 'same')) {
@@ -1061,20 +1069,37 @@ export function createEditorGroup(
             return false;
         }
         clearTimeout(doc.autoSaveTimer);
-        doc.saving = true;
+        doc.saving = writeFile(doc, reason);
         try {
-            return await writeFile(doc, reason);
+            return await doc.saving;
         } finally {
-            doc.saving = false;
+            doc.saving = null;
             // CI9 (#401): edits typed while the file was being written wait for the next auto save.
-            if (docs.get(doc.path) === doc) {
+            if (isOpen(doc)) {
                 scheduleAutoSave(doc);
             }
         }
     }
 
+    const isOpen = (doc: Doc): boolean => docs.get(doc.path) === doc;
+
+    /** Makes a deleted file again, with the folders that went with it, empty. */
+    async function createAgain(path: string): Promise<void> {
+        const folders = path.split('/');
+        const name = folders.pop() ?? '';
+        let parent = '';
+        for (const folder of folders) {
+            await api.createEntry(parent, folder, 'directory').catch(() => undefined); // most are still there
+            parent = parent ? `${parent}/${folder}` : folder;
+        }
+        await api.createEntry(parent, name, 'file');
+    }
+
     async function writeFile(doc: Doc, reason: SaveReason): Promise<boolean> {
         await prepareSave(doc, reason);
+        if (!isOpen(doc)) {
+            return false; // closed while it was being formatted
+        }
         const version = doc.model.getAlternativeVersionId();
         const write = (expected: number | undefined) => api.writeFile(doc.path, fileText(doc), expected);
         try {
@@ -1082,20 +1107,26 @@ export function createEditorGroup(
             try {
                 result = await write(doc.mtimeMs);
             } catch (error) {
-                if (!String(error).includes(MODIFIED_ON_DISK)) {
+                const deleted = String(error).includes('ENOENT');
+                if (!isOpen(doc) || (!deleted && !String(error).includes(MODIFIED_ON_DISK))) {
                     throw error;
                 }
                 if (reason !== 'explicit') {
-                    doc.diskState = 'changed';
+                    doc.diskState = deleted ? 'deleted' : 'changed';
                     refreshDoc(doc);
-                    callbacks.onStatus(`${doc.path} changed on disk, so it was not auto-saved. Save it to choose.`);
+                    callbacks.onStatus(`${doc.path} ${deleted ? 'was deleted' : 'changed'} on disk, so it was not auto-saved. Save it to ${deleted ? 'write it again' : 'choose'}.`);
                     return false;
                 }
-                if (!await askConfirm(`${doc.path} changed on disk since it was opened.\n\nOverwrite it with your version?`)) {
+                if (deleted) {
+                    await createAgain(doc.path);
+                } else if (!await askConfirm(`${doc.path} changed on disk since it was opened.\n\nOverwrite it with your version?`)) {
                     callbacks.onStatus(`${doc.path} was not saved: it changed on disk.`);
                     return false;
                 }
                 result = await write(undefined);
+            }
+            if (!isOpen(doc)) {
+                return true;
             }
             doc.savedVersion = version;
             doc.mtimeMs = result.mtimeMs;
@@ -1121,16 +1152,25 @@ export function createEditorGroup(
             }
             return;
         }
+        const known = doc.mtimeMs;
         let content: FileContent;
         try {
             content = await api.readFile(doc.path);
         } catch {
-            if (doc.diskState !== 'deleted') {
+            if (isOpen(doc) && doc.diskState !== 'deleted') {
                 doc.diskState = 'deleted';
                 refreshDoc(doc);
                 callbacks.onStatus(`${doc.path} was deleted on disk. Its text stays open until you close the tab.`);
             }
             return;
+        }
+        if (!isOpen(doc)) {
+            return; // closed while reading
+        }
+        if (doc.saving || doc.mtimeMs !== known) {
+            // Saved while it was being read: that may be the text of before, or this very save's.
+            await doc.saving?.catch(() => undefined);
+            return followDisk(doc);
         }
         if (content.kind !== 'text' || content.mtimeMs === doc.mtimeMs) {
             if (doc.diskState === 'deleted' && content.kind === 'text') {
@@ -1138,9 +1178,6 @@ export function createEditorGroup(
                 refreshDoc(doc);
             }
             return;
-        }
-        if (docs.get(doc.path) !== doc) {
-            return; // closed while reading
         }
         if (isDirty(doc)) {
             doc.diskState = 'changed';
@@ -2087,7 +2124,7 @@ export function createEditorGroup(
             }
         },
         async saveAll(): Promise<void> {
-            const results = await Promise.all([...docs.values()].map((doc) => saveFile(doc)));
+            const results = await Promise.all([...docs.values()].filter(isDirty).map((doc) => saveFile(doc)));
             const failed = results.filter((ok) => !ok).length;
             if (failed === 0) {
                 callbacks.onStatus('All files saved');

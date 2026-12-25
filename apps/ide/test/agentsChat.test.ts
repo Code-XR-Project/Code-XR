@@ -288,6 +288,60 @@ describe('AgentChat tools (A7)', () => {
     });
 });
 
+describe('stopping, renaming and deleting a chat that is answering (#1352)', () => {
+    /** One turn with a call per path, then "ok". */
+    const turn = (paths: readonly string[]): Response => sse([
+        `data: ${JSON.stringify({ choices: [{ delta: { tool_calls: paths.map((file, index) => ({ index, id: `c${index}`, function: { name: 'touch_file', arguments: JSON.stringify({ path: file }) } })) } }] })}\n\n`,
+        'data: {"choices":[{"delta":{},"finish_reason":"tool_calls"}]}\n\ndata: [DONE]\n\n',
+    ]);
+    const ok = (): Response => sse(['data: {"choices":[{"delta":{"content":"ok"},"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n']);
+
+    it('asks nothing more once it is stopped', async () => {
+        const log: string[] = [];
+        const { chat, agent } = await setup(() => Promise.resolve(turn(['a', 'b'])), [riskyTool(log)]);
+        const session = await chat.create(null, agent.id);
+        let asked = 0;
+        await chat.send(null, session.id, 'touch both', [], windowOf([], null, (event) => {
+            if (event.type === 'approval') {
+                asked += 1;
+                chat.stop(session.id);
+            }
+        }));
+        assert.equal(asked, 1);
+        assert.deepEqual(log, []);
+    });
+
+    it('an "always" counts for the rest of its turn, and keeps what changed in the agent meanwhile', async () => {
+        const log: string[] = [];
+        let calls = 0;
+        const { chat, agent, profiles } = await setup(() => Promise.resolve((calls += 1) === 1 ? turn(['a', 'b']) : ok()), [riskyTool(log)]);
+        const session = await chat.create(null, agent.id);
+        let asked = 0;
+        await chat.send(null, session.id, 'touch both', [], windowOf([], null, (event) => {
+            if (event.type === 'approval') {
+                asked += 1;
+                const { id, ...input } = agent;
+                void profiles.save({ ...input, instructions: 'edited' }, id).then(() => chat.approve(event.request.id, 'always'));
+            }
+        }));
+        assert.equal(asked, 1);
+        assert.deepEqual(log, ['a', 'b']);
+        const now = await profiles.get(agent.id);
+        assert.deepEqual([now?.instructions, now?.alwaysAllow], ['edited', ['touch_file']]);
+    });
+
+    it('keeps the new title, and does not bring a deleted chat back', async () => {
+        let work: Promise<unknown> = Promise.resolve();
+        const { chat, agent, sessions } = await setup(() => work.then(ok));
+        const renamed = await chat.create(null, agent.id);
+        const during = (start: () => Promise<unknown>) => windowOf([], null, (event) => { if (event.type === 'start') { work = start(); } });
+        await chat.send(null, renamed.id, 'hi', [], during(() => sessions.rename(null, renamed.id, 'Mine')));
+        const deleted = await chat.create(null, agent.id);
+        await chat.send(null, deleted.id, 'hi', [], during(() => chat.delete(null, deleted.id)));
+        assert.deepEqual((await sessions.list(null)).map((session) => [session.title, session.messageCount]), [['Mine', 2]]);
+    });
+});
+
 describe('line diff (A8)', () => {
     it('finds the hunks and applies any subset of them', () => {
         const original = 'a\nb\nc\nd\ne';
