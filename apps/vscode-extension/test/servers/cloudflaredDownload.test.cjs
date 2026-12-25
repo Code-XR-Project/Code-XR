@@ -98,15 +98,3 @@ test('#1301 two windows of the editor that download it at the same time do not s
         assert.deepEqual([requests.length, partial()], [2, []]);
     });
 });
-
-test('#1301 a window that cannot put its download in place uses the one of the other window', async (t) => {
-    await withoutCloudflared(t, (response) => response.end(PROGRAM), async (resolve, _requests, partial) => {
-        // What Windows does when the other one got there first and is reading it.
-        t.mock.method(fs.promises, 'rename', async (_from, to) => {
-            fs.writeFileSync(to, PROGRAM);
-            throw Object.assign(new Error('EPERM: operation not permitted, rename'), { code: 'EPERM' });
-        });
-        assert.equal(fs.readFileSync(await resolve(), 'utf8'), PROGRAM);
-        assert.deepEqual(partial(), []);
-    });
-});

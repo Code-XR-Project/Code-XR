@@ -3,7 +3,6 @@ import * as fs from 'fs';
 import * as https from 'https';
 import * as path from 'path';
 import { spawn } from 'child_process';
-import { renameWithRetry } from '../common/replaceFile';
 import type { GlobalStateContext } from '../host/hostPaths';
 import { getHost } from '../host/hostRegistry';
 
@@ -190,30 +189,18 @@ export class CloudflaredBinaryManager {
             if (process.platform !== 'win32') {
                 await fs.promises.chmod(temporaryPath, 0o755);
             }
-            // The other one may have been first, and be using it: Windows refuses to replace it then.
-            const isThere = (): Promise<boolean> => this.matchesChecksum(destination, asset.sha256);
-            if (await isThere() || !await this.putInPlace(temporaryPath, destination, isThere)) {
+            if (await this.matchesChecksum(destination, asset.sha256)) {
+                // The other one was first, and may be using it.
                 await fs.promises.rm(temporaryPath, { force: true });
                 return;
             }
+            await fs.promises.rm(destination, { force: true });
+            await fs.promises.rename(temporaryPath, destination);
             if (!await this.isValidBinary(destination)) {
                 throw new Error('The downloaded cloudflared executable could not be validated.');
             }
         } catch (error) {
             await fs.promises.rm(temporaryPath, { force: true });
-            throw error;
-        }
-    }
-
-    /** False when it could not be, and need not: another window put the same file there meanwhile. */
-    private async putInPlace(temporaryPath: string, destination: string, isThere: () => Promise<boolean>): Promise<boolean> {
-        try {
-            await renameWithRetry(temporaryPath, destination);
-            return true;
-        } catch (error) {
-            if (await isThere()) {
-                return false;
-            }
             throw error;
         }
     }
