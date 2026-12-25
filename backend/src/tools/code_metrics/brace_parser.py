@@ -631,9 +631,25 @@ class BraceParser:
                     return items[pos + 1:]
         return items
 
+    def _owned_since(self, start_index: int) -> set[int]:
+        """The tokens (by id) of the functions that began after start_index, where they count apart."""
+        owned: set[int] = set()
+        if not self.lang.separate_closures:
+            return owned
+        start = self.t[start_index]
+        for func in reversed(self.functions):
+            first = func.tokens[0][0]
+            if (first.line, first.col) <= (start.line, start.col):
+                break
+            owned.update(id(token) for token, _ in func.tokens)
+        return owned
+
     def _start_function(self, new: Function, start_index: int, end_index: int, kind: str = 'func') -> None:
         in_parameters = False              # an operator can be the name: `func || (a: T)`
+        inside = self._owned_since(start_index)
         for j in range(start_index, end_index + 1):
+            if id(self.t[j]) in inside:
+                continue                   # the function of a default value: `f(done = () => a || b)`
             new.own(self.t[j])
             in_parameters = in_parameters or self.t[j].text == '('
             if in_parameters and j < end_index and self.t[j].kind == 'op' and self.t[j].text != '&&' \

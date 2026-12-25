@@ -128,6 +128,14 @@ class ConditionalOperatorTests(unittest.TestCase):
         self.assertEqual(only('Swift', 'func || (a: T, b: T) -> T { return a }').complexity, 1)
         self.assertEqual(only('PHP', '<?php class A { function f(): ?A { return $a; } }').complexity, 1)
 
+    def test_the_function_of_a_default_value_counts_apart(self):
+        for source in ('function f(done = () => a || b, c = d ?? 1) { return c; }',
+                       'const f = ({ done = () => { return a || b }, c = d ?? 1 }) => c;',
+                       'const f = (done = function () { return a || b }, c = d ?? 1) => { return c; };'):
+            found = {func.name: (func.complexity, func.cognitive_complexity)
+                     for func in analyze_source(source, LANGUAGES['JavaScript'])[0]}
+            self.assertEqual(found, {'f': (2, 0), 'done': (2, 1)}, source)
+
     def test_the_type_of_this_is_not_a_parameter(self):
         self.assertEqual(only('TypeScript', 'function f(this: Window, a: number) { }').to_record()['parameter_count'], 1)
 
