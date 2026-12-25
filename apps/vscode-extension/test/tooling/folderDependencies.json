@@ -82,6 +82,7 @@
     "core/agent-transcript": [],
     "core/analysis": [
       "core/charts",
+      "core/common",
       "core/host",
       "core/python-env",
       "core/server",
@@ -157,7 +158,9 @@
       "core/host"
     ],
     "core/host": [],
-    "core/metrics": [],
+    "core/metrics": [
+      "core/common"
+    ],
     "core/python-env": [
       "core/host",
       "platform"
@@ -227,6 +230,7 @@
     "features/analysis": [
       "core/analysis",
       "core/charts",
+      "core/common",
       "core/experiment",
       "core/export",
       "core/forecast",
