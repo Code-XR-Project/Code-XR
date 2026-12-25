@@ -251,8 +251,8 @@ class ShellReader {
         if (!this.hasWord || this.word.includes('/')) { return false; }
         const bracketed = /^\\(\[[^\s\\\]]*\]|\([^\s\\)]*\)|\{[^\s\\}]*\})/.exec(this.text.slice(this.i, this.i + 200));
         if (bracketed) { this.raw(this.i + bracketed[0].length); return true; }
-        // `Move-Item src\a.ts lib\ -Force`: what follows is a parameter.
-        const ends = this.word.includes('\\') ? /^\\\s/ : /^\\\s+-[A-Za-z]{3}/;
+        // `Move-Item src\a.ts lib\ -Force`, `move a.ts lib\ && dir`: no name goes on like that.
+        const ends = this.word.includes('\\') ? /^\\\s/ : /^\\\s+(-[A-Za-z]{3}|[&|;])/;
         if (!ends.test(this.text.slice(this.i, this.i + 20))) { return false; }
         this.add('\\', 1);
         return true;
@@ -385,7 +385,7 @@ interface ShellState { folders: ShellFolders; variables: ShellVariables }
 /** Every simple command a line runs, in order, those of a shell inside the shell included. */
 export function simpleCommands(line: string, depth = 0, start: string | null = ''): SimpleCommand[] {
     const out: SimpleCommand[] = [];
-    const state = { folders: new ShellFolders(start), variables: new ShellVariables() };
+    const state = { folders: new ShellFolders(start), variables: new ShellVariables(line) };
     for (const written of new ShellReader(line).read()) { out.push(...commandsOf(written, state, depth)); }
     return out;
 }

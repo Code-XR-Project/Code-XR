@@ -153,16 +153,28 @@ An independent review proved ten cases (temporary files, reads lost by a write t
 
 A change of branch 100 commits back with the scene open (2,469 files to 2,371): the city follows in 14 s and has no building of a file that is gone.
 
+Two independent reviews of round 8 proved fourteen cases of a line of shell commands (a file made and removed by the same line, a variable used again, PowerShell blocks, `> /dev/null`, a file the session made before the scene was opened), fixed under #1370 and #1372 with their tests.
+
+## Rounds 9 and 10: the real scene in a real browser
+
+The real server and a real Chromium, with chats written as Claude Code writes them. No new failure in either round. Tried:
+
+- The 27 settings, the 8 charts, `/clear`, folders made and removed, `refresh`, reload, `focus`, `stop` and opening again.
+- A guest over the local network: joins, follows, is out after `share off`, and the old link is refused.
+- Talking to the chat from the scene: sent, working messages, answers, after `/clear`, and with no chat.
+- A burst of 4,000 steps, and a real chat of 24 MB (892 steps, 957 files, 4 of them inexact).
+- `/code-xr` updated or removed while its scene is open; Node 20, 22 and 24; an exported scene.
+- Two projects at once, each with its page: nothing crosses. After a server is killed, the open page comes back by itself when `/code-xr` is typed again.
+
 ## Seen and not fixed
 
 - Two `codexr analyze` or `serve` from two terminals on one project make two scenes; `codexr stop` and `status` know only the last one. The first ends with Ctrl+C.
-
 - With four windows starting at once after a crash and a slow disk, 4 of 158 tries made two scenes; none with two or three windows.
 - Codex chats older than about 60 days with activity are not listed.
 - Right after `/clear`, the scene shows "/clear" as the name of the chat until its first message.
-
 - `get_agent_turns` can miss what was written in the last second or two: Agent Flow reads the chat every 0.9 s.
 - A file removed by one command and brought back by `git checkout` in the next one stays without its building until it is written again: the reader of a line does not know the earlier ones.
+- `Set-Content a.ts,b.ts` gives only the first file, and a variable given a second value inside a second `( … )` is not followed.
 - What the sub-agents of Codex do is not drawn: each has a chat file of its own.
 
 ## For the maintainer to decide

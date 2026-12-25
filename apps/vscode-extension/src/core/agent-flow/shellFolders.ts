@@ -43,7 +43,9 @@ const MAX_EXPANDED = 16 * MAX_PATH;
 /** The variables a line has set so far whose value is written in it (`R=/work/app; cd $R`). */
 export class ShellVariables {
     private readonly values = new Map<string, string | null>();
-    private readonly choices = new Choices();
+    private readonly choices: Choices;
+
+    constructor(line: string) { this.choices = new Choices(line); }
 
     /** `word` with what is known in its place; what is not stays as it is written. */
     public expand(word: string, dir: string | null): string {
@@ -74,19 +76,23 @@ export class ShellVariables {
 class Choices {
     private open = 0;
     private tested = false;
+    /** PowerShell ends its blocks with a brace, bash with a word. */
+    private readonly worded: boolean;
+
+    constructor(line: string) { this.worded = /(^|[\s;])(fi|done|esac)([\s;)]|$)/.test(line); }
 
     public next(words: string[], command: string[], after: string): boolean {
         const [name = ''] = command;
         // `then if x`: more than one keyword before a command.
-        this.open += [...words.slice(0, words.length - command.length), name].filter((word) => BLOCK_STARTS.has(word)).length;
+        this.open += [...words.slice(0, words.length - command.length), name].filter((word) => word === '{' || this.worded && BLOCK_STARTS.has(word)).length;
         const maybe = this.open > 0 || after === '||' || after === '(' || after === '&&' && this.tested;
         this.tested = TESTS.has(name) || maybe && after === '&&';
-        if (BLOCK_ENDS.has(name)) { this.open = Math.max(0, this.open - 1); }
+        if (BLOCK_ENDS.has(name) || words.at(-1) === '}') { this.open = Math.max(0, this.open - 1); }
         return maybe;
     }
 }
 
-const BLOCK_STARTS = new Set(['if', 'case', 'for', 'select', 'while', 'until', 'foreach']);
+const BLOCK_STARTS = new Set(['if', 'case', 'for', 'select', 'while', 'until']);
 const BLOCK_ENDS = new Set(['fi', 'esac', 'done']);
 const TESTS = new Set(['[', '[[', 'test', 'grep', 'command', 'which']);
 
@@ -171,3 +177,15 @@ export class ShellFolders {
 }
 
 const LOOPS = new Set(['for', 'select', 'while', 'until']);
+
+export function joinPath(dir: string, name: string): string {
+    const trimmed = dir.replace(/[/\\]+$/, '');
+    return trimmed === '.' ? name : `${trimmed}/${name}`;
+}
+
+/** `New-Item -Path src -Name a.ts` makes src/a.ts. */
+export function namedInFolder(operands: string[], args: string[]): string[] {
+    const name = args[args.findIndex((word) => /^-name$/i.test(word)) + 1];
+    const folder = operands.find((word) => word !== name);
+    return folder !== undefined && args.some((word) => /^-name$/i.test(word)) ? [joinPath(folder, name)] : operands;
+}

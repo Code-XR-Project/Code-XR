@@ -111,6 +111,19 @@ test('a file replaced by an edited copy of itself is not a new one (#1372)', () 
     assert.deepEqual(classifyShellCommand('ls src/x; touch src/x/b.ts').created, ['src/x/b.ts']);
 });
 
+test('silencing a command does not change what it made, and PowerShell blocks close with a brace (#1372)', () => {
+    for (const line of ['git mv src/a.ts src/n.ts > /dev/null', 'touch src/n.ts > /dev/null 2>&1', 'cp -v a.ts src/n.ts > cp.log', 'New-Item -ItemType File -Path src/n.ts -Force > $null', 'ls src/n.ts > /dev/null 2>&1 || touch src/n.ts', 'New-Item -Path src -Name n.ts -ItemType File']) {
+        assert.deepEqual(classifyShellCommand(line).created, ['src/n.ts'], line);
+    }
+    const both = (line) => assert.deepEqual(classifyShellCommand(line).paths, ['a.ts', 'b.ts'], line);
+    both('$p = "a.ts"; if (Test-Path $p) { Set-Content $p "x" }; $p = "b.ts"; if (Test-Path $p) { Set-Content $p "x" }');
+    both('foreach ($x in 1..3) { echo $x }\n$p = "a.ts"\nSet-Content $p x\n$p = "b.ts"\nSet-Content $p x');
+    assert.deepEqual(classifyShellCommand('if ($x) { $p = "a.ts" } else { $p = "b.ts" }\nSet-Content $p x').paths, [], 'which of the two is not known');
+    assert.equal(classifyShellCommand('git rm a.ts && git checkout HEAD .').deleted, undefined);
+    assert.deepEqual(classifyShellCommand('Out-File -InputObject "x" a.ts').paths, ['a.ts']);
+    assert.deepEqual(classifyShellCommand('copy src\\a.ts lib\\ && del src\\b.ts').created, ['lib/a.ts']);
+});
+
 test('PowerShell writes to its file, not to its text, and a folder may end in a backslash (#1372)', () => {
     const paths = (line) => classifyShellCommand(line).paths;
     assert.deepEqual(paths(`Set-Content $p "import x from './y.ts'"`), []);
