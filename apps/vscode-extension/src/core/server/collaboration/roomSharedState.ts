@@ -67,6 +67,12 @@ function idsOf(peer: CollaborationPeer): Set<string> {
 
 type ScreenBroadcast = { active?: unknown; broadcasterPeerId?: unknown } | null | undefined;
 
+/** Who shares on a screen; '' when nobody does. */
+function sharerOf(entity: SharedEntityState | null): string {
+    const broadcast = entity?.broadcast as ScreenBroadcast;
+    return broadcast?.active === true ? normalizeId(broadcast.broadcasterPeerId) : '';
+}
+
 /**
  * A screen's broadcast fields belong to its broadcaster. Every screen update
  * carries them, and a participant who was not broadcasting used to publish
@@ -81,9 +87,8 @@ function keepForeignBroadcast(
     if (!previous || next.entityKind !== 'screen') {
         return next;
     }
-    const live = previous.broadcast as ScreenBroadcast;
-    const owner = normalizeId(live?.broadcasterPeerId);
-    if (live?.active !== true || !owner || idsOf(peer).has(owner)) {
+    const owner = sharerOf(previous);
+    if (!owner || idsOf(peer).has(owner)) {
         return next;
     }
     return {
@@ -94,14 +99,18 @@ function keepForeignBroadcast(
     };
 }
 
+/** Whether one of these ids shares on the screen: the person who is named there, or the page that started it. */
+function isSharedBy(ids: Set<string>, entity: SharedEntityState, page: string | undefined): boolean {
+    const sharer = sharerOf(entity);
+    return !!sharer && (ids.has(sharer) || ids.has(page ?? ''));
+}
+
 /** Notes which page of a person starts a share, so that it ends with that page. Their others publish the same share too. */
 function noteSharer(room: CollaborationRoomState, key: string, previous: SharedEntityState | null, next: SharedEntityState, peer: CollaborationPeer): void {
-    const [before, now] = [previous?.broadcast, next.broadcast] as ScreenBroadcast[];
-    const owner = normalizeId(now?.broadcasterPeerId);
-    const goesOn = before?.active === true && normalizeId(before.broadcasterPeerId) === owner;
-    if (now?.active !== true) {
+    const owner = next.entityKind === 'screen' ? sharerOf(next) : '';
+    if (!owner) {
         room.screenSharers.delete(key);
-    } else if (!goesOn && idsOf(peer).has(owner)) {
+    } else if (owner !== sharerOf(previous) && idsOf(peer).has(owner)) {
         room.screenSharers.set(key, peer.id);
     }
 }
@@ -154,8 +163,7 @@ export function releaseScreensOf(context: RoomContext, room: CollaborationRoomSt
         if (entity.entityKind !== 'screen') {
             continue;
         }
-        const broadcast = entity.broadcast as ScreenBroadcast;
-        const shared = broadcast?.active === true && (ids.has(normalizeId(broadcast.broadcasterPeerId)) || ids.has(room.screenSharers.get(key) ?? ''));
+        const shared = isSharedBy(ids, entity, room.screenSharers.get(key));
         const followed = entity.follow === true && ids.has(normalizeId(entity.followPeerId));
         if (!shared && !followed) {
             continue;
@@ -166,7 +174,7 @@ export function releaseScreensOf(context: RoomContext, room: CollaborationRoomSt
         commitEntity(context, room, {
             ...entity,
             ...(shared ? {
-                broadcast: { ...broadcast, active: false, broadcasterPeerId: '', hasAudio: false },
+                broadcast: { ...(entity.broadcast as object), active: false, broadcasterPeerId: '', hasAudio: false },
                 broadcastStatus: 'idle',
                 hasAudio: false,
             } : {}),
@@ -244,9 +252,7 @@ export function upsertEntity(
     // The lock is the server's (updateEntityLock), whatever the state says of it.
     const next = { ...previous, ...entity, gestureOwnerPeerId: previous?.gestureOwnerPeerId ?? null };
     const merged = keepForeignBroadcast(previous, next, peer);
-    if (merged.entityKind === 'screen') {
-        noteSharer(room, key, previous, merged, peer);
-    }
+    noteSharer(room, key, previous, merged, peer);
     commitEntity(context, room, merged, byPeer(eventType, peer, message));
 }
 
