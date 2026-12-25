@@ -59,11 +59,11 @@ CAPABILITIES = {
     for language in get_metric_language_names()
 }
 
-# A bare `import x` names a module in Python, Java, Kotlin, Scala...; in JS/TS
-# `import type {T} from './t'` or `import React from 'react'` it does not, and the
-# quoted specifier is read by the pattern below instead (DEPGRAPH-3).
+# JavaScript inside a file of another language (a template of Ruby or PHP): `import React from 'react'` names no
+# module React, and the quoted specifier is read by the pattern below instead (DEPGRAPH-3).
 _NOT_JS_IMPORT = r'(?!type\b|typeof\b)(?![^\n]*\bfrom\s*[\'"])'
 
+# For the languages without a reader of their own: not Python, Go, Rust, JavaScript, TypeScript nor Vue.
 # They start with the blanks of one line, `[^\S\n]*`: with `\s*`, a file with thousands of blank lines
 # is read again from each of them and stops the analysis of the whole project.
 IMPORT_PATTERNS = [
