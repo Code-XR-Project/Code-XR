@@ -40,6 +40,8 @@ export interface AgentFlowBuildInput {
     events: ReadonlyArray<AgentTraceEvent>;
     /** Metrics when the session was opened: they fix the city. */
     baseMetrics: ReadonlyArray<AgentFlowFileMetrics>;
+    /** When those metrics were measured: they already hold the edits made before. Unset: before the session. */
+    baseMeasuredAt?: number;
     /** Metrics now (the live re-analysis), for real deltas. */
     currentMetrics?: ReadonlyArray<AgentFlowFileMetrics>;
     /** Dependency edges `[importer, imported]`, root-relative paths. */
@@ -363,7 +365,9 @@ export function buildAgentFlowDataset(input: AgentFlowBuildInput): AgentFlowBuil
 
     // ---- 3-6. Touches, deltas, blast radius, session metrics ----------------
     const touches = foldTouches(steps, turns, files, indexByPath);
-    const totalDelta = applyMetricDeltas({ steps, turns, files, indexByPath, baseByPath, currentByPath, turnDeltas });
+    const totalDelta = applyMetricDeltas({
+        steps, turns, files, indexByPath, baseByPath, currentByPath, turnDeltas, baseMeasuredAt: input.baseMeasuredAt ?? -Infinity,
+    });
     const { blastRadius, unreadDependents } = computeBlastRadius(files, indexByPath, input.dependencyEdges);
 
     // ---- 7. Lifecycle: which files exist at every step ----------------------
@@ -383,7 +387,7 @@ export function buildAgentFlowDataset(input: AgentFlowBuildInput): AgentFlowBuil
         files,
         districts: datasetDistricts(layout),
         turns,
-        steps: steps.map(({ paths: _paths, createdPaths: _created, deletedPaths: _deleted, lineTouches: _lines, hitPaths: _hits, mcpRef: _mcp, notRun: _notRun, ...step }) => {
+        steps: steps.map(({ paths: _paths, createdPaths: _created, deletedPaths: _deleted, lineTouches: _lines, hitPaths: _hits, mcpRef: _mcp, ...step }) => {
             const floors = stepFloors.get(step.seq);
             const change = lifecycle.steps.get(step.seq);
             return {

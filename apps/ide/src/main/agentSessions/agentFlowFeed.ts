@@ -109,11 +109,12 @@ export function transcriptAsEvents(items: readonly TranscriptItem[]): { readonly
                     ...(item.toolName !== undefined ? { toolName: item.toolName } : {}),
                     ...(item.parentToolUseId !== undefined ? { parentToolUseId: item.parentToolUseId } : {}),
                 },
+                ...(item.at ? { at: item.at } : {}),
             });
         } else if (item.kind === 'permission') {
-            out.push({ event: { type: 'permission', id: item.id, title: item.title, ...(item.toolCallId ? { toolCallId: item.toolCallId } : {}) } });
+            out.push({ event: { type: 'permission', id: item.id, title: item.title, ...(item.toolCallId ? { toolCallId: item.toolCallId } : {}) }, ...(item.at ? { at: item.at } : {}) });
             if (item.outcome !== undefined) {
-                out.push({ event: { type: 'permission-resolved', id: item.id, outcome: permissionOutcome(item.options, item.outcome) } });
+                out.push({ event: { type: 'permission-resolved', id: item.id, outcome: permissionOutcome(item.options, item.outcome) }, ...(item.answeredAt ? { at: item.answeredAt } : {}) });
             }
         } else if (item.kind === 'turn-end') {
             if (item.metricDelta) {

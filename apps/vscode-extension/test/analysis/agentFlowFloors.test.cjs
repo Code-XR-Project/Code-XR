@@ -101,6 +101,12 @@ test('a line moves through an edit: below a hunk by its growth, inside it onto t
     assert.equal(mapLineThrough(5, [{ oldStart: 4, oldLines: 0, newStart: 5, newLines: 3 }]), 8);
 });
 
+test('a line the edit left alone moves exactly, also between the changes of one hunk', () => {
+    // 1 a, 2 b, 3 c, 4 d, 5 e -> a, X, Y, b, c, D, e, with the context lines a patch carries.
+    const { hunks } = touchFromPatch('x', [{ oldStart: 1, oldLines: 5, newStart: 1, newLines: 7, lines: [' a', '+X', '+Y', ' b', ' c', '-d', '+D', ' e'] }]);
+    assert.deepEqual([1, 2, 3, 4, 5, 6].map((line) => mapLineThrough(line, hunks)), [1, 4, 5, 6, 7, 8]);
+});
+
 test('an edit inside a function lights exactly that floor, even after later edits move it', () => {
     const files = [file(0, 'src/a.ts')];
     const steps = [

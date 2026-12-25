@@ -59,7 +59,7 @@ test('shell commands that remove, move, copy, create or write files say which', 
     }
     // Writes that keep the file: its building is written, not created.
     for (const [command, paths] of [
-        ['echo hi > notes.md', ['notes.md']], ['cat a.ts >> b.ts', ['b.ts']], ['npm test 2>&1 | tee out.log', ['out.log']],
+        ['echo hi > notes.md', ['notes.md']], ['cat a.ts >> b.ts', ['b.ts']], ['npm run build 2>&1 | tee out.log', ['out.log']],
         ['sed -i -e s/a/b/ src/x.ts src/y.ts', ['src/x.ts', 'src/y.ts']], ['Set-Content -Path a.txt -Value x', ['a.txt']],
     ]) {
         assert.deepEqual(classifyShellCommand(command), { kind: 'write', paths }, command);

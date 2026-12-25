@@ -58,6 +58,8 @@
     notice: null,
     noticeVersion: 0,
     noticeTimer: null,
+    // The room's playback moved while this screen was being filmed.
+    roomMoved: false,
     placedTop: SHARE_GAP_PX,
     unbind: []
   };
@@ -113,12 +115,15 @@
       if (!directorWasOn && director.enabled) { setDirector(false, 'user'); }
       return false;
     }
-    var live = !!playback?.getState().live;
+    var before = playback?.getState();
+    // Without steps there is no last one to stop after.
+    var empty = !before?.count;
+    share.roomMoved = false;
     share.take = {
       directorOn: !directorWasOn && !!director.enabled,
       session: filmedSession(),
       // A live session recorded from where it is: the agent at work, until Stop.
-      untilStop: live && !share.options.fromStart
+      untilStop: empty || (before.live && !share.options.fromStart)
     };
     share.sawPlaying = !!playback?.getState().playing;
     share.endSince = 0;
@@ -129,7 +134,7 @@
       }, REPLAY.leadInMs);
     }
     share.ticker = root.setInterval(shareTick, REPLAY.tickMs);
-    shareNotice('info', share.take.untilStop ? 'Recording the live session until you press Stop.' : 'Recording: it stops after the last step.');
+    shareNotice('info', !share.take.untilStop ? 'Recording: it stops after the last step.' : 'Recording ' + (before?.live ? 'the live session ' : '') + 'until you press Stop.');
     return true;
   }
 
@@ -145,7 +150,7 @@
     clearShareTimers();
     if (!take) { return; }
     // What the others did while this screen was being filmed (#1177).
-    shared.playback?.retry();
+    rejoinSharedPlayback();
     if (take.directorOn && director.enabled && reason !== 'immersive' && reason !== 'closed') { setDirector(false, 'user'); }
   }
 
@@ -268,12 +273,19 @@
     return saveShareFile(new root.Blob([JSON.stringify(file)], { type: 'application/json' }), name, 'application/json', 'Replay', detail);
   }
 
+  var METRICS_WAIT_TEXT = 'Preparing the metrics export...';
+
   /** Export metrics (#1129) from the Share menu: the controller button's request. */
   function exportMetricsFromShare() {
     setShareMenu(false);
     var asked = requestMetricsExport();
-    if (asked) { shareNotice('progress', 'Preparing the metrics export...'); } else { shareNotice('error', state.status); }
+    if (asked) { shareNotice('progress', METRICS_WAIT_TEXT); } else { shareNotice('error', state.status); }
     return asked;
+  }
+
+  /** The host refused something: an export the Share line was waiting for ends there too. */
+  function failMetricsWait(message) {
+    if (share.notice?.text === METRICS_WAIT_TEXT) { shareNotice('error', message); }
   }
 
   /** The metrics archive came back (metricsExport.js, either button): the same line says so. */

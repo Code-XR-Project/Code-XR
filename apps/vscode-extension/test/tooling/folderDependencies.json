@@ -69,6 +69,7 @@
       "core/metrics"
     ],
     "core/agent-flow": [
+      "core/agent-review",
       "core/artefacts",
       "core/common"
     ],

@@ -191,7 +191,8 @@ async function record(mode) {
         const gates = [];
         visit.answer = () => new Promise((resolve) => { gates.push(resolve); });
         const first = visit.entity.applySharedState(ready);
-        const second = visit.entity.applySharedState({ ...ready, revision: 4, datasetUrl: '/data/two.json' });
+        // Another session: a newer revision of the same one waits for the download on its way in Agent Flow.
+        const second = visit.entity.applySharedState({ ...ready, sourceId: 'another', revision: 4, datasetUrl: '/data/two.json' });
         await settle();
         gates[1]({ ok: true, status: 200, json: async () => sample() });
         const answers = [await second];

@@ -7,7 +7,7 @@ import { listAgentTraceSources } from '@codexr/core/agent-flow/agentTraceSources
 import { AgentFlowService, registerAgentFlowController } from '@codexr/core/agent-flow/agentFlowService';
 import type { AgentTraceEvent } from '@codexr/core/agent-flow/agentFlowModels';
 import { AgentFlowFeed, agentFlowSourceId, rebasePath, transcriptAsEvents } from '../src/main/agentSessions/agentFlowFeed.ts';
-import type { AgentSessionState, SessionEvent, TranscriptItem } from '../src/shared/agentSession.ts';
+import { applySessionEvent, type AgentSessionState, type SessionEvent, type TranscriptItem } from '../src/shared/agentSession.ts';
 
 /** Agent Flow (#319, AG7): every IDE chat feeds the XR scene's fifth analysis. */
 
@@ -101,11 +101,31 @@ describe('Agent Flow feed of the IDE chats', () => {
         assert.deepEqual(events.map((event) => event.type), ['turn-start', 'step', 'turn-end']);
         const step = events[1] as Extract<AgentTraceEvent, { type: 'step' }>;
         assert.equal(step.kind, 'write');
-        assert.equal(step.added, 2);
+        assert.equal(step.added, 1);
         feed.onEvent(info, { type: 'status', status: 'error' });
         assert.equal(source?.isLive(), false);
         feed.forget('s2');
         assert.equal(listAgentTraceSources(root, { home: temp }).some((candidate) => candidate.id === agentFlowSourceId('s2')), false);
+    });
+
+    it('a chat opened again keeps the time of every step and permission', () => {
+        const root = project('reopened');
+        const at = (seconds: number) => new Date(Date.parse('2026-11-28T09:00:00.000Z') + seconds * 1000).toISOString();
+        const happened: [number, SessionEvent][] = [
+            [0, { type: 'user', id: 'u1', text: 'Fix it', at: at(0) }],
+            [60, { type: 'tool', id: 'r', title: 'Read', toolKind: 'read', status: 'completed', locations: [{ path: path.join(root, 'src/parser.ts') }] }],
+            [300, { type: 'tool', id: 'e', title: 'Edit', toolKind: 'edit', status: 'pending' }],
+            [301, { type: 'permission', id: 'p', toolCallId: 'e', title: 'Edit', options: [{ id: 'ok', name: 'Allow', kind: 'allow_once' }] }],
+            [310, { type: 'permission-resolved', id: 'p', outcome: 'ok' }],
+            [320, { type: 'tool', id: 'e', status: 'completed' }],
+            [600, { type: 'turn-end', id: 'e1', stopReason: 'end_turn', at: at(600) }],
+        ];
+        const stored = happened.reduce((chat, [s, event]) => applySessionEvent(chat, event, at(s)), state('s-again', root));
+        const feed = new AgentFlowFeed(() => Date.parse(at(9_000)));
+        feed.onEvent({ state: stored, root, workRoot: root }, { type: 'status', status: 'idle' });
+        const seconds = follow(agentFlowSourceId('s-again'), root).map((event) => (event.at - Date.parse(at(0))) / 1000);
+        assert.deepEqual(seconds, [0, 60, 300, 301, 310, 600]);
+        feed.dispose();
     });
 
     it('announces the MCP servers a chat is started with, and draws a call to one as an MCP step (#601)', () => {
