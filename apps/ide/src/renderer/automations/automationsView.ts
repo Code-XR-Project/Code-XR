@@ -3,6 +3,7 @@ import type { AgentSessionsApi, AgentView, SessionSummary } from '../../shared/a
 import type { AutomationItemView, AutomationsApi, AutomationsSnapshot, MetricKind } from '../../shared/automations.ts';
 import { getLocale, t } from '../../shared/i18n/i18n.ts';
 import { el, icon } from '../dom.ts';
+import { keepFocus } from '../keepFocus.ts';
 import {
     defaultPrompt, defaultThreshold, formValuesOf, inputOf, isDefaultPrompt, nextRunText, outcomeBadge, outcomeText, triggerText, whenText,
     type FormValues, type TriggerKind,
@@ -54,8 +55,6 @@ function field(label: string, control: HTMLElement, id: string, hint?: Node): HT
     control.id = id;
     return el('div', { className: 'ui-field' }, [el('label', { text: label, attrs: { for: id } }), control, ...(hint ? [hint] : [])]);
 }
-
-const focusables = (item: Element | null | undefined): HTMLElement[] => [...item?.querySelectorAll<HTMLElement>('button, summary') ?? []];
 
 export function createAutomationsView(deps: AutomationsViewDeps): AutomationsView {
     let snapshot: AutomationsSnapshot | null = null;
@@ -150,14 +149,8 @@ export function createAutomationsView(deps: AutomationsViewDeps): AutomationsVie
             ]));
             return;
         }
-        // Drawn again twice a minute and on every change: the keyboard stays on its button.
-        const focused = list.contains(document.activeElement) ? document.activeElement as HTMLElement : null;
-        const from = focused?.closest<HTMLElement>('.ax-item')?.dataset['id'];
-        const at = focused ? focusables(focused.closest('.ax-item')).indexOf(focused) : -1;
-        list.replaceChildren(...snapshot.items.map((item) => row(item)));
-        if (from !== undefined) {
-            focusables([...list.children].find((item) => (item as HTMLElement).dataset['id'] === from))[at]?.focus();
-        }
+        const rows = snapshot.items.map((item) => row(item));
+        keepFocus(list, () => list.replaceChildren(...rows));
     }
 
     function row(item: AutomationItemView): HTMLElement {
@@ -208,7 +201,7 @@ export function createAutomationsView(deps: AutomationsViewDeps): AutomationsVie
         ]) as HTMLDetailsElement;
         log.open = openLogs.has(automation.id);
         log.addEventListener('toggle', () => (log.open ? openLogs.add(automation.id) : openLogs.delete(automation.id)));
-        return el('li', { className: 'ui-card ax-item', attrs: { 'data-testid': 'ax-item', 'data-id': automation.id, 'data-paused': String(automation.paused) } }, [
+        return el('li', { className: 'ui-card ax-item', attrs: { 'data-testid': 'ax-item', 'data-focus': automation.id, 'data-paused': String(automation.paused) } }, [
             el('div', { className: 'ax-item-head' }, [
                 el('span', { className: 'ax-item-name', text: automation.name }),
                 badges,
