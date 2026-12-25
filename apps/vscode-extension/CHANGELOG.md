@@ -464,6 +464,13 @@
   - Quotes and braces inside a string, a regular expression or a here-document no longer move the functions after it.
   - Classes, records and other types are counted whatever their modifiers, such as `private static class`, `public struct` or `final case class`.
   - Perl documentation (`=pod`) and Lua comments after code count as comment lines.
+  - Complexity counts a branch whose pattern ends in a brace, a condition next to a type, and conditions in default values.
+  - Nesting counts `for` and `if` lines written one under the other without braces, and Python conditions with `:=` or a backslash.
+  - Cognitive complexity follows mixed `&&` and `||`, `else if` and conditional operators by its written rule in every language.
+- **Code-XR shows the average complexity of a folder**, not the sum of the averages of its files, when you compare two versions or your AI agent asks for its evolution.
+- **Code-XR no longer gives a maintainability of 0** to a file without functions in its dossier, its risk and its list of metrics.
+- **Code-XR comparison table in the scene:** ratios and densities below 0.05 no longer read 0.
+- **A file you empty while Code-XR follows the folder** keeps its language; `.mjs`, `.h`, `.lua` and others turned into Unknown.
 
 #### Removed
 
