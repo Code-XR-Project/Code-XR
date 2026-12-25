@@ -79,6 +79,31 @@ The metric rules against independent judges, and quick changes between the analy
 - A reviewer who had not seen the work compared 17,031 real files before and after: the lists of functions are the same. It found ten errors or gaps in the fixes, now closed; the worst made a C# class with 4,000 nullable properties take 5.6 s instead of 0.15 s.
 - 27 rounds through the five analyses: no growth in nodes, listeners, geometries or timers.
 
+## Round 4
+
+Restarts, the Python set-up, cancelled work, the history of whole repositories, and the dependency graph against independent judges.
+
+| Issue | Area | Fixes |
+|---|---|---|
+| #1443 | Dependency graph | 21 |
+| #1444 | History, Python set-up, killed workers | 5 |
+
+- **Imports in the dependency graph were matched by the end of their name.** They now follow the rules of each language. Imports between files, before and after:
+
+| Repository (files in the graph) | Missing | Invented | Time |
+|---|---|---|---|
+| Django (3,037) | 3,539 → 0 of 9,053 | 2,748 → 0 | 4.2 → 3.8 s |
+| Kubernetes (5,000) | 4 → 0 of 10,649 | 0 → 0 | 13.0 → 10.1 s |
+| TypeScript (5,000) | 1 → 0 of 610 | none seen | 5.1 → 4.4 s |
+| Excalidraw | 1,245 → 0 of 4,384 | 1,024 → 0 | |
+| Vue | 481 → 0 of 1,854 | 43 → 37, inside test strings | |
+| Redis, C includes | | 874 of 2,143 → 0 | |
+
+- Calls only reach files that the source can use. Files in cycles: Django 396 → 247, Excalidraw 468 → 306.
+- Two reviewers, one after the other, compared about 45 more repositories. They found ten regressions of the first version, two of them hangs, all closed here.
+- The movie of a file younger than its project had few frames: 4 of 24 for `src/bitroar.c` in Redis.
+- A Python process killed by the system stopped a movie for two minutes. Now it is replaced at once (122 s → 6.5 s).
+
 ## Numbers of round 1
 
 4 shared cores, Linux. Repositories: Django (3,037 source files), Kubernetes (18,487), TypeScript (70,138 files on disk).
@@ -123,6 +148,8 @@ To repeat a measurement: `python backend/src/main.py --mode xr --type directory 
 - Small: the `else` of a Swift `guard`, a `do` without braces, a Python function that ends in a nested one, and a regular expression with `&&`.
 - Whoever moves the movie sees the title change only when the chart stops moving. After a frame that fails, the panel can name that frame until the next move.
 - A drill-down whose data file fails to load leaves the table empty until the next jump.
+- Dependency graph: Rust `mod x;` and Objective-C `#import` give no edge, browser scripts without imports no longer reach each other by name, and `./Button` does not find `Button.ios.tsx`. In Vue and Excalidraw some calls are still not the ones the compiler sees.
+- On Linux, a file with a backslash in its name is missing from the working copy of a comparison.
 
 ## Decisions for the maintainer
 
