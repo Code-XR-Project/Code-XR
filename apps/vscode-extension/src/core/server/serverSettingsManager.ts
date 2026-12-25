@@ -6,6 +6,8 @@ import {
     DEFAULT_REMOTE_ACCESS_SETTINGS,
     RemoteAccessSettings,
 } from '../remote-access/remoteAccessModel';
+import { replaceFile } from '../common/replaceFile';
+import { SerialQueue } from '../common/serialTasks';
 import { getHost } from '../host/hostRegistry';
 import type { CoreContext } from '../host/hostPaths';
 
@@ -65,6 +67,9 @@ export class ServerSettingsManager {
     private settingsFilePath: string;
     private initializationPromise: Promise<void> | null = null;
     private initialized = false;
+    /** The file as this window last read or wrote it: every window shares it. */
+    private fileVersion: string | null = null;
+    private readonly updates = new SerialQueue();
 
     private constructor(context: CoreContext) {
         this.settings = { ...DEFAULT_SERVER_SETTINGS, configNonce: generateNonce() };
@@ -114,6 +119,7 @@ export class ServerSettingsManager {
      * Get current server settings.
      */
     public getServerSettings(): ServerSettings {
+        this.followFile();
         return this.deepMerge({}, this.settings);
     }
 
@@ -123,9 +129,35 @@ export class ServerSettingsManager {
     public async updateServerSettings(updates: Partial<ServerSettings>): Promise<void> {
         await this.ensureInitialized();
 
-        this.settings = this.withRuntimeNonce(this.deepMerge(this.settings, updates));
-        await this.persistSettings();
+        await this.updates.run(async () => {
+            this.followFile();
+            this.settings = this.withRuntimeNonce(this.deepMerge(this.settings, updates));
+            await this.persistSettings();
+        });
         getHost().signal({ kind: 'refresh', view: 'servers' });
+    }
+
+    /** Takes what another window saved since this one last looked; a file that cannot be read now changes nothing. */
+    private followFile(): void {
+        if (!this.initialized) {
+            return;
+        }
+        try {
+            const version = this.versionOnDisk();
+            if (version === null || version === this.fileVersion) {
+                return;
+            }
+            const content = fs.readFileSync(this.settingsFilePath, 'utf8');
+            this.fileVersion = version; // Read once: damaged text does not get better until it is saved again.
+            this.settings = this.withRuntimeNonce(this.normalizePersistedSettings(JSON.parse(content) as Partial<ServerSettings>));
+        } catch (error) {
+            logger.warn('The saved server settings cannot be read; the ones in use stay.', error);
+        }
+    }
+
+    private versionOnDisk(): string | null {
+        const stats = fs.statSync(this.settingsFilePath, { throwIfNoEntry: false });
+        return stats ? `${stats.mtimeMs}:${stats.size}:${stats.ino}` : null;
     }
 
     /**
@@ -140,6 +172,7 @@ export class ServerSettingsManager {
                 return;
             }
 
+            this.fileVersion = this.versionOnDisk();
             const fileContent = await fs.promises.readFile(this.settingsFilePath, 'utf8');
             const savedSettings = JSON.parse(fileContent) as Partial<ServerSettings>;
             const normalizedPersistedSettings = this.normalizePersistedSettings(savedSettings);
@@ -154,8 +187,8 @@ export class ServerSettingsManager {
             this.initialized = true;
         } catch (error) {
             logger.warn('Failed to restore server settings, falling back to defaults.', error);
+            // Left as it is: it may be readable a moment later (an antivirus, another window).
             this.settings = this.withRuntimeNonce({ ...DEFAULT_SERVER_SETTINGS });
-            await this.persistSettings();
             this.initialized = true;
         }
     }
@@ -164,11 +197,10 @@ export class ServerSettingsManager {
      * Persist settings to file system.
      */
     private async persistSettings(): Promise<void> {
-        this.ensureStorageDirectory();
-
         const persistedSettings = this.toPersistedSettings(this.settings);
         const settingsJson = JSON.stringify(persistedSettings, null, 2);
-        await fs.promises.writeFile(this.settingsFilePath, settingsJson, 'utf8');
+        await replaceFile(this.settingsFilePath, settingsJson);
+        this.fileVersion = this.versionOnDisk();
     }
 
     /**
@@ -176,8 +208,10 @@ export class ServerSettingsManager {
      */
     public async resetSettings(): Promise<void> {
         await this.ensureInitialized();
-        this.settings = this.withRuntimeNonce({ ...DEFAULT_SERVER_SETTINGS });
-        await this.persistSettings();
+        await this.updates.run(async () => {
+            this.settings = this.withRuntimeNonce({ ...DEFAULT_SERVER_SETTINGS });
+            await this.persistSettings();
+        });
         getHost().signal({ kind: 'refresh', view: 'servers' });
     }
 
