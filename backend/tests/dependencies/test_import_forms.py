@@ -559,6 +559,17 @@ class WholePackageTests(ImportFormsCase):
             "All.scala": "package shop.dto\n\ncase class Order()\nclass Line\n", "Tool.scala": "package shop.tools\nobject Tool\n",
         }, "Main.scala"), {"All.scala", "Tool.scala"})
 
+    def test_a_string_with_the_start_of_a_comment_hides_nothing(self):
+        self.assertEqual(self.reached({
+            "Main.kt": "package app\n\nimport ui.*\n\nfun main() {\n    launch(\"image/*\")\n    CartScreen()\n    val q = '\"'; Item()\n}\n",
+            "Screens.kt": "package ui\n\nval kinds = \"\"\"\n  */*\n\"\"\"\n// don't \"\nfun CartScreen() {}\n",
+            "Item.kt": "package ui\n\nval all = \"/api/**\"\nclass Item\n",
+        }, "Main.kt"), {"Screens.kt", "Item.kt"})
+        self.assertEqual(self.reached({
+            "Main.cs": "using Shop;\nclass Main { string a = @\"C:\\\", b = \"~/js/*\"; Cart c; string d = \"Unused\"; }\n",
+            "Cart.cs": "namespace Shop;\nclass Cart { }\n", "Unused.cs": "namespace Shop;\nclass Unused { }\n",
+        }, "Main.cs"), {"Cart.cs"})
+
     def test_a_using_of_csharp_is_a_namespace(self):
         self.assertEqual(self.reached({
             "App/Program.cs": "using Shop.Models;\nusing Shop.Setup;\nusing Shop.Empty;\nusing Shop.Web;\nnamespace Shop.App;\n"

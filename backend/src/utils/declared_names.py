@@ -16,8 +16,10 @@ from metric_language_contract import get_metric_language
 
 _FAMILY = {"Java": "JVM", "Kotlin": "JVM", "Scala": "JVM", "C#": "C#"}
 _PACKAGE = re.compile(r"(?m)^[ \t]*(?:package|namespace)[ \t]+([\w.`]+)")
-_COMMENT = re.compile(r"/\*.*?(?:\*/|\Z)|//[^\n]*", re.S)
-_STRING = re.compile(r'"(?:[^"\\\n]|\\.)*"')
+# One after another, as a string can hold `/*` ("image/*", "/api/**") and a comment a quote. The forms of a string:
+# """raw""", C#'s @"C:\", "text", one without its end, and the character '"'.
+_COMMENT_OR_STRING = re.compile(
+    r"""/\*.*?(?:\*/|\Z)|//[^\n]*|(\"{3}.*?\"{3}|@"[^"]*(?:""[^"]*)*"|"(?:[^"\\\n]|\\.)*"|"[^\n]*|'(?:[^'\\\n]|\\.)')""", re.S)
 _IMPORT_LINE = re.compile(r"(?m)^[ \t]*(?:import|package|namespace|(?:global[ \t]+)?using)[ \t]+(?![\w.<>?]+[ \t]+\w+[ \t]*=)[^\n(]*$")
 _ONE_NAME = re.compile(r"(?m)^[ \t]*import[ \t]+(?:static[ \t]+)?[\w.`]+\.`?(\w+)`?[ \t]*;?[ \t]*(?:as\b.*)?$")
 _MODIFIERS = r"(?:@[\w.:]+(?:\([^()\n]*\))?[ \t]+|[a-z]+(?:\[[\w.]*\])?[ \t]+)*"
@@ -99,7 +101,7 @@ class DeclaredNames:
     def _read(self, path: str) -> str:
         try:
             with open(os.path.join(self._root, path), encoding="utf-8-sig", errors="ignore") as file:
-                return _COMMENT.sub(" ", file.read())
+                return _COMMENT_OR_STRING.sub(lambda match: '""' if match.group(1) else " ", file.read())
         except OSError:
             return ""
 
@@ -140,7 +142,7 @@ class DeclaredNames:
         """(names it imports one by one, words, functions called, methods called)"""
         text = self._read(importer)
         imported = set(_ONE_NAME.findall(text))
-        text = _STRING.sub('""', _IMPORT_LINE.sub("", text))
+        text = _IMPORT_LINE.sub("", text)
         return imported, set(_WORD.findall(text)), set(_CALL.findall(text)), set(_METHOD_CALL.findall(text))
 
     def _uses(self, name: str, path: str, calls: set[str], methods: set[str]) -> bool:
