@@ -72,10 +72,14 @@ function lineReader(socket: net.Socket): () => Promise<string> {
     };
 }
 
+const TOUCH_MS = 3600 * 1000;
+
 /** The names of the sockets below. */
 export const LINK_SOCKET = /^codexr-[0-9a-f]{16}\.sock$/;
 
 export class SceneLink {
+    private touching: NodeJS.Timeout | undefined;
+
     private constructor(public readonly address: SceneLinkAddress, private readonly server: net.Server) {}
 
     public static async open(answer: (request: SceneLinkRequest) => Promise<SceneLinkAnswer>): Promise<SceneLink> {
@@ -112,10 +116,17 @@ export class SceneLink {
             await fs.promises.chmod(address.path, 0o600);
         }
         server.unref();
-        return new SceneLink(address, server);
+        const link = new SceneLink(address, server);
+        // Systems clean what is old in the temporary folder.
+        link.touching = process.platform === 'win32' ? undefined : setInterval(() => {
+            const now = new Date();
+            fs.promises.utimes(address.path, now, now).catch(() => undefined);
+        }, TOUCH_MS).unref();
+        return link;
     }
 
     public close(): void {
+        clearInterval(this.touching);
         this.server.close();
     }
 }

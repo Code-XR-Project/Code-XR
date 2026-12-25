@@ -162,3 +162,17 @@ test('readRawSceneRecord ignores what is not a scene record', () => {
     assert.equal(readRawSceneRecord(sceneFile({ url: 1, pid: 'x' })), null);
     assert.equal(readRawSceneRecord(path.join(os.tmpdir(), 'nope', 'scene.json')), null);
 });
+
+test('#1261: a scene is not taken for gone because the process that asks was busy', async (t) => {
+    const { linkIsAttended } = loadTs('runtime/sceneStop.ts');
+    const { SceneLink } = loadTs('runtime/sceneLink.ts');
+    const link = await SceneLink.open(async () => null);
+    t.after(() => link.close());
+    const attended = [];
+    for (let round = 0; round < 5; round++) {
+        const asked = linkIsAttended(link.address);
+        for (const end = Date.now() + 450; Date.now() < end;) { /* a long analysis step */ }
+        attended.push(await asked);
+    }
+    assert.deepEqual(attended, [true, true, true, true, true]);
+});

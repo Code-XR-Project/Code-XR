@@ -65,7 +65,9 @@ async function createRuntime(options = {}) {
         const port = 4100 + servers.length;
         const server = fakeServer(port, network);
         servers.push(server);
-        const outputPath = fs.mkdtempSync(path.join(base, 'analysis-'));
+        const analyses = path.join(paths.workspaceStorageDir, 'directoryAnalysis');
+        fs.mkdirSync(analyses, { recursive: true });
+        const outputPath = fs.mkdtempSync(path.join(analyses, 'analysis-'));
         fs.writeFileSync(path.join(outputPath, 'data.json'), JSON.stringify([{ filePath: 'a.py' }, { filePath: 'b.py' }]));
         const url = `http://localhost:${port}`;
         server.id = registry.registerServer({ port, url, launchMode: 'lateralPanel', certMode: 'http', timestamp: Date.now(), serverInstance: server.instance }).id;

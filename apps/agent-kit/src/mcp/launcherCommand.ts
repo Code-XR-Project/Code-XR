@@ -118,6 +118,7 @@ export interface LauncherActions extends AgentActions {
     stopSharing(): Promise<boolean>;
     shareNews(waitMs: number, chat: string, since: number): Promise<ShareNews>;
     askOwner: KitRuntime['askOwner'];
+    hasOtherOwner(): boolean;
     takePlace(): Promise<boolean>;
     currentSettings(): KitSettings;
     applySettings(settings: KitSettings): Promise<void>;
@@ -449,22 +450,59 @@ const WITHOUT_SCENE = new Set([...OF_THE_CHAT, 'status', 'config']);
 
 const wordOf = (typed: string): string => typed.trim().split(/\s/, 1)[0].toLowerCase();
 
+/** What this window knows of its settings, one per server. */
+interface SettingsNews {
+    /** The last ones its hooks brought: Claude Code's as they were when the hooks loaded. */
+    brought: KitSettings | null;
+    /** Changed here, and the window that has the scene does not know yet. */
+    untold: Readonly<Record<string, KitSettings[string]>>;
+}
+const settingsNews = new WeakMap<LauncherActions, SettingsNews>();
+
+function newsOf(runtime: LauncherActions): SettingsNews {
+    const news = settingsNews.get(runtime) ?? { brought: null, untold: {} };
+    settingsNews.set(runtime, news);
+    return news;
+}
+
+const differing = (settings: KitSettings, from: KitSettings): Record<string, KitSettings[string]> =>
+    Object.fromEntries(Object.entries(settings).filter(([key, value]) => JSON.stringify(value) !== JSON.stringify(from[key])));
+
+const asSettings = (value: unknown): object | null => (value && typeof value === 'object' ? value : null);
+
 /**
- * Takes the settings a call brings: all of them from this window's hooks,
- * which start from Claude Code's, or the "changed" ones from another window.
- * Answers what to tell the window that has the scene: only what changed here,
- * because the rest may be from before that window changed it (#1280).
+ * Takes the settings a call brings: all of them from this window's hooks, or
+ * the "changed" ones from another window. Only what is new in them counts:
+ * the hooks go on bringing what they loaded with, which may be from before
+ * another window, or this one, changed something (#1280).
  */
-async function takeSettings(runtime: LauncherActions, args: Record<string, unknown>): Promise<{ changed?: KitSettings }> {
+async function takeSettings(runtime: LauncherActions, args: Record<string, unknown>): Promise<void> {
     const before = runtime.currentSettings();
-    const given = [args['settings'], args['changed']].map((value) => (value && typeof value === 'object' ? value : null));
-    if (!given[0] && !given[1]) {
-        return {};
+    const all = asSettings(args['settings']);
+    const some = asSettings(args['changed']);
+    if (!all && !some) {
+        return;
     }
-    const settings = normalizeSettings(given[0] ?? { ...before, ...given[1] });
-    await runtime.applySettings(settings);
-    const changed = Object.entries(settings).filter(([key, value]) => JSON.stringify(value) !== JSON.stringify(before[key]));
-    return changed.length ? { changed: Object.fromEntries(changed) as KitSettings } : {};
+    const given = normalizeSettings(all ?? { ...before, ...some });
+    const news = newsOf(runtime);
+    const after = { ...before, ...differing(given, (all && news.brought) ?? before) };
+    if (all) {
+        news.brought = given;
+        news.untold = { ...news.untold, ...differing(after, before) };
+    }
+    await runtime.applySettings(after);
+}
+
+/** Asks the window that has the scene, and tells it what changed here until it answers. */
+async function askOwnerWithNews(runtime: LauncherActions, tool: string, args: Record<string, unknown>): Promise<string | null> {
+    const news = newsOf(runtime);
+    const told = news.untold;
+    const answer = await runtime.askOwner({ tool, args: { ...args, ...(Object.keys(told).length ? { changed: told } : {}) } });
+    if (answer !== null || !runtime.hasOtherOwner()) {
+        // Nobody else has the scene, or it knows now.
+        news.untold = Object.fromEntries(Object.entries(news.untold).filter(([key, value]) => value !== told[key]));
+    }
+    return answer;
 }
 
 /** What the plugin tells its server without anybody typing /code-xr: it can never open a scene (#1162). */
@@ -494,11 +532,13 @@ export function pluginEventHandler(options: LauncherOptions, asksOwner = true): 
             if (args['event'] === 'prompt') {
                 await options.runtime.promptSent(sessionOf(args), typeof args['prompt'] === 'string' ? args['prompt'] : '');
             }
-            const { settings: _settings, ...asked } = args;
-            const changed = args['event'] === 'prompt' ? {} : await takeSettings(options.runtime, args);
+            const { settings: _settings, changed: _changed, ...asked } = args;
+            if (args['event'] !== 'prompt') {
+                await takeSettings(options.runtime, args);
+            }
             // The scene, and who is in it, may be another chat's: it has to know what changes here.
-            const forOwner = ['share', 'complete'].includes(String(args['event'])) || !!changed.changed;
-            const owner = asksOwner && forOwner ? await options.runtime.askOwner({ tool: EVENT_TOOL, args: { ...asked, ...changed } }) : null;
+            const forOwner = ['share', 'complete'].includes(String(args['event'])) || (args['event'] === 'settings' && Object.keys(newsOf(options.runtime).untold).length > 0);
+            const owner = asksOwner && forOwner ? await askOwnerWithNews(options.runtime, EVENT_TOOL, asked) : null;
             if (owner !== null) {
                 return { content: [{ type: 'text', text: owner }] };
             }
@@ -555,9 +595,9 @@ export function launcherHandler(options: LauncherOptions, asksOwner = true): Mcp
                 // Only what the person typed runs, a bare /code-xr included: that one says args: "" (#1162).
                 return { content: [{ type: 'text', text: 'Nothing was run: run_command needs args, what was typed after /code-xr.' }], isError: true };
             }
-            const changed = await takeSettings(options.runtime, args);
+            await takeSettings(options.runtime, args);
             const word = wordOf(typed);
-            const owner = asksOwner && !OF_THE_CHAT.has(word) ? await options.runtime.askOwner({ tool: LAUNCHER_TOOL, args: { args: typed, session: args['session'], confirmed: args['confirmed'], ...changed, reply: 'answer' } }) : null;
+            const owner = asksOwner && !OF_THE_CHAT.has(word) ? await askOwnerWithNews(options.runtime, LAUNCHER_TOOL, { args: typed, session: args['session'], confirmed: args['confirmed'], reply: 'answer' }) : null;
             if (owner === null && !WITHOUT_SCENE.has(word)) {
                 await options.runtime.made();
             }

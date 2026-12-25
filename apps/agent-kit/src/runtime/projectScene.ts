@@ -1,5 +1,6 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import * as fs from 'node:fs';
+import * as path from 'node:path';
 import type { AnalysisDepth } from '@codexr/core/agent-context/agentActions';
 import { SceneLink, SilentLinkError, askSceneLink, type SceneLinkAddress, type SceneLinkAnswer, type SceneLinkRequest } from './sceneLink';
 import { isProcessAlive, processAncestors, sceneAnswers, servesPage, stopSceneProcess, writeSceneRecord, type SceneOwner } from './sceneStop';
@@ -63,14 +64,20 @@ const SILENCE_MS = 30_000;
 
 const pause = (ms: number): Promise<void> => new Promise((resolve) => { setTimeout(resolve, ms); });
 
-/** Two windows that take the place at the same moment both see, after this, the record of the last one. */
+/** Who analyses without asking for the place (analyze_project) may write its record at the same moment. */
 const SETTLE_MS = 100;
+
+/** How long the window that has the claim may take to say in the record that it makes the scene. */
+const CLAIM_MS = 10_000;
 
 /** What another chat asks that does not need the scene that is being made: its own window answers. */
 const waitsForScene = ({ tool, args }: SceneLinkRequest): boolean => (tool === 'run_command' ? !/^\s*(status|config)\b/i.test(String(args['args'] ?? '')) : args['event'] === 'settings');
 
 export class ProjectScene {
     private readonly sceneFile: string;
+    /** Only one window at a time holds this file, with its process number: who has it makes the scene (#1262). */
+    private readonly claimFile: string;
+    private claimed = false;
     private readonly servedHere: () => boolean;
     private answer: ((request: SceneLinkRequest) => Promise<string>) | null = null;
     private link: SceneLink | null = null;
@@ -83,6 +90,7 @@ export class ProjectScene {
     /** `servedHere`: whether this process serves the project's scene now. */
     public constructor(sceneFile: string, servedHere: () => boolean) {
         this.sceneFile = sceneFile;
+        this.claimFile = `${sceneFile}.claim`;
         this.servedHere = servedHere;
     }
 
@@ -165,22 +173,71 @@ export class ProjectScene {
      * False when another window took the place meanwhile: it is the one to ask.
      */
     public async takePlace(): Promise<boolean> {
+        if (!await this.claim()) {
+            return false;
+        }
         const record = this.recordOfOther();
         if (record && this.isSilent(record.pid)) {
             // Nothing to wait for.
         } else if (record?.url) {
             await this.replace(record);
         } else if (record && await sceneAnswers(record)) {
+            await this.unclaim();
             return false;
         }
         this.markMaking();
         await this.writeStarting();
         await pause(SETTLE_MS);
         if (this.recordOfOther(true)) {
-            this.endMaking();
+            await this.endMaking();
             return false;
         }
         return true;
+    }
+
+    /** False once another window holds the claim and its record says so: it is the one to ask. */
+    private async claim(): Promise<boolean> {
+        for (let waited = 0; !this.claimed; waited += 50) {
+            const holder = await this.claimHolder();
+            if (holder === null) {
+                await fs.promises.mkdir(path.dirname(this.claimFile), { recursive: true });
+                await fs.promises.writeFile(this.claimFile, String(process.pid), { flag: 'wx' }).then(() => { this.claimed = true; }, () => undefined);
+            } else if ((holder > 0 && !isProcessAlive(holder)) || this.isSilent(holder) || waited >= CLAIM_MS) {
+                await fs.promises.rm(this.claimFile, { force: true }).catch(() => undefined);
+            } else if (this.recordOfOther(true)?.pid === holder) {
+                return false;
+            }
+            if (!this.claimed) {
+                if (waited >= 2 * CLAIM_MS) {
+                    // A folder that cannot be written: as if there were no claims.
+                    return true;
+                }
+                await pause(50);
+            }
+        }
+        return true;
+    }
+
+    /** The process that holds the claim; 0 while it is writing its number, null when nobody does. */
+    private claimHolder(): Promise<number | null> {
+        return fs.promises.readFile(this.claimFile, 'utf8').then((text) => Number(text) || 0, (error: NodeJS.ErrnoException) => (error.code === 'ENOENT' ? null : 0));
+    }
+
+    private async unclaim(): Promise<void> {
+        if (this.claimed && await this.claimHolder() === process.pid) {
+            await fs.promises.rm(this.claimFile, { force: true }).catch(() => undefined);
+        }
+        this.claimed = false;
+    }
+
+    /** Whether what this process writes of its scene is the project's: not when another took the place while it was suspended. */
+    public async holdsPlace(): Promise<boolean> {
+        return this.isMaking || !await this.servedByOther();
+    }
+
+    /** Whether the record names another process, also one that does not answer now. */
+    public hasOther(): boolean {
+        return this.recordOfOther() !== null;
     }
 
     private async replace(record: SceneRecord): Promise<void> {
@@ -209,9 +266,10 @@ export class ProjectScene {
         }
     }
 
-    private endMaking(): void {
+    private async endMaking(): Promise<void> {
         this.making?.end();
         this.making = null;
+        await this.unclaim();
     }
 
     private async writeStarting(): Promise<void> {
@@ -235,7 +293,7 @@ export class ProjectScene {
                 await fs.promises.rm(this.sceneFile, { force: true });
             }
         } finally {
-            this.endMaking();
+            await this.endMaking();
         }
     }
 }

@@ -60,7 +60,7 @@ function chat(owner = null) {
     let headset = null;
     const calls = [];
     const runtime = {
-        keepTurns: () => {}, currentSettings: () => settings,
+        keepTurns: () => {}, hasOtherOwner: () => !!owner, currentSettings: () => settings,
         made: async () => {},
         applySettings: async (given) => { settings = given; headset = given.network ? headset : null; },
         askOwner: async ({ tool, args }) => { calls.push(['askOwner', args.args ?? args.event]); return owner && owner({ tool, args }); },
@@ -108,6 +108,27 @@ test('#1280: a window brings the scene of another one what changed in it, and no
     assert.deepEqual([first.settings().palette, first.settings().chart], ['sunset', 'cyls'], 'changed in /config of the second one');
     await pluginEventHandler(second.options).call({ event: 'settings', settings: { ...old, chart: 'cyls', name: 'Ada' } });
     assert.deepEqual([first.settings().palette, first.settings().name], ['sunset', 'Ada'], 'told at once, with no command');
+});
+
+test('#1280: the window with the scene does not put back what another one changed, and a change is told until it is known', async () => {
+    const first = chat();
+    const answer = answerOtherChats(first.options);
+    let making = false;
+    const second = chat(async (request) => (making ? null : answer(request)));
+    const old = { ...DEFAULT_KIT_SETTINGS };
+    const event = (window, name, settings) => pluginEventHandler(window.options).call({ event: name, settings });
+    await event(first, 'complete', old);
+    await event(second, 'settings', { ...old, palette: 'sunset' });
+    await event(first, 'complete', old);
+    assert.equal(first.settings().palette, 'sunset', 'the hooks of the first one bring what they loaded with');
+    // Told while the scene is being made, or with a command that is about the chat: again with the next one.
+    making = true;
+    await event(second, 'settings', { ...old, palette: 'sunset', name: 'Ada' });
+    making = false;
+    await launcherHandler(second.options).call({ args: 'help', session: 'b', reply: 'answer', settings: { ...old, palette: 'sunset', name: 'Ada', chart: 'cyls' } });
+    await event(first, 'settings', { ...old, palette: 'blues' });
+    await event(second, 'complete', { ...old, palette: 'sunset', name: 'Ada', chart: 'cyls' });
+    assert.deepEqual([first.settings().palette, first.settings().name, first.settings().chart], ['blues', 'Ada', 'cyls']);
 });
 
 test('with nobody to ask, the command runs in its own chat', async () => {

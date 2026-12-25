@@ -14,10 +14,10 @@ const path = require('node:path');
 const { startWindow } = require('./helpers/sceneWindow.cjs');
 
 /** Two windows of a project; `making` says the first one is already making the scene. */
-async function twoWindows(t, { making = true } = {}) {
+async function twoWindows(t, { making = true, renameMs = 0 } = {}) {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'codexr-windows-'));
     const sceneFile = path.join(dir, 'scene.json');
-    const windows = await Promise.all(['A', 'B'].map((name) => startWindow(sceneFile, name)));
+    const windows = await Promise.all(['A', 'B'].map((name) => startWindow(sceneFile, name, name === 'B' ? renameMs : 0)));
     t.after(async () => {
         await Promise.all(windows.map(({ child }) => {
             const gone = child.exitCode ?? child.signalCode ?? once(child, 'exit');
@@ -34,8 +34,8 @@ async function twoWindows(t, { making = true } = {}) {
 
 const settled = (promise, ms) => Promise.race([promise.then(() => true), new Promise((resolve) => { setTimeout(resolve, ms, false); })]);
 
-test('two windows that ask for the scene at once: one makes it, the other one uses it', async (t) => {
-    const [a, b] = await twoWindows(t, { making: false });
+for (const renameMs of [0, 300]) {test(`two windows that ask for the scene at once: one makes it, the other one uses it${renameMs ? ', also where writing a file is slow' : ''}`, async (t) => {
+    const [a, b] = await twoWindows(t, { making: false, renameMs });
     const places = await Promise.all([a.run('takePlace'), b.run('takePlace')]);
     assert.deepEqual([...places].sort(), [false, true]);
     const [first, second] = places[0] ? [a, b] : [b, a];
@@ -43,7 +43,7 @@ test('two windows that ask for the scene at once: one makes it, the other one us
     assert.equal(await settled(asked, 300), false, 'it waits for the scene');
     await first.serve();
     assert.equal(await asked, first === a ? 'A: ' : 'B: ');
-});
+});}
 
 test('while a scene is made, what does not need it is not kept waiting', async (t) => {
     const [a, b] = await twoWindows(t);
@@ -100,4 +100,15 @@ test('#1263: an answer that takes long is waited for', async (t) => {
     const [a, b] = await twoWindows(t);
     await a.serve();
     assert.equal(await b.ask('slow'), 'A: slow');
+});
+
+test('the claim of a window that is gone, or that never says it makes a scene, does not stop the next one', async (t) => {
+    const [a, b, sceneFile] = await twoWindows(t);
+    assert.equal(fs.readFileSync(`${sceneFile}.claim`, 'utf8'), String(a.pid));
+    await a.serve();
+    assert.equal(fs.existsSync(`${sceneFile}.claim`), false, 'the scene is there: the claim is over');
+    a.child.kill('SIGKILL');
+    await once(a.child, 'exit');
+    fs.writeFileSync(`${sceneFile}.claim`, String(a.pid));
+    assert.equal(await b.run('takePlace'), true);
 });

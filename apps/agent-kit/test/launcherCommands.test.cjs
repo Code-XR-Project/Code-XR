@@ -35,7 +35,7 @@ function launcher(overrides = {}, root = ROOT) {
         status: async () => ({ pythonReady: true, scene: SCENE, servedHere: true, viewers: 1, agentFlow: { summary: 'Agent Flow: following this chat.' }, headset }),
         fileMetrics: does('fileMetrics', RECORDS),
         functionsOf: does('functionsOf', [{ name: 'pay', lineStart: 3, lineEnd: 9, lineCount: 7, complexity: 4, parameters: 1 }]),
-        currentSettings: () => settings,
+        hasOtherOwner: () => false, currentSettings: () => settings,
         made: async () => {},
         applySettings: async (given) => { calls.push(['applySettings', given]); settings = given; headset = given.network ? headset : null; },
         keepTurns: () => {}, promptSent: async () => {}, forgetTurns: () => {},
@@ -84,7 +84,7 @@ test('/code-xr opens what the settings say: the first view, and the browser or o
     const opened = async (settings) => {
         const calls = [];
         const runtime = {
-            currentSettings: () => ({ ...DEFAULT_KIT_SETTINGS, ...settings }), keepTurns: () => {},
+            hasOtherOwner: () => false, currentSettings: () => ({ ...DEFAULT_KIT_SETTINGS, ...settings }), keepTurns: () => {},
             openScene: async (options) => { calls.push(options); return { ...SCENE, opened: options.open }; },
             followWhenStarted: () => calls.push('waits for the chat'),
             openForHeadset: async () => HEADSET,

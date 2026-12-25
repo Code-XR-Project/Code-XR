@@ -3,6 +3,7 @@
 /** #1268, #1278: what a scene leaves behind on disk and in memory once it is closed. */
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const { spawnSync } = require('node:child_process');
 const { once } = require('node:events');
 const fs = require('node:fs');
 const net = require('node:net');
@@ -69,6 +70,17 @@ test('what killed processes left goes a day later, never the open scene or a rec
     }
 });
 
+test('#1268: the folders of a living window stay, however long it was suspended; those of a dead one go', async (t) => {
+    const { dir, analysis, sceneFile } = storage(t);
+    const folders = [analysis('suspended', 90), analysis('dead', 90)];
+    const gone = spawnSync(process.execPath, ['-e', '']).pid;
+    fs.mkdirSync(path.join(dir, 'open-scenes'));
+    [process.pid, gone].forEach((pid, i) => fs.writeFileSync(path.join(dir, 'open-scenes', `${pid}.json`), JSON.stringify([folders[i]])));
+    await new Leftovers(dir, sceneFile).sweep();
+    assert.deepEqual(folders.map((folder) => fs.existsSync(folder)), [true, false]);
+    assert.deepEqual(fs.readdirSync(path.join(dir, 'open-scenes')), [`${process.pid}.json`]);
+});
+
 test('the log starts again when it is long, and a log that cannot be written breaks nothing', (t) => {
     const { dir } = storage(t);
     const file = path.join(dir, 'codexr.log');
@@ -88,10 +100,18 @@ test('#1278 a closed scene stops watching its folder, when another takes its pla
         registry.getSession = (id) => registry.getAllSessions().find((session) => session.id === id);
         const stopped = [];
         SessionWatcherManager.stopSession = async (id) => { stopped.push(id); return true; };
+        const analyses = path.join(kit.paths.workspaceStorageDir, 'directoryAnalysis');
+        const abandoned = path.join(analyses, 'abandoned');
+        fs.mkdirSync(abandoned, { recursive: true });
+        fs.utimesSync(abandoned, new Date(0), new Date(0));
         await kit.analyze();
         await kit.analyze();
         assert.deepEqual(stopped, ['session-4100']);
+        const uses = path.join(kit.paths.workspaceStorageDir, 'open-scenes', `${process.pid}.json`);
+        assert.ok(JSON.parse(fs.readFileSync(uses, 'utf8')).includes(kit.servers[1].analysisDir));
+        assert.deepEqual(fs.readdirSync(analyses), [path.basename(kit.servers[1].analysisDir)], '#1268: only the open one is left');
         await kit.runtime.stopScene();
+        assert.deepEqual([fs.readdirSync(analyses), fs.existsSync(uses)], [[], false]);
         assert.deepEqual(stopped, ['session-4100', 'session-4101']);
         assert.deepEqual(kit.servers.map((server) => server.calls.filter(([name]) => name === 'stop').length), [1, 1]);
     } finally {

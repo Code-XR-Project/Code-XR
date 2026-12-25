@@ -64,7 +64,8 @@ function connects(to: net.NetConnectOpts): Promise<boolean> {
             socket.destroy();
             resolve(answer);
         };
-        const timer = setTimeout(() => done(false), CONNECT_MS);
+        // After what already arrived: this process may have been busy all that time.
+        const timer = setTimeout(() => setImmediate(() => done(false)), CONNECT_MS);
         socket.once('connect', () => done(true));
         socket.once('error', () => done(false));
     });

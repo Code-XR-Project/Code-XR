@@ -3,15 +3,17 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import { getSweptStorageFolders } from '@codexr/core/analysis/launch/storageFolders';
 import { isSameOrInside } from '@codexr/core/common/containment';
+import { replaceFile } from '@codexr/core/common/replaceFile';
 import { LINK_SOCKET } from './sceneLink';
-import { linkIsAttended, readRawSceneRecord } from './sceneStop';
+import { isProcessAlive, linkIsAttended, readRawSceneRecord } from './sceneStop';
 
 /**
  * What a scene leaves on disk (#1268). Each analysis writes about 4 MB in the
  * project's storage: its process deletes them when the scene closes. Those of
- * a process that was killed go later, when another one starts its scene. A
- * window cannot know every scene of the others, so each keeps the date of its
- * own folder recent, and only the ones nobody has touched for a day go.
+ * a process that was killed go later, when another one starts its scene:
+ * each process says in `open-scenes/<pid>.json` which folders it uses, and
+ * keeps their date recent. Only the ones that no living process uses and
+ * nobody touched for a day go.
  */
 
 const ABANDONED_MS = 24 * 3600 * 1000;
@@ -22,10 +24,10 @@ const MAX_LOG_BYTES = 5 * 1024 * 1024;
 const ageOf = (file: string): number => Date.now() - (fs.statSync(file, { throwIfNoEntry: false })?.mtimeMs ?? Date.now());
 
 /** Where scenes keep folders of their own: the analyses, and what the dependency graph remembers of each (dependencyGraphService.ts). */
-const GRAPHS = 'dependency-graphs';
-const KEPT_FOLDERS = [...getSweptStorageFolders(), GRAPHS];
+const KEPT_FOLDERS = [...getSweptStorageFolders(), 'dependency-graphs'];
+const OPEN_SCENES = 'open-scenes';
 
-/** A scene's folders: its analysis, and what its session's dependency graph remembers. */
+/** What names a scene's folders: its analysis, and the ones named after its session (dependency graph, historical comparison). */
 export interface SceneFolders {
     readonly analysisDir: string | null;
     readonly sessionId: string | null;
@@ -48,23 +50,42 @@ export class Leftovers {
     }
 
     private foldersOf({ analysisDir, sessionId }: SceneFolders): string[] {
-        return [analysisDir, sessionId && path.join(this.storageDir, GRAPHS, sessionId)]
+        return [analysisDir, ...KEPT_FOLDERS.map((name) => sessionId && path.join(this.storageDir, name, sessionId))]
             .filter((folder): folder is string => !!folder && KEPT_FOLDERS.some((name) => path.dirname(path.resolve(folder)) === path.join(this.storageDir, name)));
     }
 
     /** This scene is open here. */
-    public keep(scene: SceneFolders): void {
+    public async keep(scene: SceneFolders): Promise<void> {
         clearInterval(this.touching ?? undefined);
         this.touching = setInterval(() => {
             const now = new Date();
             this.foldersOf(scene).forEach((folder) => { fs.promises.utimes(folder, now, now).catch(() => undefined); });
         }, TOUCH_MS).unref();
+        await replaceFile(this.openFile(process.pid), JSON.stringify(this.foldersOf(scene))).catch(() => undefined);
+    }
+
+    private openFile(pid: number | string): string {
+        return path.join(this.storageDir, OPEN_SCENES, `${pid}.json`);
+    }
+
+    /** The folders of the living processes; what dead ones said is forgotten. */
+    private async foldersInUse(): Promise<string[]> {
+        const recorded = (readRawSceneRecord(this.sceneFile) as { analysisDir?: string | null } | null)?.analysisDir;
+        const inUse = recorded ? [recorded] : [];
+        for (const pid of (await namesIn(path.join(this.storageDir, OPEN_SCENES))).map((name) => path.basename(name, '.json'))) {
+            if (isProcessAlive(Number(pid))) {
+                inUse.push(...await fs.promises.readFile(this.openFile(pid), 'utf8').then((text) => JSON.parse(text) as string[]).catch(() => []));
+            } else {
+                await fs.promises.rm(this.openFile(pid), { force: true }).catch(() => undefined);
+            }
+        }
+        return inUse;
     }
 
     /** This scene is closed. */
     public async remove(scene: SceneFolders): Promise<void> {
         clearInterval(this.touching ?? undefined);
-        await Promise.all(this.foldersOf(scene).map(removeFolder));
+        await Promise.all([this.openFile(process.pid), ...this.foldersOf(scene)].map(removeFolder));
     }
 
     /** Once per process: what killed ones left. */
@@ -73,11 +94,11 @@ export class Leftovers {
             return;
         }
         this.swept = true;
-        const open = (readRawSceneRecord(this.sceneFile) as { analysisDir?: string | null } | null)?.analysisDir;
+        const inUse = await this.foldersInUse();
         for (const name of KEPT_FOLDERS) {
             const root = path.join(this.storageDir, name);
             for (const folder of (await namesIn(root)).map((entry) => path.join(root, entry))) {
-                if (ageOf(folder) > ABANDONED_MS && !(open && isSameOrInside(folder, open))) {
+                if (ageOf(folder) > ABANDONED_MS && !inUse.some((used) => isSameOrInside(folder, used))) {
                     await removeFolder(folder);
                 }
             }

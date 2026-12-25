@@ -7,10 +7,12 @@
  */
 const { fork } = require('node:child_process');
 const { once } = require('node:events');
+const fs = require('node:fs');
 const { loadTs } = require('./loadTs.cjs');
 
-async function startWindow(sceneFile, name) {
-    const child = fork(__filename, [sceneFile, name], { stdio: 'inherit' });
+/** `renameMs`: how long each of its renames takes, as with an antivirus on Windows. */
+async function startWindow(sceneFile, name, renameMs = 0) {
+    const child = fork(__filename, [sceneFile, name, renameMs], { stdio: 'inherit' });
     const waiting = new Map();
     let next = 1;
     child.on('message', ({ id, result }) => { waiting.get(id)?.(result); waiting.delete(id); });
@@ -30,7 +32,12 @@ async function startWindow(sceneFile, name) {
 }
 
 if (require.main === module) {
-    const [sceneFile, name] = process.argv.slice(2);
+    const [sceneFile, name, renameMs] = process.argv.slice(2);
+    const { rename } = fs.promises;
+    fs.promises.rename = async (...args) => {
+        await new Promise((resolve) => { setTimeout(resolve, Number(renameMs)); });
+        return rename(...args);
+    };
     const { ProjectScene } = loadTs('runtime/projectScene.ts');
     let serving = false;
     const scene = new ProjectScene(sceneFile, () => serving);

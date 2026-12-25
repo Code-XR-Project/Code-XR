@@ -137,6 +137,7 @@ test('#1280: the same settings, which every Tab brings, do not wait for the anal
     await kit.runtime.applySettings({ ...kit.settings }).then(() => done.push('same'));
     const made = kit.runtime.made().then(() => done.push('made'));
     const changed = kit.runtime.applySettings({ ...kit.settings, name: 'Ada' }).then(() => done.push('changed'));
+    assert.equal(kit.runtime.currentSettings().name, 'Ada', 'the next change is made on top of this one');
     while (!finish) { await new Promise(setImmediate); }
     finish();
     await Promise.all([scene, made, changed]);
@@ -144,5 +145,27 @@ test('#1280: the same settings, which every Tab brings, do not wait for the anal
     assert.equal(done[0], 'same');
     assert.deepEqual([...done].sort(), ['changed', 'made', 'same', 'scene']);
     assert.equal(kit.runtime.currentSettings().name, 'Ada');
+    await kit.runtime.stopScene();
+});
+
+test('#1262: while an analysis runs the record says who makes the scene, also when nobody typed /code-xr', async () => {
+    const { AnalysisOrchestrator } = core('analysis/analysisOrchestrator.ts');
+    const { orchestrateAnalysis } = AnalysisOrchestrator;
+    let during;
+    AnalysisOrchestrator.orchestrateAnalysis = async (...args) => { during = record(); return orchestrateAnalysis(...args); };
+    await kit.analyze();
+    AnalysisOrchestrator.orchestrateAnalysis = orchestrateAnalysis;
+    assert.deepEqual([during.pid, during.url], [process.pid, undefined]);
+    assert.ok(during.link);
+});
+
+test('#1263: a window that lost the place while it was suspended does not take it back with its next change', async () => {
+    const other = await otherProcess();
+    writeRecordOf(other);
+    const before = state();
+    await kit.runtime.publish();
+    assert.equal(record().pid, other.child.pid);
+    assert.deepEqual(state(), before);
+    fs.rmSync(kit.paths.sceneFile);
     await kit.runtime.stopScene();
 });

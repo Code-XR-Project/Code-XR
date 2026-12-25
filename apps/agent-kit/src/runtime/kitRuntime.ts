@@ -253,8 +253,9 @@ export class KitRuntime implements AgentActions {
         }
     }
 
+    /** The last ones asked for, also while they wait for the analysis in progress: a change is made on top of them (#1280). */
     public currentSettings(): KitSettings {
-        return this.settings;
+        return this.wantedSettings;
     }
 
     /** The person changed settings in Claude Code (#1154): the core has them when this is done, and so do the open pages for what they can take. */
@@ -312,6 +313,8 @@ export class KitRuntime implements AgentActions {
 
     private async runAnalysis(request: AnalyzeRequest): Promise<SceneInfo> {
         await this.ready;
+        // First, while the record is still of the scene that was open.
+        void this.leftovers.sweep();
         try {
             // The project's other chats wait for this one instead of starting theirs (#1262).
             await this.project.begin();
@@ -370,8 +373,7 @@ export class KitRuntime implements AgentActions {
             madeWith: launchFingerprint(this.settings),
         };
         await this.publish();
-        this.leftovers.keep(this.scene);
-        void this.leftovers.sweep();
+        await this.leftovers.keep(this.scene);
         // The view is set before a browser opens, so the page lands in it.
         if (request.view === 'agent-flow') {
             await this.chats.follow(target, request.follow ?? null);
@@ -680,6 +682,11 @@ export class KitRuntime implements AgentActions {
         return this.project.askOwner(request);
     }
 
+    /** Whether another process serves the project's scene, also one that did not answer. */
+    public hasOtherOwner(): boolean {
+        return this.project.hasOther();
+    }
+
     /** Before `/code-xr` makes the project's scene here; false when another window is making it now (projectScene.ts). */
     public takePlace(): Promise<boolean> {
         return this.project.takePlace();
@@ -706,6 +713,9 @@ export class KitRuntime implements AgentActions {
     private async publish(): Promise<void> {
         this.revision++;
         const scene = this.scene;
+        if (scene && !await this.project.holdsPlace()) {
+            return;
+        }
         if (scene) {
             await writeLiveState(this.options.paths.stateFile, { analysisDir: scene.analysisDir, targetRoot: scene.target, refreshState: 'settled', revision: this.revision, following: true });
         } else {
