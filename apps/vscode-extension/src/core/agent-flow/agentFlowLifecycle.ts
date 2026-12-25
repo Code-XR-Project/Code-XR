@@ -12,6 +12,7 @@
 /** A step as the lifecycle needs it. */
 export interface LifecycleStepInput {
     seq: number;
+    /** The files it touched. One that it only names (a failed read, a permission wait) says nothing about it being there. */
     files: number[];
     createdPaths: string[];
     deletedPaths: string[];

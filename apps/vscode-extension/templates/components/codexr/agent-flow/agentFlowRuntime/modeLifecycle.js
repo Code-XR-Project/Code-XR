@@ -286,6 +286,8 @@
   function playbackCall(name) {
     return function () {
       var playback = state.playback;
+      // Out of the scene (another analysis is shown) nothing starts to play unseen.
+      if (!state.active && (name === 'play' || name === 'toggle')) { return undefined; }
       return playback ? playbackByPerson(name, arguments[0]) : undefined;
     };
   }
@@ -411,6 +413,8 @@
       segmentHitsBox: segmentHitsBox,
       SEE_THROUGH_STYLES: SEE_THROUGH_STYLES,
       stateAt: stateAt,
+      ringSpacing: ringSpacing,
+      turnsWithName: turnsWithName,
       heightForLoc: heightForLoc,
       isOutsideFile: isOutsideFile,
       layoutSignature: layoutSignature,

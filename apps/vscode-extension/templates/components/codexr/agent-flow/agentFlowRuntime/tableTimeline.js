@@ -17,7 +17,7 @@
   // The turn labels are drawn as chips (#1127): a button look, a hover state
   // and the open card's turn shown as selected, so they read as clickable.
   var TURN_CHIP = {
-    y: -0.132, height: 0.052, maxWidth: 0.16, border: 0.006,
+    y: -0.132, height: 0.052, maxWidth: 0.16, border: 0.006, charWidth: 0.037,
     fill: { idle: '#1e293b', hover: '#334155', selected: '#064e3b' },
     edge: { idle: '#64748b', hover: '#e2e8f0', selected: ACCENT },
     // One text colour: recolouring a label inside the lectern's text batch
@@ -219,6 +219,18 @@
     return -TIMELINE.width / 2 + ((index + 0.5) / Math.max(1, count)) * TIMELINE.width;
   }
 
+  /** Which turns have room for their name (T1, T2...) under the strip without running into the one before. */
+  function turnsWithName(turns, count) {
+    var end = -Infinity;
+    return turns.map(function (turn) {
+      var centre = -TIMELINE.width / 2 + ((turn.start + turn.end + 1) / 2 / count) * TIMELINE.width;
+      var half = turn.label.length * TURN_CHIP.charWidth / 2;
+      if (centre - half < end) { return false; }
+      end = centre + half + TURN_CHIP.charWidth / 2;
+      return true;
+    });
+  }
+
   function buildTurnSegments(v, count) {
     var W = TIMELINE.width;
     var turns = v.timeline.turns.filter(function (turn) { return turn.start >= 0; });
@@ -229,7 +241,7 @@
     }, 1);
     var chipFill = instancedPlanes(v, turns.length, 1);
     var chipEdge = instancedPlanes(v, turns.length, 1);
-    var chipSlot = 0;
+    var named = turnsWithName(turns, count);
     var barSlot = 0;
     turns.forEach(function (turn, order) {
       var x0 = -W / 2 + (turn.start / count) * W;
@@ -245,24 +257,25 @@
           y += height;
         }
       });
-      if (v.lectern.labels.length < 60 && x1 - x0 > 0.05) {
-        var cx = (x0 + x1) / 2;
-        var label = text(turn.label, cx + ' ' + TURN_CHIP.y + ' 0.003', 0.8, TURN_CHIP.text, 'center', 22);
+      // Every turn has its chip; only the names that fit are written, or with many turns they ran into each other.
+      var cx = (x0 + x1) / 2;
+      var label = null;
+      if (named[order]) {
+        label = text(turn.label, cx + ' ' + TURN_CHIP.y + ' 0.003', 0.8, TURN_CHIP.text, 'center', 22);
         v.lectern.el.appendChild(label);
         v.lectern.labels.push(label);
-        var chipW = Math.min(TURN_CHIP.maxWidth, x1 - x0 - 0.012);
-        var b = TURN_CHIP.border;
-        placePlane(v, chipEdge, chipSlot, { x: cx, y: TURN_CHIP.y, w: chipW, h: TURN_CHIP.height, z: 0.001 }, TURN_CHIP.edge.idle);
-        placePlane(v, chipFill, chipSlot, { x: cx, y: TURN_CHIP.y, w: chipW - b * 2, h: TURN_CHIP.height - b * 2, z: 0.002 }, TURN_CHIP.fill.idle);
-        // The whole turn's width answers, not only the chip: a narrow chip stays easy to hit.
-        v.lectern.chips.push({ turn: turn.index, x0: x0, x1: x1, label: label, look: 'idle' });
-        chipSlot += 1;
       }
+      var chipW = Math.min(TURN_CHIP.maxWidth, Math.max((x1 - x0) * 0.7, x1 - x0 - 0.012));
+      var b = Math.min(TURN_CHIP.border, chipW * 0.15);
+      placePlane(v, chipEdge, order, { x: cx, y: TURN_CHIP.y, w: chipW, h: TURN_CHIP.height, z: 0.001 }, TURN_CHIP.edge.idle);
+      placePlane(v, chipFill, order, { x: cx, y: TURN_CHIP.y, w: chipW - b * 2, h: TURN_CHIP.height - b * 2, z: 0.002 }, TURN_CHIP.fill.idle);
+      // The whole turn's width answers, not only the chip: a narrow chip stays easy to hit.
+      v.lectern.chips.push({ turn: turn.index, x0: x0, x1: x1, label: label, look: 'idle' });
     });
     segments.count = turns.length;
     bars.count = barSlot;
-    chipFill.count = chipSlot;
-    chipEdge.count = chipSlot;
+    chipFill.count = turns.length;
+    chipEdge.count = turns.length;
     v.lectern.chipFill = chipFill;
     v.lectern.chipEdge = chipEdge;
     return [segments, bars, chipEdge, chipFill];

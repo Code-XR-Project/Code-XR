@@ -253,3 +253,60 @@ test('a deleted file keeps its real size until the delete, then has none; a recr
     assert.equal(api.stateAt(again, 0).files[0].deleted, true);
     assert.equal(api.stateAt(again, 1).files[0].loc, 25, 'recreated with 25 lines, not an interpolation');
 });
+
+test('a file that was only looked for, or whose creation was refused, is not there before it is written (#1409)', () => {
+    const at = (kind, i, extra) => ({ type: 'step', at: i, id: `s${i}`, kind, locations: [{ path: 'src/new.ts' }], ...extra });
+    const created = { created: ['src/new.ts'], added: 5, removed: 0 };
+    for (const first of [at('read', 1, { status: 'failed' }), at('write', 1, { ...created, status: 'failed' }), at('wait', 1, {})]) {
+        const events = [{ type: 'turn-start', at: 0, prompt: 'x' }, first, at('write', 2, { ...created, status: 'done' })];
+        const { dataset } = buildAgentFlowDataset({ root: ROOT, session, events, baseMetrics: [{ path: 'src/a.ts', loc: 9 }], revision: 1 });
+        const file = dataset.files.find((entry) => entry.path === 'src/new.ts');
+        assert.equal(file.existed, false, first.kind);
+        const api = runtime();
+        const data = api.normalizeDataset(dataset);
+        const visible = [-1, 0, 1].map((step) => api.stateAt(data, step).files[file.index].visible);
+        assert.deepEqual(visible, [false, false, true], first.kind);
+    }
+});
+
+test('a moved file arrives with its lines, keeps them through later edits and a second move (#1409)', () => {
+    const step = (i, extra) => ({ type: 'step', at: i, id: `s${i}`, kind: 'write', status: 'done', ...extra });
+    const move = (i, from, to) => step(i, { locations: [{ path: from }, { path: to }], created: [to], deleted: [from] });
+    const linesOf = (steps, currentMetrics, path) => {
+        const events = [{ type: 'turn-start', at: 0, prompt: 'x' }, ...steps];
+        const { dataset } = buildAgentFlowDataset({ root: ROOT, session, events, baseMetrics: [{ path: 'a.ts', loc: 400 }, { path: 'k.ts', loc: 9 }], currentMetrics, revision: 1 });
+        const api = runtime();
+        const data = api.normalizeDataset(dataset);
+        const index = data.files.findIndex((file) => file.path === path);
+        return steps.map((_, at) => api.stateAt(data, at).files[index].loc);
+    };
+    const edit = (i, path, extra) => step(i, { locations: [{ path }], ...extra });
+    const measured = (path, loc) => [{ path, loc }, { path: 'k.ts', loc: 9 }];
+    assert.deepEqual(linesOf([move(1, 'a.ts', 'b.ts'), edit(2, 'b.ts', { added: 10, removed: 0 })], measured('b.ts', 410), 'b.ts'), [400, 410]);
+    assert.deepEqual(linesOf([move(1, 'a.ts', 'b.ts'), edit(2, 'b.ts'), edit(3, 'b.ts')], measured('b.ts', 420), 'b.ts'), [400, 410, 420], 'edits of unknown size');
+    assert.deepEqual(linesOf([move(1, 'a.ts', 'b.ts'), move(2, 'b.ts', 'c.ts')], measured('c.ts', 400), 'c.ts'), [0, 400]);
+    assert.deepEqual(linesOf([move(1, 'a.ts', 'b.ts'), step(2, { locations: [{ path: 'b.ts' }], deleted: ['b.ts'] })], measured('k.ts', 9).slice(1), 'b.ts'), [400, 0]);
+    assert.deepEqual(linesOf([move(1, 'a.ts', 'b.ts'), move(2, 'b.ts', 'a.ts')], measured('a.ts', 400), 'a.ts').at(-1), 400, 'there and back');
+});
+
+test('waiting for a permission touches no building (#1409)', () => {
+    const api = runtime();
+    const data = api.normalizeDataset({
+        files: [{ index: 0, path: 'a.ts', loc: 9, x: 0, z: 0, w: 0.1, d: 0.1, h: 0.1, existed: true }],
+        steps: [{ seq: 0, kind: 'wait', files: [0] }, { seq: 1, kind: 'read', files: [0], turn: 1 }],
+    });
+    assert.equal(api.stateAt(data, 0).footprint, 0);
+    assert.deepEqual([...api.stateAt(data, 1).files[0].turns], [1]);
+});
+
+test('many turns: the rings stay on their building and the names under the strip do not run into each other (#1409)', () => {
+    const api = runtime();
+    assert.equal(api.ringSpacing(0.16, 3), 0.017, 'a few turns look as always');
+    assert.ok(api.ringSpacing(0.16, 60) * 60 <= 0.171);
+    const turns = (count) => Array.from({ length: count }, (_, i) => ({ label: `T${i + 1}`, start: i, end: i }));
+    assert.ok(api.turnsWithName(turns(20), 20).every(Boolean));
+    for (const count of [60, 300]) {
+        const named = api.turnsWithName(turns(count), count).map((has, i) => (has ? i : -1)).filter((i) => i >= 0);
+        assert.ok(named.length > 10 && named.every((at, i) => i === 0 || (at - named[i - 1]) * 4.4 / count > 0.09), `${count} turns`);
+    }
+});

@@ -371,7 +371,10 @@ export function buildAgentFlowDataset(input: AgentFlowBuildInput): AgentFlowBuil
     const { blastRadius, unreadDependents } = computeBlastRadius(files, indexByPath, input.dependencyEdges);
 
     // ---- 7. Lifecycle: which files exist at every step ----------------------
-    const lifecycle = buildLifecycle(steps, files.length, indexByPath);
+    const lifecycle = buildLifecycle(steps.map((step) => ({
+        seq: step.seq, createdPaths: step.createdPaths, deletedPaths: step.deletedPaths,
+        files: step.noEffect || !TOUCHING_KINDS.has(step.kind) ? [] : step.files,
+    })), files.length, indexByPath);
     files.forEach((file) => { file.existed = lifecycle.existed[file.index]; });
 
     // ---- 8. Function floors -------------------------------------------------

@@ -240,28 +240,47 @@
    */
   function buildWritePlan(steps, files) {
     var writes = {};
+    var plan = {};
+    var planning = {};
     steps.forEach(function (step) {
       if (step.kind !== 'write' || step.noEffect) { return; }
       step.files.forEach(function (fileIndex) {
         (writes[fileIndex] = writes[fileIndex] || []).push(step);
       });
     });
-    var plan = {};
-    Object.keys(writes).forEach(function (key) {
-      var index = Number(key);
-      var list = writes[key];
+    /** Lines a file had just before `stepIndex`: what a move at that step carries to its new place. */
+    var linesBefore = function (index, stepIndex) {
+      var list = writes[index];
+      if (!list || planning[index]) { return toNumber(files[index]?.loc, 0); }
+      planFile(index);
+      var last = list.filter(function (step) { return step.index < stepIndex; }).pop();
+      return last ? writePlanLoc(plan[index], last.index) : plan[index].baseLoc;
+    };
+    var planFile = function (index) {
+      if (plan[index]) { return; }
+      planning[index] = true;
+      var list = writes[index];
+      // The lines that arrived with a move, by step: the file starts there with what its old place had.
+      var arrived = list.map(function (step) {
+        var move = (Array.isArray(step.moves) ? step.moves : []).find(function (pair) { return pair?.[1] === index; });
+        return move && files[move[0]] ? linesBefore(move[0], step.index) || null : null;
+      });
+      planning[index] = false;
       var file = files[index];
+      // One deleted and written again counts as created too, but it was there: it has a size to start from.
+      var isNew = file.created && !file.existed;
       var deletes = function (step) { return Array.isArray(step.deletes) && step.deletes.indexOf(index) >= 0; };
       // A file gone at the end carries its last measured size (the base
       // analysis): its delta took it to zero, so that size is where it started.
       // Read as the end state, it doubled the building and its LOC before the delete.
       var goneAtEnd = !!file.deleted && deletes(list[list.length - 1]);
       var sizeDelta = file.delta ? file.delta.codeLines : null;
-      var baseLoc = file.created ? 0 : Math.max(0, goneAtEnd ? toNumber(file.loc, 0) : file.loc - (sizeDelta === null ? 0 : sizeDelta));
+      var baseLoc = isNew ? 0 : Math.max(0, goneAtEnd ? toNumber(file.loc, 0) : file.loc - (sizeDelta === null ? 0 : sizeDelta));
       // A delete takes whatever is left down to zero; a write knows its own diff.
       var running = 0;
-      var nets = list.map(function (step) {
+      var nets = list.map(function (step, order) {
         var net = deletes(step) ? -(baseLoc + running)
+          : arrived[order] !== null ? arrived[order] - (baseLoc + running)
           : (step.added === undefined && step.removed === undefined ? null : toNumber(step.added, 0) - toNumber(step.removed, 0));
         running += net || 0;
         return net;
@@ -269,8 +288,8 @@
       var exact = nets.every(function (net) { return net !== null; });
       var sumNet = exact ? nets.reduce(function (a, b) { return a + b; }, 0) : 0;
       // Gone at the end means zero lines at the end, whatever the delta says.
-      var totalDelta = goneAtEnd && !file.created ? -baseLoc : (sizeDelta === null ? sumNet : sizeDelta);
-      if (sizeDelta === null && !file.created && !goneAtEnd) { baseLoc = Math.max(0, file.loc - totalDelta); }
+      var totalDelta = goneAtEnd && !isNew ? -baseLoc : (sizeDelta === null ? sumNet : sizeDelta);
+      if (sizeDelta === null && !isNew && !goneAtEnd) { baseLoc = Math.max(0, file.loc - totalDelta); }
       running = 0;
       var shares = {};
       // Exact diffs give the size after every write; the measured delta, when
@@ -283,9 +302,24 @@
         shares[step.index] = exact && sumNet !== 0 ? running / sumNet : (order + 1) / list.length;
         if (locs) { locs[step.index] = Math.max(0, baseLoc + running * scale); }
       });
-      plan[key] = { shares: shares, locs: locs, totalDelta: totalDelta, baseLoc: baseLoc };
-    });
+      if (!exact) { locs = locsAfterMove(arrived, goneAtEnd, sizeDelta === null ? toNumber(file.loc, 0) : baseLoc + totalDelta, list); }
+      plan[index] = { shares: shares, locs: locs, totalDelta: totalDelta, baseLoc: baseLoc };
+    };
+    Object.keys(writes).forEach(function (key) { planFile(Number(key)); });
     return plan;
+  }
+
+  /** A moved file with later edits of unknown size: from the lines it arrived with, evenly to its last size. */
+  function locsAfterMove(arrived, goneAtEnd, finalLoc, list) {
+    var from = arrived.reduce(function (last, lines, order) { return lines === null ? last : order; }, -1);
+    if (from < 0) { return null; }
+    var locs = {};
+    var later = list.length - 1 - from;
+    for (var order = from; order < list.length; order += 1) {
+      var share = later ? (order - from) / later : 0;
+      locs[list[order].index] = goneAtEnd ? (order === list.length - 1 ? 0 : arrived[from]) : arrived[from] + (finalLoc - arrived[from]) * share;
+    }
+    return locs;
   }
 
   /** A file's lines of code right after its write at `stepIndex` (see buildWritePlan). */
@@ -584,7 +618,8 @@
       if (key) { counts[key] += 1; }
       if (step.failed) { counts.failures += 1; }
       // A call that failed without doing anything (a rejected edit) leaves the city as it was.
-      for (var f = 0; f < step.files.length && !step.noEffect; f += 1) {
+      // So does one that touches nothing (a permission wait names the file it asks about).
+      for (var f = 0; key && f < step.files.length && !step.noEffect; f += 1) {
         applyStepToFile(files[step.files[f]], data.files[step.files[f]], step, line.writePlan);
       }
       applyLifecycle(files, step);

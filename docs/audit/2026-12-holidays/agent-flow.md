@@ -95,6 +95,21 @@ One auditor looked at changing analysis while something loads (17 random rounds 
 
 Suspicions of earlier rounds settled here: the panels come back after the Director, a hover card follows its building, entering VR in the middle of a camera flight is harmless, and every host sends whole preferences.
 
+## Round 5
+
+One auditor compared the replay with a simulated disk in 1,500 random sessions, looked at very long sessions, and read round 4 again (no defect in it). The bugs that do not depend on the shell classifier are in #1409:
+
+| What the person saw | Test |
+|---|---|
+| A file that the agent looked for before writing it, or whose first write was refused, stood in the city from the start | `agentFlowTimeline.test.cjs` |
+| A file moved and then edited arrived almost empty and grew; moved and removed, it had 0 lines | `agentFlowTimeline.test.cjs` |
+| A permission wait marked the building as touched | `agentFlowTimeline.test.cjs` |
+| 60 turns on one file: a tower of rings of 1.03 m over a building of 0.16 m (now 0.19 m) | `agentFlowTimeline.test.cjs` |
+| The names T1, T2... over each other from about 40 turns, and no turn to click from about 88 | `agentFlowTimeline.test.cjs` |
+| "Demolition" for a renamed file; the step on the card of an MCP server one behind the counter | `agentFlowDirector.test.cjs` |
+
+In the random sessions, the only sizes that still differ from the disk are those of files moved in from outside the project, whose size nobody measured.
+
 ## Open points of all rounds
 
 ### Suspicions, not reproduced
@@ -106,6 +121,8 @@ Suspicions of earlier rounds settled here: the panels come back after the Direct
 - An edit made while a slow analysis runs may be counted twice in the session's change of lines (seen with made-up times only).
 - After `@`, a replay without paths hides only the usual folders of a system: `file@/data/me/x` stays, because `@/components/x` is an import.
 - `cp a.ts n.ts && rm tmp.py` in one line is read as `tmp.py` moved to `n.ts`.
+- A file from before the session that is moved, written whole and then removed leaves a few lines in the session's change of lines (37 of 1,500 random sessions).
+- A transcript replaced by a longer, different one, or emptied, keeps what was read before; a server that restarts counts its revisions from 1.
 - An open "move function" card may go without a word when a live update moves the city.
 - A finished session whose only download fails is not asked for again until the room changes.
 
@@ -117,7 +134,6 @@ Suspicions of earlier rounds settled here: the panels come back after the Direct
 ### Decisions for the maintainer
 
 - Pause at the live end does not hold: when the agent does something new, the timeline goes on. A comment in the code says it is on purpose. To stay, switch Follow live off.
-- In a session with many turns (90, for example) the T1, T2... labels do not fit and are not drawn, so a turn card opens only from the controller or at the end of the turn. Nothing says why.
 - A function added later to a file that the agent created stands from the first step of that file (on purpose, see `floors.md`), but the card of the later turn does not count it as added.
 - A recording that fails half way saves nothing; what was recorded until then could be kept.
 
