@@ -28,8 +28,10 @@ from typing import Iterable, Sequence
 HEAT_WINDOW_DAYS = 90
 _GIT_TIMEOUT_SECONDS = 20
 # Beyond this many paths the pathspec becomes the common folder: a long
-# command line is refused on Windows (32 767 characters).
+# command line is refused on Windows (32 767 characters), which 200 long paths
+# reach too.
 _MAX_PATHSPEC_FILES = 200
+_MAX_PATHSPEC_CHARACTERS = 24_000
 
 
 def _git(args: Sequence[str], cwd: str) -> str | None:
@@ -82,7 +84,9 @@ def normalize_heat(values: Sequence[float]) -> list[float]:
 
 def _pathspec(root: str, files: Sequence[str]) -> list[str]:
     if len(files) <= _MAX_PATHSPEC_FILES:
-        return [os.path.relpath(path, root) for path in files]
+        relative = [os.path.relpath(path, root) for path in files]
+        if sum(len(path) + 3 for path in relative) <= _MAX_PATHSPEC_CHARACTERS:     # quotes and a space
+            return relative
     common = os.path.commonpath([os.path.dirname(os.path.realpath(path)) for path in files])
     return [os.path.relpath(common, root)]
 

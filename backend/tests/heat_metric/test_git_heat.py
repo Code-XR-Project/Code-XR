@@ -118,6 +118,11 @@ class GitHeatTests(unittest.TestCase):
         paths = [self.path(name) for name in names]
         self.assertEqual(git_heat.recent_commit_counts(paths), {path: 1 for path in paths})
 
+    def test_the_command_line_fits_what_windows_accepts(self):
+        root = os.path.realpath(self.repo)
+        files = [os.path.join(root, 'src', 'main', 'java', 'x' * 180, f'File{index}.java') for index in range(190)]
+        self.assertLess(sum(len(path) + 3 for path in git_heat._pathspec(root, files)), 30_000)
+
 
 class GitHeatWithoutGitTests(unittest.TestCase):
     def test_outside_a_repository_everything_is_zero(self):
