@@ -51,15 +51,11 @@ export class DirectoryAnalysisLivePanelCommands {
                     directoryPath = path.dirname(uri.fsPath);
                 }
             } else if (vscode.workspace.workspaceFolders?.length) {
-                if (vscode.workspace.workspaceFolders.length === 1) {
-                    directoryPath = vscode.workspace.workspaceFolders[0].uri.fsPath;
-                } else {
-                    const picked = await vscode.window.showWorkspaceFolderPick();
-                    if (!picked) {
-                        return;
-                    }
-                    directoryPath = picked.uri.fsPath;
+                const picked = await this.pickWorkspaceFolder();
+                if (!picked) {
+                    return;
                 }
+                directoryPath = picked;
             } else {
                 const activeEditor = vscode.window.activeTextEditor;
                 if (!activeEditor) {
@@ -91,7 +87,11 @@ export class DirectoryAnalysisLivePanelCommands {
                     ? uri.fsPath
                     : path.dirname(uri.fsPath);
             } else if (vscode.workspace.workspaceFolders?.length) {
-                directoryPath = vscode.workspace.workspaceFolders[0].uri.fsPath;
+                const picked = await this.pickWorkspaceFolder();
+                if (!picked) {
+                    return;
+                }
+                directoryPath = picked;
             } else {
                 const activeEditor = vscode.window.activeTextEditor;
                 if (!activeEditor) {
@@ -107,5 +107,11 @@ export class DirectoryAnalysisLivePanelCommands {
             void vscode.window.showErrorMessage(`Code-XR: Directory LivePanel Deep analysis failed - ${error}`);
         }
     }
-}
 
+    /** The open folder, or the one the person chooses among several. */
+    private async pickWorkspaceFolder(): Promise<string | undefined> {
+        const folders = vscode.workspace.workspaceFolders ?? [];
+        const folder = folders.length === 1 ? folders[0] : await vscode.window.showWorkspaceFolderPick();
+        return folder?.uri.fsPath;
+    }
+}
