@@ -210,9 +210,15 @@
         }
         // 4001: the host removed this person and revoked their session; a
         // retry every 1.4 s would only be refused forever (COLLAB-SYNC-10).
-        if (event?.code === 4001) {
+        const room = getCollaborationClient()?.getState?.();
+        if (event?.code === 4001 || room?.kicked || room?.sessionEnded) {
           refs.removedFromSession = true;
-          detachRemoteBroadcast(null, { notifyServer: false });
+          if (state.streamSourceType === 'local') {
+            // The browser would go on capturing for nobody.
+            stopCapture();
+          } else {
+            detachRemoteBroadcast(null, { notifyServer: false });
+          }
           return;
         }
         if (state.streamSourceType === 'local') {

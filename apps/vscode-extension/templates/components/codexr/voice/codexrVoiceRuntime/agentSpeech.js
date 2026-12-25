@@ -101,10 +101,25 @@
     return spanish > english ? 'es' : 'en';
   }
 
-  /** Sentences grouped up to ~200 characters: long utterances are cut short by some engines. */
+  /** A sentence that is too long, at its last comma, colon or space before the limit. */
+  function sentencePieces(sentence, limit) {
+    var pieces = [];
+    var rest = sentence;
+    while (rest.trim().length > limit) {
+      var head = rest.slice(0, limit);
+      var at = Math.max(head.lastIndexOf(', '), head.lastIndexOf('; '), head.lastIndexOf(': ')) + 1 || head.lastIndexOf(' ') || limit;
+      if (at < 0) { at = limit; }
+      pieces.push(rest.slice(0, at));
+      rest = rest.slice(at);
+    }
+    return pieces.concat(rest);
+  }
+
+  /** Sentences grouped up to ~200 characters: long utterances are cut short by some engines. A dot inside a name ends none. */
   function speechChunks(text, size) {
     var limit = size || 200;
-    var parts = String(text || '').match(/[^.!?…]+[.!?…]*\s*/g) || [];
+    var sentences = String(text || '').match(/\S[\s\S]*?(?:[.!?…]+["'»”)\]]*(?=\s|$)|$)\s*/g) || [];
+    var parts = sentences.flatMap(function (sentence) { return sentencePieces(sentence, limit); });
     var chunks = [];
     var current = '';
     parts.forEach(function (part) {

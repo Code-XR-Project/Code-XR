@@ -213,8 +213,8 @@ export class StaticAssetServer {
     <div class="error">
         <h3>Selected HTML File Not Found</h3>
         <p>The HTML file you selected could not be located.</p>
-        <p><strong>Attempted File:</strong> ${this.options.mainFile || 'Not specified'}</p>
-        <p><strong>Static Root:</strong> ${this.options.staticRoot}</p>
+        <p><strong>Attempted File:</strong> ${this.options.mainFile ? path.basename(this.options.mainFile) : 'Not specified'}</p>
+        <p>The log of Code-XR has the whole path.</p>
     </div>
     <div class="info">
         <h3>Server Information</h3>

@@ -40,6 +40,8 @@ export interface WebSocketEndpointHandlers {
     onConnection: (socket: WebSocket, request: http.IncomingMessage) => void;
     /** A tighter per-message cap than the default, for endpoints that carry only JSON. */
     maxPayloadBytes?: number;
+    /** Sent with each ping, which a page cannot see: it tells the page that its connection is alive (#1375). */
+    heartbeatMessage?: string;
 }
 
 export interface WebSocketEndpoint {
@@ -80,6 +82,9 @@ export function attachWebSocketEndpoint(
             alive.delete(client);
             try {
                 client.ping();
+                if (handlers.heartbeatMessage) {
+                    client.send(handlers.heartbeatMessage);
+                }
             } catch {
                 client.terminate();
             }

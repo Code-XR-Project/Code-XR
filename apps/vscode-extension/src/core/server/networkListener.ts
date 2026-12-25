@@ -70,8 +70,6 @@ interface NetworkListenerOptions {
 /** Letters and digits nobody mistakes for another when they type the link in a headset. */
 const KEY_LETTERS = 'abcdefghjkmnpqrstuvwxyz23456789';
 const KEY_LENGTH = 8;
-/** Two names: a browser refuses to replace the cookie of an HTTPS page from an HTTP one of the same address. */
-const KEY_COOKIE = { secure: 'codexr_network', plain: 'codexr_network_http' };
 /** What a page's open connections get to say goodbye when the network is closed. */
 const CLOSE_GRACE_MS = 1000;
 
@@ -84,8 +82,14 @@ function sameKey(given: string, key: string): boolean {
 
 const isSecure = (request: http.IncomingMessage): boolean => request.socket instanceof tls.TLSSocket;
 
+/**
+ * Two names: a browser refuses to replace the cookie of an HTTPS page from an HTTP one of the same address.
+ * With the port: cookies do not tell the scenes of one computer apart (#1361).
+ */
+const keyCookie = (request: http.IncomingMessage): string => `codexr_network${isSecure(request) ? '' : '_http'}_${request.socket.localPort}`;
+
 function hasCookie(request: http.IncomingMessage, key: string): boolean {
-    const cookie = isSecure(request) ? KEY_COOKIE.secure : KEY_COOKIE.plain;
+    const cookie = keyCookie(request);
     return (request.headers.cookie ?? '').split(';').some((entry) => {
         const [name, value = ''] = entry.trim().split('=');
         return name === cookie && sameKey(value, key);
@@ -96,9 +100,8 @@ function hasCookie(request: http.IncomingMessage, key: string): boolean {
 function letIn(request: http.IncomingMessage, response: http.ServerResponse, key: string): boolean {
     const path = (request.url ?? '/').split('?')[0].replace(/^\/|\/$/g, '');
     if (sameKey(path, key)) {
-        const cookie = isSecure(request) ? `${KEY_COOKIE.secure}=${key}; Path=/; Secure` : `${KEY_COOKIE.plain}=${key}; Path=/`;
         response.writeHead(302, {
-            Location: '/', 'Cache-Control': 'no-store', 'Set-Cookie': `${cookie}; HttpOnly; SameSite=Lax`,
+            Location: '/', 'Cache-Control': 'no-store', 'Set-Cookie': `${keyCookie(request)}=${key}; Path=/;${isSecure(request) ? ' Secure;' : ''} HttpOnly; SameSite=Lax`,
         });
         response.end();
         return false;

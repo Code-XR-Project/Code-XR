@@ -114,8 +114,10 @@
     }
 
     function replaceParticipants(participants) {
-      shared.participants.clear();
-      (Array.isArray(participants) ? participants : []).forEach(upsertParticipant);
+      const everybody = (Array.isArray(participants) ? participants : []).filter(function (participant) { return participant?.peerId; });
+      // All at once: who listens takes somebody that is not in the list for gone.
+      shared.participants = new Map(everybody.map(function (participant) { return [participant.peerId, participant]; }));
+      everybody.forEach(upsertParticipant);
     }
 
     function upsertParticipant(participant) {

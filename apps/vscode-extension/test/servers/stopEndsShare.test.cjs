@@ -216,3 +216,43 @@ test('#1274 shared again while the guests are told, it stays as starting', async
         assert.equal((await next).status, 'shared');
     });
 });
+
+test('#1377 turning the internet link off and on shares again a server whose tunnel fell', async () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'codexr-stop-share-'));
+    try {
+        await withFakeVscode(createFakeVscode(), async ({ requireOut }) => {
+            const context = fakeExtensionContext({ root });
+            const { getActiveServerRegistry } = requireOut('core/server/registry/activeServerRegistry.js');
+            const { ServerSettingsManager } = requireOut('core/server/serverSettingsManager.js');
+            const { RemoteAccessManager } = requireOut('core/remote-access/remoteAccessManager.js');
+            const settings = ServerSettingsManager.getInstance(context);
+            await settings.ensureInitialized();
+            await settings.updateServerSettings({ remoteAccess: { ...settings.getServerSettings().remoteAccess, enabled: true } });
+            const tunnels = [];
+            const manager = RemoteAccessManager.initialize(context);
+            manager.binaryManager.resolveBinary = async () => 'cloudflared';
+            manager.spawnTunnel = () => { tunnels.push(fakeTunnel([])); return tunnels.at(-1); };
+            manager.watchLink = async () => undefined;
+            const authority = { onPairingRequest: () => () => {}, onPairingFailed: () => () => {}, onPendingRequestsChanged: () => () => {}, getPendingRequestCount: () => 0, revokeRemote: () => {} };
+            const serverInstance = { createInvitation: () => 'token', getRemoteSessionAuthority: () => authority, setRemotePublicUrl: () => {}, stop: async () => {}, forceStop: () => {} };
+            const { id } = getActiveServerRegistry().registerServer({ port: 3000, url: 'http://localhost:3000', launchMode: 'browser', certMode: 'http', timestamp: 1, serverInstance });
+            const becomes = async (status) => {
+                for (let i = 0; i < 100 && getActiveServerRegistry().getServer(id).remoteAccess?.status !== status; i += 1) {
+                    await new Promise((resolve) => { setTimeout(resolve, 10); });
+                }
+                assert.equal(getActiveServerRegistry().getServer(id).remoteAccess?.status, status);
+            };
+            await becomes('shared');
+            tunnels[0].emit('exit', 1);
+            await becomes('error');
+            await manager.stopAll();
+            await becomes('stopped');
+            await manager.startAllEligible();
+            await becomes('shared');
+            assert.equal(tunnels.length, 2);
+            manager.dispose();
+        });
+    } finally {
+        fs.rmSync(root, { recursive: true, force: true });
+    }
+});
