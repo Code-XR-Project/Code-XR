@@ -399,7 +399,13 @@ export class HistoricalComparisonService {
             }
         }
 
+        // The axes of bars, cylinders and pies are names: they have no difference to show.
+        const isText = (metric: string) => {
+            const types = new Set([...left, ...right].map((entry) => typeof entry[metric]));
+            return types.has('string') && !types.has('number');
+        };
         const metrics = Array.from(new Set(selectedMetrics))
+            .filter((metric) => !isText(metric))
             .map((metric) => {
                 const leftValue = combineMetric(left, metric) ?? 0;
                 const rightValue = combineMetric(right, metric) ?? 0;

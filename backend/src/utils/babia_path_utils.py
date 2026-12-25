@@ -39,6 +39,22 @@ def build_tree_path(file_name: str | None, function_name: str | None) -> str:
     return f"{safe_file_name}/{safe_function_name}"
 
 
+def build_tree_paths(file_name: str | None, function_names: Iterable[str | None]) -> list[str]:
+    """
+    The tree path of each function of a file, all different: BabiaXR draws one
+    building per path, so the methods with one name in several classes, the
+    overloads and the anonymous functions must not share theirs. The first one
+    keeps the plain path and the next ones are `file/name (2)`, `file/name (3)`.
+    """
+    counts: dict[str, int] = {}
+    paths: list[str] = []
+    for function_name in function_names:
+        base = build_tree_path(file_name, function_name)
+        counts[base] = counts.get(base, 0) + 1
+        paths.append(base if counts[base] == 1 else f"{base} ({counts[base]})")
+    return paths
+
+
 def normalize_path_for_babia(path_str: str | None) -> str | None:
     """
     Normalize file paths to use Unix-style forward slashes and remove drive letters.

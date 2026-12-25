@@ -3,6 +3,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { launchServerWithFile } from '../../../core/server/launchServerWithFile';
 import { getActiveServerRegistry } from '../../../core/server/registry/activeServerRegistry';
+import { completeStoredVisualization } from './visualizationScene';
 import { getLogger } from '../../../platform/logging/sink';
 
 const logger = getLogger('VISUALIZATION_RESTORER');
@@ -134,6 +135,7 @@ export class VisualizationRestorer {
             // Launch the visualization using the existing server launcher
             logger.debug(() => `BROWSE-VISUALIZATIONS: Launching server for visualization "${visualization.name}" with file: ${visualization.indexPath}`);
             
+            await completeStoredVisualization(this.context, visualization.folderPath, visualization.name);
             const launch = await launchServerWithFile(
                 this.context,
                 visualization.indexPath,

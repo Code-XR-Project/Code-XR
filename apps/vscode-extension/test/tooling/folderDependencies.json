@@ -298,6 +298,7 @@
       "platform"
     ],
     "features/visualize-data": [
+      "core/analysis",
       "core/charts",
       "core/server",
       "platform",

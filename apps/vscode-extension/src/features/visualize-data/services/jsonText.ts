@@ -22,3 +22,30 @@ function encodingOf(bytes: Buffer): 'utf-8' | 'utf-16le' | 'utf-16be' | undefine
 function decode(bytes: Buffer): string {
     return new TextDecoder(encodingOf(bytes) ?? 'utf-8').decode(bytes);
 }
+
+/**
+ * Leaves the copied file as the rows the scene reads: a list, although the file
+ * is one object, and each row with a place in the tree the boats are built
+ * from (its first text, or its number), unless the data brings one.
+ */
+export function prepareRowsForScene(filePath: string): void {
+    const data: unknown = JSON.parse(readJsonText(filePath));
+    const taken = new Set<string>();
+    const rows = (Array.isArray(data) ? data : [data])
+        .filter((row): row is Record<string, unknown> => typeof row === 'object' && row !== null)
+        .map((row, index) => {
+            if (typeof row.treePath === 'string') {
+                return row;
+            }
+            const text = Object.values(row).find((value) => typeof value === 'string' && value.trim() !== '');
+            // The tree is split by '/'.
+            const name = String(text ?? `Row ${index + 1}`).replaceAll('/', '-');
+            let unique = name;
+            for (let copy = 2; taken.has(unique); copy++) {
+                unique = `${name} (${copy})`;
+            }
+            taken.add(unique);
+            return { ...row, treePath: unique };
+        });
+    fs.writeFileSync(filePath, JSON.stringify(rows), 'utf8');
+}

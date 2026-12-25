@@ -885,9 +885,10 @@ test('a chart switch follows the sources the entity declares for each chart type
 
 test('a chart whose default field is zero in every file opens on a field that has values', () => {
     // A folder of HTML, CSS or notes: lines, but not one function.
+    const height = { id: 'height', fields: ['classCount', 'totalLines'], currentField: 'totalLines', valueRule: 'numeric-finite' };
     const cyls = [
         { id: 'x_axis', fields: ['fileName'], currentField: 'fileName' },
-        { id: 'height', fields: ['totalLines'], currentField: 'totalLines', valueRule: 'numeric-finite' },
+        height,
         { id: 'radius', fields: ['complexity', 'functionCount', 'totalLines'], currentField: 'complexity', valueRule: 'numeric-positive' },
     ];
     const boats = [{ id: 'area', fields: ['functionCount'], currentField: 'functionCount' }];
@@ -914,6 +915,16 @@ test('a chart whose default field is zero in every file opens on a field that ha
 
     const values = open([{ fileName: 'a.py', totalLines: 9, functionCount: 1, complexity: 2 }]);
     assert.equal(values.chart.getAttribute('babia-cyls').radius, 'complexity', 'the default stays when it has values');
+
+    // Bars and cylinders divide by the tallest one: zero in every row drew bare axes and an error per frame.
+    height.currentField = 'classCount';
+    const flat = open([{ fileName: 'a.js', totalLines: 9, classCount: 0, functionCount: 1, complexity: 2 }]);
+    assert.equal(flat.chart.getAttribute('babia-cyls').height, 'totalLines');
+    assert.equal(flat.chart.getAttribute('babia-cyls').radius, 'complexity');
+    const both = open([{ fileName: 'a.html', totalLines: 9, classCount: 0, functionCount: 0, complexity: 0 }]);
+    assert.equal(both.chart.getAttribute('babia-cyls').height, 'totalLines');
+    assert.equal(both.chart.getAttribute('babia-cyls').radius, 'totalLines');
+    height.currentField = 'totalLines';
 
     // Nothing to draw at all: the chart on the table stays.
     const nothing = open([{ fileName: 'a.py', totalLines: 0, functionCount: 0, complexity: 0 }]);

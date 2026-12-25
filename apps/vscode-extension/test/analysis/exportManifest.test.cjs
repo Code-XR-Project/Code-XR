@@ -110,6 +110,21 @@ test('relativizeExportArtifacts rewrites only the URL fields, and is idempotent'
     assert.equal(await relativizeExportArtifacts(folder), 0);
 });
 
+test('the exported graph of one file opens on that file, not on an empty folder', async () => {
+    const folder = makeTempFolder();
+    writeJson(folder, 'dependencies/dependency-graph-1.json', {
+        revision: 1, targetType: 'file', targetRelativePath: 'JsonObject.java', nodes: [],
+    });
+    const { entities } = await buildExportManifest(folder, {
+        target: { name: 'JsonObject.java', type: 'file', analysisMode: 'XR' },
+        serverCapabilities: XR_CAPABILITIES,
+    });
+    assert.deepEqual(
+        entities.find((entity) => entity.entityKind === 'dependency-graph').scope,
+        { kind: 'file', relativePath: 'JsonObject.java' },
+    );
+});
+
 test('buildExportManifest snapshots the newest artifacts with relative URLs', async () => {
     const folder = buildFullFixture();
     await relativizeExportArtifacts(folder);

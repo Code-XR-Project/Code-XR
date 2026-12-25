@@ -76,6 +76,27 @@ class EmptyFileHandlingTests(unittest.TestCase):
         finally:
             Path(file_path).unlink(missing_ok=True)
 
+    def test_functions_that_share_a_name_have_a_tree_path_each(self):
+        """The boats draw one building per tree path: the same path twice left one of the two methods out."""
+        with tempfile.TemporaryDirectory() as folder:
+            file_path = Path(folder) / 'shapes.py'
+            file_path.write_text(
+                'class A:\n    def draw(self):\n        return 1\n\n'
+                'class B:\n    def draw(self):\n        return 2\n\n'
+                'class C:\n    def draw(self):\n        return 3\n\ndef other():\n    return 4\n',
+                encoding='utf-8',
+            )
+            payload = build_file_payload(str(file_path))
+        self.assertEqual(
+            [(row['functionName'], row['treePath']) for row in payload],
+            [
+                ('draw', 'shapes.py/draw'),
+                ('draw', 'shapes.py/draw (2)'),
+                ('draw', 'shapes.py/draw (3)'),
+                ('other', 'shapes.py/other'),
+            ],
+        )
+
 
 if __name__ == '__main__':
     unittest.main()

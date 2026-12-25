@@ -1,5 +1,6 @@
 import * as fs from 'fs';
 import * as path from 'path';
+import { readLiveReloadScript } from '../../../platform/liveReloadScripts';
 import { resolveTemplatePath } from '../../../platform/templatePaths';
 import { assembleRuntimeContent } from './runtimeAssembly';
 
@@ -109,4 +110,14 @@ export async function readRoomTextures(extensionPath: string): Promise<Map<strin
         }
     }
     return files;
+}
+
+/** What the page of an XR scene loads by name from its own folder, besides its data. `main.js` is missing when its source is. */
+export async function readXRSceneCompanions(extensionPath: string): Promise<Map<string, string>> {
+    const liveReload = readLiveReloadScript(extensionPath, 'xr');
+    return new Map([
+        ...(liveReload === null ? [] : [['main.js', liveReload] as const]),
+        ...await readSceneAssets(XR_SCENE_ASSETS, extensionPath),
+        ...await readRoomTextures(extensionPath),
+    ]);
 }

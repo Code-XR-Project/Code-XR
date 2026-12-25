@@ -219,3 +219,15 @@ test('S12 HIST-4/HIST-10: the client decides against the mounted result, keeps a
     assert.match(source, /code === 'comparison-live-refresh-stopped'/);
     assert.doesNotMatch(source, /not a git repository\|git-command-failed/);
 });
+
+test('a comparison has no metric of a text field: the file names of a bar chart have no difference', async () => {
+    await withFakeVscode(createFakeVscode(), async ({ requireOut }) => {
+        const { HistoricalComparisonService } = requireOut('core/history/historicalComparisonService.js');
+        const row = (fileName, codeLines) => ({ comparisonKey: fileName, fileName, language: 'Java', codeLines });
+        const { metrics, modified } = HistoricalComparisonService.prototype.buildDelta.call(
+            {}, [row('A.java', 3)], [row('A.java', 5)], { targetType: 'directory' }, ['fileName', 'codeLines', 'language'],
+        );
+        assert.equal(modified, 1);
+        assert.deepEqual(metrics, [{ metric: 'codeLines', left: 3, right: 5, delta: 2 }]);
+    });
+});

@@ -454,11 +454,11 @@
       + budget.shownEdges + ' of ' + budget.totalEdges + ' relations (render budget). Open a folder or hide externals for the rest.';
   }
   // An empty scope said only "Dependency graph refreshed." over a bare table,
-  // which reads as a broken view. Portals and the externals summary are not
-  // modules of the scope, so a scope holding only those is empty too.
+  // which reads as a broken view. The way up and the externals summary are not
+  // part of the scope, so a scope holding only those is empty too; its folders are.
   function emptyScopeNotice(dataset, view) {
     var modules = (dataset?.nodes || []).filter(function (node) {
-      return !node.syntheticKind && !node.syntheticExternal;
+      return (!node.syntheticKind || node.syntheticKind === 'directory') && !node.syntheticExternal;
     });
     if (modules.length) { return ''; }
     if (view?.scope?.kind === 'file') {
