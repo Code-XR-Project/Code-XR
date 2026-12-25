@@ -120,3 +120,37 @@ test('in VS Code: warnings in Problems, a lens per function, out of date while u
         context.subscriptions.forEach((item) => item.dispose());
     });
 });
+
+test('files that change together (a branch switch) do not start a process each', async () => {
+    const { FunctionMetricsTracker } = require('../../out/core/metrics/functionMetricsTracker.js');
+    const names = (count) => Array.from({ length: count }, (_, index) => `f${index}.py`);
+    const measured = (name) => ({ relativePath: name, functions: [{ functionName: 'run', lineStart: 1, lineEnd: 2, lineCount: 2, complexity: 1, parameters: 0 }] });
+    let running = 0;
+    let most = 0;
+    let calls = [];
+    let repaints = 0;
+    const tracker = new FunctionMetricsTracker(async (target, kind) => {
+        calls.push(kind);
+        running += 1;
+        most = Math.max(most, running);
+        await new Promise((done) => setTimeout(done, 5));
+        running -= 1;
+        return kind === 'directory' ? names(300).map(measured) : [measured(target.slice(3))];
+    }, { onChange: () => { repaints += 1; } });
+    try {
+        tracker.analyse('/p');
+        await new Promise((done) => setTimeout(done, 20));
+        for (const [changed, expected] of [[8, { file: 8 }], [300, { directory: 1 }]]) {
+            calls = [];
+            most = 0;
+            repaints = 0;
+            names(changed).forEach((name) => tracker.fileChanged('/p', name, `/p/${name}`));
+            await new Promise((done) => setTimeout(done, 700));
+            assert.deepEqual(Object.fromEntries(Object.entries(Object.groupBy(calls, (kind) => kind)).map(([kind, list]) => [kind, list.length])), expected);
+            assert.ok(most <= 3, `${most} at once`);
+            assert.equal(repaints, 1);
+        }
+    } finally {
+        tracker.dispose();
+    }
+});
