@@ -320,6 +320,7 @@
 - **A full disk while a voice downloads** ends the download with its reason. Before, it could close the IDE's service or `/code-xr`.
 - **Settings of the servers**: changed twice in a row, the file could be left broken and everything went back to the defaults.
 - **A shared screen seen from another network** keeps its shape when the shared window is resized, and over a slow upload it shows fewer frames instead of older and older ones. Cancelling your own share leaves the screen somebody else began to share meanwhile. A long share no longer keeps a connection for each viewer who left.
+- **Virtual screens added from two windows of the same computer** (the IDE and the browser) no longer take each other's name, which left the first one stuck.
 - **Sound after a phone call**: on an iPhone or iPad, the voices of the room, the AI, the microphone and a shared screen sound again after a call, Siri or another app took the sound. Before, the page stayed silent until it was loaded again.
 - **Names with `$`** in files and projects are written as they are in the scene (#1241).
 - **Refresh of the BabiaXR examples** works, and a stored visualization whose server fails no longer says that it was launched (#1241).
