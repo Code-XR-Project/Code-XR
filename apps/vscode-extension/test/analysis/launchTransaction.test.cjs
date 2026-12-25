@@ -390,8 +390,11 @@ test('cleanup sweeps every folder the launchers write, plus the legacy root', as
         // The caches of the other modes write where the table says.
         for (const file of ['dependencies/dependencyGraphService.ts', 'history/projectEvolutionService.ts', 'export/gitRevisionExporter.ts']) {
             const source = fs.readFileSync(path.join(__dirname, '..', '..', 'src', 'core', ...file.split('/')), 'utf8');
-            assert.match(source, /join\(\s*storageRoot,\s*[A-Z_]+_STORAGE_FOLDER/, file);
+            assert.match(source, /(?:join|pythonWorkFolder)\(\s*storageRoot,\s*\[?[A-Z_]+_STORAGE_FOLDER/, file);
         }
+        // pythonWorkFolder joins like path.join, except on Windows, where its own sweep deletes them.
+        const { pythonWorkFolder } = requireOut('core/analysis/launch/workFolders.js');
+        assert.equal(pythonWorkFolder('/s', ['project-evolution', 'id'], 'linux'), path.join('/s', 'project-evolution', 'id'));
 
         // Every folder name a launcher passes to the pipeline is swept.
         const launcherSources = ['launcherXRAnalysis.ts', 'launcherLivePanel.ts', 'launcherVisualizeDOM.ts']

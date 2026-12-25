@@ -578,6 +578,9 @@
 - Code-XR counts the complexity of Kotlin after an arrow (`{ call -> when (call.method) { ... } }`): the method handler of a Flutter plugin had 2 instead of 16.
 - A TypeScript method that returns a function or a list in parentheses (`subscribe(listener): () => void {`) appears among the functions, and `isOn ? .red : .blue` counts for the complexity of Swift and Dart.
 - The heat of a function no longer makes git download old objects in a partial clone: Code-XR uses only what is on the computer.
+- On Windows, comparisons, project evolution movies and exports of Code-XR no longer lose most files of a revision because their paths passed 260 characters.
+- In a very big project a save no longer stops the VS Code window for a moment: Code-XR sends only the warnings that changed, and lists the folder with less work.
+- On a Debian or Ubuntu without `python3-venv`, Code-XR says which package to install.
 
 #### Removed
 

@@ -191,6 +191,9 @@ function writeWorkingCopy(session, payload) {
  * Loads the services with the three seams replaced, and hands the test what it
  * needs. Every out/ module loaded here is evicted afterwards (withFakeVscode).
  */
+/** Where the services keep what Python reads (`workFolders.ts`: elsewhere on Windows). */
+const pythonWorkFolder = (...args) => require('../../out/core/analysis/launch/workFolders.js').pythonWorkFolder(...args);
+
 async function withServices(options, body) {
     const fake = createFakeVscode();
     const context = fakeExtensionContext();
@@ -415,7 +418,7 @@ test('historical compare (directory): decorated payloads, delta, artifacts and t
         assert.equal(call.targetName, 'app');
         assert.deepEqual(call.metadata, { comparisonSource: { ...left } });
         assert.ok(
-            posix(call.targetPath).startsWith(posix(path.join(context.storageUri.fsPath, 'historical-comparisons', 'sess-1', 'snapshots'))),
+            posix(call.targetPath).startsWith(posix(pythonWorkFolder(context.storageUri.fsPath, ['historical-comparisons', 'sess-1', 'snapshots']))),
             call.targetPath,
         );
         assert.deepEqual(materialized, [fixture.shas.c1]);
@@ -869,12 +872,12 @@ test('evolution generate (file): missing target cached and excluded per frame, p
             `sess-file-evolution-${fixture.shas.c3.slice(0, 8)}`,
         ].sort());
         assert.ok(analyzer.calls.every((call) => 'projectEvolutionSource' in call.metadata));
-        assert.ok(analyzer.calls.every((call) => posix(call.targetPath).startsWith(posix(path.join(context.storageUri.fsPath, 'project-evolution', 'sess-file', 'snapshots')))));
+        assert.ok(analyzer.calls.every((call) => posix(call.targetPath).startsWith(posix(pythonWorkFolder(context.storageUri.fsPath, ['project-evolution', 'sess-file', 'snapshots'])))));
         assert.deepEqual([...materialized].sort(), [fixture.shas.c1, fixture.shas.c2, fixture.shas.c3].sort());
         // EVO-8: no VS Code notification per revision, and no snapshot is
         // left on disk once its revision is analyzed.
         assert.ok(analyzer.calls.every((call) => call.silent), 'revision analyses run silently');
-        const snapshotRoot = path.join(context.storageUri.fsPath, 'project-evolution', 'sess-file', 'snapshots');
+        const snapshotRoot = pythonWorkFolder(context.storageUri.fsPath, ['project-evolution', 'sess-file', 'snapshots']);
         assert.deepEqual(fs.existsSync(snapshotRoot) ? fs.readdirSync(snapshotRoot) : [], []);
 
         // EVO-5: a frame resolves to its own file; nothing is copied.
@@ -1008,6 +1011,51 @@ test('evolution with fewer than two usable revisions fails with the insufficient
     });
 });
 
+// ------------------------------------------------------------------ Windows
+
+test('on Windows, Python reads a revision under a path short enough for it', async (t) => {
+    const platform = Object.getOwnPropertyDescriptor(process, 'platform');
+    t.after(() => Object.defineProperty(process, 'platform', platform));
+    const session = makeSession({ id: 'a'.repeat(32) });
+    writeWorkingCopy(session, [{ filePath: path.join(fixture.app, 'main.js'), fileName: 'main.js', totalLines: 1 }]);
+    await withServices({ sessions: [session] }, async ({ HistoricalComparisonService, ProjectEvolutionService, context, analyzer }) => {
+        Object.defineProperty(process, 'platform', { ...platform, value: 'win32' });
+        const temporary = fs.realpathSync.native(os.tmpdir());
+        for (const Service of [HistoricalComparisonService, ProjectEvolutionService]) {
+            const service = new Service(context, session.id, session.staticRoot, createCatalog());
+            if (Service === HistoricalComparisonService) {
+                const left = (await service.getReferences()).sources.find((source) => source.commitSha === fixture.shas.c1);
+                await service.compare({ leftSourceId: left.id, rightSourceId: 'working-copy' });
+            } else {
+                await service.generate({ mode: 'auto' });
+            }
+            assert.ok(analyzer.calls.length > 0);
+            for (const { targetPath } of analyzer.calls.splice(0)) {
+                assert.ok(targetPath.startsWith(temporary + path.sep), targetPath);
+                // C:\Users\<name>\AppData\Local\Temp takes about 40 of the 259: 170 are left for the file.
+                const copy = targetPath.slice(temporary.length, -path.sep.length - 'app'.length);
+                assert.ok(copy.length < 50, `${copy.length} characters: ${copy}`);
+            }
+            await service.dispose();
+        }
+    });
+});
+
+test('the work folders of a window that was killed go at the next start, those of a running one stay', async (t) => {
+    const { pythonWorkFolder: folderOf, sweepPythonWorkFolders } = require('../../out/core/analysis/launch/workFolders.js');
+    const gone = require('node:child_process').spawnSync(process.execPath, ['-e', '']).pid;
+    const own = folderOf(path.join(os.tmpdir(), 'storage'), ['historical-comparisons', 'x', 'snapshots'], 'win32');
+    const left = path.join(path.dirname(own), `${gone}-0123456789`);
+    t.after(() => fs.rmSync(own, { recursive: true, force: true }));
+    for (const folder of [own, left]) {
+        fs.mkdirSync(path.join(folder, 'c1'), { recursive: true });
+    }
+    await sweepPythonWorkFolders();
+    assert.deepEqual([fs.existsSync(own), fs.existsSync(left)], [true, false]);
+    // Elsewhere they stay in the storage of the workspace.
+    assert.equal(folderOf('/s', ['a', 'b'], 'linux'), path.join('/s', 'a', 'b'));
+});
+
 // ------------------------------------------------------------------ dispose
 
 test('dispose disposes an owned catalogue only, and removes the private snapshots', async () => {
@@ -1023,10 +1071,12 @@ test('dispose disposes an owned catalogue only, and removes the private snapshot
             const shared = createCatalog();
             const withShared = new Service(context, session.id, session.staticRoot, shared);
             const snapshots = path.join(context.storageUri.fsPath, folder, session.id, 'snapshots');
-            fs.mkdirSync(snapshots, { recursive: true });
+            const read = pythonWorkFolder(context.storageUri.fsPath, [folder, session.id, 'snapshots']);
+            fs.mkdirSync(path.dirname(snapshots), { recursive: true });
+            fs.mkdirSync(read, { recursive: true });
             await withShared.dispose();
             assert.equal(shared.disposed, 0, 'an injected catalogue belongs to the host');
-            assert.equal(fs.existsSync(snapshots), false);
+            assert.equal(fs.existsSync(read), false);
             if (folder === 'historical-comparisons') {
                 // HIST-8: the emptied session folder goes with it.
                 assert.equal(fs.existsSync(path.dirname(snapshots)), false);

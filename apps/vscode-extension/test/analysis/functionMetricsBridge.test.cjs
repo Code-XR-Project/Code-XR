@@ -49,8 +49,10 @@ test('in VS Code: warnings in Problems, a lens per function, out of date while u
     class Diagnostic { constructor(range, message, severity) { Object.assign(this, { range, message, severity }); } }
     class CodeAction { constructor(title, kind) { Object.assign(this, { title, kind }); } }
     const diagnostics = new Map();
+    const sent = [];
     let provider;
     let actionProvider;
+    let complexityOfOthers = 1;
     const listeners = {};
     const on = (name) => (listener) => { listeners[name] = listener; return { dispose() {} }; };
     const fake = createFakeVscode({
@@ -62,7 +64,12 @@ test('in VS Code: warnings in Problems, a lens per function, out of date while u
             DiagnosticSeverity: { Error: 0, Warning: 1 },
             OverviewRulerLane: { Left: 1 },
             languages: {
-                createDiagnosticCollection: () => ({ clear: () => diagnostics.clear(), set: (uri, list) => diagnostics.set(uri.fsPath, list), dispose() {} }),
+                createDiagnosticCollection: () => ({
+                    clear: () => diagnostics.clear(),
+                    set: (uri, list) => { sent.push(uri.fsPath); diagnostics.set(uri.fsPath, list); },
+                    delete: (uri) => diagnostics.delete(uri.fsPath),
+                    dispose() {},
+                }),
                 registerCodeLensProvider: (_selector, value) => { provider = value; return { dispose() {} }; },
                 registerCodeActionsProvider: (_selector, value) => { actionProvider = value; return { dispose() {} }; },
             },
@@ -83,7 +90,9 @@ test('in VS Code: warnings in Problems, a lens per function, out of date while u
         const measuredFiles = [];
         ExecutePython.prototype.executeFunctionMetrics = async (target, kind) => {
             if (kind === 'file') { measuredFiles.push(target); }
-            return [{ relativePath: 'src/a.py', functions: [{ functionName: 'route', lineStart: 3, lineEnd: 30, lineCount: 22, complexity: 18, parameters: 7 }] }];
+            const route = { functionName: 'route', lineStart: 3, lineEnd: 30, lineCount: 22, complexity: 18, parameters: 7 };
+            const others = kind === 'file' ? [] : ['src/b.py', 'c.py'].map((relativePath) => ({ relativePath, functions: [{ ...route, complexity: complexityOfOthers, parameters: 0 }] }));
+            return [{ relativePath: 'src/a.py', functions: [route] }, ...others];
         };
         // requireOut loads a fresh copy: the event module first, so the feature binds to this one.
         const { notifyAnalysisLaunched } = requireOut('core/analysis/analysisEvents.js');
@@ -129,6 +138,23 @@ test('in VS Code: warnings in Problems, a lens per function, out of date while u
         await new Promise((done) => setTimeout(done, 700));
         assert.deepEqual([...diagnostics.keys()], [file]);
         assert.deepEqual(measuredFiles, [file]);
+
+        // A save sends the warnings of that file, not those of the whole project again.
+        complexityOfOthers = 12;
+        notifyAnalysisLaunched({ targetPath: root, targetType: 'directory', analysisMode: 'XR', isDeep: true }, assert.fail);
+        await new Promise((done) => setTimeout(done, 10));
+        assert.equal(diagnostics.size, 3);
+        sent.length = 0;
+        ExecutePython.prototype.executeFunctionMetrics = async () => [{ relativePath: 'src/a.py', functions: [{ functionName: 'route', lineStart: 5, lineEnd: 30, lineCount: 22, complexity: 18, parameters: 0 }] }];
+        listeners.save({ uri: vscode.Uri.file(file) });
+        await new Promise((done) => setTimeout(done, 700));
+        assert.deepEqual(sent, [file]);
+        assert.deepEqual([diagnostics.size, diagnostics.get(file).map((d) => d.range.start.line)], [3, [4]]);
+
+        // A limit moved in the settings still reaches every file.
+        await vscode.workspace.getConfiguration('codeXR.problems.metrics').update('maxComplexity', 15);
+        fake.fireConfigChange('codeXR.problems.metrics.maxComplexity');
+        assert.deepEqual([...diagnostics.keys()], [file]);
         context.subscriptions.forEach((item) => item.dispose());
     });
 });

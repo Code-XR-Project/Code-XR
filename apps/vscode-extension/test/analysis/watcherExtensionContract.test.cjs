@@ -353,3 +353,19 @@ test('the watcher and a full analysis skip the same folders', () => {
     assert.deepEqual([...python, '.anything'].filter((name) => !policy.shouldIgnoreDirectoryName(name)), []);
     assert.equal(policy.shouldIgnoreDirectoryName('Company.lib'), false);
 });
+
+test('the skipped names are found without walking each name again and again', () => {
+    const { isDirectoryAnalysisFile, shouldIgnoreFileName } = require(POLICY_MODULE);
+    for (const name of ['.x.py', 'a.py~', 'a.tmp', 'a.b.log', '#a.py#', 'x.lock', '.DS_Store', 'my.DS_Store', 'Thumbs.db', 'a.so', 'a.lib']) {
+        assert.equal(shouldIgnoreFileName(name), true, name);
+    }
+    for (const name of ['a.py', 'tmp.py', 'a.tmp.py', 'a~b.py', '#a.py', 'myThumbs.db', 'lock']) {
+        assert.equal(shouldIgnoreFileName(name), false, name);
+    }
+
+    // Every listing of the folder, one per save and more, judges every name: the
+    // work has to grow with the length of the name, not with its square.
+    const started = performance.now();
+    assert.equal(isDirectoryAnalysisFile(`${'a'.repeat(30_000)}.go`), true);
+    assert.ok(performance.now() - started < 1_000, `took ${Math.round(performance.now() - started)} ms`);
+});
