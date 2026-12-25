@@ -315,6 +315,7 @@
 - **Many people in one scene** (#1269): with 60 people moving, the server needs a quarter of the processor time. Who has a slow connection skips old positions, so the voices do not wait behind them.
 - **A guest who watches a shared screen and then shares their own** no longer gets their own video back (#1270).
 - **Sharing a scene twice at once, or stopping while the link opens** (#1274): one tunnel, and none after stopping. The second one could not be stopped, and a stop could be shown as a failure or end the next share.
+- **`/code-xr share off` while the internet link opens** closes it (#1279). It said that it was already off, and the link opened later.
 - **Names with `$`** in files and projects are written as they are in the scene (#1241).
 - **Refresh of the BabiaXR examples** works, and a stored visualization whose server fails no longer says that it was launched (#1241).
 - **Installed Python packages**: a warning from pip is no longer listed as a package (#1241).

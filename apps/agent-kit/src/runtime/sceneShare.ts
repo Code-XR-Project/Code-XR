@@ -80,6 +80,8 @@ export function plainName(name: string): string {
 
 export class SceneShare {
     private share: Share | null = null;
+    /** The server whose link is being opened: it can be stopped too. */
+    private opening: string | null = null;
     /** By the chat's session: every chat of the project gets every notice. */
     private readonly followers = new Map<string, Follower>();
 
@@ -102,7 +104,8 @@ export class SceneShare {
         if (!server?.setRemoteChatVisible || !authority) {
             throw new AgentActionError('This scene cannot be shared. Run /code-xr stop and /code-xr again.');
         }
-        const state = await this.manager().startSharing(serverId, { onDemand: true });
+        this.opening = serverId;
+        const state = await this.manager().startSharing(serverId, { onDemand: true }).finally(() => { this.opening = null; });
         if (state.status !== 'shared' || !state.invitationUrl) {
             throw new AgentActionError(`The scene was not shared: ${state.error?.split('\n', 1)[0] ?? 'it was stopped while it started, or cloudflared is missing'}. /code-xr share internet on tries again.`);
         }
@@ -168,7 +171,11 @@ export class SceneShare {
     public async stop(notice: string | null = null): Promise<boolean> {
         const share = this.share;
         if (!share) {
-            return false;
+            const { opening } = this;
+            if (opening) {
+                await this.manager().stopSharing(opening, false);
+            }
+            return opening !== null;
         }
         this.tell(notice);
         this.close(share);
