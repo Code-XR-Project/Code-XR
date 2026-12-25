@@ -828,3 +828,24 @@ test('cancelling while the workers start ends the export at once', async (t) => 
     await assert.rejects(running, /cancelled/);
     assert.ok(Date.now() - started < 5000, 'the 30 s wait for the first answer does not hold a cancelled export');
 });
+
+test('an export that cannot write its files fails with that reason, never as a partial one', async (t) => {
+    const { temporaryRoot, repositoryPath } = buildFixtureRepository();
+    t.after(() => fs.rmSync(temporaryRoot, { recursive: true, force: true }));
+    const destination = makeDestination();
+    const lastSha = runGit(repositoryPath, ['rev-parse', 'HEAD']);
+    // Stands in for a full disk: the last of the three payloads has nowhere to go.
+    fs.mkdirSync(path.join(destination, 'git-revisions', `${lastSha.slice(0, 12)}.json`), { recursive: true });
+    const GitRepositoryService = loadGitRepositoryService();
+    const outcome = await runGitRevisionExport(
+        {
+            gitService: new GitRepositoryService(repositoryPath, path.join(temporaryRoot, 'snapshots')),
+            prepareRevisionStore: stubRevisionStore([]),
+            readWorkingCopyPayload: async () => [{ fileName: 'module.py', totalLines: 3 }],
+        },
+        { targetPath: repositoryPath, targetType: 'directory', destinationPath: destination },
+    );
+    assert.equal(outcome.gitData, undefined);
+    assert.equal(outcome.cancelled, false);
+    assert.match(outcome.failureReason, /EISDIR|EPERM|EACCES/);
+});
