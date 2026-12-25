@@ -148,6 +148,12 @@ class OtherFormsTests(ImportFormsCase):
             "app/Models/User.php", "lib/db.php", "menu.php", "foot.php"),
             {"app/Models/User.php", "Monolog", "lib/db.php", "menu.php", "foot.php"})
 
+    def test_a_php_use_of_several_names(self):
+        self.assertEqual(self.targets(
+            "index.php", "<?php\nuse App\\Models\\{User, Shop\\Cart as C,\n  Tax, // why\n};\nuse function App\\{f, g};\nuse Lib\\{A, B};\n",
+            "app/Models/User.php", "app/Models/Shop/Cart.php", "app/Models/Tax.php", "app/Models/Other.php"),
+            {"app/Models/User.php", "app/Models/Shop/Cart.php", "app/Models/Tax.php", "App", "Lib"})
+
     def test_ruby_dart_and_a_python_list(self):
         self.assertEqual(self.targets("main.rb", "require 'json'\nrequire_relative 'lib/cart'\n", "lib/cart.rb"),
                          {"json", "lib/cart.rb"})

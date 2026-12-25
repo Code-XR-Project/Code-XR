@@ -242,6 +242,9 @@ _LANGUAGE_IMPORTS = {
     "Ruby": [("require", _RUBY_RELATIVE)],
     "Dart": [("import", re.compile(r'(?m)^[ \t]*(?:export|part)[ \t]+[\'"]([^\'"\n]+)[\'"]'))],
 }
+_PHP_GROUP_USE = re.compile(r'(?m)^[ \t]*use[ \t]+(?:(?:function|const)[ \t]+)?\\?(\w[\w\\]*\\)[ \t]*\{([^{}]*)\}')
+_PHP_GROUP_NAME = re.compile(r'(?:^|,)\s*(?:(?:function|const)\s+)?([\w\\]+)')
+_PHP_COMMENT = re.compile(r'(?://|#)[^\n]*|/\*.*?\*/', re.S)
 # Go: `import (` ... `)` with one quoted path per line, an alias before it and a comment after it at most.
 _GO_IMPORT_BLOCK = re.compile(r'(?ms)^import[ \t]*\((.*?)^[ \t]*\)')
 _GO_ONE_IMPORT = re.compile(r'(?m)^import[ \t]+(?:[\w.]+[ \t]+)?"([^"\n]+)"')
@@ -252,6 +255,13 @@ def _iter_go_block_imports(text: str) -> Iterator[tuple[str, int]]:
     for block in _GO_IMPORT_BLOCK.finditer(text):
         for line in _GO_IMPORT_LINE.finditer(text, block.start(1), block.end(1)):
             yield line.group(1), line.start(1)
+
+
+def _iter_php_group_uses(text: str) -> Iterator[tuple[str, int]]:
+    """`use A\\{B, C as D}` names A\\B and A\\C."""
+    for group in _PHP_GROUP_USE.finditer(text):
+        for name in _PHP_GROUP_NAME.finditer(_PHP_COMMENT.sub("", group.group(2))):
+            yield group.group(1) + name.group(1), group.start()
 
 
 def _is_commented(text: str, offset: int) -> bool:
@@ -287,6 +297,8 @@ def _iter_raw_targets(text: str, language: str = "") -> Iterator[tuple[str, str,
         imports = _LANGUAGE_IMPORTS.get(language, []) + IMPORT_PATTERNS
         for match in _DART_PART_OF.finditer(text) if language == "Dart" else ():
             yield _TAKEN_NAMES, f"{match.group(1)}\t", "exact", match.start(1)
+        for value, offset in _iter_php_group_uses(text) if language == "PHP" else ():
+            yield "import", value, "exact", offset
     own_types: set[str] | None = None
     for kind, pattern in imports + INHERITANCE_PATTERNS:
         if pattern is _COLON_BASE_PATTERN and language in _NO_COLON_BASES:
@@ -306,7 +318,7 @@ def _iter_raw_targets(text: str, language: str = "") -> Iterator[tuple[str, str,
                 value = f"./{value}"     # the file beside this one, and not one of the load path
             for part in re.split(r"\s*,\s*", value):
                 normalized = part.strip().strip("\"'").split("<", 1)[0]
-                if normalized:
+                if normalized and not (language == "PHP" and normalized.endswith("\\")):     # of `use A\{B, C}`
                     confidence = "exact" if kind in {"import", "include", "require"} else "probable"
                     yield kind, normalized, confidence, match.start()
     for match in CALL_PATTERN.finditer(text):
