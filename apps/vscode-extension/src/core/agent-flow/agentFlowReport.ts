@@ -23,8 +23,10 @@ import {
     type AgentStepStatus,
 } from './agentFlowModels';
 import { agentFlowCodebookMarkdown } from './agentFlowReportCodebook';
+import { isTestCommand } from './shellCommandClassifier';
 
 export { AGENT_FLOW_CODEBOOK, agentFlowCodebookMarkdown, type AgentFlowCodebookEntry } from './agentFlowReportCodebook';
+export { isTestCommand };
 
 export const AGENT_FLOW_REPORT_FORMAT = 'codexr-agent-flow-report';
 export const AGENT_FLOW_REPORT_VERSION = 1;
@@ -147,26 +149,6 @@ export interface AgentFlowReport {
     session: AgentFlowReportSession;
     turns: AgentFlowReportTurn[];
     steps: AgentFlowReportStep[];
-}
-
-// ---- Test commands ----------------------------------------------------------
-
-const TEST_COMMAND_PATTERNS: ReadonlyArray<RegExp> = [
-    /(^|[\s;&|(])(npm|pnpm|yarn|bun)\s+(run\s+|run-script\s+)?(test|t)(\b|:)/,
-    /(^|[\s;&|(/])(jest|vitest|mocha|ava|tap|karma|pytest|py\.test|phpunit|rspec|ctest|tox|nox)(\s|$|;|&|\|)/,
-    /(^|[\s;&|(])python[0-9.]*\s+-m\s+(pytest|unittest)\b/,
-    /(^|[\s;&|(])(go|cargo|dotnet|mvn|mix|swift|deno|bun|zig)\s+test\b/,
-    /(^|[\s;&|(/])gradlew?\s+(\S+\s+)*(test|check)\b/,
-    /(^|[\s;&|(])node\s+(\S+\s+)*--test\b/,
-    /(^|[\s;&|(])make\s+(test|check)\b/,
-    /(^|[\s;&|(])(npx|pnpx|bunx)\s+(jest|vitest|mocha|playwright\s+test)\b/,
-];
-
-/** True when a shell command runs a test suite (npm test, pytest, go test, cargo test...). */
-export function isTestCommand(command: string | undefined | null): boolean {
-    if (!command) { return false; }
-    const text = command.trim();
-    return TEST_COMMAND_PATTERNS.some((pattern) => pattern.test(text));
 }
 
 function testResultOf(step: AgentFlowStep): AgentFlowTestResult {

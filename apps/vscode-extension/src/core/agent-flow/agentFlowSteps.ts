@@ -66,10 +66,10 @@ function currentTurn(state: FoldState, at: number, background: boolean): AgentFl
     return last && (last.endedAt === null || background) ? last : openTurn(state, at, '');
 }
 
-function resolvePaths(state: FoldState, locations: ReadonlyArray<{ path: string }> | undefined): string[] {
+function resolvePaths(state: FoldState, cwd: string | undefined, locations: ReadonlyArray<{ path: string }> | undefined): string[] {
     const out: string[] = [];
     for (const location of locations ?? []) {
-        const rel = relativeToRoot(state.root, location.path);
+        const rel = relativeToRoot(state.root, location.path, cwd);
         if (rel === null) { state.outside += 1; continue; }
         if (!out.includes(rel)) { out.push(rel); }
     }
@@ -77,20 +77,20 @@ function resolvePaths(state: FoldState, locations: ReadonlyArray<{ path: string 
 }
 
 /** Search hits as root-relative paths; a hit outside the root is not a miss worth a warning. */
-function resolveHits(state: FoldState, hits: readonly string[] | undefined): string[] {
+function resolveHits(state: FoldState, cwd: string | undefined, hits: readonly string[] | undefined): string[] {
     const out: string[] = [];
     for (const hit of hits ?? []) {
-        const rel = relativeToRoot(state.root, hit);
+        const rel = relativeToRoot(state.root, hit, cwd);
         if (rel !== null && !out.includes(rel)) { out.push(rel); }
     }
     return out;
 }
 
 /** Line touches with root-relative paths; those outside the root are dropped. */
-function resolveLineTouches(state: FoldState, touches: ReadonlyArray<AgentTraceLineTouch> | undefined): AgentTraceLineTouch[] {
+function resolveLineTouches(state: FoldState, cwd: string | undefined, touches: ReadonlyArray<AgentTraceLineTouch> | undefined): AgentTraceLineTouch[] {
     const out: AgentTraceLineTouch[] = [];
     for (const touch of touches ?? []) {
-        const rel = relativeToRoot(state.root, touch.path);
+        const rel = relativeToRoot(state.root, touch.path, cwd);
         if (rel !== null) { out.push({ ...touch, path: rel }); }
     }
     return out;
@@ -193,9 +193,16 @@ function appendUnique(target: string[], values: string[]): void {
     }
 }
 
+/** An update can be the first to say what the call does: a card opened as `other` that turns out to be an edit. */
+function applyStepKind(step: MutableStep, event: StepEvent): void {
+    const vague = step.kind === 'other' || step.kind === 'execute';
+    if ((vague && event.kind !== 'other' && event.kind !== 'execute') || event.kind === 'delegate') { step.kind = event.kind; }
+}
+
 /** A second event with the same id updates the step instead of adding one. */
 function updateStep(state: FoldState, existing: MutableStep, event: StepEvent): void {
     if (event.status) { existing.status = event.status; }
+    applyStepKind(existing, event);
     if (event.title) { existing.title = titleRelativeToRoot(state.root, event.title); }
     if (event.exitCode !== undefined) { existing.exitCode = event.exitCode; }
     if (event.command) { existing.command = event.command; }
@@ -203,11 +210,12 @@ function updateStep(state: FoldState, existing: MutableStep, event: StepEvent): 
     if (event.added !== undefined) { existing.added = event.added; }
     if (event.removed !== undefined) { existing.removed = event.removed; }
     // An update that only now names its files (search hits, a diff) adds them.
-    appendUnique(existing.paths, resolvePaths(state, event.locations));
-    appendUnique(existing.createdPaths, resolvePaths(state, asLocations(event.created)));
-    appendUnique(existing.hitPaths, resolveHits(state, event.hits));
+    appendUnique(existing.paths, resolvePaths(state, event.cwd, event.locations));
+    appendUnique(existing.createdPaths, resolvePaths(state, event.cwd, asLocations(event.created)));
+    appendUnique(existing.deletedPaths, resolvePaths(state, event.cwd, asLocations(event.deleted)));
+    appendUnique(existing.hitPaths, resolveHits(state, event.cwd, event.hits));
     // A result that states the lines (a patch, a read window) replaces what the call guessed.
-    const touches = resolveLineTouches(state, event.lines);
+    const touches = resolveLineTouches(state, event.cwd, event.lines);
     if (touches.length > 0) {
         const named = new Set(touches.map((touch) => touch.path));
         existing.lineTouches = [...existing.lineTouches.filter((touch) => !named.has(touch.path)), ...touches];
@@ -242,11 +250,11 @@ function addStep(state: FoldState, event: StepEvent): void {
         title: event.title ? titleRelativeToRoot(state.root, event.title) : (event.tool ?? event.kind),
         status: event.status ?? 'running',
         files: [],
-        paths: resolvePaths(state, event.locations),
-        createdPaths: resolvePaths(state, asLocations(event.created)),
-        deletedPaths: resolvePaths(state, asLocations(event.deleted)),
-        lineTouches: resolveLineTouches(state, event.lines),
-        hitPaths: resolveHits(state, event.hits),
+        paths: resolvePaths(state, event.cwd, event.locations),
+        createdPaths: resolvePaths(state, event.cwd, asLocations(event.created)),
+        deletedPaths: resolvePaths(state, event.cwd, asLocations(event.deleted)),
+        lineTouches: resolveLineTouches(state, event.cwd, event.lines),
+        hitPaths: resolveHits(state, event.cwd, event.hits),
     };
     applyStepExtras(step, event, actor);
     if (event.spawns) { step.spawns = linkSpawn(state, event.spawns, actor.index, step.seq); }

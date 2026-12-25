@@ -217,3 +217,109 @@ test('a sub-agent that goes on after the turn ended opens no turn', () => {
     ];
     assert.deepEqual(build(events, []).dataset.turns.map((turn) => [turn.prompt, turn.stepStart, turn.stepEnd]), [['Go', 0, 2], ['Next', 3, 3]]);
 });
+
+// ---- numbers and paths ------------------------------------------------------------
+
+const { parseCodexRollout } = out('codexRollout.js');
+const { AcpSessionEventMapper } = out('acpSessionEvents.js');
+const { relativeToRoot } = out('agentFlowPaths.js');
+
+test('an edit counts the lines that changed, not the lines of its text', () => {
+    const patch = [{ oldStart: 1, oldLines: 3, newStart: 1, newLines: 4, lines: [' a', '-b', '+b2', '+b3', ' c'] }];
+    const { dataset } = build(claude([
+        said('Go'),
+        called('t1', 'Write', { file_path: `${ROOT}/src/a.ts`, content: 'a\nb2\nb3\nc\n' }),
+        answered('t1', 'ok', false, { type: 'update', filePath: `${ROOT}/src/a.ts`, structuredPatch: patch }),
+        called('t2', 'Write', { file_path: `${ROOT}/src/new.ts`, content: 'a\nb\n' }),
+        answered('t2', 'ok', false, { type: 'create', filePath: `${ROOT}/src/new.ts`, content: 'a\nb\n', structuredPatch: [] }),
+    ]), [metric('src/a.ts', 3)]);
+    assert.deepEqual(dataset.steps.map((s) => [s.added, s.removed ?? 0]), [[2, 1], [2, 0]]);
+});
+
+const rollout = (items) => parseCodexRollout(items.map(([type, payload], i) => JSON.stringify({ timestamp: new Date(1e12 + i * 1000).toISOString(), type, payload })).join('\n')).events;
+
+test('Codex says the exit code in words, and runs commands in a folder of its own', () => {
+    const { dataset } = build(rollout([
+        ['session_meta', { id: 's', cwd: `${ROOT}/apps/x` }],
+        ['response_item', { type: 'function_call', name: 'exec_command', call_id: 'c1', arguments: JSON.stringify({ cmd: 'cat src/a.ts' }) }],
+        ['response_item', { type: 'function_call_output', call_id: 'c1', output: 'Chunk ID: 1\nProcess exited with code 0\nOutput:\nExit code: 3' }],
+        ['response_item', { type: 'function_call', name: 'shell', call_id: 'c2', arguments: JSON.stringify({ command: ['bash', '-lc', 'cat b.ts'], workdir: `${ROOT}/lib` }) }],
+        ['response_item', { type: 'function_call_output', call_id: 'c2', output: 'Process exited with code 0\nOutput:\n' }],
+        ['response_item', { type: 'function_call', name: 'shell', call_id: 'c3', arguments: JSON.stringify({ command: ['git', 'commit', '-m', 'drop it; rm src/a.ts'] }) }],
+        ['response_item', { type: 'function_call_output', call_id: 'c3', output: 'Exit code: 1\nWall time: 0.1 seconds\nOutput:\nnothing' }],
+    ]), [metric('apps/x/src/a.ts'), metric('lib/b.ts'), metric('src/a.ts')]);
+    assert.equal(byPath(dataset, 'apps/x/src/a.ts').touches.reads, 1);
+    assert.equal(byPath(dataset, 'lib/b.ts').touches.reads, 1);
+    assert.deepEqual(dataset.steps.map((s) => [s.status, s.exitCode]), [['done', 0], ['done', 0], ['failed', 1]]);
+    assert.equal(dataset.files.length, 3);
+});
+
+test('relative paths start from the folder the agent was in', () => {
+    const { dataset } = build(claude([
+        { ...said('Go'), cwd: `${ROOT}/apps/x` },
+        { ...called('t1', 'Bash', { command: 'cat src/a.ts' }), cwd: `${ROOT}/apps/x` }, answered('t1', 'x'),
+        { ...called('t2', 'Bash', { command: 'grep -rn foo ../y' }), cwd: `${ROOT}/apps/x` },
+        answered('t2', 'x', false, { stdout: '../y/b.ts:3:foo' }),
+    ]), [metric('apps/x/src/a.ts'), metric('apps/y/b.ts')]);
+    assert.deepEqual(dataset.files.map((file) => [file.path, file.touches.reads, file.touches.searches]), [['apps/x/src/a.ts', 1, 0], ['apps/y/b.ts', 0, 1]]);
+});
+
+test('the ways Windows writes one path are one building', () => {
+    const root = 'C:\\Work\\Demo';
+    for (const spelled of ['/c/Work/Demo/src/a.ts', '/mnt/c/work/demo/src/a.ts', '\\\\?\\C:\\Work\\Demo\\src\\a.ts', 'c:/work/demo/lib/../src/a.ts']) {
+        assert.equal(relativeToRoot(root, spelled), 'src/a.ts', spelled);
+    }
+    assert.equal(relativeToRoot('\\\\Server\\Share\\Demo', '\\\\server\\share\\demo\\src\\a.ts'), 'src/a.ts');
+    assert.equal(relativeToRoot('/work/demo', '/c/work/demo/a.ts'), null);
+    const { dataset } = buildAgentFlowDataset({ session: session(), root, events: [step(1, 1, 'read', 'SRC\\A.ts'), step(2, 2, 'write', 'src/a.ts')], baseMetrics: [metric('src/a.ts')] });
+    assert.deepEqual(dataset.files.map((file) => [file.path, file.touches.reads, file.touches.writes]), [['src/a.ts', 1, 1]]);
+});
+
+test('removing or moving a folder takes its files with it', () => {
+    const base = [metric('src/old/a.ts'), metric('src/old/in/b.ts'), metric('src/keep.ts')];
+    const removed = build([step(1, 1, 'write', 'src/old', { deleted: ['src/old'] })], base).dataset;
+    assert.deepEqual(removed.files.map((file) => [file.path, file.deleted]), [['src/old/a.ts', true], ['src/old/in/b.ts', true], ['src/keep.ts', false]]);
+    const events = claude([said('Go'), called('t1', 'Bash', { command: 'git mv src/old src/new' }), answered('t1', '')]);
+    const moved = build(events, base).dataset;
+    assert.deepEqual(moved.files.filter((file) => file.created).map((file) => file.path).sort(), ['src/new/a.ts', 'src/new/in/b.ts']);
+    assert.equal(moved.steps[0].moves.length, 2);
+    const into = build(events, [...base, metric('src/new/x.ts')]).dataset;
+    assert.deepEqual(into.files.filter((file) => file.created).map((file) => file.path).sort(), ['src/new/old/a.ts', 'src/new/old/in/b.ts']);
+});
+
+test('a clock set back does not reorder the session', () => {
+    const line = (time, entry) => JSON.stringify({ timestamp: `2026-12-25T${time}Z`, ...entry });
+    const text = [
+        line('10:00:00', said('Go')), line('10:00:05', called('t1', 'Read', { file_path: 'a.ts' })),
+        line('09:00:00', answered('t1', 'x')), line('09:00:05', called('t2', 'Edit', { file_path: 'a.ts', old_string: 'a', new_string: 'b' })),
+    ].join('\n');
+    const { dataset } = build(parseClaudeCodeTranscript(text).events, []);
+    assert.deepEqual(dataset.steps.map((s) => [s.kind, s.turn]), [['read', 0], ['write', 0]]);
+    assert.equal(dataset.turns.length, 1);
+});
+
+test('an ACP card that says what it does later becomes that step', () => {
+    const mapper = new AcpSessionEventMapper();
+    const events = [
+        ...mapper.map({ type: 'user', text: 'Go' }, 1),
+        ...mapper.map({ type: 'tool', id: 't', title: 'Tool', status: 'pending' }, 2),
+        ...mapper.map({ type: 'tool', id: 't', toolKind: 'delete', status: 'completed', locations: [{ path: `${ROOT}/src/a.ts` }] }, 3),
+    ];
+    const { dataset } = build(events, [metric('src/a.ts')]);
+    assert.equal(dataset.steps[0].kind, 'write');
+    assert.equal(byPath(dataset, 'src/a.ts').deleted, true);
+});
+
+test('the report and the turn summary agree on what a test run is', () => {
+    for (const line of ['uv run pytest -q', 'poetry run pytest', 'docker compose exec app npm test', 'yarn jest', 'pnpm exec vitest run', 'gradle :app:test',
+        './gradlew clean check', 'mvn -q clean verify', 'make -j4 check', 'npx playwright test', 'cypress run', 'bundle exec rspec']) { assert.equal(isTestCommand(line), true, line); }
+    for (const line of ['npx playwright install', 'docker run app', 'uv run main.py', 'make build', 'git commit -m "npm test"']) { assert.equal(isTestCommand(line), false, line); }
+    assert.equal(out('agentFlowReport.js').isTestCommand, isTestCommand);
+});
+
+test('a long minified line does not stop the analysis', () => {
+    const { definedFunctionName } = out('lineTouches.js');
+    const start = Date.now();
+    definedFunctionName(`${'a b '.repeat(20000)}(`);
+    assert.ok(Date.now() - start < 500);
+});

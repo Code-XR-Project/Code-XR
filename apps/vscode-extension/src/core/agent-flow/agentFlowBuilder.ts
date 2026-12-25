@@ -20,7 +20,7 @@ import {
     type AgentTraceEvent,
 } from './agentFlowModels';
 import { type CityLayout, type LayoutRect, layoutCity, PLATE_HEIGHT } from './agentFlowLayout';
-import { relativeToRoot } from './agentFlowPaths';
+import { isWindowsRoot, relativeToRoot } from './agentFlowPaths';
 import { foldTraceEvents, type MutableStep } from './agentFlowSteps';
 import { buildLifecycle, type LifecycleResult } from './agentFlowLifecycle';
 import { buildFloors } from './agentFlowFloors';
@@ -90,6 +90,65 @@ function collectTouchedPaths(steps: MutableStep[], baseByPath: Map<string, Agent
         if (knownDirs.has(path)) { touchedPaths.delete(path); }
     }
     return touchedPaths;
+}
+
+/** On Windows `SRC\\A.ts` is `src/a.ts`: the steps take the spelling of the analysis, or one file would be two buildings. */
+function useAnalysedSpelling(root: string, steps: MutableStep[], baseByPath: Map<string, AgentFlowFileMetrics>): void {
+    if (!isWindowsRoot(root)) { return; }
+    const known = knownFilesByLowerCase(steps, baseByPath);
+    const spelled = (paths: string[]): string[] => [...new Set(paths.map((path) => known.get(path.toLowerCase()) ?? path))];
+    for (const step of steps) {
+        step.paths = spelled(step.paths);
+        step.createdPaths = spelled(step.createdPaths);
+        step.deletedPaths = spelled(step.deletedPaths);
+        step.lineTouches = step.lineTouches.map((touch) => ({ ...touch, path: known.get(touch.path.toLowerCase()) ?? touch.path }));
+    }
+}
+
+/** Files of a removed or moved folder that a step names, the largest first: enough to see it happen. */
+const FOLDER_FILES_MAX = 300;
+
+/**
+ * `rm -rf src/old` and `mv src/a src/b` name folders: the step gets the files
+ * that stood in them, and each one comes down or changes place.
+ */
+function expandFolders(steps: MutableStep[], baseByPath: Map<string, AgentFlowFileMetrics>): void {
+    const standing = new Set(baseByPath.keys());
+    const inside = (folder: string): string[] => [...standing].filter((path) => path.startsWith(`${folder}/`));
+    for (const step of steps) {
+        if (step.noEffect) { continue; }
+        for (const folder of [...step.deletedPaths]) {
+            if (standing.has(folder)) { continue; }
+            const files = inside(folder);
+            if (files.length > 0) { expandFolder(step, folder, files, baseByPath, (path) => inside(path).length > 0); }
+        }
+        for (const path of step.createdPaths) { standing.add(path); }
+        if (step.kind === 'write') { step.paths.filter((path) => !step.deletedPaths.includes(path)).forEach((path) => standing.add(path)); }
+        for (const path of step.deletedPaths) { standing.delete(path); }
+    }
+}
+
+function expandFolder(
+    step: MutableStep,
+    folder: string,
+    files: string[],
+    baseByPath: Map<string, AgentFlowFileMetrics>,
+    isFolder: (path: string) => boolean,
+): void {
+    const largest = files.sort((a, b) => (baseByPath.get(b)?.loc ?? 0) - (baseByPath.get(a)?.loc ?? 0)).slice(0, FOLDER_FILES_MAX);
+    const name = folder.slice(folder.lastIndexOf('/') + 1);
+    const target = step.createdPaths.find((path) => path === name || path.endsWith(`/${name}`));
+    const without = (paths: string[]): string[] => paths.filter((path) => path !== folder && path !== target);
+    let created: string[] = [];
+    if (target !== undefined) {
+        // `mv src/a src/b` puts it inside src/b when that folder is there, and renames it otherwise.
+        const parent = target.slice(0, Math.max(0, target.length - name.length - 1));
+        const now = parent && !isFolder(parent) ? parent : target;
+        created = largest.map((path) => now + path.slice(folder.length));
+    }
+    step.deletedPaths = [...without(step.deletedPaths), ...largest];
+    step.createdPaths = [...without(step.createdPaths), ...created];
+    step.paths = [...without(step.paths), ...largest, ...created];
 }
 
 /** The analysed files and those the session names, keyed by their lower-cased path (first spelling wins). */
@@ -282,6 +341,8 @@ export function buildAgentFlowDataset(input: AgentFlowBuildInput): AgentFlowBuil
     // ---- 2. Files ------------------------------------------------------------
     const baseByPath = metricsByPath(input.root, input.baseMetrics);
     const currentByPath = metricsByPath(input.root, input.currentMetrics ?? []);
+    useAnalysedSpelling(input.root, steps, baseByPath);
+    expandFolders(steps, baseByPath);
     applySearchHits(steps, baseByPath);
     const { files, indexByPath, layout } = buildCityFiles(input, steps, baseByPath, currentByPath, warnings);
 

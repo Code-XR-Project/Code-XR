@@ -10,7 +10,7 @@
  */
 import { MAIN_ACTOR_ID, type AgentStepKind, type AgentTraceEvent, type AgentTraceLineTouch, type AgentTraceLocation } from './agentFlowModels';
 import { classifyShellCommand, grepLinePaths, searchHitsFromOutput } from './shellCommandClassifier';
-import { touchFromCreatedContent, touchFromPatch, touchFromReadWindow } from './lineTouches';
+import { lineCount, patchLineCounts, touchFromCreatedContent, touchFromPatch, touchFromReadWindow } from './lineTouches';
 import { mcpServersOfToolNames, parseMcpToolName } from './mcpServers';
 import { asRecord, parseRecord, type JsonRecord as Json } from '../common/jsonRecord';
 
@@ -21,6 +21,8 @@ interface ToolUse {
     kind: AgentStepKind;
     /** The shell command, for a Bash call (its output names a search's hits). */
     command?: string;
+    /** The folder it ran in, which its relative paths start from. */
+    cwd?: string;
 }
 
 function str(value: unknown): string | undefined {
@@ -98,10 +100,6 @@ export function isSyntheticPrompt(text: string): boolean {
         || trimmed.startsWith(INTERRUPTED);
 }
 
-function linesOf(value: unknown): number {
-    return typeof value === 'string' && value.length > 0 ? value.split(/\r?\n/).length : 0;
-}
-
 type StepEvent = Extract<AgentTraceEvent, { type: 'step' }>;
 
 /** The content blocks of a message that have the given type. */
@@ -157,6 +155,9 @@ function applyToolResult(update: StepEvent, tool: ToolUse, result: Json): void {
         update.created = [String(result.filePath)];
     }
     if (tool.kind === 'execute') { applyExecuteResult(update, result); }
+    // The call names the whole new text; its patch, the lines that changed.
+    const counts = tool.kind === 'write' ? patchLineCounts(result.structuredPatch) : null;
+    if (counts) { Object.assign(update, counts); }
     const touch = lineTouchOf(tool, result);
     if (touch) { update.lines = [touch]; }
 }
@@ -178,19 +179,19 @@ function lineTouchOf(tool: ToolUse, result: Json): AgentTraceLineTouch | null {
 /** Lines an Edit, MultiEdit or Write adds and removes, when the input says. */
 function editLineCounts(name: string, input: Json): { added?: number; removed?: number } {
     if (name === 'Edit') {
-        return { added: linesOf(input.new_string), removed: linesOf(input.old_string) };
+        return { added: lineCount(input.new_string), removed: lineCount(input.old_string) };
     }
     if (name === 'MultiEdit' && Array.isArray(input.edits)) {
         let added = 0;
         let removed = 0;
         for (const edit of input.edits) {
-            added += linesOf(asRecord(edit)?.new_string);
-            removed += linesOf(asRecord(edit)?.old_string);
+            added += lineCount(asRecord(edit)?.new_string);
+            removed += lineCount(asRecord(edit)?.old_string);
         }
         return { added, removed };
     }
     if (name === 'Write') {
-        return { added: linesOf(input.content) };
+        return { added: lineCount(input.content) };
     }
     return {};
 }
@@ -313,7 +314,8 @@ export class ClaudeCodeTranscriptParser {
     }
 
     public pushEntry(entry: Json): AgentTraceEvent[] {
-        const at = timeOf(entry, this.lastAt);
+        // The file's order is the real one: a clock set back must not reorder the session.
+        const at = Math.max(this.lastAt, timeOf(entry, this.lastAt));
         this.lastAt = at;
         this.sessionId ??= str(entry.sessionId) ?? null;
         this.cwd ??= str(entry.cwd) ?? null;
@@ -335,7 +337,7 @@ export class ClaudeCodeTranscriptParser {
 
     private entryEvents(entry: Json, message: Json, at: number, subagent: boolean): AgentTraceEvent[] {
         if (entry.type === 'user') { return this.userEntry(entry, message, at, subagent); }
-        if (entry.type === 'assistant') { return this.assistantEntry(message, at, subagent); }
+        if (entry.type === 'assistant') { return this.assistantEntry(message, at, subagent, str(entry.cwd)); }
         return [];
     }
 
@@ -428,6 +430,7 @@ export class ClaudeCodeTranscriptParser {
         const update: StepEvent = {
             type: 'step', at, id, kind: tool.kind, tool: tool.name, status: failed ? 'failed' : 'done', subagent,
         };
+        if (tool.cwd) { update.cwd = tool.cwd; }
         if (failed && neverRan(tool, block)) { update.notRun = true; }
         if (result) {
             if (tool.kind === 'delegate' && str(result.agentId)) {
@@ -439,7 +442,7 @@ export class ClaudeCodeTranscriptParser {
         return update;
     }
 
-    private assistantEntry(message: Json, at: number, subagent: boolean): AgentTraceEvent[] {
+    private assistantEntry(message: Json, at: number, subagent: boolean, cwd: string | undefined): AgentTraceEvent[] {
         const events: AgentTraceEvent[] = [];
         const id = str(message.id) ?? null;
         const sameMessage = id !== null && id === this.lastMessage;
@@ -451,7 +454,10 @@ export class ClaudeCodeTranscriptParser {
                 continue;
             }
             const input = asRecord(block.input) ?? {};
-            events.push(this.toolStep(call, name, input, at, subagent));
+            const step = this.toolStep(call, name, input, at, subagent);
+            this.tools.set(call, { name, kind: step.kind, command: step.command, cwd });
+            if (cwd) { step.cwd = cwd; }
+            events.push(step);
         }
         if (message.stop_reason === 'end_turn' && !subagent && this.turnOpen) {
             this.turnOpen = false;
@@ -469,10 +475,9 @@ export class ClaudeCodeTranscriptParser {
         return { type: 'turn-start', at, prompt };
     }
 
-    private toolStep(id: string, name: string, input: Json, at: number, subagent: boolean): AgentTraceEvent {
+    private toolStep(id: string, name: string, input: Json, at: number, subagent: boolean): StepEvent {
         const { kind, locations, title, command, created, deleted } = toolCallShape(name, input);
         const { added, removed } = editLineCounts(name, input);
-        this.tools.set(id, { name, kind, command });
         const step: StepEvent = {
             type: 'step', at, id, kind, tool: name, title, status: 'running', subagent,
         };

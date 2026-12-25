@@ -29,8 +29,18 @@ const BOUND_FUNCTION = /\b([A-Za-z_$][\w$]*)\s*[:=]\s*(?:async\s+)?(?:function\b
 /** A method or C-family function whose body opens on the same line: `public int f(a) {`, `  f(a) {`. */
 const BODY_DEFINITION = /^\s*(?:[\w$<>[\],.?*&:]+\s+)*?([A-Za-z_$][\w$]*)\s*\([^;]*\)\s*(?::\s*[^{;=]+)?\{\s*$/;
 
+/** Longer lines are minified or generated code: the patterns below take seconds on them. */
+const MAX_DEFINITION_LINE = 1000;
+
+/** How many lines a text has; the line break that ends the last one starts no other. */
+export function lineCount(text: unknown): number {
+    if (typeof text !== 'string' || text.length === 0) { return 0; }
+    return text.replace(/\r?\n$/, '').split(/\r?\n/).length;
+}
+
 /** The function a source line defines, when it visibly defines one (any language, best effort). */
 export function definedFunctionName(line: string): string | null {
+    if (line.length > MAX_DEFINITION_LINE) { return null; }
     for (const pattern of [KEYWORD_DEFINITION, BOUND_FUNCTION, BODY_DEFINITION]) {
         const name = pattern.exec(line)?.[1];
         if (name && !NOT_A_NAME.has(name)) { return name; }
@@ -117,10 +127,18 @@ export function touchFromPatch(path: string, patch: unknown): AgentTraceLineTouc
     return touch;
 }
 
+/** The lines a structured patch adds and removes; null when it has none to count. */
+export function patchLineCounts(patch: unknown): { added: number; removed: number } | null {
+    if (!Array.isArray(patch)) { return null; }
+    const lines = patch.flatMap((hunk: PatchHunkInput | null) => (Array.isArray(hunk?.lines) ? hunk.lines as unknown[] : []));
+    const starting = (mark: string): number => lines.filter((line) => typeof line === 'string' && line.startsWith(mark)).length;
+    return lines.length > 0 ? { added: starting('+'), removed: starting('-') } : null;
+}
+
 /** A file written from nothing: every line is new. */
 export function touchFromCreatedContent(path: string, content: unknown): AgentTraceLineTouch | null {
     if (typeof content !== 'string') { return null; }
-    const lines = content.length === 0 ? 0 : content.replace(/\r?\n$/, '').split(/\r?\n/).length;
+    const lines = lineCount(content);
     if (lines === 0) { return null; }
     const hunk: AgentTraceHunk = { oldStart: 0, oldLines: 0, newStart: 1, newLines: lines, added: [[1, lines]] };
     const defined: Array<[string, number]> = [];

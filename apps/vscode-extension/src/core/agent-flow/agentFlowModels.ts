@@ -97,6 +97,8 @@ export type AgentTraceEvent =
         title?: string;
         status?: AgentStepStatus;
         locations?: AgentTraceLocation[];
+        /** The folder the relative paths of the event start from, when it is not the analysed root. */
+        cwd?: string;
         /** Files created by this step (a Write to a new path, an "Add File" patch). */
         created?: string[];
         /** Files removed by this step. */
