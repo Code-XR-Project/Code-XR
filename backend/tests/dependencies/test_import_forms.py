@@ -634,6 +634,12 @@ class OtherLanguagesTests(ImportFormsCase):
              ("hero.gd", "core/actor_base.gd", "inheritance"), ("hero.gd", "core/actor_base.gd", "call"),
              ("hero.gd", "ui/control.gd", "require"), ("foe.gd", "core/actor_base.gd", "inheritance")})
 
+    def test_a_class_name_in_a_template_declares_nothing(self):
+        self.assertEqual(self.edges({
+            "make.gd": 'extends Node\nvar t = \"\"\"\nclass_name Talk\"\"\" + name + \"\"\"Event\n\"\"\"\n',
+            "use.gd": "func f():\n\tTalk.start()\n\tIcon.go()\n", "icon_file.gd": 'class_name Icon, "res://a.svg"\n',
+        }), {("make.gd", "Node", "inheritance"), ("use.gd", "icon_file.gd", "call")})
+
     def test_a_module_of_fortran_is_not_the_name_of_its_file(self):
         self.assertEqual(self.graph({
             "kinds.f90": "module my_kinds\nend module my_kinds\n",
