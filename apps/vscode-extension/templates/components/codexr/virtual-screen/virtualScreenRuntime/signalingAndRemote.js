@@ -395,6 +395,10 @@
           publishSharedScreenState();
           return;
         }
+        if (isForeignBroadcastActive()) {
+          // Somebody else began to share while the list was open: that picture stays (#1308).
+          return;
+        }
         state.currentSourceLabel = '';
         state.hasAudio = false;
         setSharedBroadcastState({

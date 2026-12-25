@@ -85,3 +85,24 @@ test('#1307 the page that shares lets go of the direct connections of who left',
     assert.deepEqual([...refs.peerConnections.keys()], ['stays', 'drops']);
     assert.equal(made[2].closed, true);
 });
+
+test('#1308 giving up on sharing leaves the screen somebody else began to share meanwhile', async () => {
+    const calls = [];
+    const live = { active: true, broadcasterPeerId: 'ana', hasAudio: true, sourceKind: 'screen' };
+    const state = { stream: null, streamSourceType: null, hasAudio: false };
+    const refs = { broadcastState: { active: false }, config: { virtualScreenSupportsLocalCapture: true, labels: {} } };
+    const { startCapture } = part('signalingAndRemote', 'startCapture', {
+        refs, state, win: {}, SOURCE_MESSAGES: { screen: { pending: 'choose' } },
+        isForeignBroadcastActive: () => refs.broadcastState.active,
+        showChrome: nothing, classifyCaptureError: () => 'cancelled',
+        requestCapture: async () => {
+            // The list of screens is open while Ana's picture arrives.
+            Object.assign(state, { stream: {}, streamSourceType: 'remote', hasAudio: true });
+            refs.broadcastState = live;
+            throw new Error('cancelled');
+        },
+        setMode: (mode) => calls.push(mode), setSharedBroadcastState: (next) => { refs.broadcastState = next; }, publishSharedScreenState: () => calls.push('published'),
+    });
+    await startCapture('screen');
+    assert.deepEqual([calls, refs.broadcastState, state.hasAudio], [['idle'], live, true]);
+});
