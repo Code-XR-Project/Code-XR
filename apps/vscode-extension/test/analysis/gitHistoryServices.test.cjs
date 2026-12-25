@@ -333,7 +333,7 @@ test('availability is the Git service answer with each mode\'s own reason', asyn
 });
 
 test('a repository that Git refuses, or a computer without Git, is not reported as a folder outside Git', async (t) => {
-    const names = ['GIT_TEST_ASSUME_DIFFERENT_OWNER', 'PATH'];
+    const names = ['GIT_TEST_ASSUME_DIFFERENT_OWNER', 'GIT_CONFIG_GLOBAL', 'GIT_CONFIG_NOSYSTEM', 'PATH'];
     const before = names.map((name) => process.env[name]);
     const restore = () => names.forEach((name, index) => {
         if (before[index] === undefined) { delete process.env[name]; } else { process.env[name] = before[index]; }
@@ -344,6 +344,9 @@ test('a repository that Git refuses, or a computer without Git, is not reported 
         const service = new HistoricalComparisonService(context, session.id, session.staticRoot, createCatalog());
         // Git's own switch to treat every repository as the one of another person.
         process.env.GIT_TEST_ASSUME_DIFFERENT_OWNER = '1';
+        // Without the settings of the computer: the ones of GitHub trust every folder.
+        process.env.GIT_CONFIG_GLOBAL = path.join(os.tmpdir(), 'codexr-no-git-settings-here');
+        process.env.GIT_CONFIG_NOSYSTEM = '1';
         const refused = await service.getAvailability();
         restore();
         process.env.PATH = path.join(os.tmpdir(), 'codexr-no-programs-here');
