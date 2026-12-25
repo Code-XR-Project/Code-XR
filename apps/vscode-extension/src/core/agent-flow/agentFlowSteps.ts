@@ -201,14 +201,9 @@ function applyStepKind(step: MutableStep, event: StepEvent): void {
 
 /** A second event with the same id updates the step instead of adding one. */
 function updateStep(state: FoldState, existing: MutableStep, event: StepEvent): void {
-    if (event.status) { existing.status = event.status; }
     applyStepKind(existing, event);
     if (event.title) { existing.title = titleRelativeToRoot(state.root, event.title); }
-    if (event.exitCode !== undefined) { existing.exitCode = event.exitCode; }
-    if (event.command) { existing.command = event.command; }
-    if (event.notRun) { existing.notRun = true; }
-    if (event.added !== undefined) { existing.added = event.added; }
-    if (event.removed !== undefined) { existing.removed = event.removed; }
+    applyOutcome(existing, event);
     // An update that only now names its files (search hits, a diff) adds them.
     appendUnique(existing.paths, resolvePaths(state, event.cwd, event.locations));
     appendUnique(existing.createdPaths, resolvePaths(state, event.cwd, asLocations(event.created)));
@@ -225,6 +220,16 @@ function updateStep(state: FoldState, existing: MutableStep, event: StepEvent): 
     if (event.spawns && existing.spawns === undefined) {
         existing.spawns = linkSpawn(state, event.spawns, existing.actor, existing.seq);
     }
+}
+
+/** How the call is going: what an update says of it wins. */
+function applyOutcome(existing: MutableStep, event: StepEvent): void {
+    if (event.status) { existing.status = event.status; }
+    if (event.exitCode !== undefined) { existing.exitCode = event.exitCode; }
+    if (event.command) { existing.command = event.command; }
+    if (event.notRun) { existing.notRun = true; }
+    if (event.added !== undefined) { existing.added = event.added; }
+    if (event.removed !== undefined) { existing.removed = event.removed; }
 }
 
 /** The optional fields of a new step, copied only when the event carries them. */

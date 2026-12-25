@@ -3,10 +3,9 @@
  * analysis table: which files it reads, searches, edits and runs, in which
  * order, turn by turn, with the metric deltas its edits cause.
  *
- * This module is the contract shared by every producer and consumer:
- * - the normalized trace event every agent source is mapped to (ACP chats in
- *   the Code-XR IDE, Claude Code transcripts, Codex rollouts);
- * - the dataset the browser runtime draws (`agent-flow/agent-flow-<rev>.json`).
+ * The contract of every producer and consumer: the normalized trace event each
+ * agent source is mapped to (ACP chats of the IDE, Claude Code transcripts, Codex
+ * rollouts) and the dataset the browser draws (`agent-flow/agent-flow-<rev>.json`).
  *
  * Pure types and constants, no runtime imports: the IDE reads it through
  * `@codexr/core/agent-flow/agentFlowModels` and the tests from `out/`.
@@ -70,11 +69,7 @@ export interface AgentTraceLineTouch {
     hunks?: AgentTraceHunk[];
     start?: number;
     end?: number;
-    /**
-     * Identifiers on the lines the edit removed (capped): a function whose
-     * signature line was added is new unless its name was among them (then
-     * it was rewritten, not created).
-     */
+    /** Identifiers on the removed lines (capped): a function whose signature was added is new unless named here (then it was rewritten). */
     removedIdentifiers?: string[];
 }
 

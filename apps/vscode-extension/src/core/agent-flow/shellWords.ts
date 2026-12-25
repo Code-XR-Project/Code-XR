@@ -97,14 +97,22 @@ class ShellReader {
 
     private step(): void {
         const ch = this.text[this.i];
-        if (ch === '\\') { this.escape(); return; }
-        if (ch === '\'') { this.singleQuote(); return; }
-        if (ch === '"') { this.doubleQuote(); return; }
-        if (ch === '$' || ch === '`') { this.expansion(ch); return; }
+        switch (ch) {
+            case '\\': this.escape(); return;
+            case '\'': this.singleQuote(); return;
+            case '"': this.doubleQuote(); return;
+            case '$': case '`': this.expansion(ch); return;
+            case '\n': this.newline(); return;
+            case '<': case '>': this.redirection(); return;
+            default: this.plain(ch);
+        }
+    }
+
+    /** Anything that opens no quote, expansion or redirection. */
+    private plain(ch: string): void {
         if (ch === '#' && !this.hasWord) { this.i = lineEnd(this.text, this.i); return; }
-        if (ch === '\n') { this.newline(); return; }
         if (/\s/.test(ch)) { this.endWord(); this.i += 1; return; }
-        if (ch === '<' || ch === '>' || (ch === '&' && this.text[this.i + 1] === '>')) { this.redirection(); return; }
+        if (this.text.startsWith('&>', this.i)) { this.redirection(); return; }
         if (';|&()'.includes(ch)) { this.endCommand(); this.i += 1; return; }
         this.add(ch, 1);
     }
@@ -142,9 +150,9 @@ class ShellReader {
     }
 
     private escape(): void {
+        const lineBreak = /^\\\r?\n/.exec(this.text.slice(this.i, this.i + 3));
+        if (lineBreak) { this.i += lineBreak[0].length; return; }
         const next = this.text[this.i + 1];
-        const breakLength = next === '\r' && this.text[this.i + 2] === '\n' ? 3 : (next === '\n' ? 2 : 0);
-        if (breakLength > 0) { this.i += breakLength; return; }
         // `\\server\share`: a path of the network keeps both.
         const network = next === '\\' && !this.hasWord;
         if (next !== undefined && ESCAPABLE.test(next) && !network) { this.add(next, 2); return; }
@@ -161,10 +169,10 @@ class ShellReader {
         const start = this.i + 1;
         this.add('', 1);
         while (this.i < this.text.length && this.text[this.i] !== '"') {
-            const next = this.text[this.i + 1];
-            if (this.text[this.i] === '\\' && next === '\n') { this.i += 2; continue; }
-            if (this.text[this.i] === '\\' && next !== undefined && '"\\$`'.includes(next) && !(next === '\\' && this.i === start)) {
-                this.add(next, 2);
+            // `"\\server"`: a path of the network keeps both.
+            const escaped = /^\\(["$`\n\\])/.exec(this.text.slice(this.i, this.i + 2))?.[1];
+            if (escaped && !(escaped === '\\' && this.i === start)) {
+                this.add(escaped === '\n' ? '' : escaped, 2);
             } else if (this.text.startsWith('$(', this.i)) {
                 this.raw(skipSubstitution(this.text, this.i + 1));
             } else {
@@ -246,19 +254,24 @@ function withoutPrefixes(words: string[]): string[] {
     return words.slice(i);
 }
 
+/** `bash -lc "..."`: the text after the flag. `bash run.sh -c x` runs a script: only options may come before. */
+function posixCommand(words: string[]): string | null {
+    const flag = words.findIndex((word) => /^-[a-z]*c$/.test(word));
+    const options = words.slice(1, Math.max(1, flag)).every((word, i, list) => word.startsWith('-') || list[i - 1] === '-o');
+    return flag > 0 && options ? words[flag + 1] ?? null : null;
+}
+
 /** The command line a shell was given to run (`bash -lc "..."`, `powershell -Command ...`, `cmd /c ...`); null when it is not one. */
 function wrappedCommand(words: string[]): string | null {
     const name = (words[0] ?? '').replace(/^.*[/\\]/, '').toLowerCase().replace(/\.exe$/, '');
-    if (/^(ba|z|da|k)?sh$/.test(name)) {
-        const flag = words.findIndex((word) => /^-[a-z]*c$/.test(word));
-        // `bash run.sh -c x` runs a script: only options may come before.
-        const options = words.slice(1, Math.max(1, flag)).every((word, i, list) => word.startsWith('-') || list[i - 1] === '-o');
-        return flag > 0 && options ? words[flag + 1] ?? null : null;
-    }
-    const flag = name === 'pwsh' || name === 'powershell' ? words.findIndex((word) => /^-c(ommand)?$/i.test(word))
-        : (name === 'cmd' ? words.findIndex((word) => /^\/{1,2}[ck]$/i.test(word)) : -1);
+    if (/^(ba|z|da|k)?sh$/.test(name)) { return posixCommand(words); }
+    // PowerShell and cmd take the rest of the line.
+    const option = WINDOWS_SHELL_COMMAND.get(name);
+    const flag = option ? words.findIndex((word) => option.test(word)) : -1;
     return flag > 0 && flag + 1 < words.length ? words.slice(flag + 1).join(' ') : null;
 }
+
+const WINDOWS_SHELL_COMMAND = new Map([['pwsh', /^-c(ommand)?$/i], ['powershell', /^-c(ommand)?$/i], ['cmd', /^\/{1,2}[ck]$/i]]);
 
 /** Every simple command a line runs, in order, those of a shell inside the shell included. */
 export function simpleCommands(line: string, depth = 0): SimpleCommand[] {

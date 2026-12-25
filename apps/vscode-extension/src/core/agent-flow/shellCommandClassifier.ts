@@ -464,14 +464,13 @@ function environmentRunsTests(words: string[]): boolean {
 
 /** True when one simple command (its words) runs tests. */
 function segmentRunsTests(words: string[]): boolean {
-    if (words.length === 0) { return false; }
-    const name = words[0].replace(/^.*[/\\]/, '').toLowerCase().replace(/\.(exe|cmd|bat)$/, '');
+    const name = (words[0] ?? '').replace(/^.*[/\\]/, '').toLowerCase().replace(/\.(exe|cmd|bat)$/, '');
     const args = words.slice(1).filter((word) => !word.startsWith('-'));
     if (runnerRunsTests(name, args)) { return true; }
     if (ENVIRONMENT_TOOLS.has(name)) { return environmentRunsTests(words); }
     if (TASK_TOOLS.has(name)) { return args.some(taskRunsTests); }
     if (name === 'node') { return words.includes('--test'); }
-    if (/^python[\d.]*$/.test(name) || name === 'py') { return pythonModuleRunsTests(words); }
+    if (/^py(thon[\d.]*)?$/.test(name)) { return pythonModuleRunsTests(words); }
     if (PACKAGE_MANAGERS.has(name)) { return packageScriptRunsTests(args); }
     return TEST_SUBCOMMAND_TOOLS.has(name) && args.length > 0 && TEST_SCRIPT.test(args[0]);
 }

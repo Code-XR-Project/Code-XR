@@ -63,6 +63,13 @@ function textExitCode(output: unknown): number | undefined {
     return match ? Number(match[1]) : undefined;
 }
 
+/** How a call ended: by its exit code, or by what its text says. */
+function outputStatus(parsed: Json | null, raw: unknown): Pick<StepEvent, 'status' | 'exitCode'> {
+    const exitCode = outputExitCode(parsed) ?? textExitCode(parsed ? parsed.output : raw);
+    if (exitCode !== undefined) { return { status: exitCode === 0 ? 'done' : 'failed', exitCode }; }
+    return { status: /^(error|failed)/i.test(String(raw ?? '')) ? 'failed' : 'done' };
+}
+
 function shortTitle(command: string): string {
     return command.length > 80 ? `${command.slice(0, 77)}...` : command;
 }
@@ -149,12 +156,8 @@ export class CodexRolloutParser {
 
     /** Session metadata, turn context and event messages: only a turn's end yields an event. */
     private envelopeEvents(type: string, payload: Json, at: number): AgentTraceEvent[] {
-        if (type === 'session_meta') {
-            this.sessionId ??= str(payload.id) ?? null;
-        }
         if (type !== 'event_msg') {
-            this.folder = str(payload.cwd) ?? this.folder;
-            this.cwd ??= this.folder ?? null;
+            this.readContext(type, payload);
             return [];
         }
         const kind = str(payload.type);
@@ -166,6 +169,13 @@ export class CodexRolloutParser {
             return [{ type: 'turn-end', at, stopReason: kind === 'turn_aborted' ? 'cancelled' : 'end_turn' }];
         }
         return [];
+    }
+
+    /** The session's id, and the folder it works in from here on. */
+    private readContext(type: string, payload: Json): void {
+        if (type === 'session_meta') { this.sessionId ??= str(payload.id) ?? null; }
+        this.folder = str(payload.cwd) ?? this.folder;
+        this.cwd ??= this.folder ?? null;
     }
 
     /**
@@ -256,12 +266,7 @@ export class CodexRolloutParser {
         }
         this.calls.delete(id);
         const parsedOutput = parseJson(item.output);
-        const exitCode = outputExitCode(parsedOutput) ?? textExitCode(parsedOutput ? parsedOutput.output : item.output);
-        const failed = exitCode !== undefined ? exitCode !== 0 : /^(error|failed)/i.test(String(item.output ?? ''));
-        const step: StepEvent = {
-            type: 'step', at, id, kind: stepKind, status: failed ? 'failed' : 'done',
-        };
-        if (exitCode !== undefined) { step.exitCode = exitCode; }
+        const step: StepEvent = { type: 'step', at, id, kind: stepKind, ...outputStatus(parsedOutput, item.output) };
         const folder = this.folders.get(id);
         if (folder) { step.cwd = folder; this.folders.delete(id); }
         this.addSearchHits(step, id, parsedOutput, item.output);
