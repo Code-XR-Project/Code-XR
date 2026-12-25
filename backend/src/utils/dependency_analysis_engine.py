@@ -28,6 +28,7 @@ if str(TOOLS_DIR) not in sys.path:
 from directory_scan_utils import MAX_ANALYZED_FILES, is_analyzable_file_path, scan_directory_files_for_analysis
 from import_resolution import ProjectImports
 from metric_language_contract import get_metric_language, get_metric_language_names
+from parallel_analysis import map_in_order
 from progress_logger import emit_file_limit
 from source_text import read_source_text
 from source_text import source_lines as split_lines
@@ -1032,16 +1033,13 @@ def _cached_targets(cached_entry: object, language: str) -> tuple[list[TargetTup
     return targets, parser_available, content_hash, total_lines
 
 
-def _extract_file_targets(
-    relative: str,
-    file_path: str,
-    language: str,
-    warnings: list[str],
-) -> tuple[list[TargetTuple], bool, str, int]:
-    """Read one file and extract its (sorted, de-duplicated) dependency targets."""
+def _extract_file_targets(source: tuple[str, str]) -> tuple[list[TargetTuple], bool, str, int, str | None]:
+    """Read one file (path, language) and extract its (sorted, de-duplicated) dependency targets.
+
+    The last value says what was wrong with its text, if anything.
+    """
+    file_path, language = source
     text, warning = _read_text(file_path)
-    if warning:
-        warnings.append(f"{relative}: {warning}")
     content_hash = hashlib.sha256(text.encode("utf-8")).hexdigest()
     parser_available, structured_targets = _extract_structured_targets(language, text)
     targets = sorted({
@@ -1049,7 +1047,7 @@ def _extract_file_targets(
         for target in [*structured_targets, *_extract_targets(text, language)]
     })
     total_lines = len(split_lines(text))
-    return targets, parser_available, content_hash, total_lines
+    return targets, parser_available, content_hash, total_lines, warning
 
 
 def _file_node(node_id: str, relative: str, language: str, total_lines: int) -> dict[str, object]:
@@ -1149,13 +1147,26 @@ def analyze_dependencies(
     relative_by_node: dict[str, str] = {}
     files_by_relative, refresh_relative = _resolve_scan_set(root, recursive, refresh, cached_files)
 
-    for relative, file_path in sorted(files_by_relative.items()):
-        language = get_metric_language(file_path)
+    files = [
+        (relative, file_path, get_metric_language(file_path))
+        for relative, file_path in sorted(files_by_relative.items())
+    ]
+    cached_by_file = {
+        relative: None if relative in refresh_relative else _cached_targets(cached_files.get(relative), language)
+        for relative, _file_path, language in files
+    }
+    read_now = map_in_order(_extract_file_targets, [
+        (file_path, language) for relative, file_path, language in files if cached_by_file[relative] is None
+    ])
+
+    for relative, _file_path, language in files:
         # The exact path: `Util.ts` and `util.ts` are two files (DEPGRAPH-10).
         node_id = _node_id("file", relative)
-        cached = None if relative in refresh_relative else _cached_targets(cached_files.get(relative), language)
+        cached = cached_by_file[relative]
         if cached is None:
-            cached = _extract_file_targets(relative, file_path, language, warnings)
+            *cached, warning = next(read_now)
+            if warning:
+                warnings.append(f"{relative}: {warning}")
         targets, parser_available, content_hash, total_lines = cached
         parser_availability.setdefault(language, parser_available)
         extracted_by_node[node_id] = targets
