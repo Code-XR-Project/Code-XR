@@ -60,9 +60,8 @@ export interface AgentTraceHunk {
 }
 
 /**
- * Which lines of a file a step wrote (`hunks`) or looked at (`start`..`end`,
- * a Read with an offset). Function floors are lit from these; a step without
- * them lights its whole building.
+ * Which lines of a file a step wrote (`hunks`) or looked at (`start`..`end`, a Read
+ * with an offset): they light the floors. Without them the whole building is lit.
  */
 export interface AgentTraceLineTouch {
     path: string;
