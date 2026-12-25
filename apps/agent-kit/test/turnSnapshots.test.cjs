@@ -4,6 +4,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { execFileSync } = require('node:child_process');
+const { randomBytes } = require('node:crypto');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -122,4 +123,24 @@ test('#1264: a lock left by a Git that was killed does not end the turns of the 
     fs.writeFileSync(lock, '');
     await assert.rejects(f.turns.turn('chat-1', 1), /index\.lock/);
     assert.equal(fs.existsSync(lock), true);
+});
+
+test('#1328: of many untracked files the small ones are kept, up to a limit; the others are never told as new', async () => {
+    const f = repository();
+    f.turns.enable();
+    for (let i = 0; i < 40; i += 1) {
+        f.write(`data-${i}.bin`, randomBytes(1024 * 1024));
+    }
+    f.write('src/mine.py', 'mine\n');
+    await f.turns.promptSent('chat-1', 'one');
+    const kept = fs.readdirSync(path.join(f.dir, 'chat-1'), { recursive: true }).reduce((sum, file) => sum + fs.statSync(path.join(f.dir, 'chat-1', file)).size, 0);
+    assert.ok(kept < 25 * 1024 * 1024, `${kept} bytes`);
+    f.write('src/mine.py', 'changed\n');
+    f.write('src/new.py', 'new\n');
+    for (let i = 0; i < 2; i += 1) {
+        // The chat resumed in another process knows what was left out.
+        const turn = await new TurnSnapshots(f.root, f.dir).turn('chat-1', 1);
+        assert.deepEqual(named(turn), [['src/mine.py', 'mine\n', 'changed\n'], ['src/new.py', null, 'new\n']]);
+        assert.deepEqual(turn.unmeasured, []);
+    }
 });

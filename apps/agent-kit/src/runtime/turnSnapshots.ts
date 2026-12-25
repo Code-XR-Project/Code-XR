@@ -29,6 +29,8 @@ const STALE_LOCK_MS = 10_000;
 /** Untracked files over this, or beyond this many, are data or build output more often than code. */
 const MAX_UNTRACKED_BYTES = 2 * 1024 * 1024;
 const MAX_UNTRACKED_FILES = 5000;
+/** All the untracked files one prompt can add: they are copied before Claude starts, for each chat (#1328). */
+const MAX_UNTRACKED_TOTAL_BYTES = 20 * 1024 * 1024;
 /** Files of one turn read for measuring; the rest are only named. */
 const MAX_FILES_READ = 300;
 const MAX_TEXT_BYTES = 1024 * 1024;
@@ -148,13 +150,29 @@ export class TurnSnapshots {
         }
         // A file that cannot be read keeps its previous version: the rest still counts.
         await this.git(sessionId, ['add', '-u', '--ignore-errors', '--', '.']).catch(() => undefined);
-        const untracked = splitZero(await this.git(sessionId, ['ls-files', '-z', '--others', '--exclude-standard']))
-            .filter((file) => (fs.statSync(path.join(this.root, file), { throwIfNoEntry: false })?.size ?? Infinity) <= MAX_UNTRACKED_BYTES)
-            .slice(0, MAX_UNTRACKED_FILES);
+        const untracked = this.chooseUntracked(own, splitZero(await this.git(sessionId, ['ls-files', '-z', '--others', '--exclude-standard'])));
         if (untracked.length) {
             await this.git(sessionId, ['--literal-pathspecs', 'add', '--ignore-errors', '--pathspec-from-file=-', '--pathspec-file-nul'], untracked.join('\0')).catch(() => undefined);
         }
         return String(await this.git(sessionId, ['write-tree'])).trim();
+    }
+
+    /** The ones to keep, small ones first; what is left out once stays out, or the next prompt would tell it as new (#1328). */
+    private chooseUntracked(own: string, files: readonly string[]): string[] {
+        const list = path.join(own, 'left-out');
+        const leftOut = new Set(fs.existsSync(list) ? splitZero(fs.readFileSync(list)) : []);
+        const sized = files.filter((file) => !leftOut.has(file))
+            .flatMap((file) => {
+                const size = fs.statSync(path.join(this.root, file), { throwIfNoEntry: false })?.size;
+                return size === undefined ? [] : [{ file, size }];
+            })
+            .sort((a, b) => a.size - b.size);
+        let total = 0;
+        const kept = sized.filter(({ size }, index) => index < MAX_UNTRACKED_FILES && size <= MAX_UNTRACKED_BYTES && (total += size) <= MAX_UNTRACKED_TOTAL_BYTES);
+        if (kept.length < sized.length) {
+            fs.appendFileSync(list, sized.slice(kept.length).map(({ file }) => `${file}\0`).join(''));
+        }
+        return kept.map(({ file }) => file);
     }
 
     /** Starts from the repository's own index and objects, so the first snapshot reads only what is not committed. */
