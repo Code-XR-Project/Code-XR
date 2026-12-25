@@ -47,12 +47,12 @@ A message is written once for everybody who gets the same. Somebody whose connec
 | #1311 | A screen added from a second window of the same computer took the name of the first one, which could not be used any more | `analysis/multiScreenManager` |
 | #1313 | Two scenes opened at once for the first time could leave a certificate that never worked (1 time in 20) | `servers/httpsCertificates` |
 | #1315 | A window that is not 16:9 was seen stretched | `analysis/screenRelay` |
+| #1327 | IDE: a share waiting behind an analysis opened after connections across networks were turned off | `apps/ide/test/sceneShare` |
 
 The review of this round, by somebody who had not written it, found six defects in the fixes (three of them only half fixed); all are corrected above.
 
 Suspected and not reproduced, so nothing was changed:
 
-- IDE: a share that waits behind a long launch may still open after sharing is turned off, because permission is checked before the wait.
 - A browser whose first request for its session fails shows the simple avatar until it is reloaded.
 - `setMicrophone` has no limit of changes per second, and a position message may weigh up to 256 KB.
 
