@@ -61,8 +61,8 @@ The metric rules against independent judges, and quick changes between the analy
 
 | Issue | Area | Fixes |
 |---|---|---|
-| ISSUE_A | Complexity, nesting and averages | 9 |
-| ISSUE_B | Moving between the analyses of the scene | 9 |
+| #1432 | Complexity, nesting and averages | 18 |
+| #1433 | Moving between the analyses of the scene | 10 |
 
 - **Complexity numbers change where they were wrong.** Functions whose value differs from the judge, before and after:
 
@@ -76,6 +76,7 @@ The metric rules against independent judges, and quick changes between the analy
 - The comparison of two versions of a folder added up the averages of its files. It now averages them by their functions.
 - A file without functions had a maintainability of 0, the worst one. It now says that there are no functions to measure.
 - In the scene, a slow old answer could replace newer data, a movie could show one commit under the title of another, and with bars or cylinders only the first folder of a drill-down drew its chart.
+- A reviewer who had not seen the work compared 17,031 real files before and after: the lists of functions are the same. It found ten errors or gaps in the fixes, now closed; the worst made a C# class with 4,000 nullable properties take 5.6 s instead of 0.15 s.
 - 27 rounds through the five analyses: no growth in nodes, listeners, geometries or timers.
 
 ## Numbers of round 1
