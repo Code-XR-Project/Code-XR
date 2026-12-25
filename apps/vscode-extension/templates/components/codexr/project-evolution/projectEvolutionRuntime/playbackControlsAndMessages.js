@@ -360,4 +360,10 @@
     state.pendingFrameApply = null;
     stop();
     setStatus(payload.message || 'Project evolution failed.', 'error');
+    // Generate took the chart away for the movie that did not come: the one
+    // before it is still the current one, as after a cancel. Quiet: this page
+    // alone lost its chart.
+    if (payload.code !== 'project-evolution-busy' && state.result && !refs.evolutionChart && isEvolutionModeActiveOrActivating()) {
+      void Promise.resolve(seek(state.frameIndex, state.viewGeneration, true)).catch(function () {});
+    }
   }

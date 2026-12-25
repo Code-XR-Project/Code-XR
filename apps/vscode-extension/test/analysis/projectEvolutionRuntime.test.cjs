@@ -825,6 +825,25 @@ test('a movie left on its way to another frame does not come back with that fram
     assert.equal(asked.length, before);
 });
 
+test('a movie that could not be generated leaves the one before it on the table', async () => {
+    const { runtime, handlers, sent } = runtimeInARoom();
+    const shown = [];
+    runtime.inner.result.frames.forEach((frame) => { Object.defineProperty(frame, 'url', { get() { shown.push(frame.index); return `/data${frame.index}.json`; } }); });
+    runtime.inner.frameIndex = 3;
+    runtime.start();
+    shown.length = 0;
+    handlers['project-evolution-error']({ payload: { code: 'project-evolution-failed', message: 'It failed.' } });
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.ok(shown.includes(3), 'the frame the title names is drawn again');
+    assert.equal(runtime.getState().status, 'It failed.');
+    // "Busy" is of somebody else's movie, which is on its way.
+    shown.length = 0;
+    handlers['project-evolution-error']({ payload: { code: 'project-evolution-busy', message: 'Busy.' } });
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.deepEqual(shown, []);
+    assert.equal(sent.filter((message) => message.type === 'project-evolution-apply-frame').length, 1, 'nobody else is moved');
+});
+
 test('Generate works before the list of revisions has arrived', () => {
     const { runtime, sent } = runtimeInARoom();
     assert.equal(runtime.inner.references, null);
