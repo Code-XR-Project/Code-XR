@@ -464,6 +464,15 @@
   - Quotes and braces inside a string, a regular expression or a here-document no longer move the functions after it.
   - Classes, records and other types are counted whatever their modifiers, such as `private static class`, `public struct` or `final case class`.
   - Perl documentation (`=pod`) and Lua comments after code count as comment lines.
+- **The analyses of the XR scene, when you move on before they have loaded.** In Code-XR the title and the chart are now always of the same thing:
+  - Leaving a comparison while it draws no longer takes the table and the controller from the analysis you went to.
+  - Leaving the project evolution on its way to another commit, and coming back, no longer shows one commit's chart under another's title.
+  - With two tabs or two people on one movie, the title on the table follows whoever moves it.
+  - The chart keeps the last data asked for when an older answer arrives later.
+  - An exported comparison is titled with the revisions it was asked for.
+  - The classic chart comes back as the type the controller says, also when you leave it just after a save.
+- **Bars or cylinders in the drill-down** are drawn in every folder, not only in the first one you open.
+- **Generate in the project evolution** works before the list of revisions has arrived, and a movie that fails leaves the previous one on the table.
 
 #### Removed
 
