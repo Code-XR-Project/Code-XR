@@ -129,6 +129,10 @@ export function createExplorer(
 
     const nodes = new Map<HTMLElement, TreeNode>();
     let tree: HTMLUListElement | null = null;
+    /** Counts the calls to `show`: a folder that is listed after the next one was opened is not drawn. */
+    let shows = 0;
+    /** Per group, the listing asked for last and the last one drawn: an older answer does not replace a newer one. */
+    const listings = new WeakMap<HTMLUListElement, { asked: number; drawn: number }>();
     /** #285: what Cut or Copy named, until it is pasted (cut) or replaced. */
     let clipboard: { readonly path: string; readonly mode: 'cut' | 'copy' } | null = null;
 
@@ -179,6 +183,9 @@ export function createExplorer(
      * for entries that disappeared are dropped with their descendants.
      */
     async function fillGroup(group: HTMLUListElement, parent: string, level: number, listed?: Promise<readonly DirEntry[]>): Promise<void> {
+        const turns = listings.get(group) ?? { asked: 0, drawn: 0 };
+        listings.set(group, turns);
+        const turn = ++turns.asked;
         let entries: readonly DirEntry[];
         try {
             // #499: a listing asked for ahead (the folder's root at start-up), or asked again if it failed.
@@ -187,6 +194,10 @@ export function createExplorer(
             callbacks.onError(`Could not list ${parent || 'the folder'}: ${String(error)}`);
             return;
         }
+        if (turn < turns.drawn) {
+            return;
+        }
+        turns.drawn = turn;
         const existing = new Map<string, TreeNode>();
         for (const row of group.querySelectorAll<HTMLElement>(':scope > li > [role="treeitem"]')) {
             const node = nodes.get(row);
@@ -468,6 +479,7 @@ export function createExplorer(
     }
 
     async function show(workspace: WorkspaceInfo | null, rootListing?: Promise<readonly DirEntry[]>): Promise<void> {
+        const turn = ++shows;
         nodes.clear();
         tree = null;
         clipboard = null;
@@ -488,6 +500,10 @@ export function createExplorer(
         title.textContent = workspace.name;
         title.title = workspace.root;
         const root = await loadChildren('', 1, rootListing);
+        if (turn !== shows) {
+            forget(root);
+            return;
+        }
         root.className = 'tree';
         root.setAttribute('aria-label', t('explorer.filesOf', { name: workspace.name }));
         root.setAttribute('data-testid', 'explorer-tree');

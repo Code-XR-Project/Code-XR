@@ -169,3 +169,16 @@ The changes of rounds 1 to 4 were read again as if somebody else had written the
 | #1411 | On Windows, "Stage All" and "Unstage All" failed with some 500 files or more | `scm.test.ts`, 700 files |
 
 Nothing to correct in the language servers, the local preview, or the sign-in and installation of agents.
+
+## Round 7: explorer, MCP servers, local models, shortcuts and settings, sync of chats
+
+| Issue | What the person saw | Test |
+|---|---|---|
+| #1413 | After a remote MCP server restarted, all its tools failed until it was refreshed by hand | `agentsMcp.test.ts`, with a real HTTP server |
+| #1413 | A remote call whose answer was cut left the agent waiting 5 minutes | `agentsMcp.test.ts` |
+| #1413 | What was saved or removed on one MCP server was undone when the command of another was approved | `agentsMcp.test.ts` |
+| #1414 | Two folders opened in a row: the files of the first under the name of the second. A new file missing from the explorer | a real browser, before and after |
+| #1414 | Stop did not end a command of a local model while its terminal was being opened | `localModels.test.ts` |
+| #1414 | A message written in Claude Code while the IDE was reading its chats was not seen until the next one | `chatSync.test.ts` |
+
+Nothing to correct in the Settings and Keyboard Shortcuts editors, the catalog of agents, the store of keys or the translation of the agent protocol.
