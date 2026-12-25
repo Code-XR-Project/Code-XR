@@ -680,7 +680,7 @@
     state.design = { width: design.width, height: design.height };
     state.panel = common().createCanvasPanel(container, {
       id: 'codexrAgentChatPanel', className: 'codexr-agent-chat', width: design.width, height: design.height, onPress: press,
-      onWheel: function (direction) { scrollBy(direction * WHEEL_LINES * LINE); }
+      onWheel: function (turns) { scrollBy(turns * WHEEL_LINES * LINE); }
     });
     state.view = null;
     state.drawnKey = '';
