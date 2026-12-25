@@ -387,6 +387,10 @@
 - **Removing a guest who was made administrator** works from VS Code and the IDE too, as it did in the scene.
 - **Joining with a link that has ended** says so, and turning "Internet link with every analysis" off and on shares again a server whose link failed.
 - **A virtual screen that follows you** goes on doing so after a short cut of the connection.
+- **Opening a shared scene without its invitation** shows a page that says how to enter, not a line of code. It also happened after the 12 hours of a guest's session.
+- **Asking to enter from a phone**: if the page loads again while you look for the code, it still waits for the same one.
+- **A shared screen** comes back too after a cut that nobody announces. Before, it stayed on its last picture.
+- **Names in any alphabet** are read over the avatar: `Иван` or `王伟` were `????`.
 - **Sound after a phone call**: on an iPhone or iPad, the voices of the room, the AI, the microphone and a shared screen sound again after a call, Siri or another app took the sound. Before, the page stayed silent until it was loaded again.
 - **Names with `$`** in files and projects are written as they are in the scene (#1241).
 - **Refresh of the BabiaXR examples** works, and a stored visualization whose server fails no longer says that it was launched (#1241).

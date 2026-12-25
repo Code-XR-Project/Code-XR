@@ -99,6 +99,19 @@ A page that lost its network without a word: before, back 103 seconds after a cu
 
 Seen and not reproduced: a page of this computer without focus sends no position, so after a reconnection its avatar may be missing for the others until somebody clicks the scene.
 
+## Round 6: the doors, and what round 5 left
+
+| Issue | What the person saw | Test |
+|---|---|---|
+| #1383 | Whoever opened the address of a scene without its invitation, or after their 12 hours, read raw JSON | `servers/invitationPage` |
+| #1384 | A phone that loaded the page again while its owner looked for the code lost the request, and the code was refused | `servers/invitationPage` |
+| #1385 | After a cut that nobody announces the room came back, and the shared screen stayed on its last picture | `analysis/virtualScreenRuntime`, `servers/peoplePanel` |
+| #1386 | `Иван` or `王伟` read `????` over the avatar | `collaboration/avatarTick` |
+
+Load with everybody moving, three voices, a screen being dragged and one device that stops reading: 10 people take 7 % of a processor and 0.9 MB/s, 20 take 9 % and 3.3 MB/s, 50 take 21 % and 19.2 MB/s. The device that stopped held 331 KB at most and was dropped after 49.5 s.
+
+Left as it is: the IDE shows a visitor of the local network as one of this computer (`serverSnapshot.ts`), but it has no way to open a scene to that network yet.
+
 ## Checked with real browsers
 
 Host, a visitor of the local network and guests through a stand-in for Cloudflare, each with a browser of their own: shared screen with sound, and the people panel complete (codes, names, administrator, expulsion, and that whoever was expelled does not come back with the same link, a new one or by reloading).
