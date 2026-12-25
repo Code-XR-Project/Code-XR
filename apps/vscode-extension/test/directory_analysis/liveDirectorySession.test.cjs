@@ -71,6 +71,20 @@ test('a folder that is deleted and written again is still followed', { skip: ski
     });
 });
 
+test('a folder with a name like a skipped file is followed when it is new, and when it is replaced', { skip: skipFolderReplacedAtOnce }, async () => {
+    await withLiveSession({ files: { 'a.py': 'x\n', 'Company.lib/c.ts': 'x\n' } }, async ({ at, write, settle, rows }) => {
+        write('New.lib/n.ts', 'x\n');
+        await settle();
+        assert.equal(rows()['New.lib/n.ts'], 1, 'a new folder');
+        fs.rmSync(at('Company.lib'), { recursive: true });
+        write('Company.lib/c.ts', 'x\nx\n');
+        await settle();
+        write('Company.lib/c.ts', 'x\nx\nx\n');
+        await settle();
+        assert.equal(rows()['Company.lib/c.ts'], 3, 'a save in the replaced folder');
+    });
+});
+
 test('the analysed folder goes away and comes back: the analysis waits for it', { skip: skipFolderReplacedAtOnce }, async () => {
     await withLiveSession({ files: { 'a.py': LINE } }, async ({ root, write, settle, rows, sleep }) => {
         fs.rmSync(root, { recursive: true });
