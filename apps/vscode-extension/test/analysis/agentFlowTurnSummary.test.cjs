@@ -13,7 +13,8 @@ const vm = require('node:vm');
 const projectRoot = path.resolve(__dirname, '..', '..');
 const out = (...parts) => require(path.join(projectRoot, 'out', 'core', 'agent-flow', ...parts));
 const { isTestCommand } = out('testCommands.js');
-const { summarizeTurn, attachTurnSummaries, stepResult } = out('agentFlowTurnSummary.js');
+const { summarizeTurn, attachTurnSummaries } = out('agentFlowTurnSummary.js');
+const { testResultOf } = out('testOutput.js');
 const { buildAgentFlowDataset } = out('agentFlowBuilder.js');
 const { sampleEvents, sampleBaseMetrics, EXT_ROOT, T0 } = require('../manual/agent-flow/sampleSession.cjs');
 const sample = require(path.join(projectRoot, 'test', 'manual', 'agent-flow', 'sample-dataset.json'));
@@ -49,12 +50,12 @@ test('isTestCommand: the common test runners, not builds, lints or reads', () =>
     }
 });
 
-test('stepResult: failed or non-zero exit fails, done or exit 0 passes, running is none', () => {
-    assert.equal(stepResult({ status: 'failed' }), 'fail');
-    assert.equal(stepResult({ status: 'done', exitCode: 2 }), 'fail');
-    assert.equal(stepResult({ status: 'done', exitCode: 0 }), 'pass');
-    assert.equal(stepResult({ status: 'done' }), 'pass');
-    assert.equal(stepResult({ status: 'running' }), 'none');
+test('testResultOf: failed or non-zero exit fails, done or exit 0 passes, running is none', () => {
+    assert.equal(testResultOf({ kind: 'execute', command: 'npm test', status: 'failed' }), 'fail');
+    assert.equal(testResultOf({ kind: 'execute', command: 'npm test', status: 'done', exitCode: 2 }), 'fail');
+    assert.equal(testResultOf({ kind: 'execute', command: 'npm test', status: 'done', exitCode: 0 }), 'pass');
+    assert.equal(testResultOf({ kind: 'execute', command: 'npm test', status: 'done' }), 'pass');
+    assert.equal(testResultOf({ kind: 'execute', command: 'npm test', status: 'running' }), 'none');
 });
 
 // ---- the summary on the sample session ---------------------------------------

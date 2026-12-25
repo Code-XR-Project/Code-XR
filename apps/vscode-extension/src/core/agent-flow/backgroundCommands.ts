@@ -37,6 +37,11 @@ export function endedCommands(notice: string): CommandEnd[] {
     return ends;
 }
 
+/** A server that the agent stopped (SIGINT, SIGKILL, SIGTERM) did not fail. */
+export function wasStopped(command: string | undefined, exitCode: number | undefined): boolean {
+    return !isTestCommand(command) && [130, 137, 143].includes(exitCode ?? 0);
+}
+
 /** Codex: the terminal a command was left running in. */
 export function openTerminal(output: unknown): string | undefined {
     const head = typeof output === 'string' ? output.slice(0, 1000).split(/^Output:/m)[0] : '';

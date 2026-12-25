@@ -6,6 +6,7 @@
 import type { AgentStepKind, AgentTraceEvent, AgentTraceLineTouch, AgentTraceLocation } from './agentFlowModels';
 import { grepLinePaths, searchHitsFromOutput } from './shellCommandClassifier';
 import { statusInBackground } from './backgroundCommands';
+import { printedResult } from './testOutput';
 import { patchLineCounts, touchFromCreatedContent, touchFromPatch, touchFromReadWindow } from './lineTouches';
 import { asRecord, type JsonRecord as Json } from '../common/jsonRecord';
 
@@ -64,6 +65,17 @@ export function neverRan(tool: ToolUse, message: string | null): boolean {
     const text = (message ?? '').trimStart();
     return !tool.command || !/^(Error: )?Exit code \d/.test(text)
         && /^<tool_use_error>|doesn't want to|was rejected|^Permission|permission to use|requires approval|\bblocked\b|hook error/i.test(text.slice(0, 600));
+}
+
+/** What a tool_result adds to its step, from its text: whether it ran, and how it ended. */
+export function applyResultText(update: StepEvent, tool: ToolUse, text: string, result: Json | null): void {
+    if (update.status === 'failed') {
+        if (neverRan(tool, text)) { update.notRun = true; }
+        const code = tool.kind === 'execute' ? /^\s*(?:Error: )?Exit code (\d+)/.exec(text)?.[1] : undefined;
+        if (code !== undefined) { update.exitCode = Number(code); }
+    }
+    // A long output is cut in the text and whole in the record.
+    Object.assign(update, printedResult(tool.command, [text, result?.stdout, result?.stderr].filter((part) => typeof part === 'string').join('\n')));
 }
 
 /** What a tool_result adds to its step, from the entry's `toolUseResult`. */

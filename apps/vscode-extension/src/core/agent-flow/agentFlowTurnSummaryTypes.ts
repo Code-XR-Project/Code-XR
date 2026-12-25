@@ -5,7 +5,7 @@
  */
 
 /** A test run's result: `none` while it runs or when nothing says. */
-export type AgentFlowTestResult = 'pass' | 'fail' | 'none';
+export type AgentFlowTestResult = 'pass' | 'fail' | 'none' | 'unknown';
 
 /** One test command a turn ran (an execute step `isTestCommand` recognises). */
 export interface AgentFlowTurnTestRun {

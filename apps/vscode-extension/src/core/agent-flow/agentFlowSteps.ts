@@ -54,6 +54,8 @@ interface FoldState extends FoldedTrace {
     roots: readonly string[];
     mcpByKey: Map<string, AgentFlowMcpServer>;
     stepById: Map<string, MutableStep>;
+    /** When a step last began, went on or ended. */
+    activeAt: number;
     actorById: Map<string, AgentFlowActor>;
 }
 
@@ -286,6 +288,7 @@ function applyOutcome(existing: MutableStep, event: StepEvent): void {
     noteAnswer(existing, event);
     if (event.status) { existing.status = event.status; }
     if (event.exitCode !== undefined) { existing.exitCode = event.exitCode; }
+    if (event.printed) { existing.printed = event.printed; }
     if (event.command) { existing.command = event.command; }
     if (event.notRun) { existing.notRun = true; }
     if (event.added !== undefined) { existing.added = event.added; }
@@ -298,6 +301,7 @@ function applyStepExtras(step: MutableStep, event: StepEvent, actor: AgentFlowAc
     if (line !== undefined) { step.line = line; }
     if (event.command) { step.command = event.command; }
     if (event.exitCode !== undefined) { step.exitCode = event.exitCode; }
+    if (event.printed) { step.printed = event.printed; }
     if (event.notRun) { step.notRun = true; }
     if (event.subagent || actor.index > 0) { step.subagent = true; }
 }
@@ -346,6 +350,7 @@ function foldEvent(state: FoldState, event: AgentTraceEvent): void {
         default: break;
     }
     const existing = state.stepById.get(event.id);
+    state.activeAt = event.at;
     if (existing) {
         updateStep(state, existing, event);
     } else {
@@ -386,6 +391,7 @@ export function foldTraceEvents(roots: readonly string[], agentLabel: string, ev
         outside: 0,
         mcpServers: [],
         mcpByKey: new Map(),
+        activeAt: 0,
         stepById: new Map(),
         actorById: new Map([[MAIN_ACTOR_ID, main]]),
     };
@@ -397,5 +403,7 @@ export function foldTraceEvents(roots: readonly string[], agentLabel: string, ev
         .map((entry) => entry.event);
     for (const event of ordered) { foldEvent(state, event); }
     dropEffectsOfFailures(state.steps);
+    const last = state.turns[state.turns.length - 1];
+    if (last?.endedAt === null) { last.activeAt = Math.max(last.startedAt, state.activeAt); }
     return state;
 }

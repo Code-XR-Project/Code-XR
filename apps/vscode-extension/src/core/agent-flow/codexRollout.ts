@@ -6,6 +6,7 @@
  */
 import type { AgentTraceEvent } from './agentFlowModels';
 import { openTerminal, statusInBackground } from './backgroundCommands';
+import { printedResult } from './testOutput';
 import { parseApplyPatch } from './applyPatch';
 import { classifyShellCommand, foundNothing, searchHitsFromOutput } from './shellCommandClassifier';
 import { under } from './shellFolders';
@@ -301,15 +302,21 @@ export class CodexRolloutParser {
         const folder = this.folders.get(id);
         if (folder) { step.cwd = folder; this.folders.delete(id); }
         this.addSearchHits(step, id, parsedOutput, item.output);
-        const output = parsedOutput ? parsedOutput.output : item.output;
-        return this.terminalCalls.has(id) ? this.terminalAnswer(step, openTerminal(output)) : [this.leftRunning(step, openTerminal(output))];
+        return this.answered(step, str(parsedOutput ? parsedOutput.output : item.output) ?? '');
+    }
+
+    /** The command ended, or it goes on in a terminal. */
+    private answered(step: StepEvent, output: string): StepEvent[] {
+        const terminal = this.terminalCalls.get(step.id);
+        const started = terminal === undefined ? step.id : this.terminals.get(terminal)?.id;
+        Object.assign(step, printedResult(this.commandLines.get(started ?? ''), output));
+        return terminal === undefined ? [this.leftRunning(step, openTerminal(output))] : this.terminalAnswer(step, openTerminal(output));
     }
 
     /** The answer came with the command still running in a terminal. */
     private leftRunning(step: StepEvent, terminal: string | undefined): StepEvent {
         const command = this.commandLines.get(step.id);
-        this.commandLines.delete(step.id);
-        if (terminal === undefined || command === undefined) { return step; }
+        if (terminal === undefined || command === undefined) { this.commandLines.delete(step.id); return step; }
         this.terminals.set(terminal, { id: step.id, kind: step.kind as CallKind });
         return { ...step, status: statusInBackground(command) };
     }
@@ -321,8 +328,9 @@ export class CodexRolloutParser {
         const started = this.terminals.get(terminal);
         if (!started || stillOpen !== undefined || step.exitCode === undefined) { return [step]; }
         this.terminals.delete(terminal);
-        const { exitCode, ...asked } = step;
-        return [{ ...asked, status: 'done' }, { type: 'step', at: step.at, ...started, status: step.status, exitCode, ...(step.cwd ? { cwd: step.cwd } : {}) }];
+        this.commandLines.delete(started.id);
+        const { exitCode, printed, ...asked } = step;
+        return [{ ...asked, status: 'done' }, { type: 'step', at: step.at, ...started, status: step.status, exitCode, ...(printed ? { printed } : {}), ...(step.cwd ? { cwd: step.cwd } : {}) }];
     }
 
     /** A shell search's output names the files it found. */

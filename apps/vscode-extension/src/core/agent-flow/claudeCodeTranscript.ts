@@ -9,8 +9,8 @@
  * first characters of each prompt (the turn label). Pure: no fs.
  */
 import { MAIN_ACTOR_ID, type AgentStepKind, type AgentTraceEvent, type AgentTraceLocation } from './agentFlowModels';
-import { endedCommands } from './backgroundCommands';
-import { applyToolResult, isInBackground, neverRan, type StepEvent, type ToolUse } from './claudeToolResults';
+import { endedCommands, wasStopped } from './backgroundCommands';
+import { applyResultText, applyToolResult, isInBackground, type StepEvent, type ToolUse } from './claudeToolResults';
 import { classifyShellCommand } from './shellCommandClassifier';
 import { lineCount } from './lineTouches';
 import { mcpServersOfToolNames, parseMcpToolName } from './mcpServers';
@@ -245,11 +245,12 @@ export class ClaudeCodeTranscriptParser {
     public pushEntry(entry: Json): AgentTraceEvent[] {
         // The file's order is the real one: a clock set back must not reorder the session.
         const at = Math.max(this.lastAt, timeOf(entry, this.lastAt));
-        this.lastAt = at;
         this.sessionId ??= str(entry.sessionId) ?? null;
         this.cwd ??= str(entry.cwd) ?? null;
         const message = asRecord(entry.message);
         if (!message) { return this.noticeEntry(entry, at); }
+        // A notice can be written before older messages: only these move the clock.
+        this.lastAt = at;
         const subagent = entry.isSidechain === true || this.actor !== undefined;
         const events = this.entryEvents(entry, message, at, subagent);
         const actor = this.actorOf(entry);
@@ -304,6 +305,7 @@ export class ClaudeCodeTranscriptParser {
             const tool = this.background.get(id);
             if (!tool) { return []; }
             this.background.delete(id);
+            if (wasStopped(tool.command, exitCode)) { return []; }
             return [{ type: 'step', at, id, kind: tool.kind, tool: tool.name, status, ...(tool.cwd ? { cwd: tool.cwd } : {}), ...(exitCode === undefined ? {} : { exitCode }) }];
         });
     }
@@ -377,7 +379,7 @@ export class ClaudeCodeTranscriptParser {
             type: 'step', at, id, kind: tool.kind, tool: tool.name, status: failed ? 'failed' : 'done', subagent,
         };
         if (tool.cwd) { update.cwd = tool.cwd; }
-        if (failed && neverRan(tool, promptText(block.content))) { update.notRun = true; }
+        applyResultText(update, tool, promptText(block.content) ?? '', result);
         if (result) {
             applyToolResult(update, tool, result);
             this.rememberAgent(id, tool, result);

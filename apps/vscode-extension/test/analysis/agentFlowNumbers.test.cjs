@@ -88,7 +88,7 @@ test('a guest does not read a piece of a command as the file a permission is for
 test('a test run whose output goes to a file is a test run, not an edit', () => {
     for (const command of ['npm test > /tmp/out.log 2>&1', 'npm test 2>&1 | tee test.log', 'pytest -q > results.txt', 'cd app && npm test 2>&1 | tail -20 > last.txt']) {
         const { session, turns } = report([starts(0), shell(1, command, { status: 'failed', exitCode: 1 }), ends(3)]);
-        assert.deepEqual([session.testRuns, session.testsFailed, session.writes, session.executes, turns[0].timeToFirstWriteMs], [1, 1, 0, 1, null], command);
+        assert.deepEqual([session.testRuns, session.testsFailed, session.writes, session.executes, turns[0].timeToFirstWriteMs], [1, command.includes('|') ? 0 : 1, 0, 1, null], command);
     }
     assert.deepEqual(classifyShellCommand('npm test 2>&1 | tee test.log'), { kind: 'execute', paths: ['test.log'] }, 'the log is still a file of the step');
 });

@@ -159,6 +159,21 @@ Measured with nothing to report: 50 times out of and into the mode and 64 change
 
 The reviewer found cases of #1412 that were still wrong, fixed with tests in `agentFlowTimeline.test.cjs`: `mv a.ts ..` lost the file, also with a root behind a link; `npm test && git mv src core` moved the folder although the tests had failed; a folder removed and generated again before the analysis stayed gone; `git restore --staged` and `git reset` did not count; lines of a restored file were lost when it moved. Patterns (`rm -rf src/*`, `mv src/*.ts lib/`) are now followed too. Of the 400 random lines on real folders, 4 differ; in 350 longer sessions that also start from other folders, 15, nearly all with files moved in from outside the project or a command that removes its own folder.
 
+## Round 8
+
+A fresh reviewer went through round 7 and counted the exported metrics again by hand, on a real session of 1,500 steps with 17 sub-agents and on made-up ones of the three sources. Steps, calls, reads, writes, waits, revisits and lines were right. Two numbers were not:
+
+| What the export said | Issue | Test |
+|---|---|---|
+| Tests run through a pipe (`npm test \| tail`) or followed by `;` always passed: the exit code is that of the last command | #1438 | `agentFlowTestResults.test.cjs` |
+| A session closed in the middle of its last turn had no active time and no duration for that turn | #1438 | `agentFlowTestResults.test.cjs` |
+
+In that real session the tests exported as passed go from 93 of 95 runs to 38 of 82: 31 failed, 12 say `unknown`, one was still running, and 13 were `compile-tests`, which runs no test. The result is read from the summary of the runner; an output that quotes the summary of another run can still mislead it.
+
+Smaller ones, fixed in the same place: notices between messages moved the start of the next steps (its pauses add up to 2 % less now), the exit code of a failed command of Claude Code was empty, and a server that the agent stops counted as a failure. #1439: a folder renamed before the analysis was also drawn inside itself.
+
+Every export made before this should be made again before using its test results.
+
 ## Open points of all rounds
 
 ### Suspicions, not reproduced
@@ -171,6 +186,7 @@ The reviewer found cases of #1412 that were still wrong, fixed with tests in `ag
 - After `@`, a replay without paths hides only the usual folders of a system: `file@/data/me/x` stays, because `@/components/x` is an import.
 - The log of a group of tests (`{ npm test; npm run lint; } | tee a.log`) counts as an edit of that file.
 - A test that a sub-agent leaves in the background may stay without a result: its end is told to the main chat.
+- When a line fails, what comes after a command that can fail is taken as not run: in `grep x a && rm a && npm test`, if the tests fail, `a` stays in the city.
 - What runs only under a condition (`[ -d x ] && rm -rf src; true`, `a || b`) is taken as run, and `find -delete`, `xargs rm`, `git clean` and loops over a variable are not followed.
 - `mv src lib/` or `cp -r src lib/`, when no file of `lib` was ever seen, is read as going inside `lib`.
 - `mv new.ts a.ts` over a measured file does not subtract the lines it replaces until the next analysis.

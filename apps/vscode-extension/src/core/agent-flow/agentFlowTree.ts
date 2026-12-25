@@ -29,6 +29,8 @@ class StandingFiles {
     private readonly files = new Set<string>();
     private readonly folders = new Map<string, number>();
     private readonly made = new Set<string>();
+    /** The files of the analysis, while the steps that came before it are done again: where those steps left them. */
+    public measured: { has(path: string): boolean } | null = null;
     /** On Windows `SRC` is `src`: the first spelling wins. */
     private readonly spellings: Map<string, string> | null;
 
@@ -52,6 +54,12 @@ class StandingFiles {
             .filter((found) => found.length === parts.length && shapes.every((shape, i) => shape.test(found[i]))).map((found) => found.join('/')));
     }
     public spelled(path: string): string { return this.spellings?.get(path.toLowerCase()) ?? path; }
+
+    /** The analysis has `folder` under its new name, and not inside a folder of that name. */
+    public endedAs(folder: string, name: string): boolean {
+        const { measured } = this;
+        return measured !== null && this.inside(folder).some((path) => measured.has(name + path.slice(folder.length)) && !measured.has(`${name}/${baseName(folder)}${path.slice(folder.length)}`));
+    }
 
     public make(folder: string): void { for (const path of [folder, ...foldersOf(folder)]) { this.made.add(path); } }
     public unmake(folder: string): void {
@@ -197,13 +205,17 @@ class StepReplay {
     private transfer({ op, path, to, into, sure }: Extract<TreeOp, { op: 'move' | 'copy' }>): void {
         const files = this.files.inside(path);
         if (path === '' || files.length === 0 && !this.isFile(path, sure)) { return; }
-        const target = this.targetOf(path, to, into, files.length > 0);
+        const target = files.length > 0 ? this.folderTarget(path, to, into) : this.targetOf(path, to, into, false);
         // Only its letters' case changed: the building is the same.
         if (target === path) { this.known = true; this.touched.add(path); return; }
         if (target.startsWith(`${path}/`)) { this.known = true; return; }
         this.known ||= files.length > 0 || !sure || [path, to].some((one) => one.startsWith(OUTSIDE));
         (files.length > 0 ? files : [path]).forEach((file) => this.carry(file, target + file.slice(path.length), op === 'copy'));
         this.carryFolder(path, target, files.length > 0, op === 'copy');
+    }
+
+    private folderTarget(path: string, to: string, into: Into): string {
+        return into !== 'folder' && this.files.endedAs(path, to) ? to : this.targetOf(path, to, into, true);
     }
 
     /** `mv a.ts lib`, with no file of lib in sight, goes into it all the same; `mv Makefile GNUmakefile` is a new name. */
@@ -326,7 +338,9 @@ export function replayTree(steps: readonly MutableStep[], base: ReadonlyMap<stri
     const git = new GitFiles(base);
     const later = steps.findIndex((step) => step.at > measuredAt);
     const inside = later < 0 ? steps.length : later;
+    files.measured = base;
     for (const step of steps.slice(0, inside)) { replayStep(step, files, git, base); }
+    files.measured = null;
     keepMeasured(steps.slice(0, inside), files, git, base);
     for (const step of steps.slice(inside)) { replayStep(step, files, git, base); }
 }

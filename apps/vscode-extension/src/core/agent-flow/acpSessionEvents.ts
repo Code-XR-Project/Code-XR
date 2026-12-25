@@ -12,6 +12,7 @@ import { statusInBackground } from './backgroundCommands';
 import { changedLineCounts } from './stepLines';
 import { touchFromCreatedContent } from './lineTouches';
 import { classifyShellCommand, foundNothing, searchHitsFromOutput, searchHitsFromText } from './shellCommandClassifier';
+import { printedResult } from './testOutput';
 import { parseMcpToolName } from './mcpServers';
 import { commandLineOf } from './shellWords';
 import { parseRecord } from '../common/jsonRecord';
@@ -41,7 +42,7 @@ export type AcpSessionEventLike =
         /** The Agent/Task call a sub-agent's tool belongs to (Claude Code's `_meta.claudeCode.parentToolUseId`). */
         readonly parentToolUseId?: string;
     }
-    | { readonly type: 'terminal-output'; readonly terminalId: string; readonly exitCode?: number | null }
+    | { readonly type: 'terminal-output'; readonly terminalId: string; readonly output?: string; readonly exitCode?: number | null }
     /** The agent asks the person before a tool runs; resolved by `permission-resolved`. */
     | { readonly type: 'permission'; readonly id: string; readonly toolCallId?: string; readonly title: string }
     | { readonly type: 'permission-resolved'; readonly id: string; readonly outcome: string }
@@ -199,6 +200,11 @@ function applyShellCommand({ line, cwd }: { line: string; cwd?: string }, locati
     return classified.kind;
 }
 
+/** What a tool printed. */
+function textOf(item: AcpToolContent): string {
+    return (item.type === 'text' ? item.text : item.type === 'terminal' ? item.output : undefined) ?? '';
+}
+
 /**
  * The files a search printed (#457, #323). A shell search (`grep -rn`, `rg`,
  * `find`) is read with its command line, which says how its output names
@@ -209,7 +215,7 @@ function applyShellCommand({ line, cwd }: { line: string; cwd?: string }, locati
 function searchHitsOf(content: readonly AcpToolContent[] | undefined, command: string | undefined): string[] {
     const hits: string[] = [];
     for (const item of content ?? []) {
-        const text = item.type === 'text' ? item.text : item.type === 'terminal' ? item.output : undefined;
+        const text = textOf(item);
         if (!text) { continue; }
         const found = command ? searchHitsFromOutput(command, text.replace(/^```[^\n]*\n?|\n?```\s*$/g, '')) : searchHitsFromText(text);
         for (const hit of found) { if (!hits.includes(hit)) { hits.push(hit); } }
@@ -307,6 +313,7 @@ export class AcpSessionEventMapper {
         return [{
             type: 'step', at, id: toolId, kind: 'execute', exitCode: output.exitCode,
             status: output.exitCode === 0 || this.foundNone(toolId) ? 'done' : 'failed',
+            ...printedResult(this.commands.get(toolId)?.line, output.output ?? ''),
         }];
     }
 
@@ -439,6 +446,7 @@ export class AcpSessionEventMapper {
         });
         const hits = kind === 'search' ? searchHitsOf(event.content, this.commands.get(event.id)?.line) : [];
         if (hits.length > 0) { step.hits = hits; }
+        Object.assign(step, printedResult(this.commands.get(event.id)?.line, (event.content ?? []).map(textOf).join('\n')));
         return withLineTouches(step, locations, content.lines);
     }
 }
