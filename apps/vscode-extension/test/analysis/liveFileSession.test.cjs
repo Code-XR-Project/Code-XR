@@ -12,6 +12,29 @@ const LINE = 'x = 1\n';
 const lines = (data) => data()[0].totalLines;
 const only = { files: { 'pkg/a.py': LINE }, target: 'pkg/a.py' };
 
+test('many quick saves, a save during a refresh and an editor that replaces the file: the last text wins', async () => {
+    await withLiveSession(only, async ({ write, at, tune, settle, data, sleep }) => {
+        for (let count = 2; count <= 12; count += 1) {
+            write('pkg/a.py', LINE.repeat(count));
+            await sleep(10);
+        }
+        await settle();
+        assert.equal(lines(data), 12);
+
+        tune({ fullMs: 400 });
+        write('pkg/a.py', LINE.repeat(13));
+        await sleep(300);
+        write('pkg/a.py', LINE.repeat(14));
+        await settle(900);
+        assert.equal(lines(data), 14);
+
+        write('pkg/a.py.tmp', LINE.repeat(15));
+        fs.renameSync(at('pkg/a.py.tmp'), at('pkg/a.py'));
+        await settle(900);
+        assert.equal(lines(data), 15);
+    });
+});
+
 test('a file saved while its first analysis runs, or before the watcher starts, is analysed again', async () => {
     const pause = () => new Promise((resolve) => setTimeout(resolve, 350));
     await withLiveSession({ ...only, control: { fullMs: 500 }, duringLaunch: async ({ write }) => { await pause(); write('pkg/a.py', LINE.repeat(3)); } }, async ({ settle, data }) => {
@@ -34,5 +57,20 @@ test('the folder of the file goes away and comes back: the file is still followe
         write('pkg/a.py', LINE.repeat(3));
         await settle();
         assert.equal(lines(data), 3);
+    });
+});
+
+test('closing the analysis in the middle of a refresh shows no error and does not reopen the session', async () => {
+    await withLiveSession(only, async ({ write, tune, session, registry, sleep, fake, LaunchControl, SessionWatcherManager }) => {
+        tune({ fullMs: 1500 });
+        write('pkg/a.py', LINE.repeat(2));
+        await sleep(450);
+        assert.equal(session.status, 'analyzing');
+        await LaunchControl.getInstance().close(session.id);
+        await SessionWatcherManager.stopSession(session.id);
+        registry.closeSession(session.id);
+        await sleep(500);
+        assert.equal(session.status, 'closed');
+        assert.deepEqual(fake.messages, []);
     });
 });

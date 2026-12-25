@@ -16,6 +16,7 @@ import { SHA256Generator } from '../utils/sha256Generator';
 import { AnalysisSourceChangeBatch, analysisRefreshCoordinator } from '../refresh/analysisRefreshCoordinator';
 import { getLogger } from '../../../platform/logging/sink';
 import { getHost } from '../../host/hostRegistry';
+import { SerialQueue } from '../../common/serialTasks';
 import type { CoreContext } from '../../host/hostPaths';
 
 const logger = getLogger('FILE_WATCHER_ORCHESTRATOR');
@@ -31,9 +32,11 @@ export class FileWatcherOrchestrator {
     private lastKnownSize?: number;
     private lastDetectedHash: string;
     private refreshDisposables: Array<() => void> = [];
-    /** The session is over: nothing may open a watcher again. */
+    /** The session is over: a refresh that was running must not touch it again. */
     private stopped = false;
     private parentTimer: NodeJS.Timeout | undefined;
+    /** Refreshes of the views that share data.json, one after another. */
+    private readonly refreshes = new SerialQueue();
 
     constructor(
         private session: UnifiedAnalysisSession,
@@ -42,7 +45,7 @@ export class FileWatcherOrchestrator {
         this.reAnalysisManager = new ReAnalysisManager(context);
         this.configurationStorage = AnalysisConfigurationStorage.getInstance(context);
         this.lastDetectedHash = session.hash256;
-        const refresh = this.applyRefresh.bind(this);
+        const refresh = (batch: AnalysisSourceChangeBatch) => this.refreshes.run(() => this.applyRefresh(batch));
         this.refreshDisposables.push(
             analysisRefreshCoordinator.registerHandler(session.id, 'single', refresh),
             analysisRefreshCoordinator.registerHandler(session.id, 'historical-compare', refresh),
@@ -146,6 +149,10 @@ export class FileWatcherOrchestrator {
             return;
         }
 
+        if (this.stopped) {
+            return;
+        }
+
         if (this.debounceManager) {
             this.debounceManager.dispose();
         }
@@ -215,6 +222,9 @@ export class FileWatcherOrchestrator {
     }
 
     private async applyRefresh(_batch: AnalysisSourceChangeBatch): Promise<void> {
+        if (this.stopped) {
+            return;
+        }
         const sessionRegistry = UnifiedSessionRegistry.getInstance(this.context);
         sessionRegistry.updateSessionStatus(this.session.id, 'analyzing', 50);
         const success = this.session.analysisMode === 'VisualizeDOM'
@@ -223,6 +233,9 @@ export class FileWatcherOrchestrator {
                 this.session,
                 { notifyClients: this.session.analysisMode !== 'XR', silent: true },
             );
+        if (this.stopped) {
+            return; // closed meanwhile, which also stops Python: neither an error nor a session to reopen
+        }
         if (!success) {
             void getHost().notifier.notify('error', `Failed to update analysis for ${path.basename(this.session.targetPath)}`);
             sessionRegistry.updateSessionStatus(this.session.id, 'monitoring', 100);
