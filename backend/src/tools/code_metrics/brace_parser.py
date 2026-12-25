@@ -109,6 +109,8 @@ _JS_MODIFIERS = frozenset({'static', 'public', 'private', 'protected', 'readonly
 _AT_ANNOTATIONS = frozenset({'Java', 'Kotlin', 'Scala', 'Dart', 'Swift', 'TypeScript', 'JavaScript'})
 _CSHARP_MODIFIERS = frozenset({'public', 'private', 'protected', 'internal', 'static', 'async', 'virtual', 'override',
                                'sealed', 'abstract', 'readonly', 'unsafe', 'extern', 'partial', 'new', 'required'})
+# An operator of a value: what was a `<` before it is a comparison, not the start of type arguments
+_NOT_IN_A_TYPE = frozenset({'&&', '||', '===', '!==', '==', '!=', '>=', '<=', '+', '*', '/', '%', '??', 'return'})
 # How far back a type is looked at, in items: a list of ten thousand objects is one long header
 _TYPE_LENGTH = 200
 # and the longest declaration, with each `(...)` as one item
@@ -603,6 +605,8 @@ class BraceParser:
                 angles += 1
             elif text in ('>', '>>') and angles:
                 angles = max(angles - len(text), 0)
+            elif text in _NOT_IN_A_TYPE:
+                angles = 0                     # `i<n&&`: it compared
         return angles > 0
 
     def _glued(self, index: int) -> bool:
@@ -1183,7 +1187,8 @@ class BraceParser:
         angles = 0
         for item in before:
             if not isinstance(item, Group):
-                angles += {'<': 1, '>': -1}.get(self.text(item), 0)
+                text = self.t[item].text
+                angles = 0 if text in _NOT_IN_A_TYPE else angles + {'<': 1, '>': -1}.get(text, 0)
         if angles > 0:
             return True                            # `Record<string, (x: T) => void>`
         if prev != ':':
