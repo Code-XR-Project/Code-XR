@@ -15,8 +15,9 @@ they are what is being written right now.
 - Functions: lines of the function last changed in the window, from one
   `git blame` of the file (uncommitted lines included).
 
-Every failure (no git, not a repository, an untracked file, a timeout) gives
-zeros: heat is extra information and never fails an analysis.
+Every failure (no git, not a repository, an untracked file, a timeout, history
+that a partial clone does not have on this computer) gives zeros: heat is extra
+information and never fails an analysis.
 """
 
 from __future__ import annotations
@@ -33,6 +34,18 @@ _GIT_TIMEOUT_SECONDS = 20
 # reach too.
 _MAX_PATHSPEC_FILES = 200
 _MAX_PATHSPEC_CHARACTERS = 24_000
+# The same rules as `gitOfflineEnvironment.ts`, which says more about each one.
+_GIT_ENVIRONMENT = {
+    # This runs after every save: with its optional lock, `git status` made a
+    # checkout or a commit of the person fail at that moment.
+    'GIT_OPTIONAL_LOCKS': '0',
+    # A partial clone downloads the objects it lacks when they are read, and
+    # nobody was asked. Git before 2.44 only obeys the second one.
+    'GIT_NO_LAZY_FETCH': '1',
+    'GIT_ALLOW_PROTOCOL': 'codexr-offline',
+    'GIT_TERMINAL_PROMPT': '0',
+    'GCM_INTERACTIVE': 'never',
+}
 
 
 def _git(args: Sequence[str], cwd: str) -> str | None:
@@ -41,9 +54,7 @@ def _git(args: Sequence[str], cwd: str) -> str | None:
             # Literal: `:name.py` or `[id].tsx` is a file name here, not a pattern.
             ['git', '--literal-pathspecs', *args],
             cwd=cwd,
-            # This runs after every save: with its optional lock, `git status`
-            # made a checkout or a commit of the person fail at that moment.
-            env={**os.environ, 'GIT_OPTIONAL_LOCKS': '0'},
+            env={**os.environ, **_GIT_ENVIRONMENT},
             capture_output=True,
             text=True,
             encoding='utf-8',
