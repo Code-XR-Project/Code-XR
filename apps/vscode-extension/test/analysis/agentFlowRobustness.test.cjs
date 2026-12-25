@@ -323,3 +323,55 @@ test('a long minified line does not stop the analysis', () => {
     definedFunctionName(`${'a b '.repeat(20000)}(`);
     assert.ok(Date.now() - start < 500);
 });
+
+// ---- the service -------------------------------------------------------------------
+
+const fs = require('fs');
+const os = require('os');
+const { AgentFlowService } = out('agentFlowService.js');
+
+/** A service over an empty analysis and a source the test drives. */
+function served(t, options = {}) {
+    const staticRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'agent-flow-'));
+    const service = new AgentFlowService({ root: ROOT, staticRoot, throttleMs: 5, ...options });
+    t.after(() => { service.dispose(); fs.rmSync(staticRoot, { recursive: true, force: true }); });
+    const source = {
+        id: 'x', kind: 'fixture', agent: 'Test', live: true, push: null, reset: null,
+        label: () => 'Test', updatedAt: () => 0, isLive() { return this.live; },
+        follow(onEvents, onReset) { this.push = onEvents; this.reset = onReset; return () => {}; },
+    };
+    return { service, source };
+}
+async function until(check) {
+    for (let i = 0; i < 200 && !check(); i += 1) { await new Promise((resolve) => setTimeout(resolve, 10)); }
+    assert.ok(check());
+}
+
+test('the scene stops saying LIVE when the agent stops, though it writes nothing', async (t) => {
+    const { service, source } = served(t, { liveCheckMs: 10 });
+    service.openSource(source);
+    source.push([step(1, 1, 'read', 'a.ts')]);
+    await until(() => service.getEntity().status === 'ready' && service.getEntity().live);
+    source.live = false;
+    await until(() => !service.getEntity().live);
+    assert.equal(service.getDataset().session.live, false);
+});
+
+test('a session of any length can be opened', (t) => {
+    const { service, source } = served(t);
+    service.openSource(source);
+    source.push(Array.from({ length: 200000 }, (_, i) => ({ type: 'turn-end', at: i })));
+    source.push([step(1, 1e6, 'read', 'a.ts')]);
+    assert.equal(service.rebuildNow().steps.length, 1);
+});
+
+test('a transcript that starts again replaces what was read, and one that cannot be read says so', (t) => {
+    const { service, source } = served(t);
+    service.openSource(source);
+    source.push([step(1, 1, 'read', 'a.ts'), step(2, 2, 'read', 'b.ts')]);
+    source.reset();
+    source.push([step(3, 3, 'read', 'c.ts')]);
+    assert.deepEqual(service.rebuildNow().files.map((file) => file.path), ['c.ts']);
+    source.follow = () => { throw new Error('gone'); };
+    assert.equal(service.openSource(source).status, 'error');
+});
