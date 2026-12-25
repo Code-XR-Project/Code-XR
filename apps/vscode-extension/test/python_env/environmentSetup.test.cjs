@@ -145,3 +145,24 @@ test('the set-up runs away from the project, whose files would shadow the module
         context.cleanup?.();
     }
 });
+
+test('"Recreate" answered with a no to the deletion leaves the environment as it is', async () => {
+    await withManager(() => undefined, async ({ venv, lines, fake, context, requireOut }) => {
+        const { VenvManager } = requireOut('core/python-env/venvManager.js');
+        const { PythonEnvCommands } = requireOut('features/python-env/commands/pythonEnvCommands.js');
+        const run = VenvManager.prototype.executeCommand;
+        VenvManager.prototype.executeCommand = async (command) => { lines.push(PythonEnvUtils.formatCommand(command)); return ok(); };
+        try {
+            writeVenv(venv, '3.12.1');
+            fs.writeFileSync(path.join(path.dirname(venv), 'state.json'), JSON.stringify({ venvPath: venv, dependencies: [] }));
+            const create = new PythonEnvCommands(context).getCommandRegistrations().find((entry) => entry.id === 'codeXR.pythonEnv.create');
+            fake.queueAnswer('Recreate Environment');
+            fake.queueAnswer(undefined);
+            await create.handler();
+            assert.deepEqual(lines, [], 'nothing may run: `venv --clear` empties the environment');
+            assert.equal(fs.existsSync(path.join(venv, 'pyvenv.cfg')), true);
+        } finally {
+            VenvManager.prototype.executeCommand = run;
+        }
+    });
+});

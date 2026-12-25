@@ -96,7 +96,9 @@ export class PythonEnvCommands {
                     return;
                 }
 
-                await this.venvManager.deleteEnvironment();
+                if (!await this.venvManager.deleteEnvironment()) {
+                    return;
+                }
             }
 
             await this.venvManager.createEnvironment();

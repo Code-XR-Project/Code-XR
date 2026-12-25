@@ -262,9 +262,9 @@ export class VenvManager {
     }
 
     /**
-     * Delete the virtual environment.
+     * Delete the virtual environment, after asking. False when the person said no.
      */
-    public async deleteEnvironment(): Promise<void> {
+    public async deleteEnvironment(): Promise<boolean> {
         this.logInfo('PYTHON_ENV: Deleting virtual environment...');
 
         try {
@@ -275,7 +275,7 @@ export class VenvManager {
 
             if (result !== 'Delete Environment') {
                 this.logInfo('PYTHON_ENV: Environment deletion cancelled by user');
-                return;
+                return false;
             }
 
             await getHost().withProgress({
@@ -294,6 +294,7 @@ export class VenvManager {
             this.logError('PYTHON_ENV: Failed to delete environment:', error);
             void getHost().notifier.notify('error', `Failed to delete environment: ${this.getErrorDetails(error)}`);
         }
+        return true;
     }
 
     /**
