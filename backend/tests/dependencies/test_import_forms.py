@@ -247,6 +247,24 @@ class ModuleNameTests(ImportFormsCase):
             self.graph(files)
         self.assertLess(len(read), 100)
 
+    def test_the_tsconfig_that_many_packages_extend_is_read_once(self):
+        """An Nx repository has the aliases of all its packages in one file, which was read again for each of them."""
+        files = {"tsconfig.base.json": '{"extends": ["./tsconfig.base.json"], "compilerOptions": {"baseUrl": ".", '
+                                       '"paths": {"@shop/cart": ["packages/p1/a.ts"]}}}'}
+        for index in range(20):
+            files[f"packages/p{index}/tsconfig.json"] = '{"extends": ["../../tsconfig.base.json"]}'
+            files[f"packages/p{index}/a.ts"] = "import x from '@shop/cart';\n"
+        read = []
+
+        def counted(path):
+            read.append(path)
+            return _read_json(path)
+
+        with mock.patch("script_imports._read_json", counted):
+            edges, _externals = self.graph(files)
+        self.assertEqual(edges, {(f"packages/p{index}/a.ts", "packages/p1/a.ts") for index in range(20) if index != 1})
+        self.assertEqual(len([path for path in read if path.endswith("tsconfig.base.json")]), 1)
+
     def test_the_aliases_of_a_tsconfig_that_only_lists_others(self):
         self.assertEqual(self.edges_to({
             "tsconfig.json": '{"files": [], "references": [{"path": "./tsconfig.node.json"}, {"path": "./tsconfig.app.json"}]}',

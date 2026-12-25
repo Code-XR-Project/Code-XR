@@ -34,7 +34,7 @@ _JSON_NOISE = re.compile(r'"(?:[^"\\\n]|\\.)*"|//[^\n]*|/\*.*?\*/', re.S)
 _TRAILING_COMMA = re.compile(r'"(?:[^"\\\n]|\\.)*"|,(?=\s*[}\]])')
 _CONFIG_NAMES = ("tsconfig.json", "jsconfig.json")
 _SOURCE_FOLDERS = ("src", "app")
-_MAX_CONFIGS = 8     # of a chain of `extends`, or of folders above the analysed one
+_MAX_FOLDERS_ABOVE = 8     # the analysed one
 
 
 def names_taken(text: str) -> list[tuple[str, list[str]]]:
@@ -77,6 +77,7 @@ class ScriptImports:
         for path in sorted(self._nodes):
             self._any_case.setdefault(path.lower(), self._nodes[path])
         self._aliases: dict[str, list[tuple[str, list[str]]]] = {}
+        self._configs: dict[tuple[str, bool], list[tuple[str, list[str]]]] = {}
         self._subpaths: dict[str, list[tuple[str, list[str]]]] = {}
         self._packages: dict[str, tuple[str, dict] | None] | None = None
         self._endings: dict[str, str | None] | None = None
@@ -175,7 +176,7 @@ class ScriptImports:
     def _aliases_above(self) -> list[tuple[str, list[str]]]:
         """Those of the project the analysed folder is a part of: `src` has its tsconfig.json beside it."""
         folder = self._root
-        for _level in range(_MAX_CONFIGS):
+        for _level in range(_MAX_FOLDERS_ABOVE):
             if os.path.exists(f"{folder}/.git") or posixpath.dirname(folder) == folder:
                 break
             folder = posixpath.dirname(folder)
@@ -185,8 +186,15 @@ class ScriptImports:
                     return found
         return []
 
-    def _read_aliases(self, path: str, depth: int = 0) -> list[tuple[str, list[str]]]:
-        config = _read_json(path) if depth < _MAX_CONFIGS and os.path.isfile(path) else {}
+    def _read_aliases(self, path: str, extended: bool = False) -> list[tuple[str, list[str]]]:
+        """Those of one file, or of the ones it extends. All the packages of a repository may extend the same."""
+        if (path, extended) not in self._configs:
+            self._configs[path, extended] = []     # one that extends itself has no more to give
+            self._configs[path, extended] = self._aliases_in(path, extended)
+        return self._configs[path, extended]
+
+    def _aliases_in(self, path: str, extended: bool) -> list[tuple[str, list[str]]]:
+        config = _read_json(path) if os.path.isfile(path) else {}
         folder = posixpath.dirname(path)
         options = config.get("compilerOptions")
         options = options if isinstance(options, dict) else {}
@@ -203,7 +211,7 @@ class ScriptImports:
             others = _strings(config.get("extends"))
             # A tsconfig.json with no files of its own only lists the ones that have them (Vite's tsconfig.app.json).
             # The references of any other are separate projects, and following theirs too never ends in a monorepo.
-            if depth == 0 and config.get("files") == [] and not config.get("include"):
+            if not extended and config.get("files") == [] and not config.get("include"):
                 references = config.get("references")
                 others += [str(item.get("path", "")) for item in (references if isinstance(references, list) else [])
                            if isinstance(item, dict)]
@@ -212,7 +220,7 @@ class ScriptImports:
                     target = posixpath.normpath(posixpath.join(folder, other))
                     if not target.endswith(".json"):
                         target = f"{target}/tsconfig.json" if os.path.isdir(target) else f"{target}.json"
-                    aliases.extend(self._read_aliases(target, depth + 1))
+                    aliases.extend(self._read_aliases(target, extended=True))
         return aliases
 
     # The packages of the project itself
