@@ -44,6 +44,8 @@ A second independent review of those corrections proved four more cases, with th
 | #1336 | `/clear` dropped without a word the sentences said in the scene | `voice` |
 | #1337 | `/clear` during the analysis left the voice and Agent Flow with the chat that was over | `clearWhileMaking` |
 
+A fresh independent review of round 2 proved eight cases that its first version did not cover or had made worse (the main ones: `turn` left out source files that Claude had edited, and a chat resumed in another window lost its scene). They are fixed here under the same issues, each with its test.
+
 ### Numbers
 
 | What | Before | After |
