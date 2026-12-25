@@ -29,6 +29,7 @@
     const RELAY_KEYFRAME_INTERVAL_MS = 2000;
     // Without a new picture for this long, what is shared is not moving.
     const RELAY_STILL_MS = 1000;
+    const RELAY_LAST_PICTURE_MS = 200;
     /** One whole picture on its way is not a slow connection; pictures sent one by one weigh more. */
     const RELAY_MIN_BACKLOG_BYTES = 64 * 1024;
     const RELAY_MIN_IMAGE_BACKLOG_BYTES = 256 * 1024;
@@ -612,6 +613,7 @@
         return;
       }
       refs.relayReceiver = null;
+      win.clearTimeout(receiver.lastPictureTimer);
       if (receiver.audioContext) {
         followRemoteSound();
         receiver.audioContext.onstatechange = null;
@@ -744,6 +746,12 @@
         receiver.canvas.height = height;
       }
       receiver.context.drawImage(source, 0, 0, receiver.canvas.width, receiver.canvas.height);
+      // The stream of a canvas can lose a drawing that comes right behind another,
+      // and the video stayed on the earlier slide: the last one is drawn again (#1425).
+      win.clearTimeout(receiver.lastPictureTimer);
+      receiver.lastPictureTimer = win.setTimeout(function () {
+        receiver.context.drawImage(receiver.canvas, 0, 0);
+      }, RELAY_LAST_PICTURE_MS);
       markRelayLive(receiver);
     }
 

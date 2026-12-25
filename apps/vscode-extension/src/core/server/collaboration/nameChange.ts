@@ -62,6 +62,6 @@ async function rename(request: http.IncomingMessage, response: http.ServerRespon
         return true;
     }
     const manager = CollaborationProfileManager.getInstance();
-    await manager?.updateProfile({ ...manager.getConfiguration().profile, identityMode: customName ? 'custom' : 'anonymous', customName });
+    await manager?.updateProfile({ identityMode: customName ? 'custom' : 'anonymous', customName });
     return !!manager;
 }

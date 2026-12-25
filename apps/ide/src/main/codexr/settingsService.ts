@@ -42,9 +42,7 @@ export class SettingsService {
 
     async update(patch: CodeXrSettingsPatch): Promise<CodeXrSettings> {
         if (patch.displayName !== undefined || patch.avatarId !== undefined) {
-            const manager = profiles();
-            const profile = nextProfile(manager.getConfiguration().profile, patch);
-            await manager.updateProfile(profile);
+            await profiles().updateProfile((now) => nextProfile(now, patch));
         }
         if (patch.defaultPort !== undefined) {
             const server = ServerSettingsManager.getInstance();

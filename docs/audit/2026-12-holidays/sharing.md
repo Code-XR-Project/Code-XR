@@ -136,6 +136,20 @@ Run against the real server and found sound:
 
 Found sound: the microphone between two real pages (permission denied and then allowed, unplugged, mute pressed quickly, somebody leaving while they talk), and four HTTPS servers started at once, five times.
 
+## Round 9: whole meetings with two to four people
+
+| Issue | What the person saw | Test |
+|---|---|---|
+| #1424 | A screen that was deleted while somebody shared on it came back empty for the others, on top of the main one | `analysis/virtualScreenRuntime` |
+| #1425 | A guest of the internet link stayed on the previous slide when two changes came close together | `analysis/screenRelay` |
+| #1427 | With two windows open, the name set in one and the avatar chosen in the other took each other back | `servers/collaborationProfile` |
+
+The first two were seen in real browsers and checked there again after the fix: the deleted screen is gone on both pages, whoever deletes it, and 0 of 20 quick pairs of slides ended on the wrong one (9 of 45 before). #1427 was found by the audit of the analyses.
+
+Found sound, by using it: names, microphone, sharing in turns, reloads in every phase, people who arrive late, screens added, moved, folded and followed, the change of analysis with a share running, cuts of 5, 30 and 90 seconds with four voices, and the people panel with the mouse. A host cannot take a screen from a guest who is sharing on it: that is how it was designed.
+
+Not tried in this round: the historical comparison during a share, and resizing a screen by its corners.
+
 ## Checked with real browsers
 
 Host, a visitor of the local network and guests through a stand-in for Cloudflare, each with a browser of their own: shared screen with sound, and the people panel complete (codes, names, administrator, expulsion, and that whoever was expelled does not come back with the same link, a new one or by reloading).
