@@ -1,5 +1,6 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
+import { OutputService } from '../src/main/outputPanel/outputService.ts';
 import { channelForScope, isOutputChannel, MAX_LINE_LENGTH, OUTPUT_CHANNELS, OutputBuffer, outputLines, plainCoreText, redactSecrets } from '../src/shared/output.ts';
 
 describe('output channels (#174)', () => {
@@ -77,5 +78,18 @@ describe('core messages in the IDE (#173)', () => {
         assert.equal(plainCoreText('$(check) CodeXR re-analysis updated 1 file(s)'), 'CodeXR re-analysis updated 1 file(s)');
         assert.equal(plainCoreText('$(sync~spin) Analysing $(file-code) a.py'), 'Analysing a.py');
         assert.equal(plainCoreText('Costs $5 (one run)'), 'Costs $5 (one run)');
+    });
+});
+
+describe('the service behind the Output panel (#1422)', () => {
+    it('leaves the lines still to be sent out of the snapshot, so they are not shown twice', async () => {
+        const service = new OutputService();
+        service.append('python', 'one\ntwo');
+        assert.deepEqual(service.lines('python'), []);
+        await new Promise((resolve) => setTimeout(resolve, 120));
+        service.append('python', 'three');
+        assert.deepEqual(service.lines('python'), ['one', 'two']);
+        await new Promise((resolve) => setTimeout(resolve, 120));
+        assert.deepEqual(service.lines('python'), ['one', 'two', 'three']);
     });
 });
