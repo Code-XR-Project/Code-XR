@@ -1,7 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { editorConfigFolders, globToRegExp, parseEditorConfig, resolveEditorConfig } from '../src/renderer/editor/editorConfig.ts';
-import { indentationOf, saveRules, whitespaceEdits, type LineEdit } from '../src/renderer/editor/saveTransforms.ts';
+import { indentationOf, lineEndingOf, saveRules, whitespaceEdits, type LineEdit } from '../src/renderer/editor/saveTransforms.ts';
 
 /** Applies line edits the way Monaco would (they never overlap). */
 function apply(lines: readonly string[], edits: readonly LineEdit[], eol = '\n'): string {
@@ -132,5 +132,12 @@ describe('save transforms (#170)', () => {
         const lines = ['one ', 'two ', 'three'];
         const edits = whitespaceEdits(lines, { trimTrailingWhitespace: true, insertFinalNewline: true }, '\n', new Set([2, 3]));
         assert.equal(apply(lines, edits), 'one\ntwo \nthree');
+    });
+
+    it('names the line ending a file uses most', () => {
+        assert.equal(lineEndingOf('one line'), null);
+        assert.equal(lineEndingOf('a\nb\n'), '\n');
+        assert.equal(lineEndingOf('a\r\nb\r\nc\n'), '\r\n');
+        assert.equal(lineEndingOf('a\r\nb\n'), '\n');
     });
 });

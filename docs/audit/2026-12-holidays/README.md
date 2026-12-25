@@ -11,9 +11,9 @@ Epic: #1249. Stories: sharing #1250, Agent Flow #1251, analyses #1252, `/code-xr
 | Area | Owns | Report |
 |---|---|---|
 | Sharing, people and voice | local servers, tunnel, rooms, invite codes, people panel, voice between people | `sharing.md` |
-| Agent Flow and the XR scene | `core/agent-flow`, `templates/components/codexr/agent-flow`, `templates/components/common`, video call and chat panel | `agent-flow.md` |
+| Agent Flow and the XR scene | `core/agent-flow` (but for the chat readers), `templates/components/codexr/agent-flow`, `templates/components/common`, video call and chat panel | `agent-flow.md` |
 | Analyses and VS Code | Python backend, metrics, cache, auto-analysis, exports, LivePanel, DOM, the extension's own UI | `analysis.md` |
-| `/code-xr` and the AI agents | `apps/agent-kit`, `core/agents`, hooks, MCP, agent chats | `agents.md` |
+| `/code-xr` and the AI agents | `apps/agent-kit`, `core/agents`, `core/agent-context`, hooks, MCP, agent chats and their readers (`agentTraceSources`, `transcriptPeek`, `jsonlTail`, `claudeCodeChats`), `voice/agentVoiceMailbox` | `agents.md` |
 | IDE and integration | `apps/ide`, `core/common`, CI, joined runs, the final report | `ide.md`, `REPORT.md` |
 
 Code that belongs to another area is changed by its owner. If that is not practical, tell the owner before the change.

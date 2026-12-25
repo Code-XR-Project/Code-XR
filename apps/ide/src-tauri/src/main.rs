@@ -46,6 +46,7 @@ mod search;
 mod sidecar;
 mod smoke;
 mod terminal;
+mod text_encoding;
 mod theme;
 mod watcher;
 mod webviews;

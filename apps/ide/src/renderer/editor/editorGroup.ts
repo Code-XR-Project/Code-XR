@@ -25,7 +25,7 @@ import {
     type CloseKind, type GroupSession, type TabSession,
 } from './tabsModel.ts';
 import { EDITORCONFIG_NAME, editorConfigFolders, parseEditorConfig, resolveEditorConfig, type EditorConfigFile, type EditorConfigProperties } from './editorConfig.ts';
-import { FORMAT_TIMEOUT_MS, indentationOf, saveRules, whitespaceEdits, type AutoSave, type FileSettings, type SaveReason } from './saveTransforms.ts';
+import { FORMAT_TIMEOUT_MS, indentationOf, lineEndingOf, saveRules, whitespaceEdits, type AutoSave, type FileSettings, type SaveReason } from './saveTransforms.ts';
 import { createClosedEditors } from './closedEditors.ts';
 import { askConfirm } from '../confirmDialog.ts';
 import { errorText } from '../../shared/errorText.ts';
@@ -1151,12 +1151,24 @@ export function createEditorGroup(
         takeDiskText(doc, content);
     }
 
+    /**
+     * Puts a whole file's text in the document, as one undoable edit. The model holds neither the byte
+     * order mark (it would show as a character on line 1) nor, in an edit, other line endings than its own.
+     */
+    function replaceText(doc: Doc, text: string): void {
+        doc.model.pushEditOperations([], [{ range: doc.model.getFullModelRange(), text: text.startsWith(BOM) ? text.slice(BOM.length) : text }], () => null);
+        const eol = lineEndingOf(text);
+        if (eol !== null && eol !== doc.model.getEOL()) {
+            doc.model.pushEOL(eol === '\r\n' ? monaco.editor.EndOfLineSequence.CRLF : monaco.editor.EndOfLineSequence.LF);
+        }
+    }
+
     /** The file's text on disk becomes the document's, as one undoable edit, and the tab is clean. */
     function takeDiskText(doc: Doc, content: Extract<FileContent, { kind: 'text' }>): void {
         clearTimeout(doc.autoSaveTimer);
         doc.bom = content.text.startsWith(BOM);
         if (content.text !== fileText(doc)) {
-            doc.model.pushEditOperations([], [{ range: doc.model.getFullModelRange(), text: content.text }], () => null);
+            replaceText(doc, content.text);
         }
         doc.savedVersion = doc.model.getAlternativeVersionId();
         doc.mtimeMs = content.mtimeMs;
@@ -1707,7 +1719,7 @@ export function createEditorGroup(
             if (fileText(doc) !== expected) {
                 return 'unsaved-changes';
             }
-            doc.model.pushEditOperations([], [{ range: doc.model.getFullModelRange(), text }], () => null);
+            replaceText(doc, text);
             return (await saveFile(doc, 'explicit')) ? 'saved' : 'save-failed';
         },
         async applyWorkspaceEdit(files) {
