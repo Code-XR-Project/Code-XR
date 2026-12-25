@@ -296,6 +296,7 @@
           && refs.evolutionDataSource
           && refs.evolutionTreeBuilder
           && refs.evolutionChart
+          && !state.frameLanding
           && Number(state.appliedResultRevision) === Number(state.result.revision)
           && Number(state.appliedFrameIndex) === Number(state.frameIndex)
         );

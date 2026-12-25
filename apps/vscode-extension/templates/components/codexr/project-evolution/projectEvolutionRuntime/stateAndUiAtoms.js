@@ -73,6 +73,9 @@
     dataRefreshGeneration: 0,
     appliedFrameIndex: -1,
     appliedResultRevision: 0,
+    // The chart was sent to another frame than the applied one and has not got
+    // there: what it draws is of neither for sure.
+    frameLanding: false,
     playbackMappingSnapshot: null,
     timer: null,
     status: '',
