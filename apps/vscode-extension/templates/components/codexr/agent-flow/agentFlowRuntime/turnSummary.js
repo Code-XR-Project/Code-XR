@@ -368,6 +368,7 @@
     ts.openedAt = v.clockAt || 0;
     ts.hideAt = ts.how === 'auto' ? null : Infinity;
     setNodeVisible(ts.card.el, true);
+    ts.card.close.setAttribute('class', RAYCAST_CLASS + ' ' + BUTTON_CLASS);
     placeLabel(v, 'turn-summary', ts.card.el, {
       width: SUMMARY.width * SUMMARY.scale, height: height * SUMMARY.scale, pivot: { x: 0.5, y: 0 }, priority: LABEL_PRIORITY.summary
     }, summaryHome(v));
@@ -383,6 +384,7 @@
     ts.model = null;
     if (ts.card) {
       setNodeVisible(ts.card.el, false);
+      ts.card.close.setAttribute('class', '');
       ts.card.rows.forEach(function (row) { row.el.setAttribute('class', ''); });
     }
     forgetLabel(v, 'turn-summary');

@@ -627,7 +627,7 @@
         { label: 'Tools used', value: String(tools.length) },
         { label: 'Last tool', value: last ? compact(last.mcpTool || last.title, 16) : '-' },
         { label: 'Agents', value: String(Object.keys(callers).length) },
-        { label: 'Loaded', value: server.since > 0 ? 'step ' + server.since : 'from the start' },
+        { label: 'Loaded', value: server.since > 0 ? 'step ' + (server.since + 1) : 'from the start' },
         { label: 'Server', value: compact(server.name, 16) }
       ]
     };

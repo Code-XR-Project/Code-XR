@@ -484,6 +484,15 @@
 - **Agent Flow, functions in your hands**: a live update no longer changes the function you hold or pinned, and an open building takes it between the floors you see (#1387).
 - **Agent Flow, other agents**: commands with spaces or run in another folder show the right files, and a search with no results is not a failure (#1389).
 - **Writing in the scene**: Enter on Cancel, or to accept a word in a Japanese or Chinese keyboard, no longer sends the text; a note on `package.json` marks only that file (#1388).
+- **Agent Flow, the files at each step** ([#1409](https://github.com/Code-XR-Project/Code-XR/issues/1409)):
+  - A new file appears when it is written, and a moved one arrives with all its lines.
+  - `rm -rf src`, `mv src source` and `git restore` change the city too, and a new file next to a deleted one is not told as a move ([#1412](https://github.com/Code-XR-Project/Code-XR/issues/1412)).
+  - Moving a file no longer counts its lines as removed in the session's total (#1412).
+  - With many turns, the rings stay on their building and every turn can be clicked, with names that do not overlap.
+- **Agent Flow, small projects**: files in the root folder are no longer shown as outside the analysis ([#1419](https://github.com/Code-XR-Project/Code-XR/issues/1419)).
+- **Agent Flow, speed**: a speed button pressed during a long pause shortens it, and no longer starts it again (#1419).
+- **Coming back to Agent Flow** from another analysis keeps the step you were on (#1402).
+- **Reduce motion** stops the UFO's hops also on a slow page (#1402).
 - **Chat panel of the call**:
   - It scrolls to the end of a long answer and keeps following the chat. A trackpad moves it as far as the fingers do (#1293).
   - Names, tables, code with emoji or Chinese letters, indentation, Arabic and Hebrew are written right (#1294).

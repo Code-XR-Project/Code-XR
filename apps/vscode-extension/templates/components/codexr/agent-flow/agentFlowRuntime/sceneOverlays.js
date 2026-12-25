@@ -35,6 +35,13 @@
     mesh.userData.turns = v.rings.turns;
   }
 
+  var RING_SPACING = 0.017;
+
+  /** Many turns share the building's height (never less than ten rings' room): stacked without end they made a tower over it. */
+  function ringSpacing(height, count) {
+    return Math.min(RING_SPACING, Math.max(height, RING_SPACING * 10) / count);
+  }
+
   function updateTurnRings(v, cityState) {
     var rings = v.rings;
     var turnCount = Math.max(1, v.timeline.turns.length);
@@ -43,10 +50,12 @@
       cityState.files.forEach(function (fileState, index) {
         if (!fileState.turns.length || v.heights[index] <= 0.0005) { return; }
         var file = v.files[index];
+        var spacing = ringSpacing(fileState.height, fileState.turns.length);
+        var thickness = Math.min(0.007, spacing * 0.6);
         fileState.turns.slice().sort(function (a, b) { return a - b; }).forEach(function (turn, level) {
           if (used >= rings.capacity) { return; }
-          v.matrix.makeScale(file.w * FOOTPRINT_FILL + 0.024, 0.007, file.d * FOOTPRINT_FILL + 0.024);
-          v.matrix.setPosition(file.x, v.baseY[index] + 0.012 + level * 0.017, file.z);
+          v.matrix.makeScale(file.w * FOOTPRINT_FILL + 0.024, thickness, file.d * FOOTPRINT_FILL + 0.024);
+          v.matrix.setPosition(file.x, v.baseY[index] + 0.012 + level * spacing, file.z);
           rings.mesh.setMatrixAt(used, v.matrix);
           rings.mesh.setColorAt(used, v.color.set(turnColor(turnOrder(v, turn), turnCount)));
           rings.turns[used] = turn;
