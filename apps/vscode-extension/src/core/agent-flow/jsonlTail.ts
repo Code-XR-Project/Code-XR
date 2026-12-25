@@ -51,10 +51,13 @@ export class JsonlTail<T> {
         this.more = false;
         try {
             const size = fs.statSync(this.file).size;
-            if (size < this.offset) { this.offset = 0; this.remainder = ''; this.startsCut = false; this.decoder = new StringDecoder('utf8'); } // truncated / rewritten
+            if (size < this.offset) { this.startAgain(); }
             if (size === this.offset) { return read; }
-            const skipped = !this.started && size > this.lastBytes;
-            if (skipped) { this.offset = size - this.lastBytes; }
+            if (!this.started && size > this.lastBytes) {
+                // One byte before: when it ends a line, nothing of the rest is cut.
+                this.offset = size - this.lastBytes - 1;
+                this.startsCut = true;
+            }
             const fd = fs.openSync(this.file, 'r');
             try {
                 const buffer = Buffer.alloc(Math.min(size - this.offset, maxBytes));
@@ -62,18 +65,7 @@ export class JsonlTail<T> {
                 this.offset += bytes;
                 this.more = bytes > 0 && this.offset < size;
                 this.started = true;
-                const text = this.decoder.write(buffer.subarray(0, bytes));
-                if (!text.includes('\n')) {
-                    // The middle of a very long line: looked at once it is whole.
-                    this.remainder += text;
-                    this.startsCut ||= skipped;
-                    return read;
-                }
-                const lines = (this.remainder + text).split('\n');
-                this.remainder = lines.pop() ?? '';
-                // It starts in the middle of a line.
-                if (skipped || this.startsCut) { lines.shift(); this.startsCut = false; }
-                lines.forEach((line) => append(read, this.parser.pushLine(line)));
+                this.take(this.decoder.write(buffer.subarray(0, bytes)), read);
             } finally {
                 fs.closeSync(fd);
             }
@@ -81,5 +73,25 @@ export class JsonlTail<T> {
             // The file vanished or is locked for a moment: try again on the next tick.
         }
         return read;
+    }
+
+    /** Truncated or rewritten. */
+    private startAgain(): void {
+        this.offset = 0;
+        this.remainder = '';
+        this.startsCut = false;
+        this.decoder = new StringDecoder('utf8');
+    }
+
+    private take(text: string, read: T[]): void {
+        if (!text.includes('\n')) {
+            // The middle of a very long line: looked at once it is whole.
+            this.remainder += text;
+            return;
+        }
+        const lines = (this.remainder + text).split('\n');
+        this.remainder = lines.pop() ?? '';
+        if (this.startsCut) { lines.shift(); this.startsCut = false; }
+        lines.forEach((line) => append(read, this.parser.pushLine(line)));
     }
 }

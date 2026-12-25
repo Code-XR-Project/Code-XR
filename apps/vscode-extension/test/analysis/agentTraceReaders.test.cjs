@@ -95,6 +95,12 @@ test('#1266 the chat panel gets the end of a long chat at once; a line longer th
     };
     assert.deepEqual(parts(`${'y'.repeat(40)}\nshort\n`), ['y'.repeat(40), 'short']);
     assert.deepEqual(parts(`${'y'.repeat(40)}\nshort\n`, 20), ['short']);
+    assert.deepEqual(parts('first\nsecond\n', 7), ['second'], 'a cut between two lines loses none');
+    const later = write(path.join(home, 'new.jsonl'), 'old\n');
+    const only = new JsonlTail(later, { pushLine: (one) => [one] }, 0);
+    only.read();
+    fs.appendFileSync(later, 'new\n');
+    assert.deepEqual(only.read(), ['new'], 'only what comes from now on');
 });
 
 test('#1266 a chat with more steps than a call takes arguments is followed', () => {
