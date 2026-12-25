@@ -590,6 +590,11 @@
 - **Code-XR measures Scala 3 without braces**: a function reaches to the end of its body and the ones after it are no longer missing. A one-line `if` in Kotlin, Scala or Dart no longer deepens the functions that follow.
 - Code-XR no longer counts `select type` cases and module procedures of Fortran as classes.
 - **DOM visualization in Code-XR:** a page of a few hundred elements no longer freezes the browser; its pictures arrive a few at a time.
+- After a save, the DOM visualization of Code-XR draws the pictures of the new page at once, also when the page before had an image that never arrives.
+- Code-XR no longer counts each `if` inside a map or a set of Dart, or a struct of Zig, as nested in the one before (generated Dart code had nesting 31 instead of 1).
+- **Code-XR dependency graph:** a call to a module of Erlang reaches its `.erl` file and not the header of the same name, and commented lines of Ruby, PHP, Shell, R, Perl, PowerShell and Godot draw no arrow.
+- A Fortran file with long runs of `&` or blanks no longer hangs a Code-XR analysis.
+- On Windows, comparisons and movies of Code-XR keep working after the temporary folder is cleaned.
 
 #### Removed
 
