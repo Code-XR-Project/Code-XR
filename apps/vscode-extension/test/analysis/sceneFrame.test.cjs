@@ -208,7 +208,7 @@ test('the allowlisted files are still the session-aware ones', () => {
 // ---- DOM visualization: Collapse / Expand inside a headset ---------------------
 
 /** The DOM template's inline babia-html script, run against a fake page. */
-function loadDomTemplateScript({ xrSession }) {
+function loadDomTemplateScript({ xrSession, copies = [], onModel = () => {} }) {
     const html = fs.readFileSync(path.join(templatesRoot, 'xr/html/dom-visualization-template.html'), 'utf8');
     const script = [...html.matchAll(/<script>\r?\n([\s\S]*?)<\/script>/g)]
         .map((match) => match[1])
@@ -220,7 +220,7 @@ function loadDomTemplateScript({ xrSession }) {
         attributes: { 'babia-html': { html: '<p>model</p>', distanceLevels: 0.7 } },
         getAttribute(name) { return this.attributes[name] || null; },
         removeAttribute(name) { delete this.attributes[name]; writes.push(['remove', name]); },
-        setAttribute(name, value) { this.attributes[name] = value; writes.push(['set', name, value.distanceLevels]); },
+        setAttribute(name, value) { this.attributes[name] = value; writes.push(['set', name, value.distanceLevels]); onModel(value); },
     };
     const scene = { xrSession };
     const windowFrames = [];
@@ -233,7 +233,7 @@ function loadDomTemplateScript({ xrSession }) {
         document: {
             getElementById: () => null,
             querySelector: (selector) => (selector === '#htmlDOM' ? entity : selector === 'a-scene' ? scene : null),
-            querySelectorAll: () => [],
+            querySelectorAll: () => [...copies],
             addEventListener() {},
         },
     };
@@ -257,6 +257,22 @@ test('DOM scene: the model never stays removed, even with no frame at all', () =
     helpers.applyBabiaHtml(0.7, '<p>model</p>');
     timers.advance(50);
     assert.deepEqual(writes.at(-1), ['set', 'babia-html', 0.7]);
+});
+
+test('DOM scene: of two updates before the same frame, only the page of the last one stays to be drawn', () => {
+    const copies = [];
+    // BabiaXR adds a copy of the page when the model is set, and another one when it updates it.
+    const onModel = ({ html }) => {
+        for (let added = 0; added < 2; added += 1) {
+            const copy = { html, remove() { copies.splice(copies.indexOf(copy), 1); } };
+            copies.push(copy);
+        }
+    };
+    const { helpers, timers } = loadDomTemplateScript({ xrSession: null, copies, onModel });
+    helpers.applyBabiaHtml(0.7, '<p>first</p>');
+    helpers.applyBabiaHtml(0.7, '<p>second</p>');
+    timers.advance(50);
+    assert.deepEqual(copies.map((copy) => copy.html), ['<p>second</p>']);
 });
 
 test('DOM scene: the pictures of a page are drawn a few at a time, without the scene in each', async () => {
