@@ -4,6 +4,7 @@ import type { PanelHost } from '../panel/panelHost.ts';
 import { showContextMenu, type ContextMenuItem } from '../contextMenu.ts';
 import { t } from '../../shared/i18n/i18n.ts';
 import { canAskAbout, HOTSPOT_INTENTS, intentLabel, type HotspotIntent } from '../agentFirst/askAgent.ts';
+import { syncChildren } from '../syncChildren.ts';
 import { iconButton } from '../ui/buttons.ts';
 
 /**
@@ -62,6 +63,11 @@ export function createProblemsView(host: PanelHost, hooks: ProblemsHooks): Probl
     let origin: ProblemOrigin | 'all' = 'all';
     const collapsed = new Set<string>();
     let frame = 0;
+    /** The rows already made: every keystroke may bring new editor problems, and the metric ones stay the same. */
+    const problemRows = new WeakMap<Problem, HTMLElement>();
+    let fileRows = new Map<string, { readonly count: number; readonly collapsed: boolean; readonly row: HTMLElement }>();
+    /** The row Tab stops at. */
+    let tabStop: HTMLElement | null = null;
 
     const filter = el('input', {
         className: 'problems-filter',
@@ -100,6 +106,7 @@ export function createProblemsView(host: PanelHost, hooks: ProblemsHooks): Probl
         body,
         center: el('div', { className: 'problems-center' }, [filter, toggleBar, originPicker]),
         actions: [collapseButton],
+        onShow: () => render(),
     });
 
     function all(): Problem[] {
@@ -121,6 +128,9 @@ export function createProblemsView(host: PanelHost, hooks: ProblemsHooks): Probl
         const total = counts.error + counts.warning + counts.info;
         host.setBadge('problems', total > 0 ? String(total) : null);
         hooks.onCounts(counts);
+        if (!host.isShowing('problems')) {
+            return; // drawn when it is shown
+        }
 
         const shown = filterProblems(everything, { text: filter.value, severities, origin });
         const groups = groupProblems(shown);
@@ -130,19 +140,45 @@ export function createProblemsView(host: PanelHost, hooks: ProblemsHooks): Probl
         message.hidden = message.textContent === '';
         const focusedKey = (document.activeElement as HTMLElement | null)?.closest<HTMLElement>('.problems-list [data-key]')?.dataset['key'];
         const rows: HTMLElement[] = [];
+        const files: typeof fileRows = new Map();
         for (const group of groups) {
             const isCollapsed = collapsed.has(group.path);
-            rows.push(groupRow(group.path, group.problems.length, isCollapsed));
+            const count = group.problems.length;
+            const known = fileRows.get(group.path);
+            const file = known?.count === count && known.collapsed === isCollapsed ? known : { count, collapsed: isCollapsed, row: groupRow(group.path, count, isCollapsed) };
+            files.set(group.path, file);
+            rows.push(file.row);
             if (!isCollapsed) {
-                group.problems.forEach((problem, index) => rows.push(problemRow(problem, `${group.path}#${index}`)));
+                group.problems.forEach((problem, index) => rows.push(rowOf(problem, `${group.path}#${index}`)));
             }
         }
-        list.replaceChildren(...rows);
-        const first = rows[0];
+        fileRows = files;
+        syncChildren(list, rows);
         const restored = focusedKey ? rows.find((row) => row.dataset['key'] === focusedKey) : undefined;
-        for (const row of rows) { row.tabIndex = -1; }
-        (restored ?? first)?.setAttribute('tabindex', '0');
+        setTabStop(restored ?? rows[0] ?? null);
         restored?.focus();
+    }
+
+    function setTabStop(row: HTMLElement | null): void {
+        if (tabStop && tabStop !== row) {
+            tabStop.tabIndex = -1;
+        }
+        tabStop = row;
+        if (row) {
+            row.tabIndex = 0;
+        }
+    }
+
+    function rowOf(problem: Problem, key: string): HTMLElement {
+        let row = problemRows.get(problem);
+        if (!row) {
+            row = problemRow(problem);
+            problemRows.set(problem, row);
+        }
+        if (row.dataset['key'] !== key) {
+            row.dataset['key'] = key;
+        }
+        return row;
     }
 
     function groupRow(path: string, count: number, isCollapsed: boolean): HTMLElement {
@@ -150,7 +186,7 @@ export function createProblemsView(host: PanelHost, hooks: ProblemsHooks): Probl
         const folder = path.includes('/') ? path.slice(0, path.lastIndexOf('/')) : '';
         const row = el('div', {
             className: isCollapsed ? 'problems-file is-collapsed' : 'problems-file',
-            attrs: { role: 'treeitem', 'aria-level': '1', 'aria-expanded': String(!isCollapsed), title: path, 'data-path': path, 'data-key': path },
+            attrs: { role: 'treeitem', 'aria-level': '1', 'aria-expanded': String(!isCollapsed), title: path, 'data-path': path, 'data-key': path, tabindex: '-1' },
         }, [
             icon(CHEVRON, 'problems-chevron'),
             fileIcon(name, 'file'),
@@ -172,12 +208,12 @@ export function createProblemsView(host: PanelHost, hooks: ProblemsHooks): Probl
         return row;
     }
 
-    function problemRow(problem: Problem, key: string): HTMLElement {
+    function problemRow(problem: Problem): HTMLElement {
         const where = `[Ln ${problem.startLine}, Col ${problem.startColumn}]`;
         const origin = problem.code ? `${problem.source}(${problem.code})` : problem.source;
         const row = el('div', {
             className: `problems-row is-${problem.severity}`,
-            attrs: { role: 'treeitem', 'aria-level': '2', title: `${problem.message} ${origin} ${where}`, 'data-key': key, 'data-origin': problem.origin },
+            attrs: { role: 'treeitem', 'aria-level': '2', title: `${problem.message} ${origin} ${where}`, 'data-origin': problem.origin, tabindex: '-1' },
         }, [
             icon(PROBLEM_ICONS[problem.severity], 'problems-severity'),
             el('span', { className: 'problems-text', text: problem.message }),
@@ -239,8 +275,7 @@ export function createProblemsView(host: PanelHost, hooks: ProblemsHooks): Probl
             : rows[Math.min(Math.max(index + (event.key === 'ArrowDown' ? 1 : -1), 0), rows.length - 1)];
         if (next) {
             event.preventDefault();
-            for (const row of rows) { row.tabIndex = -1; }
-            next.tabIndex = 0;
+            setTabStop(next);
             next.focus();
         }
     });
@@ -293,8 +328,7 @@ export function createProblemsView(host: PanelHost, hooks: ProblemsHooks): Probl
         filterTo(text: string): void {
             filter.value = text;
             host.show('problems');
-            render();
         },
-        all: () => [...editorProblems, ...metricProblems, ...[...taskProblems.values()].flat()],
+        all,
     };
 }
