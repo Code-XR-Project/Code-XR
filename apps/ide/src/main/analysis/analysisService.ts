@@ -13,6 +13,7 @@ import { contextFromHost, type CoreContext } from '@codexr/core/host/hostPaths';
 import type { HostDisposable } from '@codexr/core/host/codeXRHost';
 import { setLaunchNotifier } from '@codexr/core/server/launchNotifier';
 import { RemoteAccessManager } from '@codexr/core/remote-access/remoteAccessManager';
+import { confirmSharing } from '@codexr/core/remote-access/sharingConsent';
 import { revealInScene, type RevealInSceneOptions } from '@codexr/core/server/analysis/sceneReveal';
 import { highlightInScene, sceneHighlightUnsupportedMode, type SceneHighlightInput } from '@codexr/core/server/analysis/sceneHighlight';
 import { activateSceneMode, sceneModesOf } from '@codexr/core/server/analysis/sceneModeControl';
@@ -46,7 +47,7 @@ import { ENTER_XR_IN_SCENE_MESSAGE, inIdeXrUnavailable, unsupportedXrMessage } f
 import { sceneTargetToWorkspacePath } from './sceneEditorTarget.ts';
 import type { SceneEditorTarget } from '../../shared/sceneBridge.ts';
 import { localSceneOrigin, sceneTitle, targetName } from './sceneUrl.ts';
-import { isQuickTunnelUrl, sameShareState, shareInTurn, STOPPED, toSceneShareState } from './sceneShare.ts';
+import { isQuickTunnelUrl, sameShareState, shareIfAgreed, shareInTurn, STOPPED, toSceneShareState } from './sceneShare.ts';
 
 const log = channelLog('core');
 
@@ -475,7 +476,8 @@ export class AnalysisService {
         }
         let state: SceneShareState;
         try {
-            state = toSceneShareState(await shareInTurn(this.launches, () => this.assertSharingAllowed(), () => manager.startSharing(serverId)));
+            this.assertSharingAllowed();
+            state = await shareIfAgreed(confirmSharing, () => shareInTurn(this.launches, () => this.assertSharingAllowed(), () => manager.startSharing(serverId)));
         } catch (error) {
             this.publishShare(serverId);
             throw error;
