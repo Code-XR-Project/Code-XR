@@ -7,6 +7,7 @@ import { decorateDirectoryEntries } from './gitAnalysisShared';
 import { CachedPayload, GitAnalysisSessionContext } from './gitAnalysisSessionContext';
 import { combineMetric } from '../analysis/utils/combinedMetric';
 import { JobRunner, JobTicket } from '../analysis/launch/jobRunner';
+import { pythonWorkFolder } from '../analysis/launch/workFolders';
 import { entriesHaveMetricChanges } from './historicalEntryChanges';
 import { describeComparisonStatus } from './historicalComparisonStatus';
 import { GitRepositoryService } from './gitRepositoryService';
@@ -100,7 +101,7 @@ export class HistoricalComparisonService {
             'historical-comparisons',
             sessionId,
         );
-        const snapshotRoot = path.join(this.sessionStorageRoot, 'snapshots');
+        const snapshotRoot = pythonWorkFolder(this.sessionStorageRoot, ['snapshots']);
         this.gitService = new GitRepositoryService(session.targetPath, snapshotRoot);
         this.analysis = new GitAnalysisSessionContext(session, this.gitService, staticRoot, sourceCatalog, context, {
             cacheVersion: ANALYZER_CACHE_VERSION,

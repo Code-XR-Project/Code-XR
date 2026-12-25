@@ -2,6 +2,7 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { getSweptStorageFolders } from '@codexr/core/analysis/launch/storageFolders';
+import { sweepPythonWorkFolders } from '@codexr/core/analysis/launch/workFolders';
 import { isSameOrInside } from '@codexr/core/common/containment';
 import { replaceFile } from '@codexr/core/common/replaceFile';
 import { LINK_SOCKET } from './sceneLink';
@@ -103,6 +104,7 @@ export class Leftovers {
                 }
             }
         }
+        await sweepPythonWorkFolders();
         // Windows has no file for a pipe.
         for (const socket of (await namesIn(os.tmpdir())).filter((entry) => LINK_SOCKET.test(entry)).map((entry) => path.join(os.tmpdir(), entry))) {
             if (ageOf(socket) > TOUCH_MS && !await linkIsAttended({ path: socket })) {
