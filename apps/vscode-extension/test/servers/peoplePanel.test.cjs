@@ -418,6 +418,19 @@ test('#1375 the room says something now and then, so that a page knows it is ali
     });
 });
 
+test('#1385 the connection of the shared screen does too', async (t) => {
+    t.mock.timers.enable({ apis: ['setInterval'] });
+    await withScene(t, async ({ port }) => {
+        const socket = new WebSocket(`ws://127.0.0.1:${port}/codexr-broadcast`);
+        await new Promise((resolve) => { socket.once('open', resolve); });
+        const said = [];
+        socket.on('message', (data) => said.push(JSON.parse(data).type));
+        t.mock.timers.tick(25_000);
+        await until(() => said.includes('heartbeat'), 'a heartbeat');
+        socket.terminate();
+    });
+});
+
 test('#1338 a server that runs out of files goes on, and can still be stopped', async (t) => withScene(t, async ({ port, server }) => {
     server.nodeServer.emit('error', Object.assign(new Error('accept EMFILE'), { code: 'EMFILE' }));
     await server.stop();
