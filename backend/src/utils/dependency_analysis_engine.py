@@ -47,7 +47,7 @@ RELATIONS = ("import", "include", "require", "inheritance", "implementation", "c
 # 8: `super` in a module written inside a file of Rust is that file.
 #    And a base type that its own file declares is no target.
 # 9: `#import` of Objective-C, `mod:f()` of Erlang, `USE` of Fortran, and what a script of Godot loads.
-# 10: `# import "x"` is only an import in Objective-C.
+# 10: `# import "x"` is only an import in Objective-C, and a commented `preload(` in Godot is none.
 CACHE_VERSION = 10
 
 CAPABILITIES = {
@@ -347,7 +347,7 @@ def _iter_raw_targets(text: str, language: str = "") -> Iterator[tuple[str, str,
             continue
         is_base = kind in {"inheritance", "implementation"}
         for match in pattern.finditer(text):
-            if (is_base or imports is _JS_IMPORTS) and is_commented(match.start()):
+            if (is_base or imports is _JS_IMPORTS or language == "GDScript") and is_commented(match.start()):
                 continue
             if is_base:
                 own_types = _declared_types(text) if own_types is None else own_types

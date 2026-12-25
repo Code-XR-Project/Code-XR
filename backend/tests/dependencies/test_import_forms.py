@@ -624,7 +624,7 @@ class OtherLanguagesTests(ImportFormsCase):
         self.assertEqual(self.edges({
             "core/actor_base.gd": "@icon(\"a.svg\") class_name Actor\nextends Control\n", "ui/control.gd": "extends Node\n",
             "hero.gd": 'extends Actor\nconst UI = preload("res://ui/control.gd")\nfunc f():\n\tActor.make()\n',
-            "foe.gd": "class_name Foe extends Actor\n",
+            "foe.gd": "class_name Foe extends Actor\n#var old = preload(\"res://hero.gd\")\n\t# load('res://hero.gd')\n",
         }), {("core/actor_base.gd", "Control", "inheritance"), ("ui/control.gd", "Node", "inheritance"),
              ("hero.gd", "core/actor_base.gd", "inheritance"), ("hero.gd", "core/actor_base.gd", "call"),
              ("hero.gd", "ui/control.gd", "require"), ("foe.gd", "core/actor_base.gd", "inheritance")})
