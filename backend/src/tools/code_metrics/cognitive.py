@@ -220,8 +220,10 @@ class _BooleanSequences:
     def _starts_line(self, index: int) -> bool:
         """The token begins a line that does not continue the expression of the line before."""
         token, prev = self.tokens[index], self.tokens[index - 1]
-        if token.line <= prev.end_line or (self.open and self.open[-1][0] != '{'):
+        if token.line <= prev.end_line:
             return False
+        if self.open and self.open[-1][0] != '{' and self.lang.family != 'shell':
+            return False                       # but `( a || b` in a shell is a command, and the next line another
         if token.text in _MEMBER_ACCESS or token.text == '->' or token.text in self.lang.bool_ops:
             return False
         return prev.text not in self.lang.bool_ops and (prev.kind != 'op' or prev.text in (')', ']', '}'))
