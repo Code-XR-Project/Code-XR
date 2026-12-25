@@ -70,6 +70,12 @@ class GoRustPhpTest(unittest.TestCase):
 
 class KotlinSwiftScalaDartTest(unittest.TestCase):
 
+    def test_a_ternary_of_members_without_their_type(self):
+        source = ('func a() { colour = isOn ? .red : .blue }\n'
+                  'func b() { x = y?\n  .first\n  z = y?.first }\n')
+        self.assertEqual([f.complexity for f in measure('.swift', source)], [2, 1])
+        self.assertEqual([f.complexity for f in measure('.dart', 'a(x) { return x ? .start : x?.end; }\n')], [2])
+
     def test_what_follows_an_arrow_of_kotlin_counts(self):
         # The arrow is no `a->if` of PHP: a lambda or an arm that starts with `when`, `if` or `for`.
         source = ('fun a() { on { call, result ->\n  when (call) {\n    is A -> 1\n    is B -> 2\n    else -> 3\n  }\n} }\n'
