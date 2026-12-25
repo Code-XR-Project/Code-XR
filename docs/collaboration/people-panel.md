@@ -18,7 +18,7 @@ A panel attached to the left edge of the main virtual screen, in every analysis;
 
 An **administrator** is the person of the computer that runs the scene, always, and whoever has the host role. Nobody from another device gets it on their own, not even the first one in; it can be given to somebody else, for example the same person wearing a headset; the person of the computer can take it back, and is never expelled.
 
-The microphone and the volumes show when the scene has voices (`window.CodeXRRoomVoice`).
+The microphone and the volumes show when the scene has voices (`window.CodeXRRoomVoice`). Somebody in the same real room is not played on this device, so their row says so instead of showing a volume (#1248).
 
 ## Codes never reach a guest
 
