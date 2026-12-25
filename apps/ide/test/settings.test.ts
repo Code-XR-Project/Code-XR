@@ -7,7 +7,7 @@ import {
     COLOR_THEME_SETTING, cleanSettings, formatSettingsFile, isColorTheme, parseSettingsFile, resolveSettings, SETTINGS, settingOf, validSettingValue,
     type SettingDefinition,
 } from '../src/shared/settings.ts';
-import { FOLDER_SETTINGS_PATH, memoryStorage, SettingsService } from '../src/main/settings/settingsService.ts';
+import { fileStorage, FOLDER_SETTINGS_PATH, memoryStorage, SettingsService } from '../src/main/settings/settingsService.ts';
 import { Workspace } from '../src/main/workspace/workspace.ts';
 import {
     controlProblem, defaultAgentOptions, enumControl, highlightRanges, matchesFilter, parseControlValue, parseSettingsQuery, searchScore, settingCategories, settingRows, themeChoices,
@@ -100,6 +100,25 @@ describe('SettingsService (#18)', () => {
         assert.equal(report.effective['editor.tabSize'], 4);
         await assert.rejects(service.update(workspace, 'folder', 'editor.tabSize', 2));
         assert.equal(fs.readFileSync(path.join(root, '.codexr', 'settings.json'), 'utf8'), '{ broken');
+    });
+
+    it('keeps both of two folder settings changed at once', async () => {
+        const folder = path.join(root, 'two-at-once');
+        fs.mkdirSync(folder);
+        const workspace = await Workspace.open(folder);
+        const service = new SettingsService(memoryStorage());
+        await Promise.all([service.update(workspace, 'folder', 'editor.tabSize', 2), service.update(workspace, 'folder', 'editor.fontSize', 17)]);
+        assert.deepEqual(JSON.parse(fs.readFileSync(path.join(folder, '.codexr', 'settings.json'), 'utf8')), { 'editor.tabSize': 2, 'editor.fontSize': 17 });
+    });
+
+    it('does not take a file that cannot be read for an empty one', async () => {
+        // A folder in the file's place: it is there and reading it fails, as a file held by another program does.
+        const file = path.join(root, 'held.json');
+        fs.mkdirSync(file);
+        const service = new SettingsService(fileStorage(file));
+        assert.match((await service.snapshot(null)).errors[0] ?? '', /could not be read/);
+        await assert.rejects(service.update(null, 'user', 'editor.fontSize', 17), /was not changed/);
+        assert.deepEqual((await new SettingsService(fileStorage(path.join(root, 'none.json'))).snapshot(null)).errors, []);
     });
 
     it('refuses to write over a malformed user file and leaves it untouched (O2, #504)', async () => {
