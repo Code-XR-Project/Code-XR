@@ -44,12 +44,8 @@ export async function inspectGitRevisionExport(
     session: ExportableSession,
 ): Promise<GitExportPreflight> {
     const storageRoot = privateStorageRoot(hostPathsFromContext(context));
-    const inspectionRoot = path.join(
-        storageRoot,
-        'export-git',
-        session.id,
-        `preflight-${randomUUID()}`,
-    );
+    const sessionRoot = path.join(storageRoot, 'export-git', session.id);
+    const inspectionRoot = path.join(sessionRoot, `preflight-${randomUUID()}`);
     const gitService = new GitRepositoryService(session.targetPath, inspectionRoot);
     try {
         // countTimelineCommits resolves (and validates) the repository root itself.
@@ -57,7 +53,13 @@ export async function inspectGitRevisionExport(
         return { commitCount };
     } finally {
         await gitService.dispose();
+        await removeIfEmpty(sessionRoot);
     }
+}
+
+/** The session's export folder goes with its last temporary folder; one still in use by another export stays. */
+async function removeIfEmpty(folder: string): Promise<void> {
+    await fs.promises.rmdir(folder).catch(() => undefined);
 }
 
 export async function exportGitRevisionData(
@@ -68,7 +70,9 @@ export async function exportGitRevisionData(
     ui: { progress: HostProgress; token: HostCancellation },
 ): Promise<GitExportOutcome> {
     const storageRoot = privateStorageRoot(hostPathsFromContext(context));
-    const snapshotRoot = path.join(storageRoot, 'export-git', session.id, 'snapshots');
+    const sessionRoot = path.join(storageRoot, 'export-git', session.id);
+    // Its own folder: two exports of one analysis can run at once.
+    const snapshotRoot = path.join(sessionRoot, `snapshots-${randomUUID()}`);
     const gitService = new GitRepositoryService(session.targetPath, snapshotRoot);
     const pythonExecutable = new VenvManager(context).getPythonExecutablePath();
     if (!pythonExecutable) {
@@ -95,7 +99,7 @@ export async function exportGitRevisionData(
         }
     };
 
-    return runGitRevisionExport(
+    const outcome = await runGitRevisionExport(
         {
             gitService,
             prepareRevisionStore: async (sources) => {
@@ -126,4 +130,6 @@ export async function exportGitRevisionData(
             progress: ui.progress,
         },
     );
+    await removeIfEmpty(sessionRoot);
+    return outcome;
 }
