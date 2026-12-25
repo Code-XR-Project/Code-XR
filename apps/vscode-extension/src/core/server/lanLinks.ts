@@ -1,4 +1,5 @@
 import { getLogger } from '../../platform/logging/sink';
+import { KeyedSerialQueue } from '../common/serialTasks';
 import { lanAddresses, type LanAddress } from './lanAddress';
 import { createNetworkKey, type NetworkCertificate, type NetworkOpening } from './networkListener';
 import { getActiveServerRegistry } from './registry/activeServerRegistry';
@@ -45,8 +46,18 @@ export interface LanOptions {
     readonly certificate?: NetworkCertificate;
 }
 
+/** One at a time for each server: two at once would open two addresses, and only the last could be closed. */
+const openings = new KeyedSerialQueue<string>();
+/** How many times each server was closed to the network: one that was still opening then does not stay open. */
+const closings = new Map<string, number>();
+
 /** Opens a server to the network, or brings its link up to date: the computer may have changed network since. */
-export async function openToLan(serverId: string, { addresses = lanAddresses(), key: given, certificate: asked }: LanOptions = {}): Promise<LanLink> {
+export function openToLan(serverId: string, options: LanOptions = {}): Promise<LanLink> {
+    const before = closings.get(serverId);
+    return openings.run(serverId, () => openNow(serverId, options, () => closings.get(serverId) !== before));
+}
+
+async function openNow(serverId: string, { addresses = lanAddresses(), key: given, certificate: asked }: LanOptions, closed: () => boolean): Promise<LanLink> {
     const registry = getActiveServerRegistry();
     const server = registry.getServer(serverId);
     if (!server?.serverInstance?.openToNetwork) {
@@ -57,6 +68,10 @@ export async function openToLan(serverId: string, { addresses = lanAddresses(), 
     }
     const key = given ?? server.lan?.key ?? createNetworkKey();
     const { port, certificate, problem, names } = await server.serverInstance.openToNetwork(key, addresses.map(({ address }) => address), asked);
+    if (closed()) {
+        server.serverInstance.closeToNetwork?.();
+        throw new Error('The network was closed while the scene was being opened to it.');
+    }
     const at = (host: string): string => `${certificate === 'none' ? 'http' : 'https'}://${host}:${port}/${key}`;
     const [url, ...others] = addresses.map((entry) => ({ ...entry, url: at(entry.address) }));
     const link: LanLink = { url: url!.url, key, certificate, named: names.map(at), others, ...(problem ? { problem } : {}) };
@@ -71,6 +86,7 @@ export async function currentLanLink(serverId: string): Promise<LanLink | null> 
 
 /** Ends the visits from the network; the link given is worth nothing any more. */
 export function closeToLan(serverId: string): void {
+    closings.set(serverId, (closings.get(serverId) ?? 0) + 1);
     const registry = getActiveServerRegistry();
     registry.getServer(serverId)?.serverInstance?.closeToNetwork?.();
     registry.updateLanLink(serverId, null);

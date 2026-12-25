@@ -357,3 +357,43 @@ test('#1186 the network is served with the person\'s own certificate, or with no
         fs.rmSync(storage, { recursive: true, force: true });
     }
 });
+
+test('#1275 opening twice at once gives one address and one link, and closing while it opens leaves nothing open', async (t) => {
+    if (!ownAddress) {
+        t.skip('no network here');
+        return;
+    }
+    const storage = fs.mkdtempSync(path.join(os.tmpdir(), 'codexr-network-'));
+    try {
+        await withFakeVscode(createFakeVscode(), async ({ requireOut }) => {
+            const { HttpServer } = requireOut('core/server/httpServer.js');
+            const { getActiveServerRegistry } = requireOut('core/server/registry/activeServerRegistry.js');
+            const { openToLan, closeToLan } = requireOut('core/server/lanLinks.js');
+            const port = await freePort();
+            const server = new HttpServer({ port, host: '127.0.0.1', staticRoot: templatesRoot(), extensionContext: fakeExtensionContext({ root: storage }) });
+            await server.start();
+            const { id } = getActiveServerRegistry().registerServer({ port, url: `http://localhost:${port}`, launchMode: 'browser', certMode: 'http', timestamp: 1, serverInstance: server });
+            const options = { addresses: [{ address: ownAddress, name: 'net' }], certificate: { kind: 'none' } };
+            const closed = async (url) => assert.equal((await get(url)).status, 'ECONNREFUSED', url);
+            try {
+                const [one, other] = await Promise.all([openToLan(id, options), openToLan(id, options)]);
+                assert.equal(other.url, one.url);
+                assert.equal((await get(one.url)).status, 302);
+                closeToLan(id);
+                await closed(one.url);
+                await closed(other.url);
+
+                const opening = openToLan(id, options);
+                closeToLan(id);
+                await assert.rejects(opening, /closed while/);
+                await closed(`http://${ownAddress}:${port}/`);
+                assert.equal(getActiveServerRegistry().getServer(id).lan ?? null, null);
+                assert.equal((await get((await openToLan(id, options)).url)).status, 302, 'and it can be opened again');
+            } finally {
+                await server.stop();
+            }
+        });
+    } finally {
+        fs.rmSync(storage, { recursive: true, force: true });
+    }
+});
