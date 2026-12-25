@@ -580,6 +580,17 @@ test('groupDependencyCycles groups mutually-recursive nodes and ignores acyclic 
     assert.deepEqual([...groups[0].map((node) => node.relativePath).sort()], ['src/a.ts', 'src/b.ts']);
 });
 
+test('two cycles joined by a dependency in one direction are two cycles', () => {
+    const { api } = loadDirectoryBundle();
+    const node = (id) => ({ id, metrics: { cycleSize: 2 } });
+    const edge = (source, target) => ({ source, target });
+    const groups = api.dependencyPanel.groupCycles({
+        nodes: ['a', 'b', 'c', 'd'].map(node),
+        edges: [edge('a', 'b'), edge('b', 'a'), edge('b', 'c'), edge('c', 'd'), edge('d', 'c')],
+    });
+    assert.deepEqual(JSON.parse(JSON.stringify(groups)).map((group) => group.map((n) => n.id).sort()).sort(), [['a', 'b'], ['c', 'd']]);
+});
+
 test('renderDependencyGraphSummary populates the tiles and every dependency table', () => {
     const { api, getElementById } = loadDirectoryBundle();
     api.dependencyPanel.render(sampleDependencyDataset());
