@@ -5,6 +5,8 @@
   var ENTITY_KIND = 'project-evolution';
   var ENTITY_ID = 'main';
   var MODE = 'project-evolution';
+  // How long the rows of a frame that the page gave up on may still be titled when they come.
+  var LATE_FRAME_MS = 120000;
   var COMPONENT_BY_CHART = {
     bars: 'babia-bars',
     barsmap: 'babia-barsmap',

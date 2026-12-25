@@ -36,6 +36,10 @@
   // The status lines only a running playback writes (framePlaybackEngine).
   var PLAYBACK_PROGRESS_STATUS = /^(Next frame in \d+s\.\.\.|Waiting for chart animation to settle\.\.\.)$/;
 
+  function clearCountdownStatus() {
+    if (PLAYBACK_PROGRESS_STATUS.test(state.status || '')) { setStatus('', 'info'); }
+  }
+
   function stop() {
     state.playing = false;
     state.follows = false;
@@ -46,7 +50,7 @@
     state.nextFrameSeconds = 0;
     // ...and on the status line: it kept saying "Next frame in 1s..." after
     // a pause or after leaving the mode, for a frame that would never come.
-    if (PLAYBACK_PROGRESS_STATUS.test(state.status || '')) { setStatus('', 'info'); }
+    clearCountdownStatus();
     hidePlaybackOverlay();
     render();
   }
