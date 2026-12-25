@@ -150,6 +150,19 @@ Found sound, by using it: names, microphone, sharing in turns, reloads in every 
 
 Not tried in this round: the historical comparison during a share, and resizing a screen by its corners.
 
+## Round 10: Claude Code as the host, and two people on one analysis
+
+| Issue | What the person saw | Test |
+|---|---|---|
+| #1430 | A field picked just before the analysis changed (or a comparison began) stayed on every page but the one that picked it: two people looked at different buildings | `analysis/xrChartMappingUiRuntime` |
+| #1431 | `/code-xr config height functions` and then `/code-xr` put the guests of the internet link out, and neither answer said it | agent-kit `launcherCommands` |
+
+Both were seen with real pages: a host, a guest of the local network and one through a stand-in for the tunnel.
+
+Found sound, by using it: `/code-xr` typed again, `refresh`, `share` and `share internet` on and off, `kick`, `stop` and the window closed with guests inside; two windows of one project and two projects shared at once in one browser; the server killed and opened again; the AI's voice for three pages, with somebody who arrives in the middle of an answer; a comparison that two people start together during a share; 120 random presses of three people on the dependency graph; and the corners of the screens, moved by two people at once.
+
+For the maintainer to decide: `/code-xr` could also ask before it makes a new scene in place of a shared one. Now it only says it. Known and small: when the host has two tabs and closes the one that is reading an answer aloud, the rest of that answer is lost to the host.
+
 ## Checked with real browsers
 
 Host, a visitor of the local network and guests through a stand-in for Cloudflare, each with a browser of their own: shared screen with sound, and the people panel complete (codes, names, administrator, expulsion, and that whoever was expelled does not come back with the same link, a new one or by reloading).

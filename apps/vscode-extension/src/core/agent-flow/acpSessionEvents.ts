@@ -223,6 +223,12 @@ function searchHitsOf(content: readonly AcpToolContent[] | undefined, command: s
     return hits;
 }
 
+/** The files a search printed, or the result of the tests. */
+function saidByOutput(kind: AgentStepKind, content: readonly AcpToolContent[], command: string | undefined): Pick<StepEvent, 'hits' | 'printed'> {
+    const hits = kind === 'search' ? searchHitsOf(content, command) : [];
+    return { ...(hits.length > 0 ? { hits } : {}), ...printedResult(command, content.map(textOf).join('\n')) };
+}
+
 /** A created diff's lines (every line new), when it has any. */
 function createdTouch(path: string, newText: string, into: AgentTraceLineTouch[]): void {
     const touch = touchFromCreatedContent(path, newText);
@@ -444,9 +450,7 @@ export class AcpSessionEventMapper {
             removed: content.removed,
             command: command?.line,
         });
-        const hits = kind === 'search' ? searchHitsOf(event.content, this.commands.get(event.id)?.line) : [];
-        if (hits.length > 0) { step.hits = hits; }
-        Object.assign(step, printedResult(this.commands.get(event.id)?.line, (event.content ?? []).map(textOf).join('\n')));
+        Object.assign(step, saidByOutput(kind, event.content ?? [], this.commands.get(event.id)?.line));
         return withLineTouches(step, locations, content.lines);
     }
 }

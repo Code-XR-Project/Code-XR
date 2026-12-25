@@ -45,6 +45,9 @@ class LargeFileTests(unittest.TestCase):
     def test_a_minified_line_with_conditionals(self):
         self.assert_linear('bundle.js', lambda k: ''.join(f'function a{i}(b){{return b?1:c}}' for i in range(k * 2500)))
 
+    def test_a_class_of_nullable_properties(self):
+        self.assert_linear('dto.cs', lambda k: 'class A {\n' + 'public string? B { get; set; }\n' * (k * 500) + '}\n')
+
     def test_many_classes(self):
         self.assert_linear('types.ts', lambda k: ''.join(f'interface A{i} {{ a: B }}\n' + '\n' * 9 for i in range(k * 6000)))
 

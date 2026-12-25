@@ -28,7 +28,9 @@
     unregisterMappingCompanion: null,
     unregisterLifecycle: null,
     unregisterModeOption: null,
-    loadGeneration: 0
+    loadGeneration: 0,
+    // Which drawing of the charts is the last one started (renderComparison).
+    drawGeneration: 0
   };
   var refs = {};
   // A reference list asked for this recently is still fresh: entering the

@@ -69,11 +69,42 @@
     return Array.isArray(payload) ? payload : [];
   }
 
-  function sumMetric(payload, metric) {
-    return normalizePayload(payload).reduce(function (sum, entry) {
-      var value = Number(entry && entry[metric]);
-      return sum + (Number.isFinite(value) ? value : 0);
-    }, 0);
+  var LINE_RATIO = /^(comment|code|blank)Ratio$/;
+  var MEAN_METRIC = /^average|^cyclomaticComplexityNumber$|Density$|^maintainabilityIndex$|^halsteadDifficulty$/;
+
+  // The order of the files changes the last digits of a sum: the same files must give the same value.
+  function settled(value) {
+    return Number(value.toFixed(9));
+  }
+
+  // One value for a metric over all the rows of a side: counts add up, but an
+  // average, a ratio or a maximum does not. The browser twin of combineMetric
+  // in src/core/analysis/utils/combinedMetric.ts; a test runs both on the same rows.
+  function combineMetric(payload, metric) {
+    var isHeat = metric === 'heat';
+    var weightField = LINE_RATIO.test(metric) ? 'totalLines' : 'functionCount';
+    var found = normalizePayload(payload).filter(function (entry) {
+      return Number.isFinite(entry && entry[metric]);
+    }).map(function (entry) {
+      return {
+        value: entry[metric],
+        weight: !isHeat && Number.isFinite(entry[weightField]) ? entry[weightField] : 1
+      };
+    });
+    var measured = found.filter(function (row) { return row.weight > 0; });
+    if (/^max/.test(metric)) {
+      return found.reduce(function (max, row) { return Math.max(max, row.value); }, found.length ? -Infinity : 0);
+    }
+    if (/^min/.test(metric)) {
+      return measured.reduce(function (min, row) { return Math.min(min, row.value); }, measured.length ? Infinity : 0);
+    }
+    if (isHeat || LINE_RATIO.test(metric) || MEAN_METRIC.test(metric)) {
+      var total = measured.reduce(function (sum, row) { return sum + row.weight; }, 0);
+      return total > 0
+        ? settled(measured.reduce(function (sum, row) { return sum + row.value * row.weight; }, 0) / total)
+        : 0;
+    }
+    return settled(found.reduce(function (sum, row) { return sum + row.value; }, 0));
   }
 
   function getMappedMetricDeltas(mapping, payloads) {
@@ -81,8 +112,8 @@
       return String(mapping[key] || '');
     }).filter(Boolean);
     return Array.from(new Set(fields)).map(function (metric) {
-      var left = sumMetric(payloads?.left, metric);
-      var right = sumMetric(payloads?.right, metric);
+      var left = combineMetric(payloads?.left, metric);
+      var right = combineMetric(payloads?.right, metric);
       return { metric: metric, left: left, right: right, delta: right - left };
     }).filter(function (metric) {
       return metric.left !== 0 || metric.right !== 0;
@@ -106,6 +137,7 @@
   }
 
   function disposeComparisonGeometry(clearResult) {
+    state.drawGeneration += 1;
     // Babia leaves a removed chart component subscribed to its data producer,
     // so a discarded comparison chart repaints itself on the next push. Release
     // both before dropping the root.
@@ -140,6 +172,7 @@
 
   function releaseComparisonOnLeave() {
     state.loadGeneration += 1;
+    state.drawGeneration += 1;
     if (state.result && refs.comparisonRoot?.isConnected) {
       parkComparisonGeometry();
       return;
@@ -218,8 +251,8 @@
               state.result,
               state.payloads.left,
               state.payloads.right
-            ).then(function () {
-              closePanel();
+            ).then(function (drawn) {
+              if (drawn) { closePanel(); }
             });
           }
           return applySharedState({
@@ -320,8 +353,11 @@
       // The offline delta port is asserted by CALLING it over payload pairs,
       // not by reading its source.
       buildOfflineDelta: buildOfflineDelta,
+      getMappedMetricDeltas: getMappedMetricDeltas,
+      formatMetricValue: formatMetricValue,
       synthesizeOfflineHistoricalReferences: synthesizeOfflineHistoricalReferences,
       showSourceSelection: showSourceSelection,
+      startComparison: startComparison,
       state: state
     }
   };

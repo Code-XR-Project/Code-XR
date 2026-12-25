@@ -55,6 +55,30 @@ Three fresh auditors: real pages in Chromium, a whole working day in a real VS C
 - With two windows, a server setting changed in one brought back the old ones of the other.
 - Memory after five rounds of opening and closing 11 analyses: 53 to 58 MB of heap, no process, server or watcher left.
 
+## Round 3
+
+The metric rules against independent judges, and quick changes between the analyses of the scene.
+
+| Issue | Area | Fixes |
+|---|---|---|
+| #1432 | Complexity, nesting and averages | 18 |
+| #1433 | Moving between the analyses of the scene | 10 |
+
+- **Complexity numbers change where they were wrong.** Functions whose value differs from the judge, before and after:
+
+| Metric | Before | After |
+|---|---|---|
+| Cognitive, Python (18,355 functions) | 395 | 11 |
+| Cognitive, JavaScript (36,042) | 531 | 42 |
+| Cognitive, TypeScript | 97 | 17 |
+| Nesting, JavaScript | 102 | 4 |
+
+- The comparison of two versions of a folder added up the averages of its files. It now averages them by their functions.
+- A file without functions had a maintainability of 0, the worst one. It now says that there are no functions to measure.
+- In the scene, a slow old answer could replace newer data, a movie could show one commit under the title of another, and with bars or cylinders only the first folder of a drill-down drew its chart.
+- A reviewer who had not seen the work compared 17,031 real files before and after: the lists of functions are the same. It found ten errors or gaps in the fixes, now closed; the worst made a C# class with 4,000 nullable properties take 5.6 s instead of 0.15 s.
+- 27 rounds through the five analyses: no growth in nodes, listeners, geometries or timers.
+
 ## Numbers of round 1
 
 4 shared cores, Linux. Repositories: Django (3,037 source files), Kubernetes (18,487), TypeScript (70,138 files on disk).
@@ -95,6 +119,10 @@ To repeat a measurement: `python backend/src/main.py --mode xr --type directory 
 - An analysis whose target was deleted shows two raw error messages.
 - With a damaged settings file the log repeats the same error until a setting is saved.
 - `activeAnalyses.*` and `activeServers.*` commands from the palette, without an item selected, only say that nothing is selected or fail.
+- Conditions inside `${}` or an f-string do not add complexity (4.6 % of the functions of TypeScript have one).
+- Small: the `else` of a Swift `guard`, a `do` without braces, a Python function that ends in a nested one, and a regular expression with `&&`.
+- Whoever moves the movie sees the title change only when the chart stops moving. After a frame that fails, the panel can name that frame until the next move.
+- A drill-down whose data file fails to load leaves the table empty until the next jump.
 
 ## Decisions for the maintainer
 
@@ -107,6 +135,10 @@ To repeat a measurement: `python backend/src/main.py --mode xr --type directory 
 7. The theme chosen in the LivePanel is lost when the page is loaded again: the configured one wins.
 8. The clock of the LivePanel is the date of the newest file, without a label. It reads like the time of the analysis.
 9. Go counts `type X struct` twice, Swift and Kotlin getters are not functions, and `.jsx` is not analysed. All are definitions, not errors.
+10. The LivePanel colours complexity from 5, 10 and 20, and the analyzer calls it high over 10 and critical over 25.
+11. The changes of a turn in the IDE use the average of the files, not of the functions.
+12. A closure of Go is a function of its own, and the specification says so only for JavaScript, TypeScript and R.
+13. A Shell script shows 0 classes instead of "not supported".
 
 ## Not verified
 

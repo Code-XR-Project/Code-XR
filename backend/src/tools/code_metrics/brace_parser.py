@@ -48,6 +48,7 @@ class Block:
     opened: int = -1               # fold: index of the `{`; its header goes on after the `}`
     is_type: bool = False          # TypeScript: a type literal, where nothing is a function
     owner: Function | None = None  # the innermost function here: its own, or the one around it
+    after_condition: bool = False  # PowerShell's switch: the `{ $_ -gt 5 }` before a body was read
     is_operand: bool = False       # `c ? { ... } : other`: the expression around it goes on after the `}`
 
 
@@ -229,8 +230,7 @@ class BraceParser:
                 func.own(token, self.context_cdepth() if self.virtuals else block.cdepth)
                 if is_decision(lang, tokens, index):
                     func.complexity += 1
-                if (text in block.arm_separators and self.level == 0
-                        and self.text(index - 1) not in ('else', 'default', '_', '}')):
+                if text in block.arm_separators and self.level == 0 and self._opens_arm(index):
                     func.complexity += 1
 
             if token.kind == 'op':
@@ -283,6 +283,15 @@ class BraceParser:
             if closed.func is not None:
                 self._finish_function(closed.func)
         return sorted(self.functions, key=lambda f: (f.start_line, f.name))
+
+    def _opens_arm(self, index: int) -> bool:
+        """An arm of a switch or a match that is not the default one."""
+        before = self.text(index - 1)
+        if self.t[index].text == '{' and (self.block.after_condition or before in ('{', '}', ';')):
+            # PowerShell's `{ $_ -gt 5 } { ... }`: the condition is a block too, and does not count
+            self.block.after_condition = not self.block.after_condition
+            return not self.block.after_condition
+        return before not in ('else', 'default', '_')
 
     def _ends_expression(self, text: str) -> bool:
         """The token closes what is around an expression-bodied function, so it is not part of it."""
@@ -435,8 +444,8 @@ class BraceParser:
             return
         if self._continues(prev, nxt) and not (nxt.kind == 'id' and nxt.text == 'else'):
             return
-        if self.pending is not None and not self.pending.ready and self._pending_here():
-            return
+        if self._pending_here():
+            return                         # `for (...)` and its body on the next line: the statement goes on
         self._close_virtuals()
 
     def _starts_statement(self, index: int) -> bool:
@@ -624,9 +633,30 @@ class BraceParser:
                     return items[pos + 1:]
         return items
 
+    def _owned_since(self, start_index: int) -> set[int]:
+        """The tokens (by id) of the functions that began after start_index, where they count apart."""
+        owned: set[int] = set()
+        if not self.lang.separate_closures:
+            return owned
+        start = self.t[start_index]
+        for func in reversed(self.functions):
+            first = func.tokens[0][0]
+            if (first.line, first.col) <= (start.line, start.col):
+                break
+            owned.update(id(token) for token, _ in func.tokens)
+        return owned
+
     def _start_function(self, new: Function, start_index: int, end_index: int, kind: str = 'func') -> None:
+        in_parameters = False              # an operator can be the name: `func || (a: T)`
+        inside = self._owned_since(start_index)
         for j in range(start_index, end_index + 1):
+            if id(self.t[j]) in inside:
+                continue                   # the function of a default value: `f(done = () => a || b)`
             new.own(self.t[j])
+            in_parameters = in_parameters or self.t[j].text == '('
+            if in_parameters and j < end_index and self.t[j].kind == 'op' and self.t[j].text != '&&' \
+                    and is_decision(self.lang, self.t, j):
+                new.complexity += 1        # a default value: `f(a = b ?? c)`; `&&` is a reference in C++
         self._push(Block(kind, 0, func=new, expr_line=self.t[end_index].line))
         self.functions.append(new)
 

@@ -1,4 +1,4 @@
-import { anomalyFiles, type BacktestQuality, backtestQuality, loopText, nodePath, normalize, numeric, percent } from '../artefacts/readings';
+import { anomalyFiles, type BacktestQuality, backtestQuality, loopText, maintainabilityOf, measured, nodePath, normalize, numeric, percent } from '../artefacts/readings';
 import { isFeaturePaused } from '../analysis/launch/pausedFeatures';
 import type { ArchitectureSmell, ArchitectureSmellKind } from '../dependencies/architectureSmells';
 import type { ForecastBacktest, ForecastDataset, ForecastFile, ForecastReason, ForecastTarget } from '../forecast/forecastModels';
@@ -201,7 +201,7 @@ function metricFindings(record: FileMetrics | undefined): Finding[] {
     if (!record) {
         return [];
     }
-    const maintainability = numeric(record, 'averageMaintainabilityIndex') ?? 100;
+    const maintainability = maintainabilityOf(record) ?? 100;
     const lines = numeric(record, 'totalLines') ?? 0;
     return [
         complexityFinding(record),
@@ -305,7 +305,7 @@ function riskFacts(inputs: FileRiskInputs, relative: string, record: FileMetrics
     const facts: string[] = [];
     if (record) {
         facts.push(`Metrics: ${['totalLines', 'codeLines', 'functionCount', 'maxComplexity', 'highComplexityFunctions', 'maxCognitiveComplexity', 'averageMaintainabilityIndex']
-            .map((metric) => [metric, numeric(record, metric)] as const).filter(([, value]) => value !== null).map(([metric, value]) => `${metric}=${value}`).join(', ')}.`);
+            .map((metric) => [metric, measured(record, metric)] as const).filter(([, value]) => value !== null).map(([metric, value]) => `${metric}=${value}`).join(', ')}.`);
     }
     if (forecastFile && inputs.forecast) {
         facts.push(`Forecast: bug-fix ${percent(forecastFile.pFix)} (rank ${forecastFile.rankFix}), change ${percent(forecastFile.pChange)} (rank ${forecastFile.rankChange}) of ${inputs.forecast.files.length} files; ${forecastFile.recent.changes} recent changes, ${forecastFile.recent.fixes} recent fixes, ${forecastFile.recent.authors} authors. Bug-fix model back-test: ${backtestVerdict(inputs.forecast.models?.fix.backtest)} (${backtestText(inputs.forecast.models?.fix.backtest)}).`);

@@ -113,6 +113,7 @@
     // person's next one): that one owns the chart and its transition now.
     var superseded = function () { return !!refreshGeneration && refreshGeneration !== state.dataRefreshGeneration; };
     try {
+      state.frameLanding = true;
       var refreshGeneration = pipeline.dataSourceCreated
         ? beginInitialEvolutionDataLoad(frameUrl)
         : refreshEvolutionDataSource(frameUrl);
@@ -162,6 +163,7 @@
     if (superseded() || !isEvolutionViewCurrent(viewGeneration)) {
       return false;
     }
+    state.frameLanding = false;
     state.appliedFrameIndex = Number(frame.index) || 0;
     state.appliedResultRevision = Number(state.result?.revision) || 0;
     return true;
