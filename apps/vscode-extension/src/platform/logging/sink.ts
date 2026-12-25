@@ -1,4 +1,4 @@
-import { CodeXRLogLevel, shouldEmitLog } from './logPolicy';
+import { type CodeXRLogLevel, shouldEmitLog } from './logPolicy';
 
 /**
  * The one place CodeXR diagnostics go through. Deliberately free of `vscode`,

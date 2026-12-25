@@ -3,6 +3,7 @@ import type { AgentSessionsApi, AgentView, SessionSummary } from '../../shared/a
 import type { AutomationItemView, AutomationsApi, AutomationsSnapshot, MetricKind } from '../../shared/automations.ts';
 import { getLocale, t } from '../../shared/i18n/i18n.ts';
 import { el, icon } from '../dom.ts';
+import { keepFocus } from '../keepFocus.ts';
 import {
     defaultPrompt, defaultThreshold, formValuesOf, inputOf, isDefaultPrompt, nextRunText, outcomeBadge, outcomeText, triggerText, whenText,
     type FormValues, type TriggerKind,
@@ -148,7 +149,8 @@ export function createAutomationsView(deps: AutomationsViewDeps): AutomationsVie
             ]));
             return;
         }
-        list.replaceChildren(...snapshot.items.map((item) => row(item)));
+        const rows = snapshot.items.map((item) => row(item));
+        keepFocus(list, () => list.replaceChildren(...rows));
     }
 
     function row(item: AutomationItemView): HTMLElement {
@@ -199,7 +201,7 @@ export function createAutomationsView(deps: AutomationsViewDeps): AutomationsVie
         ]) as HTMLDetailsElement;
         log.open = openLogs.has(automation.id);
         log.addEventListener('toggle', () => (log.open ? openLogs.add(automation.id) : openLogs.delete(automation.id)));
-        return el('li', { className: 'ui-card ax-item', attrs: { 'data-testid': 'ax-item', 'data-paused': String(automation.paused) } }, [
+        return el('li', { className: 'ui-card ax-item', attrs: { 'data-testid': 'ax-item', 'data-focus': automation.id, 'data-paused': String(automation.paused) } }, [
             el('div', { className: 'ax-item-head' }, [
                 el('span', { className: 'ax-item-name', text: automation.name }),
                 badges,

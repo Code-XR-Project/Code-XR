@@ -2,6 +2,7 @@ import { t } from '../../shared/i18n/i18n.ts';
 import type { CodeXrViewApi, ParticipantInfo, ServerAction, ServerInfo, ServersSnapshot } from '../../shared/codexr.ts';
 import { closeIcon, el, icon } from '../dom.ts';
 import { showContextMenu } from '../contextMenu.ts';
+import { keepFocus } from '../keepFocus.ts';
 import type { CodeXrSection } from './codexrView.ts';
 import {
     actionDone, canRemove, connectedLabel, participantDetail, removeOutcome, removeQuestion, serverActions, serverDescription,
@@ -87,7 +88,7 @@ export function createServersSection(
             // A colour from the core's fixed avatar palette (#38bdf8...), never text from a page.
             dot.style.setProperty('--avatar', participant.color);
         }
-        const row = el('li', { className: 'codexr-participant', attrs: { 'data-testid': 'server-participant', 'data-role': participant.role, 'data-peer': participant.peerId } }, [
+        const row = el('li', { className: 'codexr-participant', attrs: { 'data-testid': 'server-participant', 'data-role': participant.role, 'data-peer': participant.peerId, 'data-focus': `${server.id}/${participant.peerId}` } }, [
             dot,
             el('div', { className: 'codexr-row-text', attrs: { title: `${participant.displayName}\n${participantDetail(participant)}\n${connectedLabel(participant.connectedAt, now)}` } }, [
                 el('span', { className: 'codexr-row-name', text: participant.displayName }),
@@ -164,7 +165,7 @@ export function createServersSection(
                 el('span', { className: 'codexr-address-value', text: server.share.publicUrl ?? server.share.error ?? '', attrs: { title: server.share.publicUrl ?? server.share.error ?? '' } }),
             ]));
         }
-        const item = el('li', { className: 'codexr-server', attrs: { 'data-testid': 'server-row', 'data-server': server.id } }, [head, el('div', { className: 'codexr-server-lines' }, lines)]);
+        const item = el('li', { className: 'codexr-server', attrs: { 'data-testid': 'server-row', 'data-server': server.id, 'data-focus': server.id } }, [head, el('div', { className: 'codexr-server-lines' }, lines)]);
         const group = el('ul', { className: 'codexr-participants', attrs: { id: groupId, 'aria-label': `People connected to ${server.name}` } });
         group.hidden = !open;
         if (open) {
@@ -178,7 +179,8 @@ export function createServersSection(
 
     function render(): void {
         const now = Date.now();
-        list.replaceChildren(...servers.map((server) => serverRow(server, now)));
+        const rows = servers.map((server) => serverRow(server, now));
+        keepFocus(list, () => list.replaceChildren(...rows));
         list.hidden = servers.length === 0;
         empty.hidden = servers.length > 0;
         stopAll.hidden = servers.length === 0;

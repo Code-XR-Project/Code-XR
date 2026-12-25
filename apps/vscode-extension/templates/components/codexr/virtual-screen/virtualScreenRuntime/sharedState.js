@@ -161,6 +161,7 @@
         }
         if (snapshot.presentationMode === 'minimized' || snapshot.presentationMode === 'expanded') {
           state.presentationMode = snapshot.presentationMode;
+          refs.foldedByStop = refs.foldedByStop && isMinimized();
         }
         if (typeof snapshot.screenWidth === 'number') {
           setScreenWidth(snapshot.screenWidth, { silent: true });
