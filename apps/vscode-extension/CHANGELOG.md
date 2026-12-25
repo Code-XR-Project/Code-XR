@@ -398,6 +398,7 @@
   - It scrolls to the end of a long answer and keeps following the chat. A trackpad moves it as far as the fingers do (#1293).
   - Names, tables, code with emoji or Chinese letters, indentation, Arabic and Hebrew are written right (#1294).
 - **Open cards of the buildings** follow the new analysis, and an old load that fails no longer covers a good one (#1295).
+- **Open in editor** from a scene works on Windows also when the project is on another drive.
 - **Code-XR LivePanel: a finished comparison appears.** Every Compare ended in "Failed to load comparison: HTTP 404" until the page was reloaded; its table now also agrees with the counts above it.
 - **Code-XR comparisons count the functions that changed.** Editing one function of a file marked every function of that file as modified, in the panel, the scene and the exports.
 - **Code-XR LivePanel: a file without functions** shows its lines, size and language, not "Unknown File" and zeros, and emptied content leaves no old numbers in the charts.

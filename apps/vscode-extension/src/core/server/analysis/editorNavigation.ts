@@ -1,6 +1,7 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import { isSameOrInside } from '../../common/containment';
+import { resolveScenePath } from '../../drilldown/drillDownPaths';
 import { getHost } from '../../host/hostRegistry';
 import type { CoreContext } from '../../host/hostPaths';
 import { UnifiedSessionRegistry } from '../../analysis/session/sessionRegistry';
@@ -54,10 +55,9 @@ function isLineNumber(value: unknown): value is number {
  * folder cannot lead out of it.
  */
 export function resolveEditorTarget(analysisRoot: string, workspaceFolders: readonly string[], requested: string): string | null {
-    const candidate = path.isAbsolute(requested)
-        ? path.resolve(requested)
-        : path.resolve(analysisRoot, ...requested.split(/[\\/]+/).filter((segment) => segment !== '' && segment !== '.'));
-    if (!isSameOrInside(analysisRoot, candidate)) {
+    // The scene writes Windows paths without their drive letter.
+    const candidate = resolveScenePath(analysisRoot, requested);
+    if (candidate === null) {
         return null;
     }
     let real: string;
