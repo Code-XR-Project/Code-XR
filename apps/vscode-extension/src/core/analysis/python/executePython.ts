@@ -5,7 +5,7 @@ import { UnifiedAnalysisSession } from '../session/analysisSession';
 import { VenvManager } from '../../python-env/venvManager';
 import { getBackendScriptCandidates, resolveBackendScriptPath } from '../../host/backendScriptPath';
 import { hostPathsFromContext, type ExtensionContextPaths } from '../../host/hostPaths';
-import { classifyStderrLine } from './pythonStderrStream';
+import { classifyStderrLine, type FileLimit } from './pythonStderrStream';
 import { EXCLUDED_FOLDERS_VARIABLE, excludedFoldersValue } from '../watchers/excludedFolders';
 import { currentLaunchSignal } from '../launch/launchControl';
 import { getLogger } from '../../../platform/logging/sink';
@@ -31,6 +31,16 @@ function domFailureOf(result: unknown): { error?: string } | undefined {
         return {};
     }
     return (result as { error?: string }).error ? result as { error?: string } : undefined;
+}
+
+/** What a run reports while it goes: its progress and, for a folder that is too big, the part it analyses. */
+interface RunReporter extends HostProgress {
+    fileLimit?(limit: FileLimit): void;
+}
+
+function tellFileLimit({ kept, found }: FileLimit): void {
+    const count = (value: number): string => value.toLocaleString('en-US');
+    void getHost().notifier.notify('warning', `This folder has ${count(found)} source files and one analysis takes ${count(kept)}: the others are not shown. Analyze a subfolder to see them.`);
 }
 
 /** How a spawned backend process ended, before its output is interpreted. */
@@ -154,7 +164,7 @@ export class ExecutePython {
         logger.debug(() => `Target type: ${session.targetType}`);
         logger.debug(() => `Target path: ${session.targetPath}`);
 
-        const runAnalysis = async (progress: HostProgress): Promise<PythonPayload> => {
+        const runAnalysis = async (progress: RunReporter): Promise<PythonPayload> => {
             progress.report({
                 increment: 0,
                 message: `Starting ${session.analysisMode} analysis...`,
@@ -181,12 +191,12 @@ export class ExecutePython {
 
         return await getHost().withProgress(
             { title: 'Code-XR Analysis', cancellable: false },
-            runAnalysis,
+            (progress) => runAnalysis({ report: (value) => progress.report(value), fileLimit: tellFileLimit }),
         );
     }
 
     /** The metrics of a file or a directory, for a LivePanel or an XR scene. */
-    private async executeCodeAnalysis(session: UnifiedAnalysisSession, progress: HostProgress): Promise<PythonPayload> {
+    private async executeCodeAnalysis(session: UnifiedAnalysisSession, progress: RunReporter): Promise<PythonPayload> {
         const xr = session.analysisMode === 'XR';
         const directory = session.targetType === 'directory';
         const args = ['--mode', xr ? 'xr' : 'livePanel', '--type', session.targetType, '--target', session.targetPath];
@@ -306,7 +316,7 @@ export class ExecutePython {
     private async executePythonScript(
         scriptName: string,
         args: string[],
-        progress?: HostProgress,
+        progress?: RunReporter,
     ): Promise<PythonPayload> {
         logger.debug(() => `Executing Python script: ${scriptName}`);
         logger.debug(() => `Script arguments: ${args.join(' ')}`);
@@ -390,7 +400,7 @@ export class ExecutePython {
         executable: string,
         fullArgs: string[],
         cwd: string,
-        progress?: HostProgress,
+        progress?: RunReporter,
     ): Promise<SpawnOutcome> {
         logger.debug(() => `Full command: ${executable} ${fullArgs.join(' ')}`);
         logger.debug(() => `Working directory: ${cwd}`);
@@ -458,6 +468,9 @@ export class ExecutePython {
                     }
                     if (classified.report && progress) {
                         progress.report(classified.report);
+                    }
+                    if (classified.fileLimit) {
+                        progress?.fileLimit?.(classified.fileLimit);
                     }
                 }
             });

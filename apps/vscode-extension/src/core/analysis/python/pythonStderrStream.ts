@@ -2,7 +2,7 @@
  * Reading the Python backend's stderr, one line at a time.
  *
  * The backend reports progress as one JSON object per line (`progress`,
- * `info`, `debug`, `warning` or `error`); anything else is free text from
+ * `fileLimit`, `info`, `debug`, `warning` or `error`); anything else is free text from
  * Python or a library. `classifyStderrLine` turns a line into what the
  * extension does with it: the diagnostic lines to log and, when the line
  * means progress, the report for the analysis notification. Pure, so it is
@@ -22,6 +22,13 @@ export interface ClassifiedStderrLine {
     logLines: string[];
     /** Present only when the line should update the progress notification. */
     report?: StderrProgressReport;
+    /** The folder has more files than one analysis takes: how many it kept of how many. */
+    fileLimit?: FileLimit;
+}
+
+export interface FileLimit {
+    kept: number;
+    found: number;
 }
 
 /** Returns null for a line that produces neither a log line nor a report. */
@@ -50,6 +57,11 @@ export function classifyStderrLine(line: string): ClassifiedStderrLine | null {
 function classifyJson(parsed: JsonRecord): ClassifiedStderrLine | null {
     if (parsed.progress) {
         return classifyProgress(parsed.progress as JsonRecord);
+    }
+    if (parsed.fileLimit) {
+        const { kept, found } = parsed.fileLimit as JsonRecord;
+        const fileLimit = { kept: Number(kept), found: Number(found) };
+        return { logLines: [`FILE LIMIT: ${fileLimit.kept} of ${fileLimit.found} files`], fileLimit };
     }
     if (parsed.debug) {
         return { logLines: [`DEBUG: ${parsed.debug}`] };
