@@ -5,6 +5,8 @@
  * patch headers name the files it edits, creates and deletes. Pure: no fs.
  */
 import type { AgentTraceEvent } from './agentFlowModels';
+import { openTerminal, statusInBackground } from './backgroundCommands';
+import { printedResult } from './testOutput';
 import { parseApplyPatch } from './applyPatch';
 import { classifyShellCommand, foundNothing, searchHitsFromOutput } from './shellCommandClassifier';
 import { under } from './shellFolders';
@@ -27,7 +29,7 @@ function commandText(command: unknown): string | undefined {
     return str(command);
 }
 
-const SYNTHETIC_PREFIXES = ['<environment_context>', '<user_instructions>', '<permissions', '# AGENTS.md', '<turn_aborted>', '<skill>', '<subagent_notification>'];
+const SYNTHETIC_PREFIXES = ['<environment_context>', '<user_instructions>', '<permissions', '# AGENTS.md', '<turn_aborted>', '<skill>', '<subagent_notification>', '<user_shell_command>'];
 const CALL_TYPES = new Set(['function_call', 'custom_tool_call', 'local_shell_call']);
 const OUTPUT_TYPES = new Set(['function_call_output', 'custom_tool_call_output', 'local_shell_call_output']);
 const ENVELOPE_TYPES = new Set(['session_meta', 'turn_context', 'event_msg']);
@@ -139,6 +141,12 @@ export class CodexRolloutParser {
     private readonly folders = new Map<string, string>();
     private turnOpen = false;
     private lastAt = 0;
+    /** When the agent last did something: a turn that nobody closed ended there, not at the next prompt. */
+    private activeAt = 0;
+    /** Commands of shell calls, those left running by their terminal, and the calls that ask a terminal how it goes. */
+    private readonly commandLines = new Map<string, string>();
+    private readonly terminals = new Map<string, { id: string; kind: CallKind }>();
+    private readonly terminalCalls = new Map<string, string>();
     public sessionId: string | null = null;
     public cwd: string | null = null;
     /** The rollout of a sub-agent: Codex gives each one a file like a chat's. */
@@ -229,6 +237,7 @@ export class CodexRolloutParser {
         if (kind === 'message' && item.role === 'user') {
             return this.userMessage(item, at);
         }
+        this.activeAt = at;
         if (kind && CALL_TYPES.has(kind)) {
             return this.call(kind, item, at);
         }
@@ -245,8 +254,9 @@ export class CodexRolloutParser {
         }
         const events: AgentTraceEvent[] = [];
         if (this.turnOpen) {
-            events.push({ type: 'turn-end', at });
+            events.push({ type: 'turn-end', at: this.activeAt });
         }
+        this.activeAt = at;
         this.turnOpen = true;
         events.push({ type: 'turn-start', at, prompt: text.replace(/\s+/g, ' ').slice(0, 160) });
         return events;
@@ -264,6 +274,7 @@ export class CodexRolloutParser {
         const own = str(item.name) ?? (kind === 'local_shell_call' ? 'shell' : 'tool');
         const name = space?.startsWith('mcp__') ? `${space}__${own}` : own;
         const args = callArguments(kind, item);
+        if (name === 'write_stdin') { this.terminalCalls.set(id, String(args.session_id)); }
         const folder = this.folderOf(args);
         const step = this.callStep(id, name, args, at);
         if (folder) { this.folders.set(id, folder); step.cwd = folder; }
@@ -291,7 +302,35 @@ export class CodexRolloutParser {
         const folder = this.folders.get(id);
         if (folder) { step.cwd = folder; this.folders.delete(id); }
         this.addSearchHits(step, id, parsedOutput, item.output);
-        return [step];
+        return this.answered(step, str(parsedOutput ? parsedOutput.output : item.output) ?? '');
+    }
+
+    /** The command ended, or it goes on in a terminal. */
+    private answered(step: StepEvent, output: string): StepEvent[] {
+        const terminal = this.terminalCalls.get(step.id);
+        const started = terminal === undefined ? step.id : this.terminals.get(terminal)?.id;
+        Object.assign(step, printedResult(this.commandLines.get(started ?? ''), output));
+        return terminal === undefined ? [this.leftRunning(step, openTerminal(output))] : this.terminalAnswer(step, openTerminal(output));
+    }
+
+    /** The answer came with the command still running in a terminal. */
+    private leftRunning(step: StepEvent, terminal: string | undefined): StepEvent {
+        const command = this.commandLines.get(step.id);
+        if (terminal === undefined || command === undefined) { this.commandLines.delete(step.id); return step; }
+        this.terminals.set(terminal, { id: step.id, kind: step.kind as CallKind });
+        return { ...step, status: statusInBackground(command) };
+    }
+
+    /** `write_stdin` asks a terminal how it goes: how its command ended belongs to the call that ran it. */
+    private terminalAnswer(step: StepEvent, stillOpen: string | undefined): StepEvent[] {
+        const terminal = this.terminalCalls.get(step.id) ?? '';
+        this.terminalCalls.delete(step.id);
+        const started = this.terminals.get(terminal);
+        if (!started || stillOpen !== undefined || step.exitCode === undefined) { return [step]; }
+        this.terminals.delete(terminal);
+        this.commandLines.delete(started.id);
+        const { exitCode, printed, ...asked } = step;
+        return [{ ...asked, status: 'done' }, { type: 'step', at: step.at, ...started, status: step.status, exitCode, ...(printed ? { printed } : {}), ...(step.cwd ? { cwd: step.cwd } : {}) }];
     }
 
     /** A shell search's output names the files it found. */
@@ -312,6 +351,7 @@ export class CodexRolloutParser {
         }
         if (command) {
             const step = shellStep(id, at, name, command, this.cwd ?? undefined);
+            this.commandLines.set(id, command);
             this.calls.set(id, CALL_KINDS.has(step.kind) ? step.kind as CallKind : 'execute');
             if (step.kind === 'search') { this.searchCommands.set(id, command); }
             return step;

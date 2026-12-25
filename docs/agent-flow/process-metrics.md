@@ -98,7 +98,7 @@ prompt and the first step.
 | `lines_added`, `lines_removed` | lines | A write's diff counts, when the source states them. An IDE chat's diff carries the text around the change (up to the whole file): only the lines that differ count. |
 | `exit_code` | number | A shell step's exit code, when reported. |
 | `is_test` | 0/1 | 1 for a step whose command runs tests, also when the same line edits files (`rm old.ts && npm test` is a write and a test run). Keeping the output (`npm test > a.log`, `\| tee a.log`) does not make it a write. A command the person rejected never ran: 0. The commands: `npm/pnpm/yarn/bun test`, `npm run test*`, `jest`, `vitest`, `mocha`, `pytest`, `python -m pytest/unittest`, `go/cargo/dotnet/mvn/mix/swift/deno test`, `gradle(w) test/check`, `node --test`, `make test/check`, `npx jest/vitest/mocha/playwright test`, `phpunit`, `rspec`, `ctest`, `tox`, `nox`, also behind `uv run`, `poetry run`, `docker exec`, `cross-env`, `c8`, `xvfb-run` and the like (`testCommands.ts`). An IDE chat's execute step is classified from its title, which is the command. |
-| `test_result` | category | For a test step: `pass` (exit code 0, or done with no code), `fail` (non-zero exit code, or failed); empty otherwise. |
+| `test_result` | category | For a test step: `pass` (exit code 0, or done with no code), `fail` (non-zero exit code, or failed), `unknown`; empty while it runs and for other steps. The exit code counts only when it is that of the tests. After a pipe or `;`, or a zero after `\|\|`, it is that of another command (`npm test \| tail`, `npm test; echo done`): then the result is read from the summary the runner printed (node, Jest, Vitest, Mocha, pytest, unittest, Cargo, Go, .NET), a failure winning when there are several, and it is `unknown` without one (`testOutput.ts`). |
 | `mcp_server`, `mcp_tool` | text | For an `mcp` step: the server and tool called. |
 
 ### Turns (`turns.csv`)
@@ -106,7 +106,7 @@ prompt and the first step.
 | Column | Unit | Definition |
 |---|---|---|
 | `turn`, `start_ms` | index, ms | 1-based turn; session start to its prompt. |
-| `duration_ms` | ms | Prompt to turn end; empty while open. |
+| `duration_ms` | ms | Prompt to turn end; empty while open. In a session that is over (`live` false), a turn nobody closed (the terminal was closed) ends when its last step began, went on or ended. |
 | `stop_reason` | text | As the source reports it (`end_turn`, `cancelled`...). |
 | `steps`, `steps_<kind>` | count | Steps of the turn, all actors, total and per kind. |
 | `files_touched` | count | Distinct files the turn read, wrote, searched or ran. |
@@ -114,7 +114,7 @@ prompt and the first step.
 | `failures` | count | Steps with status `failed` (a tool error, a failing command, a rejected permission). |
 | `permission_waits`, `permission_wait_ms` | count, ms | The turn's `wait` steps and the sum of their `duration_ms`: the time the agent waited for the person. Today only the IDE's ACP chats report permission requests. |
 | `time_to_first_write_ms` | ms | Prompt to the turn's first write step; empty without writes. The time spent understanding before acting. |
-| `test_runs`, `tests_passed`, `tests_failed` | count | Test steps of the turn and their results. |
+| `test_runs`, `tests_passed`, `tests_failed` | count | Test steps of the turn and their results; the rest have no known result. |
 | `subagents_spawned` | count | Its `delegate` steps. |
 | `mcp_calls` | count | Its `mcp` steps. |
 | `idle_ms`, `idle_gaps` | ms, count | Pauses. The turn's marks (its prompt, every step start of any actor, its end) are sorted; each gap between consecutive marks longer than the **idle threshold** (default 30 s, `session.json` → `idleThresholdMs`) is added in full and counted. The gap from a `wait` step to the answer is the person's time and is left to `permission_wait_ms`. What a background sub-agent does after the turn ended is outside it. Between turns is never idle: it is `betweenTurnsMs`. |
@@ -133,7 +133,7 @@ prompt and the first step.
 | `blindWrites` | count | Existing files written before ever being read. |
 | `unverifiedEdits` | count | Writes with no execute step after them in the session. |
 | `unreadDependents` | count | Importers of written files the agent never read nor wrote; -1 without the dependency graph. |
-| `filesCreated`, `filesDeleted` | count | Files the session created, and files it removed or moved away (also those that came back). |
+| `filesCreated`, `filesDeleted` | count | Files the session created, and files it removed or moved away (also those that came back). A file written with a shell redirection (`cat > a.ts`) counts as written, not created: the command does not say that it is new. |
 | `durationMs` | ms | First prompt (or step, the earlier) to the last step or turn end. |
 | `activeMs` | ms | Sum of the turns' durations: the agent at work. |
 | `betweenTurnsMs` | ms | Sum of turn end to next prompt: the person's time between turns. |

@@ -9,7 +9,7 @@ import * as tauriHost from '../src/sidecar/tauriHost.ts';
 import { WEBVIEW_EVAL_REPLY, WEBVIEW_EVAL_RESULT_CHANNEL, replyingEvalScript, toWebviewEvalResult, webviewEvalScript } from '../src/shared/webviewEval.ts';
 import { evaluateNativeProbe, NATIVE_PROBE_MESSAGE_BOX, withThemeReport, type NativeProbe } from '../src/sidecar/smokeRun.ts';
 import { messageBoxRequest } from '../src/sidecar/messageBox.ts';
-import { answerVsixDialogs, evaluateVsix, vsixArgument, type VsixProbe } from '../src/main/vsixProbe.ts';
+import { VSIX_PROBE, answerVsixDialogs, evaluateVsix, vsixArgument, type VsixProbe } from '../src/main/vsixProbe.ts';
 import { withProgramInput } from '../src/main/smokeProgramInput.ts';
 import type { SmokeResult } from '../src/main/smoke.ts';
 
@@ -151,6 +151,26 @@ const healthyVsix: VsixProbe = {
 };
 
 describe('The Code-XR extension in the Tauri build (#262 on #489)', () => {
+    it('waits until the extension says that it activated: its tree shows before', async () => {
+        const page = globalThis as unknown as Record<string, unknown>;
+        let asked = 0;
+        page.document = { querySelector: () => ({ click: () => undefined }), querySelectorAll: () => healthyVsix.treeRows.map((row) => ({ getAttribute: () => row })) };
+        page.window = {
+            codexr: {
+                workspace: { current: async () => ({}), setTrust: async () => undefined },
+                extensions: { installVsix: async () => ({ ok: true, extension: healthyVsix.installed }) },
+                output: { lines: async () => (++asked < 3 ? [] : healthyVsix.extensionLog) },
+            },
+        };
+        try {
+            const probe = await vm.runInThisContext(VSIX_PROBE) as VsixProbe;
+            assert.deepEqual(evaluateVsix(probe, 'linux').failures, []);
+        } finally {
+            delete page.document;
+            delete page.window;
+        }
+    });
+
     it('reads its flag and checks what vsixE2e.mjs reports', () => {
         assert.equal(vsixArgument(['--codexr-smoke', '--codexr-smoke-vsix=/tmp/x.vsix']), '/tmp/x.vsix');
         assert.equal(vsixArgument(['--codexr-smoke', '--codexr-smoke-vsix=']), null);

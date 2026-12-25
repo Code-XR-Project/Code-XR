@@ -84,7 +84,7 @@
     if (!summary.testRuns) { return 'none run'; }
     if (summary.testResult === 'pass') { return 'passed'; }
     if (summary.testResult === 'fail') { return 'failed'; }
-    return 'running';
+    return summary.testResult === 'unknown' ? 'result unknown' : 'running';
   }
 
   function testsText(summary) {

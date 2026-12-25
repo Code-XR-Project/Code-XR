@@ -346,7 +346,7 @@ export interface SessionMetricsInput {
 function sessionDurationMs(steps: MutableStep[], turns: AgentFlowTurn[], sessionStartedAt: number): number {
     const starts = [steps[0]?.at, turns[0]?.startedAt].filter((at) => at !== undefined);
     const firstAt = starts.length > 0 ? Math.min(...starts) : sessionStartedAt;
-    const lastAt = Math.max(steps[steps.length - 1]?.at ?? 0, ...turns.map((turn) => turn.endedAt ?? turn.startedAt), firstAt);
+    const lastAt = Math.max(steps[steps.length - 1]?.at ?? 0, ...turns.map((turn) => turn.endedAt ?? turn.activeAt ?? turn.startedAt), firstAt);
     return Math.max(0, lastAt - firstAt);
 }
 

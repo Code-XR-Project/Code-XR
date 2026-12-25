@@ -8,9 +8,11 @@
  * The input types are structural on purpose: core cannot import the IDE.
  */
 import type { AgentStepKind, AgentStepStatus, AgentTraceEvent, AgentTraceLineTouch, AgentTraceLocation } from './agentFlowModels';
+import { statusInBackground } from './backgroundCommands';
 import { changedLineCounts } from './stepLines';
 import { touchFromCreatedContent } from './lineTouches';
 import { classifyShellCommand, foundNothing, searchHitsFromOutput, searchHitsFromText } from './shellCommandClassifier';
+import { printedResult } from './testOutput';
 import { parseMcpToolName } from './mcpServers';
 import { commandLineOf } from './shellWords';
 import { parseRecord } from '../common/jsonRecord';
@@ -40,7 +42,7 @@ export type AcpSessionEventLike =
         /** The Agent/Task call a sub-agent's tool belongs to (Claude Code's `_meta.claudeCode.parentToolUseId`). */
         readonly parentToolUseId?: string;
     }
-    | { readonly type: 'terminal-output'; readonly terminalId: string; readonly exitCode?: number | null }
+    | { readonly type: 'terminal-output'; readonly terminalId: string; readonly output?: string; readonly exitCode?: number | null }
     /** The agent asks the person before a tool runs; resolved by `permission-resolved`. */
     | { readonly type: 'permission'; readonly id: string; readonly toolCallId?: string; readonly title: string }
     | { readonly type: 'permission-resolved'; readonly id: string; readonly outcome: string }
@@ -198,6 +200,11 @@ function applyShellCommand({ line, cwd }: { line: string; cwd?: string }, locati
     return classified.kind;
 }
 
+/** What a tool printed. */
+function textOf(item: AcpToolContent): string {
+    return (item.type === 'text' ? item.text : item.type === 'terminal' ? item.output : undefined) ?? '';
+}
+
 /**
  * The files a search printed (#457, #323). A shell search (`grep -rn`, `rg`,
  * `find`) is read with its command line, which says how its output names
@@ -208,12 +215,18 @@ function applyShellCommand({ line, cwd }: { line: string; cwd?: string }, locati
 function searchHitsOf(content: readonly AcpToolContent[] | undefined, command: string | undefined): string[] {
     const hits: string[] = [];
     for (const item of content ?? []) {
-        const text = item.type === 'text' ? item.text : item.type === 'terminal' ? item.output : undefined;
+        const text = textOf(item);
         if (!text) { continue; }
         const found = command ? searchHitsFromOutput(command, text.replace(/^```[^\n]*\n?|\n?```\s*$/g, '')) : searchHitsFromText(text);
         for (const hit of found) { if (!hits.includes(hit)) { hits.push(hit); } }
     }
     return hits;
+}
+
+/** The files a search printed, or the result of the tests. */
+function saidByOutput(kind: AgentStepKind, content: readonly AcpToolContent[], command: string | undefined): Pick<StepEvent, 'hits' | 'printed'> {
+    const hits = kind === 'search' ? searchHitsOf(content, command) : [];
+    return { ...(hits.length > 0 ? { hits } : {}), ...printedResult(command, content.map(textOf).join('\n')) };
 }
 
 /** A created diff's lines (every line new), when it has any. */
@@ -266,6 +279,8 @@ export class AcpSessionEventMapper {
     /** How each terminal ended, and the command each tool ran in one: a stored chat says it in the tool, a live one apart (sometimes first). */
     private readonly terminalExits = new Map<string, number>();
     private readonly exits = new Map<string, number>();
+    /** Tools that answered while their command goes on. */
+    private readonly inBackground = new Set<string>();
     /** The tool each open permission request is for, and the tools the person rejected. */
     private readonly askedFor = new Map<string, string>();
     private readonly rejected = new Set<string>();
@@ -304,6 +319,7 @@ export class AcpSessionEventMapper {
         return [{
             type: 'step', at, id: toolId, kind: 'execute', exitCode: output.exitCode,
             status: output.exitCode === 0 || this.foundNone(toolId) ? 'done' : 'failed',
+            ...printedResult(this.commands.get(toolId)?.line, output.output ?? ''),
         }];
     }
 
@@ -359,6 +375,8 @@ export class AcpSessionEventMapper {
                 this.terminals.set(content.terminalId, event.id);
                 const exit = content.exitCode ?? this.terminalExits.get(content.terminalId);
                 if (exit !== undefined) { this.exits.set(event.id, exit); }
+            } else if (content.type === 'text' && /^\W*Command running in background with ID/.test(content.text)) {
+                this.inBackground.add(event.id);
             }
         }
         return summary;
@@ -398,8 +416,14 @@ export class AcpSessionEventMapper {
         const cwd = this.commands.get(step.id)?.cwd;
         if (cwd) { step.cwd = cwd; }
         if (this.rejected.has(step.id)) { step.notRun = true; }
-        if (step.status === 'failed' && this.foundNone(step.id)) { step.status = 'done'; }
+        step.status = this.realStatus(step);
         return step;
+    }
+
+    /** A search with no matches did not fail, and a command left in the background is not over. */
+    private realStatus({ id, status }: StepEvent): AgentStepStatus | undefined {
+        if (status === 'failed' && this.foundNone(id)) { return 'done'; }
+        return status === 'done' && this.inBackground.has(id) ? statusInBackground(this.commands.get(id)?.line) : status;
     }
 
     private toolBody(event: AcpEventOf<'tool'>, at: number, stepTool: string | undefined): StepEvent {
@@ -426,8 +450,7 @@ export class AcpSessionEventMapper {
             removed: content.removed,
             command: command?.line,
         });
-        const hits = kind === 'search' ? searchHitsOf(event.content, this.commands.get(event.id)?.line) : [];
-        if (hits.length > 0) { step.hits = hits; }
+        Object.assign(step, saidByOutput(kind, event.content ?? [], this.commands.get(event.id)?.line));
         return withLineTouches(step, locations, content.lines);
     }
 }

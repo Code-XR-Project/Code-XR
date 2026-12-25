@@ -421,6 +421,39 @@ test('a line is followed command by command on the files there are (#1412)', () 
         { kind: 'write', created: ['src/core/b.ts'], deleted: ['src/old/b.ts', 'src/old/index.ts'], moves: ['src/old/b.ts > src/core/b.ts'] });
 });
 
+test('what a line does wherever it runs, with patterns and when it fails (#1412)', () => {
+    const base = ['src/a.ts', 'src/b.ts', 'src/ui/c.ts', 'lib/x.ts'];
+    const of = (...commands) => linesOver(base, ...commands).at(-1);
+    assert.deepEqual(of('cd src && mv a.ts ..').moves, ['src/a.ts > a.ts']);
+    assert.deepEqual(of('cd src && rm -rf ui && git checkout -- ..').deleted, []);
+    assert.deepEqual(of('mv src/a.ts ..'), { kind: 'write', created: [], deleted: ['src/a.ts'], moves: [] }, 'out of the project');
+    assert.deepEqual(of('rm src/*.ts').deleted, ['src/a.ts', 'src/b.ts']);
+    assert.deepEqual(of('mkdir -p core && mv src/* core').moves, ['src/a.ts > core/a.ts', 'src/b.ts > core/b.ts', 'src/ui/c.ts > core/ui/c.ts']);
+    assert.equal(of('rm -rf dist/*').kind, 'execute');
+    assert.deepEqual(of('rm -rf lib && mv src/ui lib/').moves, ['src/ui/c.ts > lib/c.ts']);
+    assert.deepEqual(of('mkdir -p core && cp -r src/. core/').created, ['core/a.ts', 'core/b.ts', 'core/ui/c.ts']);
+    assert.deepEqual(of('mkdir -p pkg/ui && mv lib pkg').moves, ['lib/x.ts > pkg/lib/x.ts']);
+    assert.deepEqual(of('cp lib/x.ts src/b.ts && rm src/b.ts').deleted, ['src/b.ts']);
+    const failed = (command) => buildAgentFlowDataset({
+        root: ROOT, session, baseMetrics: base.map((path) => ({ path, loc: 10 })), revision: 1,
+        events: [{ type: 'turn-start', at: 0, prompt: 'x' }, { type: 'step', at: 1, id: 'f', kind: 'write', status: 'failed', command }],
+    }).dataset.steps[0];
+    assert.equal(failed('npm test && git mv src core').deleted, undefined, 'the tests failed: nothing moved');
+    assert.equal(failed('cd . && rm -rf src && npm test').deleted.length, 3, 'removed before they failed');
+});
+
+test('a folder that was removed and made again before the analysis stands (#1412)', () => {
+    const events = [{ type: 'turn-start', at: 0, prompt: 'x' }, { type: 'step', at: 1, id: 'g', kind: 'write', status: 'done', command: 'rm -rf src && npm run gen' }];
+    const { dataset } = buildAgentFlowDataset({ root: ROOT, session, events, baseMetrics: [{ path: 'src/a.ts', loc: 9 }], baseMeasuredAt: 5, revision: 1 });
+    assert.deepEqual([dataset.files[0].deleted, dataset.metrics.delta], [false, null]);
+});
+
+test('the real path of a root behind a link is the root for a command too (#1412)', () => {
+    const events = [{ type: 'turn-start', at: 0, prompt: 'x' }, { type: 'step', at: 1, id: 'm', kind: 'write', status: 'done', command: 'mv src/ui .', cwd: '/real/demo' }];
+    const { dataset } = buildAgentFlowDataset({ root: ROOT, realRoot: '/real/demo', session, events, baseMetrics: [{ path: 'src/ui/a.ts', loc: 9 }], revision: 1 });
+    assert.deepEqual(dataset.steps[0].moves.map((pair) => pair.map((i) => dataset.files[i].path)), [['src/ui/a.ts', 'ui/a.ts']]);
+});
+
 test('git restores what it knows, wherever the command runs (#1412)', () => {
     const base = ['src/a.ts', 'src/b.ts', 'lib/x.ts'];
     const of = (...commands) => linesOver(base, ...commands).at(-1).created;
@@ -429,6 +462,10 @@ test('git restores what it knows, wherever the command runs (#1412)', () => {
     assert.deepEqual(of('rm src/a.ts', 'git restore --staged .'), [], 'only what Git was told');
     assert.deepEqual(of('rm src/a.ts', 'git add lib/x.ts', 'git restore .'), ['src/a.ts'], 'Git was told of another file');
     assert.deepEqual(of('rm src/a.ts', 'git add -A', 'git restore .'), []);
+    assert.deepEqual(of('git rm src/a.ts', 'git restore --staged src/a.ts && git restore src/a.ts'), ['src/a.ts'], 'as git status says');
+    assert.deepEqual(of('git rm src/a.ts', 'git reset HEAD src/a.ts && git checkout -- src/a.ts'), ['src/a.ts']);
+    assert.deepEqual(of('rm src/a.ts', 'git add -A && git commit -m x', 'git checkout HEAD -- .'), [], 'the commit has it no more');
+    assert.deepEqual(of('rm src/a.ts', 'git commit -am x', 'git checkout HEAD~1 -- src/a.ts'), ['src/a.ts']);
     assert.deepEqual(of('touch src/n.ts', 'git add . && git commit -m x', 'rm src/n.ts', 'git checkout .'), ['src/n.ts']);
     assert.deepEqual(linesIn(`${ROOT}/app`, ['src/a.ts'], 'rm app/src/a.ts', 'git restore .').at(-1).created, ['src/a.ts'], 'the analysis is of a subfolder');
 });

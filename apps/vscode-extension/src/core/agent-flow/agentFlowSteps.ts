@@ -13,13 +13,12 @@ import {
     type AgentTraceEvent,
     type AgentTraceLineTouch,
 } from './agentFlowModels';
-import { relativeToRoot, titleRelativeToRoot } from './agentFlowPaths';
+import { placeOutside, relativeToRoot, titleRelativeToRoot } from './agentFlowPaths';
 import { mcpServerKey, mcpServerLabel } from './mcpServers';
 import { OUTSIDE } from './agentFlowTree';
 import { failedWithoutEffect } from './shellCommandClassifier';
 import { treeOpsOf } from './shellCommandEffects';
-import type { TreeOp } from './shellFileEffects';
-import { under } from './shellFolders';
+import type { LineOp, TreeOp } from './shellFileEffects';
 
 export interface MutableStep extends AgentFlowStep {
     paths: string[];
@@ -28,7 +27,7 @@ export interface MutableStep extends AgentFlowStep {
     /** What it moved, [from, to]. */
     movedPaths: Array<[string, string]>;
     /** What its command does to files and folders, in order (agentFlowTree.ts). */
-    tree: TreeOp[] | null;
+    tree: LineOp[] | null;
     /** The lines it wrote or read, paths relative to the root (feeds the floors). */
     lineTouches: AgentTraceLineTouch[];
     /** Search hits, root-relative; the builder keeps those that are files of the city. */
@@ -55,6 +54,8 @@ interface FoldState extends FoldedTrace {
     roots: readonly string[];
     mcpByKey: Map<string, AgentFlowMcpServer>;
     stepById: Map<string, MutableStep>;
+    /** When a step last began, went on or ended. */
+    activeAt: number;
     actorById: Map<string, AgentFlowActor>;
 }
 
@@ -96,23 +97,23 @@ function resolvePaths(state: FoldState, cwd: string | undefined, locations: Read
     return out;
 }
 
-/**
- * Where a word of a command is: from the root ('' is the root itself, or a
- * folder it is in), or a path outside of it, which is told apart.
- */
-function placeOf(state: FoldState, path: string, cwd: string | undefined): string {
+/** Where a word of a command is: from the root ('' is the root itself), or a path outside of it, which is told apart. */
+function placeOf(state: FoldState, path: string, cwd: string | undefined, orAbove: boolean): string {
     const inRoot = path === '' ? '' : pathInRoot(state, path, cwd);
     if (inRoot !== null) { return inRoot; }
-    const [root] = state.roots;
-    const place = under(cwd ?? root, path).replace(/\\/g, '/').replace(/(?<=.)\/+$/, '');
-    return relativeToRoot(place, `${root}/_`) === null ? OUTSIDE + place : '';
+    const places = state.roots.map((root) => placeOutside(root, path, cwd));
+    if (places.some((place) => place.path === '' || orAbove && place.holdsRoot)) { return ''; }
+    return OUTSIDE + places[0].path;
 }
 
+const GIT_OPS = new Set<TreeOp['op']>(['restore', 'stage', 'unstage']);
+
 /** What the command does to the tree, its paths seen from the root. */
-function resolveTree(state: FoldState, event: StepEvent): TreeOp[] | null {
+function resolveTree(state: FoldState, event: StepEvent): LineOp[] | null {
     const ops = event.kind === 'wait' ? null : treeOpsOf(event.command);
-    const place = (path: string): string => placeOf(state, path, event.cwd);
-    return ops?.map((op): TreeOp => ('to' in op ? { ...op, path: place(op.path), to: place(op.to) } : { ...op, path: place(op.path) })) ?? null;
+    // `git restore .` above the root brings back what is in it.
+    const place = (path: string, orAbove = false): string => placeOf(state, path, event.cwd, orAbove);
+    return ops?.map((op): LineOp => ('to' in op ? { ...op, path: place(op.path), to: place(op.to) } : { ...op, path: place(op.path, GIT_OPS.has(op.op)) })) ?? null;
 }
 
 function resolveMoves(state: FoldState, event: StepEvent): Array<[string, string]> {
@@ -287,6 +288,7 @@ function applyOutcome(existing: MutableStep, event: StepEvent): void {
     noteAnswer(existing, event);
     if (event.status) { existing.status = event.status; }
     if (event.exitCode !== undefined) { existing.exitCode = event.exitCode; }
+    if (event.printed) { existing.printed = event.printed; }
     if (event.command) { existing.command = event.command; }
     if (event.notRun) { existing.notRun = true; }
     if (event.added !== undefined) { existing.added = event.added; }
@@ -299,6 +301,7 @@ function applyStepExtras(step: MutableStep, event: StepEvent, actor: AgentFlowAc
     if (line !== undefined) { step.line = line; }
     if (event.command) { step.command = event.command; }
     if (event.exitCode !== undefined) { step.exitCode = event.exitCode; }
+    if (event.printed) { step.printed = event.printed; }
     if (event.notRun) { step.notRun = true; }
     if (event.subagent || actor.index > 0) { step.subagent = true; }
 }
@@ -347,6 +350,7 @@ function foldEvent(state: FoldState, event: AgentTraceEvent): void {
         default: break;
     }
     const existing = state.stepById.get(event.id);
+    state.activeAt = event.at;
     if (existing) {
         updateStep(state, existing, event);
     } else {
@@ -387,6 +391,7 @@ export function foldTraceEvents(roots: readonly string[], agentLabel: string, ev
         outside: 0,
         mcpServers: [],
         mcpByKey: new Map(),
+        activeAt: 0,
         stepById: new Map(),
         actorById: new Map([[MAIN_ACTOR_ID, main]]),
     };
@@ -398,5 +403,7 @@ export function foldTraceEvents(roots: readonly string[], agentLabel: string, ev
         .map((entry) => entry.event);
     for (const event of ordered) { foldEvent(state, event); }
     dropEffectsOfFailures(state.steps);
+    const last = state.turns[state.turns.length - 1];
+    if (last?.endedAt === null) { last.activeAt = Math.max(last.startedAt, state.activeAt); }
     return state;
 }

@@ -77,9 +77,16 @@ event says (`cwd`).
   whether `mv a b` goes inside `b` or renames it, and what a line that moves
   the same folder twice leaves. A folder takes its files with it, up to 300
   (the largest ones).
+  A pattern (`src/*.ts`) is what matches it there. When the line failed,
+  what follows a command that may be the one that failed (`npm test && git mv
+  src core`) did not run.
+- **The analysis wins over the steps before it.** A file that it measured was
+  there, although an earlier step had removed it: something no command names
+  made it again.
 - **Brought back from Git.** `git checkout` and `git restore` put back the
   files that the session removed and Git knows, unless Git was told of it
   (`git rm`, `git add`, `git commit`) and the command names no commit.
+  `git restore --staged` and `git reset` take that back.
 
 ## Functions that come and go
 

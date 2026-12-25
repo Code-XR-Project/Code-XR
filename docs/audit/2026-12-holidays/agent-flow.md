@@ -142,6 +142,53 @@ One auditor looked at names with odd characters, projects of one file or none, t
 
 A replay file saved before this has no mark for the files outside, so it keeps the old colours.
 
+## Round 7
+
+A second reviewer ran 9,000 more random sessions on the rewrite of #1412, and an auditor looked at the metrics export, replay files, long and odd sessions, leaks, long names and a fake headset. The auditor found four bugs, all in #1434:
+
+| What the person saw | Test |
+|---|---|
+| Tests left in the background counted as passed at once, also when they failed later (Claude Code, Codex, ACP) | `agentFlowUnfinished.test.cjs` |
+| A turn cut short by a usage limit or a closed terminal lasted until the next prompt: 4 seconds read as 5 hours, in the exported metrics too | `agentFlowUnfinished.test.cjs` |
+| With a replay file open, "Export metrics" in the controller exported the shared session | `agentFlowRuntime.test.cjs` |
+| In Codex, a `!command` of the person opened a turn | `agentFlowUnfinished.test.cjs` |
+
+The notices of Claude Code were checked with a real transcript. Those of the terminals of Codex come from its source, not from a real session. Metrics exported before this may have such results and times: export those sessions again before using them.
+
+Measured with nothing to report: 50 times out of and into the mode and 64 changes of session keep geometries, textures and objects flat; ten starts and ends of a headset session (a simulated device) leave the camera and the playback as they were.
+
+The reviewer found cases of #1412 that were still wrong, fixed with tests in `agentFlowTimeline.test.cjs`: `mv a.ts ..` lost the file, also with a root behind a link; `npm test && git mv src core` moved the folder although the tests had failed; a folder removed and generated again before the analysis stayed gone; `git restore --staged` and `git reset` did not count; lines of a restored file were lost when it moved. Patterns (`rm -rf src/*`, `mv src/*.ts lib/`) are now followed too. Of the 400 random lines on real folders, 4 differ; in 350 longer sessions that also start from other folders, 15, nearly all with files moved in from outside the project or a command that removes its own folder.
+
+## Round 8
+
+A fresh reviewer went through round 7 and counted the exported metrics again by hand, on a real session of 1,500 steps with 17 sub-agents and on made-up ones of the three sources. Steps, calls, reads, writes, waits, revisits and lines were right. Two numbers were not:
+
+| What the export said | Issue | Test |
+|---|---|---|
+| Tests run through a pipe (`npm test \| tail`) or followed by `;` always passed: the exit code is that of the last command | #1438 | `agentFlowTestResults.test.cjs` |
+| A session closed in the middle of its last turn had no active time and no duration for that turn | #1438 | `agentFlowTestResults.test.cjs` |
+
+In that real session the tests exported as passed go from 93 of 95 runs to 38 of 82: 31 failed, 12 say `unknown`, one was still running, and 13 were `compile-tests`, which runs no test. The result is read from the summary of the runner; an output that quotes the summary of another run can still mislead it.
+
+Smaller ones, fixed in the same place: notices between messages moved the start of the next steps (its pauses add up to 2 % less now), the exit code of a failed command of Claude Code was empty, and a server that the agent stops counted as a failure. #1439: a folder renamed before the analysis was also drawn inside itself.
+
+Every export made before this should be made again before using its test results.
+
+The acceptance run of GitHub found a regression of round 7: a file removed by its name (`git rm a.ts`, `git mv`, a patch) before the analysis was drawn as never removed when the analysis still had it. Only what goes with its folder is now taken as made again. The same run showed a check of the IDE that read the log before the extension had finished starting; it waits for it now.
+
+## Round 9
+
+Another fresh reviewer tried to break round 8 with real runs of node, Go and Cargo, 3,000 random sessions that move folders, and outputs of 10 MB. No crash, no loss and nothing private in the guest's view. What it found is fixed under #1438 and #1439, with tests in `agentFlowTestResults.test.cjs`:
+
+| What was read | Now |
+|---|---|
+| A piped `node --test` with cancelled tests, a `go test ./...` cut to its last lines or a Cargo target that failed: passed | failed |
+| `npm test > a.log; grep "not ok" a.log` with nothing to find: failed | the result the tests printed, or `unknown` |
+| A session closed mid-turn: the session lasted less than its only turn | the same time in both |
+| A background test that was stopped: running for ever | `unknown` |
+
+An output with thousands of blank lines took a time that grew with its square (40,000 lines, 16 s); 200,000 lines now take less than 2 s with the whole session.
+
 ## Open points of all rounds
 
 ### Suspicions, not reproduced
@@ -152,8 +199,14 @@ A replay file saved before this has no mark for the files outside, so it keeps t
 - `touch` or `cp` over a file that exists, as the first thing done to it, marks it as created.
 - An edit made while a slow analysis runs may be counted twice in the session's change of lines (seen with made-up times only).
 - After `@`, a replay without paths hides only the usual folders of a system: `file@/data/me/x` stays, because `@/components/x` is an import.
-- A file from before the session that is moved, written whole and then removed leaves a few lines in the session's change of lines (37 of 1,500 random sessions).
 - The log of a group of tests (`{ npm test; npm run lint; } | tee a.log`) counts as an edit of that file.
+- A test that a sub-agent leaves in the background may stay without a result: its end is told to the main chat.
+- When a line fails, what comes after a command that can fail is taken as not run: in `grep x a && rm a && npm test`, if the tests fail, `a` stays in the city.
+- Playwright, RSpec, PHPUnit, Maven, Gradle and the newer format of .NET say `unknown` through a pipe: their summaries are not read. Those of Jest, Vitest, Mocha, pytest and .NET were tested as text, not with real runs.
+- When a script runs two tools (`node --test && other`) and the second fails without a word, a piped run reads as passed.
+- What runs only under a condition (`[ -d x ] && rm -rf src; true`, `a || b`) is taken as run, and `find -delete`, `xargs rm`, `git clean` and loops over a variable are not followed.
+- `mv src lib/` or `cp -r src lib/`, when no file of `lib` was ever seen, is read as going inside `lib`.
+- `mv new.ts a.ts` over a measured file does not subtract the lines it replaces until the next analysis.
 - `git reset --hard` and `git stash` bring back or take away files that no command names: the city does not follow them.
 - A transcript replaced by a longer, different one, or emptied, keeps what was read before; a server that restarts counts its revisions from 1.
 - The blast radius draws 160 arcs at most (six edited files with 40 dependents each need 240), and nothing says that some are missing.

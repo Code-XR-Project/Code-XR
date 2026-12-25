@@ -36,6 +36,10 @@
       setStatus('Open an agent session first: there are no metrics to export yet.', true);
       return false;
     }
+    if (state.localReplay) {
+      setStatus('This is a replay file: close it to export the metrics of the open session.', true);
+      return false;
+    }
     if (!connection?.sendMessage || connection.isOfflineExport?.()) {
       setStatus('Exporting metrics needs the live Code-XR session on this computer.', true);
       return false;

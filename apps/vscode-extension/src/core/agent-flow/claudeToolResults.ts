@@ -5,6 +5,8 @@
  */
 import type { AgentStepKind, AgentTraceEvent, AgentTraceLineTouch, AgentTraceLocation } from './agentFlowModels';
 import { grepLinePaths, searchHitsFromOutput } from './shellCommandClassifier';
+import { statusInBackground } from './backgroundCommands';
+import { printedResult } from './testOutput';
 import { patchLineCounts, touchFromCreatedContent, touchFromPatch, touchFromReadWindow } from './lineTouches';
 import { asRecord, type JsonRecord as Json } from '../common/jsonRecord';
 
@@ -36,8 +38,10 @@ function listedHits(result: Json): string[] {
     return hits.length === 0 && result.mode === 'content' && typeof result.content === 'string' ? grepLinePaths(result.content) : hits;
 }
 
-/** An execute step's exit status: a non-zero code or an interruption fails it. */
-function applyExecuteResult(update: StepEvent, result: Json): void {
+/** An execute step's exit status: a non-zero code or an interruption fails it, and one that goes on may have none yet. */
+function applyExecuteResult(update: StepEvent, tool: ToolUse, result: Json): void {
+    if (isInBackground(tool, result) && update.status === 'done') { update.status = statusInBackground(tool.command); }
+    if (tool.kind !== 'execute') { return; }
     const code = result.exitCode ?? result.returnCode;
     if (typeof code === 'number') {
         update.exitCode = code;
@@ -45,6 +49,11 @@ function applyExecuteResult(update: StepEvent, result: Json): void {
     } else if (result.interrupted === true) {
         update.status = 'failed';
     }
+}
+
+/** The command goes on: it was started so, or it took too long. */
+export function isInBackground(tool: ToolUse, result: Json | null): boolean {
+    return tool.command !== undefined && str(result?.backgroundTaskId) !== undefined;
 }
 
 /**
@@ -58,6 +67,17 @@ export function neverRan(tool: ToolUse, message: string | null): boolean {
         && /^<tool_use_error>|doesn't want to|was rejected|^Permission|permission to use|requires approval|\bblocked\b|hook error/i.test(text.slice(0, 600));
 }
 
+/** What a tool_result adds to its step, from its text: whether it ran, and how it ended. */
+export function applyResultText(update: StepEvent, tool: ToolUse, text: string, result: Json | null): void {
+    if (update.status === 'failed') {
+        if (neverRan(tool, text)) { update.notRun = true; }
+        const code = tool.kind === 'execute' ? /^\s*(?:Error: )?Exit code (\d+)/.exec(text)?.[1] : undefined;
+        if (code !== undefined) { update.exitCode = Number(code); }
+    }
+    // A long output is cut in the text and whole in the record.
+    Object.assign(update, printedResult(tool.command, [text, result?.stdout, result?.stderr].filter((part) => typeof part === 'string').join('\n')));
+}
+
 /** What a tool_result adds to its step, from the entry's `toolUseResult`. */
 export function applyToolResult(update: StepEvent, tool: ToolUse, result: Json): void {
     if (tool.kind === 'search') {
@@ -67,7 +87,7 @@ export function applyToolResult(update: StepEvent, tool: ToolUse, result: Json):
     if (tool.name === 'Write' && result.type === 'create' && str(result.filePath)) {
         update.created = [String(result.filePath)];
     }
-    if (tool.kind === 'execute') { applyExecuteResult(update, result); }
+    applyExecuteResult(update, tool, result);
     // The call names the whole new text; its patch, the lines that changed.
     const counts = tool.kind === 'write' ? patchLineCounts(result.structuredPatch, result.type === 'update') : null;
     if (counts) { Object.assign(update, counts); }

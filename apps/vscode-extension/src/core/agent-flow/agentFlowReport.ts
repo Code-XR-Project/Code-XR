@@ -24,6 +24,7 @@ import {
 } from './agentFlowModels';
 import { agentFlowCodebookMarkdown } from './agentFlowReportCodebook';
 import { isTestCommand, isTestStep, stepCommand } from './testCommands';
+import { testResultOf } from './testOutput';
 
 export { AGENT_FLOW_CODEBOOK, agentFlowCodebookMarkdown, type AgentFlowCodebookEntry } from './agentFlowReportCodebook';
 export { isTestCommand };
@@ -40,7 +41,8 @@ export interface AgentFlowReportOptions {
     includeCommands?: boolean;
 }
 
-export type AgentFlowTestResult = 'pass' | 'fail' | null;
+/** `unknown`: the exit code is that of another command (`npm test | tail`) and the output does not say it. */
+export type AgentFlowReportTestResult = 'pass' | 'fail' | 'unknown' | null;
 
 export interface AgentFlowReportStep {
     /** 1-based position in the session. */
@@ -64,7 +66,7 @@ export interface AgentFlowReportStep {
     exitCode: number | null;
     /** True when an execute step ran a test command. */
     isTest: boolean;
-    testResult: AgentFlowTestResult;
+    testResult: AgentFlowReportTestResult;
     mcpServer: string | null;
     mcpTool: string | null;
     /** Only with `includeCommands`. */
@@ -149,12 +151,6 @@ export interface AgentFlowReport {
     session: AgentFlowReportSession;
     turns: AgentFlowReportTurn[];
     steps: AgentFlowReportStep[];
-}
-
-function testResultOf(step: AgentFlowStep): AgentFlowTestResult {
-    if (typeof step.exitCode === 'number') { return step.exitCode === 0 ? 'pass' : 'fail'; }
-    if (step.status === 'failed') { return 'fail'; }
-    return step.status === 'done' ? 'pass' : null;
 }
 
 // ---- Helpers ----------------------------------------------------------------
@@ -257,6 +253,11 @@ function actorKindOf(dataset: AgentFlowDataset, step: AgentFlowStep): 'main' | '
     return dataset.actors?.[step.actor]?.kind ?? (step.actor === 0 ? 'main' : 'subagent');
 }
 
+function endedResult(step: AgentFlowStep): AgentFlowReportTestResult {
+    const result = testResultOf(step);
+    return result === 'none' ? null : result;
+}
+
 function stepFiles(dataset: AgentFlowDataset, step: AgentFlowStep): string[] {
     return step.files.map((index) => dataset.files[index]?.path).filter((path): path is string => typeof path === 'string');
 }
@@ -282,7 +283,7 @@ function reportStep(dataset: AgentFlowDataset, step: AgentFlowStep, index: numbe
         linesRemoved: step.removed ?? null,
         exitCode: typeof step.exitCode === 'number' ? step.exitCode : null,
         isTest,
-        testResult: isTest ? testResultOf(step) : null,
+        testResult: isTest ? endedResult(step) : null,
         mcpServer: mcpServerOf(dataset, step),
         mcpTool: step.mcpTool ?? null,
     };
@@ -390,8 +391,15 @@ function reportSession(dataset: AgentFlowDataset, turns: AgentFlowReportTurn[], 
     };
 }
 
+/** In a session that is over, a turn nobody closed (the terminal was) ended at the last thing the agent did. */
+function withEndedTurns(dataset: AgentFlowDataset): AgentFlowDataset {
+    if (dataset.session.live) { return dataset; }
+    return { ...dataset, turns: dataset.turns.map((turn) => ({ ...turn, endedAt: turn.endedAt ?? turn.activeAt ?? null })) };
+}
+
 /** The process metrics of one Agent Flow dataset (see the module comment for what is left out). */
-export function buildAgentFlowReport(dataset: AgentFlowDataset, options: AgentFlowReportOptions = {}): AgentFlowReport {
+export function buildAgentFlowReport(source: AgentFlowDataset, options: AgentFlowReportOptions = {}): AgentFlowReport {
+    const dataset = withEndedTurns(source);
     const idleThresholdMs = options.idleThresholdMs !== undefined && Number.isFinite(options.idleThresholdMs) && options.idleThresholdMs >= 0
         ? options.idleThresholdMs
         : DEFAULT_IDLE_THRESHOLD_MS;

@@ -15,7 +15,7 @@
  * Pure: reads a finished dataset (no mutable builder state), so the builder
  * attaches it at the end and tests call it on any dataset.
  */
-import type { AgentFlowDataset, AgentFlowStep } from './agentFlowModels';
+import type { AgentFlowDataset, AgentFlowStep, AgentFlowTurn } from './agentFlowModels';
 import type {
     AgentFlowTestResult,
     AgentFlowTurnFileChange,
@@ -23,18 +23,12 @@ import type {
     AgentFlowTurnTestRun,
 } from './agentFlowTurnSummaryTypes';
 import { isTestStep, stepCommand } from './testCommands';
+import { testResultOf } from './testOutput';
 
 /** Most test runs a summary lists (the latest are kept); the count stays exact. */
 export const TURN_SUMMARY_MAX_TESTS = 12;
 /** Most floor names listed per file and kind (the counts stay exact). */
 export const TURN_SUMMARY_MAX_FLOOR_NAMES = 8;
-
-/** A step's own result: failed status or a non-zero exit is a fail, done or exit 0 a pass. */
-export function stepResult(step: Pick<AgentFlowStep, 'status' | 'exitCode'>): AgentFlowTestResult {
-    if (step.status === 'failed') { return 'fail'; }
-    if (step.exitCode !== undefined && step.exitCode !== null) { return Number(step.exitCode) === 0 ? 'pass' : 'fail'; }
-    return step.status === 'done' ? 'pass' : 'none';
-}
 
 function isFailedStep(step: AgentFlowStep): boolean {
     if (step.status === 'failed') { return true; }
@@ -175,7 +169,7 @@ function linesByFile(steps: AgentFlowStep[]): Map<number, { added: number; remov
 function testRuns(steps: AgentFlowStep[]): { runs: AgentFlowTurnTestRun[]; total: number } {
     const runs: AgentFlowTurnTestRun[] = [];
     for (const step of steps) {
-        if (isTestStep(step)) { runs.push({ seq: step.seq, command: stepCommand(step) ?? '', result: stepResult(step) }); }
+        if (isTestStep(step)) { runs.push({ seq: step.seq, command: stepCommand(step) ?? '', result: testResultOf(step) }); }
     }
     return { runs: runs.slice(-TURN_SUMMARY_MAX_TESTS), total: runs.length };
 }
@@ -217,6 +211,11 @@ function fileRow(context: RowContext, file: number, change: AgentFlowTurnFileCha
     return row;
 }
 
+/** When the turn ended; an open one, when the agent last did something. */
+function endOf(turn: AgentFlowTurn, steps: AgentFlowStep[]): number {
+    return turn.endedAt ?? turn.activeAt ?? steps.reduce((latest, step) => Math.max(latest, step.at), turn.startedAt);
+}
+
 /** The summary of turn `turnIndex` of `dataset`, or null when there is no such turn. */
 export function summarizeTurn(
     dataset: AgentFlowDataset,
@@ -252,8 +251,6 @@ export function summarizeTurn(
 
     const diffSteps = steps.filter((step) => step.kind === 'write' && (step.added !== undefined || step.removed !== undefined));
     const tests = testRuns(steps);
-    const lastAt = steps.reduce((latest, step) => Math.max(latest, step.at), steps[0]?.at ?? turn.startedAt);
-    const endAt = turn.endedAt ?? lastAt;
     return {
         closed: turn.endedAt !== null || dataset.turns.some((other) => other.index > turnIndex),
         created,
@@ -269,7 +266,7 @@ export function summarizeTurn(
         testResult: lastResult(tests.runs),
         failures: steps.filter(isFailedStep).length,
         steps: steps.length,
-        durationMs: Math.max(0, endAt - turn.startedAt),
+        durationMs: Math.max(0, endOf(turn, steps) - turn.startedAt),
     };
 }
 

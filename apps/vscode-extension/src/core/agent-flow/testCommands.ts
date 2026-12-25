@@ -19,6 +19,8 @@ const ENVIRONMENT_TOOLS = new Set(['uv', 'poetry', 'pipenv', 'pdm', 'hatch', 'ry
 const TASK_TOOLS = new Set(['mvn', 'mvnw', 'gradle', 'gradlew', 'make', 'just']);
 /** Package scripts and task names that run tests: `test`, `test:unit`, `unit-test`, `e2e`, `check:tests`. */
 const TEST_SCRIPT = /^(test|tests|e2e|spec|unit|integration)([:\-_.].*)?$|^[\w.-]*[:\-_](test|tests|spec|e2e)([:\-_.].*)?$/i;
+/** And those that only prepare or check them: `compile-tests`, `lint:tests`. */
+const NO_TEST_SCRIPT = /^(compile|build|lint|format|type-?check|clean)[:\-_]/i;
 /** Build tools whose `test` subcommand runs the tests (`go test ./...`, `cargo test`, `mvn test`). */
 const TEST_SUBCOMMAND_TOOLS = new Set(['go', 'cargo', 'dotnet', 'deno', 'bun', 'swift', 'mix', 'zig', 'flutter', 'dart', 'stack', 'cabal', 'sbt', 'lein', 'rake', 'nx', 'turbo']);
 /** Package managers whose scripts (`npm run test:unit`, `yarn test`) may be test scripts. */
@@ -44,6 +46,7 @@ function packageScriptRunsTests(args: string[]): boolean {
     const script = args[at];
     if (!script) { return false; }
     if (COMMAND_WRAPPERS.has(script)) { return wrappedRunsTests(args.slice(at)); }
+    if (NO_TEST_SCRIPT.test(script)) { return false; }
     return runnerRunsTests(script.toLowerCase(), args.slice(at + 1)) || TEST_SCRIPT.test(script) || script === 't';
 }
 
@@ -91,6 +94,28 @@ function segmentRunsTests(words: string[]): boolean {
 export function isTestCommand(command: string | undefined | null): boolean {
     if (!command) { return false; }
     return simpleCommands(command).some((part) => segmentRunsTests(part.words));
+}
+
+/** `set -o pipefail`, `set -euo pipefail`: a pipe fails with any of its commands. */
+function setsPipefail(words: string[]): boolean {
+    return words[0] === 'set' && words.includes('pipefail');
+}
+
+/**
+ * Whether the exit code of a line is that of its tests. After a pipe it is
+ * that of the last command (`npm test | tail`), and after `;` too
+ * (`npm test; echo done`). After `||` a zero is, and another one is not.
+ */
+export function exitCodeSaysTests(command: string, code: number): boolean {
+    let tested = false;
+    let pipefail = false;
+    for (const part of simpleCommands(command).filter(({ words }) => words.length > 0)) {
+        pipefail ||= setsPipefail(part.words);
+        const says = part.piped ? pipefail : part.needsPrevious || code !== 0 && part.otherwise;
+        if (tested && !says) { return false; }
+        tested ||= segmentRunsTests(part.words);
+    }
+    return true;
 }
 
 /** The command a step ran: its own field, or an execute step's title (the IDE's ACP chats). */

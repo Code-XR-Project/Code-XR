@@ -169,7 +169,9 @@ test('MCP calls are reported with their server and tool', () => {
 test('a live session: an open turn has no duration and its last steps none either', () => {
     const events = sampleEvents(EXT_ROOT);
     const lastEnd = events.map((e) => e.type).lastIndexOf('turn-end');
-    const report = R.buildAgentFlowReport(sampleDataset(events.slice(0, lastEnd)));
+    const dataset = sampleDataset(events.slice(0, lastEnd));
+    dataset.session = { ...dataset.session, live: true };
+    const report = R.buildAgentFlowReport(dataset);
     assert.equal(report.turns[3].durationMs, null);
     assert.equal(report.steps.at(-1).durationMs, null);
     assert.equal(report.steps.at(-2).durationMs, 9000, 'a step followed by one of its actor still has one');

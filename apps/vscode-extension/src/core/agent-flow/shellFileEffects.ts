@@ -7,17 +7,27 @@
 /**
  * One thing a command does to the tree, as it says it. Whether `lib` is a file,
  * a folder or nothing of the project is for who knows its files to say
- * (agentFlowTree.ts); `sure` is a word that reads as a file on its own.
+ * (agentFlowTree.ts); `sure` is a word that reads as a file on its own. What
+ * is removed, moved or copied may be a pattern (`src/*.ts`).
  */
 export type TreeOp =
     | { op: 'remove'; path: string; sure: boolean }
-    /** `into`: the destination is a folder for certain. */
-    | { op: 'move' | 'copy'; path: string; to: string; into: boolean; sure: boolean }
+    | { op: 'move' | 'copy'; path: string; to: string; into: Into; sure: boolean }
     | { op: 'write' | 'create' | 'folder'; path: string }
-    /** Git brings it back, from a commit or from what it was last told. */
-    | { op: 'restore'; path: string; fromCommit: boolean }
-    /** Git is told of what changed in it; '' is everything. */
-    | { op: 'stage'; path: string };
+    /** Git brings it back: as it was last told, as the last commit has it, or from an older one. */
+    | { op: 'restore'; path: string; from: 'index' | 'head' | 'commit' }
+    /** Git is told of what changed in it, or to forget what it was told; '' is everything. */
+    | { op: 'stage' | 'unstage' | 'commit'; path: string };
+
+/**
+ * Whether what is moved goes inside its destination: for certain (`folder`),
+ * by the look of it (`slash`: `mv src lib/`), when a folder is there
+ * (`maybe`), or never, as what is inside goes there (`contents`: `cp -r src/. lib`).
+ */
+export type Into = 'folder' | 'slash' | 'maybe' | 'contents';
+
+/** An operation of a line. When the line fails, one that is `chained` after a command that may be the one that failed did not run. */
+export type LineOp = TreeOp & { chained?: boolean };
 
 /** What one command did to the files: wrote to them, created them, removed them. */
 export interface FileEffects {

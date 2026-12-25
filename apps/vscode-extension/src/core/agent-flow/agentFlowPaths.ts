@@ -53,6 +53,14 @@ function stripRoot(rootNorm: string, path: string): string | null {
     return path.slice(rootNorm.length + 1);
 }
 
+/** Where `candidate` is, when that is not inside the root: its absolute path, and whether the root is in it. */
+export function placeOutside(root: string, candidate: string, cwd?: string): { path: string; holdsRoot: boolean } {
+    const rootNorm = normalizeSeparators(root);
+    const path = normalizeSeparators(collapseAbsolute(withDrive(rootNorm, fromFolder(withHome(normalizeSeparators(candidate.trim())), cwd ?? root))));
+    const [a, b] = isWindowsRoot(`${rootNorm}/`) ? [rootNorm.toLowerCase(), path.toLowerCase()] : [rootNorm, path];
+    return { path: a === b ? '' : path, holdsRoot: `${a}/`.startsWith(`${b}/`) };
+}
+
 /** Resolves `.` and `..` segments; null when the path climbs out of the root. */
 function collapseSegments(path: string): string | null {
     const parts: string[] = [];

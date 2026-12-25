@@ -435,6 +435,7 @@
 - **Your name and avatar** stay as you left them when you change one in a window and the other in another.
 - **The same buildings for everybody**, also when somebody changes a field right before the analysis changes.
 - **`/code-xr` with a new look** says that the internet link of the scene ends, before (`config`) and after.
+- **Saving a file** no longer takes you, and whoever is with you, out of the analysis you are in after going into a building.
 - **Sound after a phone call**: on an iPhone or iPad, the voices of the room, the AI, the microphone and a shared screen sound again after a call, Siri or another app took the sound. Before, the page stayed silent until it was loaded again.
 - **Names with `$`** in files and projects are written as they are in the scene (#1241).
 - **Refresh of the BabiaXR examples** works, and a stored visualization whose server fails no longer says that it was launched (#1241).
@@ -505,6 +506,14 @@
   - `rm -rf src`, `mv src source` and `git restore` change the city too, and a new file next to a deleted one is not told as a move ([#1412](https://github.com/Code-XR-Project/Code-XR/issues/1412)).
   - Moving a file no longer counts its lines as removed in the session's total (#1412).
   - With many turns, the rings stay on their building and every turn can be clicked, with names that do not overlap.
+- **Agent Flow, results and times** ([#1434](https://github.com/Code-XR-Project/Code-XR/issues/1434)):
+  - Tests left in the background no longer count as passed before they end.
+  - Commands after a test that fails (`npm test && git mv src core`) no longer change the city, and `mv a.ts ..` or `rm src/*.ts` do.
+  - A turn cut short (usage limit, closed terminal) ends there, and not at the next prompt.
+  - "Export metrics" is refused while a replay file is open: it exported the shared session.
+  - Tests run through a pipe (`npm test | tail`) no longer always count as passed: the result is the one they print, or "unknown" ([#1438](https://github.com/Code-XR-Project/Code-XR/issues/1438)).
+  - The metrics of a session closed in the middle of a turn count the time of that turn (#1438).
+- **Agent Flow, renamed folders**: a folder renamed before you open the session is no longer drawn inside itself ([#1439](https://github.com/Code-XR-Project/Code-XR/issues/1439)).
 - **Agent Flow, small projects**: files in the root folder are no longer shown as outside the analysis ([#1419](https://github.com/Code-XR-Project/Code-XR/issues/1419)).
 - **Agent Flow, speed**: a speed button pressed during a long pause shortens it, and no longer starts it again (#1419).
 - **Coming back to Agent Flow** from another analysis keeps the step you were on (#1402).
