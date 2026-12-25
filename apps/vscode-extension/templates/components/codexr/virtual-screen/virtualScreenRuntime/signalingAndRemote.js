@@ -352,6 +352,12 @@
 
       try {
         const stream = await requestCapture(intent);
+        if (isForeignBroadcastActive()) {
+          // Somebody else began to share while the list was open: the screen is theirs (#1308).
+          stream.getTracks().forEach((track) => track.stop());
+          updateStatus(`${getBroadcasterDisplayName()} ${refs.config.labels.screenBusy}`);
+          return;
+        }
         // The relay encoder reads the previous tracks: switching source left
         // it pumping an ended track and relay viewers frozen on the last
         // frame (COLLAB-SCREEN-3). Restart it on the new stream below.
