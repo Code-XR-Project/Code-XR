@@ -1,5 +1,6 @@
 import { escapeHtml } from '../../common/escapeHtml';
 import type * as http from 'http';
+import { sendErrorResponse } from '../http/httpRespond';
 import { CODEXR_BRAND_MARK_SVG } from './brandMark';
 
 /**
@@ -131,7 +132,7 @@ button.secondary:hover:not(:disabled){background:none;border-color:var(--accent)
   border:1px solid rgb(220 120 120 / .3);
   border-radius:8px;padding:10px 12px;
 }
-#code,#confirm{display:none}
+#code,#confirm,#again{display:none}
 .footnote{margin:18px 0 0;text-align:center;color:var(--ink-faint);font-size:.78rem}
 
 @media (max-width:480px){
@@ -183,13 +184,16 @@ export function renderPairingPage(invitationToken: string): string {
 <button id="request">Request access</button>
 <input id="code" inputmode="numeric" maxlength="6" placeholder="000000" disabled>
 <button id="confirm" disabled>Connect</button>
+<button id="again" type="button" class="secondary">Ask again</button>
 <p id="status" aria-live="polite"></p>
 </div>
 <p class="footnote">Temporary link · the host can revoke it at any time</p>`;
 
     const script = `
-const invitationToken=${tokenLiteral};let requestId='',identityToken='',anonymousAlias='';
-const status=document.querySelector('#status'),code=document.querySelector('#code'),confirmButton=document.querySelector('#confirm'),nameInput=document.querySelector('#name'),requestButton=document.querySelector('#request');
+const invitationToken=${tokenLiteral},KEPT='codexr:asked:'+invitationToken;let requestId='',identityToken='',anonymousAlias='';
+/* A phone may drop the page while its owner reads the code in another app (#1384). */
+function keep(id){requestId=id;try{if(id)sessionStorage.setItem(KEPT,id);else sessionStorage.removeItem(KEPT)}catch{}}
+const status=document.querySelector('#status'),code=document.querySelector('#code'),confirmButton=document.querySelector('#confirm'),nameInput=document.querySelector('#name'),requestButton=document.querySelector('#request'),againButton=document.querySelector('#again');
 function selectedMode(){return document.querySelector('input[name="identity"]:checked').value}
 function updateIdentityMode(){const custom=selectedMode()==='custom';nameInput.disabled=!custom;nameInput.value=custom?'':anonymousAlias;document.querySelector('#identity-hint').textContent=custom?'Use between 2 and 32 characters.':'The others will see you with this name.'}
 document.querySelectorAll('input[name="identity"]').forEach(input=>input.onchange=updateIdentityMode);
@@ -198,7 +202,7 @@ const NO_ANSWER='The session did not answer. Check your connection and try again
 const REFUSALS={400:'Use a name between 2 and 32 characters.',403:'The host removed you from this session.',404:'This invitation is not valid or is no longer available.',429:'Too many people are asking to enter. Wait a few minutes and try again.'};
 /** The answer, with status 0 when there was none, or Cloudflare answered that the tunnel is down. */
 async function post(path,body){try{const response=await fetch(path,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body)});return{ok:response.ok,status:response.status<500?response.status:0,data:await response.json().catch(()=>({}))}}catch{return{ok:false,status:0,data:{}}}}
-function show(step){const asking=step==='identity';document.querySelector('#identity-step').style.display=requestButton.style.display=asking?'':'none';code.style.display=confirmButton.style.display=asking?'none':'block';code.disabled=confirmButton.disabled=asking}
+function show(step){const asking=step==='identity';document.querySelector('#identity-step').style.display=requestButton.style.display=asking?'':'none';code.style.display=confirmButton.style.display=againButton.style.display=asking?'none':'block';code.disabled=confirmButton.disabled=asking}
 async function prepareIdentity(){requestButton.disabled=true;say('Preparing identity...');const answer=await post('/api/remote/identity',{invitationToken});requestButton.disabled=answer.status===404;if(!answer.ok){say(REFUSALS[answer.status]||NO_ANSWER,true);return false}identityToken=answer.data.identityToken;anonymousAlias=answer.data.anonymousAlias;if(selectedMode()!=='custom')nameInput.value=anonymousAlias;say('');return true}
 const requestAccess=()=>{const mode=selectedMode();return post('/api/remote/pair/request',{invitationToken,clientKind:'browser',identityToken,identityMode:mode,customName:mode==='custom'?nameInput.value:''})};
 requestButton.onclick=async()=>{
@@ -208,13 +212,16 @@ requestButton.disabled=true;say('Requesting access...');let answer=await request
 if(answer.status===401){identityToken='';if(!await prepareIdentity())return;requestButton.disabled=true;say('Requesting access...');answer=await requestAccess()}
 requestButton.disabled=false;
 if(!answer.ok){say(REFUSALS[answer.status]||NO_ANSWER,true);return}
-identityToken='';requestId=answer.data.requestId;show('code');say('Request sent. Enter the code the host gives you.');code.value='';code.focus()};
+identityToken='';keep(answer.data.requestId);show('code');say('Request sent. Enter the code the host gives you.');code.value='';code.focus()};
 const OVER={409:'Your network changed since you asked. Ask to enter again.',410:'The request ran out. Ask to enter again.',429:'Too many wrong codes. Ask to enter again.'};
 confirmButton.onclick=async()=>{confirmButton.disabled=true;say('Verifying...');const answer=await post('/api/remote/pair/confirm',{requestId,code:code.value});confirmButton.disabled=false;
-if(answer.ok){location.replace(answer.data.browserUrl);return}
-if(OVER[answer.status]){requestId='';show('identity');say(OVER[answer.status],true);return}
+if(answer.ok){keep('');location.replace(answer.data.browserUrl);return}
+if(OVER[answer.status]){keep('');show('identity');say(OVER[answer.status],true);return}
 say(answer.status?answer.data.message||'The code is not valid.':NO_ANSWER,true);if(answer.status)code.value='';code.focus()};
-prepareIdentity();
+/* The request may have run out, or carry a name written wrong. */
+againButton.onclick=()=>{keep('');show('identity');return prepareIdentity()};
+try{requestId=sessionStorage.getItem(KEPT)||''}catch{}
+if(requestId){show('code');say('Enter the code the host gives you.')}else prepareIdentity();
 `;
 
     return shell('Join Code-XR', body, script);
@@ -278,4 +285,19 @@ export function sendGuestPage(response: http.ServerResponse, statusCode: number,
         'Content-Security-Policy': "default-src 'self'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'",
     });
     response.end(html);
+}
+
+/** Whether a browser asks for something to show: it gets an answer to read, a program gets JSON. */
+export const isPage = (request: http.IncomingMessage): boolean => request.method === 'GET' && String(request.headers.accept ?? '').includes('text/html');
+
+/** Answers who comes without an invitation, or whose session ended (#1383). */
+export function sendNotInvited(request: http.IncomingMessage, response: http.ServerResponse): void {
+    if (isPage(request)) {
+        sendGuestPage(response, 404, renderInvitationErrorPage(
+            'Enter with the invitation link',
+            'This address does not let anybody in by itself. Open the link that the host shared with you, or ask them for it. If you were in this scene before, your session has ended: the same link lets you ask to enter again.',
+        ));
+    } else {
+        sendErrorResponse(response, 404, 'Resource not found');
+    }
 }

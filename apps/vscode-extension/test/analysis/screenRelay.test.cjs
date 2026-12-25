@@ -164,7 +164,7 @@ test('#1362 removed, or with the session ended, the page stops capturing the scr
     const closes = (event, room) => {
         const done = [];
         const refs = { config: { broadcastEnabled: true } };
-        const win = { WebSocket: Object.assign(class {}, { OPEN: 1, CONNECTING: 0 }) };
+        const win = { WebSocket: Object.assign(class {}, { OPEN: 1, CONNECTING: 0 }), clearTimeout: nothing };
         const { connectSignaling } = part('signalingAndRemote', 'connectSignaling', {
             refs, win, state: { streamSourceType: 'local' }, canUseBroadcastTransport: () => true, buildSignalingUrl: () => 'ws://here',
             getCollaborationClient: () => ({ getState: () => room }), setBroadcastState: nothing,

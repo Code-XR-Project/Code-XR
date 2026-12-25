@@ -1,7 +1,7 @@
 import { randomBytes } from 'crypto';
 import type * as http from 'http';
 import { getRemoteAddress, sendErrorResponse } from '../http/httpRespond';
-import { renderInvitationErrorPage, sendGuestPage } from '../remote/pairingPage';
+import { isPage, renderInvitationErrorPage, sendGuestPage } from '../remote/pairingPage';
 
 /**
  * Who was expelled from a scene, and stays out of it until it closes or an
@@ -31,8 +31,6 @@ export interface ExpelledPerson {
 const COOKIE = 'codexr_device';
 const COOKIE_SECONDS = 30 * 24 * 3600;
 const MAX_EXPELLED = 200;
-
-const isPage = (request: http.IncomingMessage): boolean => request.method === 'GET' && String(request.headers.accept ?? '').includes('text/html');
 
 /** What tells the device of `request` apart. */
 export function deviceOf(request: http.IncomingMessage, installationId = ''): Device {

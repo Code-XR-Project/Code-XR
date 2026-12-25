@@ -99,6 +99,30 @@ A page that lost its network without a word: before, back 103 seconds after a cu
 
 Seen and not reproduced: a page of this computer without focus sends no position, so after a reconnection its avatar may be missing for the others until somebody clicks the scene.
 
+## Round 6: the doors, and what round 5 left
+
+| Issue | What the person saw | Test |
+|---|---|---|
+| #1383 | Whoever opened the address of a scene without its invitation, or after their 12 hours, read raw JSON | `servers/invitationPage` |
+| #1384 | A phone that loaded the page again while its owner looked for the code lost the request, and the code was refused | `servers/invitationPage` |
+| #1385 | After a cut that nobody announces the room came back, and the shared screen stayed on its last picture | `analysis/virtualScreenRuntime`, `servers/peoplePanel` |
+| #1386 | `Иван` or `王伟` read `????` over the avatar | `collaboration/avatarTick` |
+
+Load with everybody moving, three voices, a screen being dragged and one device that stops reading: 10 people take 7 % of a processor and 0.9 MB/s, 20 take 9 % and 3.3 MB/s, 50 take 21 % and 19.2 MB/s. The device that stopped held 331 KB at most and was dropped after 49.5 s.
+
+Left as it is: the IDE shows a visitor of the local network as one of this computer (`serverSnapshot.ts`), but it has no way to open a scene to that network yet.
+
+## Round 7: people inside while things change
+
+One correction: after #1384 a page that loaded again waited for a code that could have run out, without a way back. It has "Ask again" now.
+
+Run against the real server and found sound:
+
+- 25 rounds of three people changing the analysis at once while a fourth reconnects: all end in the same mode and state.
+- The host reloads in the middle of a comparison; two administrators act at once; one person has two tabs.
+- 300 rounds of joining, sharing and leaving: memory went from 23.2 to 23.8 MB, and no list of people, sockets or screens grew.
+- Access, with 32 requests, 4 sockets and 33 kinds of message, as a visitor of the local network, a guest, somebody without a session and somebody expelled: nobody got what is not theirs.
+
 ## Checked with real browsers
 
 Host, a visitor of the local network and guests through a stand-in for Cloudflare, each with a browser of their own: shared screen with sound, and the people panel complete (codes, names, administrator, expulsion, and that whoever was expelled does not come back with the same link, a new one or by reloading).
@@ -112,6 +136,7 @@ Host, a visitor of the local network and guests through a stand-in for Cloudflar
 ## For the maintainer to decide
 
 - A guest's session lasts 12 hours and is not renewed. Longer than that and they ask to enter again.
+- `/code-xr`: when Claude analyses again (`analyze_project`, `refresh_analysis`) the scene is a new one, and the local network stays closed until `/code-xr` or `/code-xr share`, as `headsetAccess.test.cjs` asks. A headset inside is put out. Opening it by itself would show another folder to the network without anybody asking. If the new analysis fails, the old scene is gone too.
 - Guests may start comparisons and change the analysis everybody sees, as designed in #1177.
 
 ## Not verifiable in the cloud
