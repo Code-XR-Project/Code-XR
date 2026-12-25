@@ -115,7 +115,30 @@
   }
 
   /**
-   * Mounts one in `container`. `onPress(id)`: a button was pressed. `onWheel(direction)`: the wheel turned over it.
+   * How far a wheel event turns, down positive: 1 for a notch of a mouse wheel, whatever
+   * pixels the browser gives it, and its part of one for the many small steps of a trackpad.
+   */
+  function wheelTurns(event) {
+    // Asked first: Firefox answers in lines only to a page that reads the mode before the number.
+    const inLines = event.deltaMode > 0;
+    const delta = event.deltaY || 0;
+    return inLines || Math.abs(delta) >= 50 ? Math.sign(delta) : delta / 100;
+  }
+
+  /** For what moves row by row: a function that takes turns and answers the whole ones they add up to. */
+  function wholeTurns() {
+    let rest = 0;
+    return function (turns) {
+      if (Math.abs(turns) >= 1) { rest = 0; }
+      rest += turns;
+      const whole = Math.trunc(rest);
+      rest -= whole;
+      return whole || 0;
+    };
+  }
+
+  /**
+   * Mounts one in `container`. `onPress(id)`: a button was pressed. `onWheel(turns)`: the wheel turned over it (wheelTurns).
    * Returns { plane, ctx, paint(buttons, draw), setHeight(metres), dispose() }.
    */
   function createCanvasPanel(container, options) {
@@ -147,7 +170,7 @@
     const onWheel = function (event) {
       if (!hovered || plane.object3D?.parent?.parent?.visible === false || root.CodeXRVirtualScreenRuntime?.getState?.().dragActive) { return; }
       event.preventDefault();
-      options.onWheel?.(Math.sign(event.deltaY || 0));
+      options.onWheel?.(wheelTurns(event));
     };
     root.addEventListener?.('wheel', onWheel, { passive: false });
     container.appendChild(plane);
@@ -186,5 +209,6 @@
   const canvasPanel = {
     COLORS: CANVAS_COLORS, HEADER: CANVAS_HEADER, BUTTON: CANVAS_BUTTON, MARGIN: CANVAS_MARGIN,
     setFont: setCanvasFont, widthOf: canvasWidthOf, write: writeOnCanvas, fit: fitOnCanvas, roundedBox: roundedBoxOnCanvas,
-    drawHeader: drawCanvasHeader, drawButton: drawCanvasButton, scrollButtons: canvasScrollButtons, scrollLimits: canvasScrollLimits, buttonAt: canvasButtonAt
+    drawHeader: drawCanvasHeader, drawButton: drawCanvasButton, scrollButtons: canvasScrollButtons, scrollLimits: canvasScrollLimits, buttonAt: canvasButtonAt,
+    wheelTurns: wheelTurns, wholeTurns: wholeTurns
   };

@@ -594,6 +594,82 @@ test('planLiveUpdate: rebuild on a new layout, animate new steps only when follo
     assert.equal(api.planLiveUpdate(null, empty, -1, {}).index, -1);
 });
 
+/** A session of `count` thinking steps, `apart` ms from each other. */
+function steppedSession(count, live, apart = 1000) {
+    return api.normalizeDataset({
+        session: { id: 'a', live }, files: [],
+        steps: Array.from({ length: count }, (_, i) => ({ seq: i, kind: 'think', files: [], at: 1e12 + i * apart })),
+    });
+}
+
+test('planLiveUpdate: the last steps are played although the session ends with them', () => {
+    const before = steppedSession(3, true);
+    assert.deepEqual(plain(api.planLiveUpdate(before, steppedSession(5, false), 2, { followLive: true })), { rebuild: false, index: 2, animateFrom: 3 });
+    assert.equal(api.planLiveUpdate(steppedSession(3, false), steppedSession(5, false), 2, { followLive: true }).animateFrom, null, 'a finished session stays put');
+    let count = 3;
+    const clock = fakeScheduler();
+    const playback = api.createPlayback({ schedule: clock.schedule, cancel: clock.cancel, getCount: () => count });
+    playback.setLive(false);
+    playback.reset(2);
+    count = 5;
+    assert.equal(playback.datasetGrew(3), false);
+    assert.equal(playback.datasetGrew(3, true), true, 'the steps the session ended with');
+    for (let i = 0; i < 3; i++) { clock.fire(); }
+    assert.equal(playback.getState().index, 4);
+    assert.equal(playback.getState().playing, false, 'and it stops at the end');
+});
+
+test('planLiveUpdate: steps of a sub-agent that arrive late do not move the playhead to another step', () => {
+    const before = steppedSession(10, true);
+    const late = clone(before);
+    late.steps.splice(2, 0, { ...late.steps[2], at: 1e12 + 1500 }, { ...late.steps[2], at: 1e12 + 1600 });
+    const next = api.normalizeDataset(late);
+    assert.equal(api.planLiveUpdate(before, next, 5, { followLive: false }).index, 7);
+    assert.equal(api.planLiveUpdate(before, next, 1, { followLive: false }).index, 1);
+    // Following at the end: only what is new after its step is animated.
+    assert.deepEqual(plain(api.planLiveUpdate(before, next, 9, { followLive: true })), { rebuild: false, index: 11, animateFrom: null });
+    // Several steps of the same instant keep their order.
+    const together = steppedSession(6, true, 0);
+    assert.equal(api.planLiveUpdate(together, steppedSession(8, true, 0), 4, { followLive: false }).index, 4);
+});
+
+test('playback: Follow live switched off at the live end stops there, and on again goes to the present', () => {
+    const clock = fakeScheduler();
+    let count = 3;
+    const playback = api.createPlayback({ schedule: clock.schedule, cancel: clock.cancel, getCount: () => count });
+    playback.setLive(true);
+    playback.reset(1);
+    playback.play();
+    clock.fire();
+    clock.fire();
+    assert.equal(playback.getState().playing, true, 'waiting for the agent');
+    playback.setFollowLive(false);
+    assert.equal(playback.getState().playing, false, 'nothing to wait for: the button reads Play');
+    count = 6;
+    playback.setFollowLive(true);
+    for (let i = 0; i < 3; i++) { clock.fire(); }
+    assert.equal(playback.getState().index, 5);
+});
+
+test('playback: the hurry to the present is in the state, so a rebuilt city can keep it', () => {
+    const clock = fakeScheduler();
+    const playback = api.createPlayback({ schedule: clock.schedule, cancel: clock.cancel, getCount: () => 9 });
+    playback.setLive(true);
+    playback.reset(2);
+    playback.datasetGrew(3);
+    assert.equal(playback.getState().catchingUp, true);
+    playback.reset(4);
+    assert.equal(playback.getState().catchingUp, false);
+});
+
+test('step line: a long title stays in one row of the lectern, with its result', () => {
+    const title = 'x'.repeat(300);
+    const timeline = { count: 1, steps: { 0: { turn: 11, title, failed: true } } };
+    const line = api.stepLine(timeline, 0);
+    assert.ok(line.length <= 68, `${line.length} characters`);
+    assert.match(line, /^Turn 12: x+.*\(failed\)$/);
+});
+
 test('panel text: metric rows, step line and verbs are plain ASCII', () => {
     const rows = api.metricsModel(dataset);
     assert.equal(rows.length, 10);

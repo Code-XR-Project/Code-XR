@@ -66,7 +66,8 @@
     timer: null, client: null, entries: [], receivedAt: 0, active: false, shown: false,
     lang: 'en', agent: null, draft: null, readingAt: 0, pending: 0, immersive: false, shownFor: 0,
     // Metres scrolled from the top; `follow`: the panel keeps up with the newest by itself.
-    scroll: 0, follow: true, unseen: false,
+    // `stay`: the person read down to the end, and what was being read aloud then ({ reading }), or null.
+    scroll: 0, follow: true, unseen: false, stay: null,
     design: null, panel: null, view: null, bodies: new Map(), drawnKey: '', draws: 0
   };
 
@@ -175,6 +176,13 @@
   // ---- Where each word goes (pure) -------------------------------------------------
   // `measure(text, style)` is the width of a text; a style is { em, bold, italic, code, ... }.
 
+  let SEGMENTER = typeof Intl === 'object' && Intl.Segmenter ? new Intl.Segmenter() : null;
+
+  /** What a reader takes for one letter: an emoji may be several characters. */
+  function lettersOf(text) {
+    return SEGMENTER && !/^[ -~]*$/.test(text) ? Array.from(SEGMENTER.segment(text), function (part) { return part.segment; }) : Array.from(text);
+  }
+
   /** The words of the runs, each its pieces: a word may change style half way. */
   function wordsOf(runs) {
     let words = [[]];
@@ -188,6 +196,45 @@
     return words.filter(function (word) { return word === '\n' || word.length; });
   }
 
+  /** Whether the first letter of a text is of a script written from right to left; null when it has no letters. */
+  function startsRtl(text) {
+    let letter = /\p{L}/u.exec(text);
+    return letter ? /[\u0590-\u08ff\ufb1d-\ufdff\ufe70-\ufeff]/.test(letter[0]) : null;
+  }
+
+  /**
+   * Marks each piece of a line of a right to left text (`rtl`). Words in Latin keep their
+   * own order, and so do the numbers after them, the signs between them and any code:
+   * the canvas knows only the piece it draws, not its neighbours.
+   */
+  function markDirections(pieces) {
+    let latin = false;
+    let ways = pieces.map(function (piece) {
+      let rtl = startsRtl(piece.text);
+      if (piece.run.code && startsRtl(piece.run.text) !== true) { rtl = false; }
+      if (rtl !== null) { latin = !rtl; return rtl; }
+      return latin && /\d/.test(piece.text) ? false : null;
+    });
+    pieces.forEach(function (piece, index) {
+      let before = ways.slice(0, index).findLast(function (way) { return way !== null; });
+      let after = ways.slice(index).find(function (way) { return way !== null; });
+      piece.rtl = ways[index] === null ? before !== false || after !== false : ways[index];
+    });
+  }
+
+  /** Puts the parts of such a line from the right; the Latin ones that go together, from the left among them. */
+  function placeFromRight(parts, width) {
+    let right = width;
+    for (let i = 0; i < parts.length;) {
+      let from = i;
+      let wide = 0;
+      do { wide += parts[i].width; i += 1; } while (i < parts.length && !parts[i].style.rtl && !parts[i - 1].style.rtl);
+      right -= wide;
+      let x = right;
+      parts.slice(from, i).forEach(function (part) { part.x = x; x += part.width; });
+    }
+  }
+
   /** Lines no wider than `width`: [{ parts: [{ text, x, style }], width }]; a word longer than a line is broken. */
   function wrapRuns(runs, width, measure, em) {
     let styles = new Map();
@@ -197,10 +244,13 @@
     };
     let lines = [[]];
     let used = 0;
+    // Each line of the text has its own direction, as in a browser.
+    let ways = runs.map(function (run) { return run.text; }).join('').split('\n').map(function (text) { return startsRtl(text) === true; });
+    let wayOf = new Map();
     let widthOfPiece = function (piece) { return measure(piece.text, styleOf(piece.run)); };
     let add = function (piece, wide) { lines[lines.length - 1].push(piece); used += wide; };
     let breakWord = function (piece) {
-      let letters = Array.from(piece.text);
+      let letters = lettersOf(piece.text);
       while (letters.length) {
         let fits = 0;
         while (fits < letters.length && used + measure(letters.slice(0, fits + 1).join(''), styleOf(piece.run)) <= width) { fits += 1; }
@@ -210,7 +260,7 @@
       }
     };
     wordsOf(runs).forEach(function (word) {
-      if (word === '\n') { lines.push([]); used = 0; return; }
+      if (word === '\n') { wayOf.set(lines.length, ways[wayOf.size + 1]); lines.push([]); used = 0; return; }
       let wide = word.reduce(function (sum, piece) { return sum + widthOfPiece(piece); }, 0);
       let line = lines[lines.length - 1];
       if (line.length) {
@@ -222,20 +272,24 @@
       }
       if (used + wide <= width) { word.forEach(function (piece) { add(piece, widthOfPiece(piece)); }); } else { word.forEach(breakWord); }
     });
-    return lines.map(function (pieces) {
+    let rtl = ways[0];
+    return lines.map(function (pieces, index) {
       let parts = [];
+      if (wayOf.has(index)) { rtl = wayOf.get(index); }
+      if (rtl) { markDirections(pieces); }
       pieces.forEach(function (piece) {
         let last = parts[parts.length - 1];
-        if (last && last.run === piece.run) { last.text += piece.text; } else { parts.push({ text: piece.text, run: piece.run }); }
+        if (last && last.run === piece.run && last.rtl === piece.rtl) { last.text += piece.text; } else { parts.push({ text: piece.text, run: piece.run, rtl: piece.rtl }); }
       });
       let x = 0;
       parts = parts.map(function (part) {
-        let style = styleOf(part.run);
+        let style = part.rtl ? Object.assign({ rtl: true }, styleOf(part.run)) : styleOf(part.run);
         let wide = measure(part.text, style);
         x += wide;
         return { text: part.text, x: x - wide, width: wide, style: style };
       });
-      return { parts: parts, width: x };
+      if (rtl) { placeFromRight(parts, x); }
+      return { parts: parts, width: x, rtl: rtl };
     });
   }
 
@@ -243,8 +297,9 @@
 
   /** Puts wrapped lines at `x`, from `y` down; answers where they end. */
   function placeLines(marks, lines, x, y, em, room, align) {
+    let widest = lines.reduce(function (most, line) { return Math.max(most, line.width); }, 0);
     lines.forEach(function (line, index) {
-      let free = align === 'right' ? room - line.width : align === 'center' ? (room - line.width) / 2 : 0;
+      let free = align === 'right' ? room - line.width : align === 'center' ? (room - line.width) / 2 : line.rtl ? widest - line.width : 0;
       line.parts.forEach(function (part) {
         marks.push({ kind: 'text', text: part.text, x: x + free + part.x, y: y + (lineHeight(em) * (index + 0.5)), width: part.width, style: part.style });
       });
@@ -256,7 +311,16 @@
   function columnWidths(asked, least, room) {
     let sum = function (list) { return list.reduce(function (total, value) { return total + value; }, 0); };
     if (sum(asked) <= room) { return asked; }
-    if (sum(least) >= room) { return least.map(function (value) { return value * room / sum(least); }); }
+    if (sum(least) >= room) {
+      // From the narrowest up, each takes no more than an even part of what is left: a path of eighty letters breaks, not the short words beside it.
+      let left = room;
+      let widths = [];
+      least.map(function (_value, index) { return index; }).sort(function (one, other) { return least[one] - least[other]; }).forEach(function (column, done) {
+        widths[column] = Math.min(least[column], left / (least.length - done));
+        left -= widths[column];
+      });
+      return widths;
+    }
     let extra = asked.map(function (value, index) { return value - least[index]; });
     return least.map(function (value, index) { return value + ((room - sum(least)) * extra[index] / sum(extra)); });
   }
@@ -315,9 +379,11 @@
     y += 0.07;
     block.lines.forEach(function (line) {
       // Spaces mean something here: they are kept, and a long line goes on below.
-      let letters = Array.from(line);
+      let letters = lettersOf(line);
       do {
-        let fits = Math.max(1, Math.floor((width - 0.2) / measure('m', { em: CODE_EM, code: true })));
+        // Measured, not counted: Chinese letters and emoji are wider than the rest.
+        let fits = 1;
+        while (fits < letters.length && measure(letters.slice(0, fits + 1).join(''), { em: CODE_EM, code: true }) <= width - 0.2) { fits += 1; }
         let text = letters.splice(0, fits).join('');
         marks.push({ kind: 'text', text: text, x: 0.1, y: y + (lineHeight(CODE_EM) / 2), width: 0, style: { em: CODE_EM, code: true, block: true } });
         y += lineHeight(CODE_EM);
@@ -371,7 +437,9 @@
   /** The words of a person or a notice, as they were typed. */
   function layoutPlain(text, width, measure) {
     let marks = [];
-    let lines = wrapRuns([{ text: text }], width, measure, EM);
+    // A hard space does not end a word, so the ones that start a line or repeat are not taken for a single gap.
+    let kept = text.replace(/\r\n?/g, '\n').replace(/\t/g, '    ').replace(/ +$/gm, '').replace(/^ +| +(?= )/gm, function (spaces) { return '\u00a0'.repeat(spaces.length); });
+    let lines = wrapRuns([{ text: kept }], width, measure, EM);
     let height = placeLines(marks, lines, 0, 0, EM);
     return { marks: marks, width: lines.reduce(function (most, line) { return Math.max(most, line.width); }, 0), height: height };
   }
@@ -408,7 +476,10 @@
    */
   function followScroll(layout, room, readingAt) {
     let end = Math.max(0, layout.height - room);
-    let target = layout.bubbles.find(function (bubble) { return readingAt && bubble.message.at === readingAt; }) || layout.bubbles[layout.bubbles.length - 1];
+    let last = layout.bubbles.length - 1;
+    // "Is working" under what the chat just said is not the message to read.
+    if (last > 0 && layout.bubbles[last].message.status && layout.bubbles[last - 1].message.who === 'agent') { last -= 1; }
+    let target = layout.bubbles.find(function (bubble) { return readingAt && bubble.message.at === readingAt; }) || layout.bubbles[last];
     return target ? Math.min(end, target.top) : 0;
   }
 
@@ -438,6 +509,8 @@
   /** The last thing said is the person's, or the chat's before its answer. */
   function isWorking() {
     let last = state.entries[state.entries.length - 1];
+    // Closed in the middle of its turn. Only the host's computer knows: a guest never sees the chat itself.
+    if (!state.agent && common().isHostComputerPage() && !root.CodeXRAgentFlowRuntime?.representedChat?.()?.working) { return false; }
     // An old conversation shown for the first time (#1224) is not one that is going on.
     return !!last && (last.who === 'person' || !last.final) && Date.now() - state.receivedAt < WORKING_MS && state.receivedAt - last.at < WORKING_MS;
   }
@@ -487,6 +560,7 @@
     }
     setStyle(ctx, italic ? Object.assign({}, style, { italic: true }) : style);
     ctx.fillStyle = style.code ? COLORS.codeText : style.link ? COLORS.link : style.quiet ? kit().COLORS.muted : color;
+    ctx.direction = style.rtl ? 'rtl' : 'ltr';
     kit().write(ctx, mark.text, mark.x, mark.y);
     if (style.strike) { ctx.fillRect(mark.x, mark.y, mark.width, 0.012); }
   }
@@ -497,9 +571,7 @@
     if (bubble.label) {
       kit().setFont(ctx, SMALL_EM, 600);
       ctx.fillStyle = message.draft ? kit().COLORS.accent : kit().COLORS.muted;
-      ctx.textAlign = person ? 'right' : 'left';
-      kit().write(ctx, bubble.label, person ? bubble.x + bubble.width : bubble.x, bubble.top + 0.08);
-      ctx.textAlign = 'left';
+      kit().write(ctx, bubble.label, person ? bubble.x + bubble.width : bubble.x, bubble.top + 0.08, person ? 'right' : 'left');
     }
     if (!message.status) {
       ctx.fillStyle = message.draft ? COLORS.draft : person ? COLORS.person : COLORS.agent;
@@ -562,6 +634,14 @@
     return state.bodies;
   }
 
+  /**
+   * The person read down to the end of what there is: a long answer must not
+   * take them back to its start. It lasts until something else is said or read aloud.
+   */
+  function stays() {
+    return !!state.stay && [0, state.stay.reading, state.entries[state.entries.length - 1]?.at].includes(state.readingAt);
+  }
+
   /** Draws the panel again if anything on it changed. */
   function render() {
     if (!state.panel) { return; }
@@ -576,7 +656,7 @@
     }
     let view = state.view;
     let limits = canScroll(view);
-    state.scroll = state.follow ? followScroll(view.layout, view.room, state.readingAt) : clamp(state.scroll, 0, limits.end);
+    state.scroll = state.follow && !stays() ? followScroll(view.layout, view.room, state.readingAt) : clamp(state.scroll, 0, limits.end);
     limits = canScroll(view);
     if (!limits.down) { state.unseen = false; }
     view.title = agentName();
@@ -591,11 +671,12 @@
   // ---- Reading back ------------------------------------------------------------------
 
   function scrollBy(metres) {
-    if (!state.view) { return; }
+    if (!state.view || !metres) { return; }
     let end = canScroll(state.view).end;
     state.scroll = clamp(state.scroll + metres, 0, end);
-    // Back at the end, the panel keeps up again.
-    state.follow = metres > 0 && state.scroll >= end - 0.01;
+    // Back at the end, the panel keeps up again. A step back leaves it, however small, unless there is nowhere to go.
+    state.follow = state.scroll >= end - (metres > 0 ? 0.01 : 0);
+    state.stay = state.follow && end > 0 ? { reading: state.readingAt } : null;
     render();
   }
 
@@ -611,7 +692,7 @@
     state.design = { width: design.width, height: design.height };
     state.panel = common().createCanvasPanel(container, {
       id: 'codexrAgentChatPanel', className: 'codexr-agent-chat', width: design.width, height: design.height, onPress: press,
-      onWheel: function (direction) { scrollBy(direction * WHEEL_LINES * LINE); }
+      onWheel: function (turns) { scrollBy(turns * WHEEL_LINES * LINE); }
     });
     state.view = null;
     state.drawnKey = '';
@@ -664,6 +745,8 @@
     let before = state.entries[state.entries.length - 1];
     if (last && last.id !== before?.id) {
       state.receivedAt = Date.now();
+      // What was said while working may turn out to be the answer itself: the same words, nothing new to go to.
+      if (!before || before.final || before.text !== last.text) { state.stay = null; }
       // Their own sentence takes the person back to the end; somebody who is reading back stays where they are.
       if (last.who === 'person' && last.name === ownName()) { state.follow = true; }
       if (!state.follow) { state.unseen = true; }
@@ -696,7 +779,7 @@
     state.draft = draftOf(seen);
     state.readingAt = seen?.readingAt || 0;
     state.pending = seen?.pendingReplies || 0;
-    if (state.draft && !state.drafting) { state.follow = true; }
+    if (state.draft && !state.drafting) { state.follow = true; state.stay = null; }
     state.drafting = !!state.draft;
     // Beside the video call as soon as there is somebody to talk to; anywhere once something was said.
     let active = !seen?.disabledByHost && (state.entries.length > 0 || !!state.draft || (!!state.agent && !!root.CodeXRAgentFlowRuntime?.representedChat?.()));
@@ -747,7 +830,7 @@
     },
     __testing: {
       state: state, parseMarkdown: parseMarkdown, inlineRuns: inlineRuns, wrapRuns: wrapRuns, columnWidths: columnWidths, layoutMarkdown: layoutMarkdown, layoutMessages: layoutMessages, followScroll: followScroll, turnToFit: turnToFit,
-      controlsOf: controlsOf, cleanEntries: cleanEntries, draftOf: draftOf, press: press
+      controlsOf: controlsOf, cleanEntries: cleanEntries, draftOf: draftOf, press: press, scrollBy: scrollBy, applyEntity: applyEntity, render: render
     }
   };
 

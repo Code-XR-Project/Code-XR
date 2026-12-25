@@ -1,0 +1,62 @@
+# Agent Flow and the XR scene: area report
+
+Story: #1251. Code: `core/agent-flow`, the Agent Flow runtime, the common scene runtime, the video call and its chat panel. The three hosts (VS Code, the IDE, `/code-xr`) use the same code.
+
+## Round 1
+
+### Bugs fixed
+
+| Issue | What the person saw | Test |
+|---|---|---|
+| #1284 | In a project over 900 files almost every building changed place in each live update | `agentFlowRobustness.test.cjs` |
+| #1285 | A commit message with `rm x` in it demolished `x`; commands inside `bash -lc` were missed | `agentFlowRobustness.test.cjs` |
+| #1286 | A rejected write or delete still changed the city | `agentFlowRobustness.test.cjs` |
+| #1287 | Turns nobody asked for; Escape left the turn open | `agentFlowRobustness.test.cjs` |
+| #1288 | Wrong file, lines or result on a step; removed folders kept their buildings | `agentFlowRobustness.test.cjs` |
+| #1290 | LIVE for ever; an endless "loading" after an error; a guest could read a piece of a command as a file name | `agentFlowRobustness.test.cjs` |
+| #1291 | The playhead moved to another step, did not play the last ones or waited real minutes | `agentFlowRuntime.test.cjs`, harness `--live` |
+| #1292 | Old texts on the table, missing floors, marks, UFOs and bays; green tower after a failed run | harness `--live` |
+| #1293 | The chat panel jumped, stopped following or said "is working" for minutes | `agentChatRuntime.test.cjs`, `commonSceneHelpers.test.cjs` |
+| #1294 | Text cut off, out of its box or out of order in the chat panel | `agentChatRuntime.test.cjs` |
+| #1295 | Old numbers in an open card, "Failed to fetch" over a good scene, "Note added" missing | `drillDownRuntime.test.cjs`, `modeShell.test.cjs`, `sceneNotesRuntime.test.cjs` |
+
+Two reviewers who had not written the fixes read them again and reproduced 19 more bugs, some old and some new. 17 are fixed here; two belong to the chat readers (#1266).
+
+### Numbers
+
+| What (#1289) | Data | Before | After |
+|---|---|---|---|
+| One live update, Node | 1,000 files, 2,000 steps | 74 ms | 47 ms |
+| | 5,000 files, 10,000 steps | 393 ms | 172 ms |
+| | 5,000 files, 20,000 steps | 729 ms | 293 ms |
+| One live update, browser (median) | 900 buildings, 2,000 steps | 69 ms | 49 ms |
+| | 900 buildings, 10,000 steps | 187 ms | 83 ms |
+| Buildings that move in one update | 2,000 files | about 880 of 900 | none |
+
+To repeat the first three: `node test/runners/run-agent-flow-update-bench.cjs` in `apps/vscode-extension`, with `OUT` for another checkout. The results are the same dataset: 6,775 random sessions give the same output before and after the change.
+
+After a slow update the next one waits four times what the last one took, so a very long session never keeps the machine busy.
+
+Measured and left alone: memory of the page (28 to 36 MB, flat over 50 updates), a seek (15 ms) and a frame while it plays (11 ms, 95th percentile) with 10,000 steps.
+
+### Suspicions, not reproduced
+
+- The panels of the main virtual screen are never released; nothing in the product destroys that screen.
+- A mouse wheel that sends very small steps (some on macOS) moves the chat and people panels less for each notch.
+- A process id that another program takes over keeps LIVE on.
+
+### Not verified in the cloud
+
+- A headset, a real graphics card, a real microphone and a recording that the browser refuses.
+- The colours and sizes were looked at only in screenshots of a headless browser.
+
+### Decisions for the maintainer
+
+- Pause at the live end does not hold: when the agent does something new, the timeline goes on. A comment in the code says it is on purpose. To stay, switch Follow live off.
+- A recording that fails half way saves nothing; what was recorded until then could be kept.
+
+### Manual tests worth doing
+
+1. Follow a real chat for some minutes: reject one edit, press Escape once, run a test that fails.
+2. Read a long answer in the chat panel of the call, with the wheel and with the controller.
+3. With a headset: open Agent Flow with a chat that launches several sub-agents, and look at the hangar.

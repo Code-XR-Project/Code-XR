@@ -71,6 +71,9 @@ export interface TerminalLinkTargets {
     openUrl(url: string): void;
 }
 
+/** The core hears of drawn output in steps of this many characters (it pauses a program 1,000,000 ahead). */
+const DRAWN_STEP = 100_000;
+
 interface TerminalTab {
     readonly id: number;
     readonly tab: HTMLElement;
@@ -78,6 +81,10 @@ interface TerminalTab {
     readonly host: HTMLElement;
     readonly view: XtermView;
     exited: boolean;
+    /** Output handed to the terminal and not drawn yet. */
+    waiting: number;
+    /** Output drawn and not told to the core yet. */
+    untold: number;
     /** #176: the task this terminal runs, or null for a shell. */
     readonly task: string | null;
 }
@@ -313,7 +320,7 @@ export function createTerminalPanel(host: PanelHost, api: CodeXRApi['terminal'],
         if (task !== null) {
             tab.classList.add('is-task');
         }
-        const entry: TerminalTab = { id: terminalId, tab, label, host, view, exited: false, task };
+        const entry: TerminalTab = { id: terminalId, tab, label, host, view, exited: false, waiting: 0, untold: 0, task };
         tabs.set(terminalId, entry);
         tab.addEventListener('click', () => activate(terminalId));
         tab.addEventListener('dblclick', () => startRename(entry));
@@ -361,13 +368,48 @@ export function createTerminalPanel(host: PanelHost, api: CodeXRApi['terminal'],
         }
     }
 
+    /** Tells the core a terminal's output is drawn, in steps, so a burst is not a call per chunk. */
+    function drawn(entry: TerminalTab, length: number): void {
+        entry.untold += length;
+        if (entry.untold >= DRAWN_STEP) {
+            const total = entry.untold;
+            entry.untold = 0;
+            // It may have ended meanwhile: nothing waits then.
+            api.drawn(entry.id, total).catch(() => undefined);
+        }
+    }
+
     api.onData(({ id, data }) => {
         const entry = tabs.get(id);
         if (entry) {
-            entry.view.write(data);
-        } else if (starting > 0) {
-            // With none starting, it is the last output of a terminal that was closed: kept, it would pile up.
-            early.set(id, (early.get(id) ?? '') + data);
+            if (document.hidden) {
+                // A hidden page draws in slow steps: a build must not wait for it.
+                entry.view.write(data);
+                drawn(entry, data.length);
+            } else {
+                entry.waiting += data.length;
+                entry.view.write(data, () => {
+                    const length = Math.min(entry.waiting, data.length);
+                    entry.waiting -= length;
+                    drawn(entry, length);
+                });
+            }
+        } else {
+            // No tab draws it (yet): the core must not wait for that.
+            api.drawn(id, data.length).catch(() => undefined);
+            if (starting > 0) {
+                // With none starting, it is the last output of a terminal that was closed: kept, it would pile up.
+                early.set(id, (early.get(id) ?? '') + data);
+            }
+        }
+    });
+    document.addEventListener('visibilitychange', () => {
+        if (document.hidden) {
+            for (const entry of tabs.values()) {
+                const length = entry.waiting;
+                entry.waiting = 0;
+                drawn(entry, length);
+            }
         }
     });
     api.onExit(({ id, exitCode }) => {

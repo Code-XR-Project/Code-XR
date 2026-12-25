@@ -159,3 +159,13 @@ test('the host\'s marker list replaces the page\'s own, and each noted building 
     assert.deepEqual(plain(t.noteState.paths), []);
     assert.equal(page.find('scene-note markers').length, 0);
 });
+
+test('a note that went out on the second try says so, not the error of the first', () => {
+    let online = false;
+    const { __testing: t } = loadRuntime({ client: { sendMessage: () => online } });
+    t.sendNote(fileTarget(t), [], 'Look here');
+    assert.match(t.statusLine(t.state.entity).text, /^Not connected/);
+    online = true;
+    t.sendNote(fileTarget(t), [], 'Look here');
+    assert.match(t.statusLine(t.state.entity).text, /^Note added/);
+});

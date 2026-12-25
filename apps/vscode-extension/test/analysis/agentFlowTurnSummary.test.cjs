@@ -12,7 +12,7 @@ const vm = require('node:vm');
 
 const projectRoot = path.resolve(__dirname, '..', '..');
 const out = (...parts) => require(path.join(projectRoot, 'out', 'core', 'agent-flow', ...parts));
-const { isTestCommand } = out('shellCommandClassifier.js');
+const { isTestCommand } = out('testCommands.js');
 const { summarizeTurn, attachTurnSummaries, stepResult } = out('agentFlowTurnSummary.js');
 const { buildAgentFlowDataset } = out('agentFlowBuilder.js');
 const { sampleEvents, sampleBaseMetrics, EXT_ROOT, T0 } = require('../manual/agent-flow/sampleSession.cjs');

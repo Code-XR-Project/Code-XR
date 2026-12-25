@@ -94,11 +94,13 @@ keeps the conversation as a chat: what you said or typed on the right, what the
 AI answered on the left, the newest below.
 
 - While you talk, your words show there as they are heard, then as sent; then
-  "Claude Code is working…", what it says between its steps and its answer.
+  "Claude Code is working…", what it says between its steps and its answer. If the chat closes meanwhile,
+  that line goes away on this computer.
   The message being read aloud has a blue outline.
 - It follows the newest message, a long one from its start. The arrows and the
   mouse wheel over it move back, for you only; your next sentence, or going back
-  to the end, follows again. **Next (N)** skips to the next message, and a click
+  to the end, follows again. Reading a long answer down to its end stays there
+  until something new is said. **Next (N)** skips to the next message, and a click
   on the bottom line opens the box to type.
 - It moves, grows, turns and folds away with the screen, and stays while
   somebody shares theirs. The legend of the screen goes to the left meanwhile.

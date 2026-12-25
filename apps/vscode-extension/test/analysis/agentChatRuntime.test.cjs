@@ -144,3 +144,150 @@ test('the words being said now are a draft until they are in the conversation; a
     assert.deepEqual(plain(chat.cleanEntries([null, { text: 3 }, { text: '' }, { text: 'Hi', who: 'boss' }])), [{ id: '', who: 'agent', name: '', text: 'Hi', at: 0, final: true, typed: false }]);
     assert.deepEqual(plain(chat.cleanEntries('x')), []);
 });
+
+/** The panel with a canvas that only writes down what is drawn on it; `entries` are the room's. */
+function drawnPanel(entries, more = {}) {
+    const texts = [];
+    const ctx = new Proxy({ measureText: (text) => ({ width: Array.from(text).length * 10 }) }, { get: (target, key) => target[key] ?? (() => {}) });
+    ctx.fillText = (text) => texts.push({ text, align: ctx.textAlign, direction: ctx.direction });
+    const saved = [];
+    ctx.save = () => saved.push(ctx.textAlign);
+    ctx.restore = () => { ctx.textAlign = saved.pop(); };
+    Object.assign(chat.state, {
+        client: null, receivedAt: Date.now(), agent: { label: 'Claude Code' }, draft: null, readingAt: 0, pending: 0, scroll: 0, follow: true, stay: null, unseen: false, view: null, drawnKey: '',
+        design: { width: 3.4, height: 3.6 }, panel: { ctx, paint: (_buttons, draw) => draw() }, ...more,
+    });
+    const panel = {
+        texts, state: chat.state,
+        show(list) { chat.applyEntity({ entries: list }); chat.render(); return panel; },
+        /** The first bubble whose message has this text. */
+        bubble: (text) => chat.state.view.layout.bubbles.find(({ message: { text: whole } }) => whole === text),
+        end: () => chat.state.view.layout.height - chat.state.view.room,
+    };
+    return panel.show(entries);
+}
+const said = (who, text, at, more) => ({ id: `m${at}`, who, name: who, text, at: Date.now() + at, ...more });
+const LONG = Array.from({ length: 40 }, (_, index) => `Step ${index}.\n`).join('\n');
+
+test('a wheel turned where there is nothing to scroll, or sideways, does not stop the panel from keeping up', () => {
+    const panel = drawnPanel([said('person', 'Hi', 1)]);
+    chat.scrollBy(-0.6);
+    assert.equal(panel.state.follow, true, 'everything fits: it is at the end whichever way the wheel turns');
+    panel.show([said('person', 'Hi', 1), said('agent', LONG, 2), said('agent', 'Done', 3)]);
+    assert.ok(Math.abs(panel.state.scroll - panel.end()) < 1e-9);
+    chat.scrollBy(0);
+    assert.equal(panel.state.follow, true, 'a swipe to the side');
+    chat.scrollBy(-0.005);
+    assert.equal(panel.state.follow, false, 'the least step back is a step back');
+});
+
+test('the end of a long answer can be read: the panel stays there until something new comes', () => {
+    const before = [said('person', 'Hi', 1), said('agent', LONG, 2)];
+    const panel = drawnPanel([before[0], { ...before[1], id: 'working', final: false }]);
+    assert.equal(panel.state.scroll, panel.bubble(LONG).top, 'a long answer opens at its start');
+    for (let step = 0; step < 20 && chat.state.view.controls[0].on; step += 1) { chat.press('down'); }
+    assert.ok(Math.abs(panel.state.scroll - panel.end()) < 1e-9);
+    panel.show(before);
+    assert.ok(Math.abs(panel.state.scroll - panel.end()) < 1e-9, 'the same words, now as the answer');
+    chat.state.readingAt = before[1].at;
+    chat.render();
+    assert.ok(Math.abs(panel.state.scroll - panel.end()) < 1e-9, 'also while that answer is read aloud');
+    chat.state.readingAt = 0;
+    chat.render();
+    assert.ok(Math.abs(panel.state.scroll - panel.end()) < 1e-9, 'and after');
+    panel.show([...before, said('agent', `${LONG}Bye`, 3)]);
+    assert.equal(panel.state.scroll, panel.bubble(`${LONG}Bye`).top, 'the next one is followed, from its start');
+    chat.scrollBy(99);
+    chat.state.readingAt = before[1].at;
+    chat.render();
+    assert.equal(panel.state.scroll, panel.bubble(LONG).top, 'reading another message aloud goes to it');
+});
+
+test('a long message of a chat still at work is read from its start, not from the "is working" under it', () => {
+    const panel = drawnPanel([said('person', 'Hi', 1), said('agent', LONG, 2, { final: false })]);
+    assert.equal(chat.state.view.layout.bubbles.at(-1).message.status, true);
+    assert.equal(panel.state.scroll, panel.bubble(LONG).top);
+    panel.show([said('person', 'Hi', 1), said('agent', 'On it', 2, { final: false })]);
+    assert.equal(panel.state.scroll, Math.max(0, panel.end()), 'a short one still shows the end');
+    panel.show([said('person', LONG, 3)]);
+    assert.ok(Math.abs(panel.state.scroll - panel.end()) < 1e-9, 'under what the person said, it is the news');
+});
+
+test('the name over a person\'s message ends at its right edge instead of running out of the panel', () => {
+    const { texts } = drawnPanel([said('person', 'Hi', 1, { name: 'Maximiliano' }), said('agent', 'Hello', 2, { name: 'Claude' })]);
+    assert.deepEqual(texts.filter(({ text }) => ['Maximiliano', 'Claude'].includes(text)).map(({ align }) => align), ['right', 'left']);
+});
+
+test('"is working" goes when the chat closes in the middle of its turn; a guest, who never sees the chat itself, keeps it', () => {
+    const working = () => chat.state.view.layout.bubbles.some(({ message: { status } }) => status);
+    const entries = [said('person', 'Hi', 1)];
+    try {
+        sandbox.location = { hostname: 'localhost' };
+        drawnPanel(entries);
+        assert.equal(working(), true);
+        drawnPanel(entries, { agent: null });
+        assert.equal(working(), false, 'closed');
+        sandbox.CodeXRAgentFlowRuntime = { representedChat: () => ({ working: true }) };
+        drawnPanel(entries, { agent: null });
+        assert.equal(working(), true, 'a chat on the table that takes no words may be working all the same');
+        delete sandbox.CodeXRAgentFlowRuntime;
+        sandbox.location = { hostname: '192.168.1.20' };
+        drawnPanel(entries, { agent: null });
+        assert.equal(working(), true, 'a guest');
+    } finally {
+        delete sandbox.location;
+        delete sandbox.CodeXRAgentFlowRuntime;
+    }
+});
+
+test('one very long word in a table does not leave the other columns without room', () => {
+    assert.deepEqual(plain(chat.columnWidths([1, 9, 1], [1, 9, 0.5], 4)), [1, 2.5, 0.5]);
+    const path = 'apps/vscode-extension/templates/components/codexr/agent-chat/runtime.js';
+    const lines = linesOf(`| File | Notes |\n|---|---|\n| ${path} | several words here |`, 4);
+    for (const word of ['Notes', 'several', 'words', 'here']) { assert.ok(lines.some((line) => line.includes(word)), `${word} is whole`); }
+});
+
+test('a line of code breaks where its letters end, also with letters twice as wide, and an emoji stays whole', () => {
+    const wide = (text) => Array.from(text).reduce((sum, letter) => sum + (letter.codePointAt(0) > 0x2000 ? 0.2 : 0.1), 0);
+    const family = '\u{1F468}\u200D\u{1F469}\u200D\u{1F467}';
+    for (const line of ['\u6f22'.repeat(60), family.repeat(20), 'x'.repeat(90)]) {
+        const drawn = chat.layoutMarkdown(`\`\`\`\n${line}\n\`\`\``, 4, wide).marks.filter(({ kind }) => kind === 'text').map(({ text }) => text);
+        assert.equal(drawn.join(''), line);
+        for (const text of drawn) { assert.ok(wide(text) <= 3.8 + 1e-9, `${wide(text)} m`); }
+        assert.ok(line[0] !== family[0] || drawn.every((text) => text.length % family.length === 0), 'whole');
+    }
+});
+
+test('what a person typed keeps its indentation and its spaces', () => {
+    const { texts } = drawnPanel([said('person', 'def f(x):\n    if x:\n\treturn  1', 1)]);
+    const drawn = texts.map(({ text }) => text.replace(/\u00a0/g, ' '));
+    for (const line of ['def f(x):', '    if x:', '    return  1']) { assert.ok(drawn.includes(line), JSON.stringify([line, drawn])); }
+    const long = drawnPanel([said('person', `${'word '.repeat(60)}   end`, 1)]);
+    assert.ok(long.bubble(`${'word '.repeat(60)}   end`).marks.length > 5, 'it still wraps');
+});
+
+test('Arabic and Hebrew go from right to left also when a line changes style, and the Latin words in them do not', () => {
+    // "\u05e9\u05dc\u05d5\u05dd" and "\u05e2\u05d5\u05dc\u05dd" are Hebrew words of four letters.
+    const [one, two] = ['\u05e9\u05dc\u05d5\u05dd', '\u05e2\u05d5\u05dc\u05dd'];
+    const placed = (markdown) => chat.layoutMarkdown(markdown, 4, measure).marks.map(({ text, x, width, style }) => [text, Number(x.toFixed(2)), Number((x + width).toFixed(2)), Boolean(style.rtl)]);
+    assert.deepEqual(plain(placed(`${one} **${two}**`)), [[one, 0.5, 0.9, true], [' ', 0.4, 0.5, true], [two, 0, 0.4, true]]);
+    assert.deepEqual(plain(placed(`${one} foo \`bar\``)), [[`${one} `, 0.7, 1.2, true], ['foo', 0, 0.3, false], [' ', 0.3, 0.4, false], ['bar', 0.4, 0.7, false]], 'Latin words keep their own order');
+    assert.deepEqual(plain(placed(`${one} ${two}\n\nfoo **${one}** bar`)), [[`${one} ${two}`, 0, 0.9, true], ['foo', 0, 0.3, false], [' ', 0.3, 0.4, false], [one, 0.4, 0.8, false], [' ', 0.8, 0.9, false], ['bar', 0.9, 1.2, false]], 'a line that starts in Latin is left as it was');
+    const lines = chat.layoutMarkdown(`${two} `.repeat(12).trim(), 4, measure).marks;
+    assert.equal(new Set(lines.map(({ x, width }) => (x + width).toFixed(3))).size, 1, 'its lines end together on the right');
+    const { texts } = drawnPanel([said('person', one, 1), said('agent', 'Hello', 2)]);
+    assert.deepEqual([one, 'Hello'].map((text) => texts.find((drawn) => drawn.text === text).direction), ['rtl', 'ltr']);
+});
+
+test('commands, sums and names with a number keep their order inside Arabic or Hebrew', () => {
+    const one = '\u05e9\u05dc\u05d5\u05dd';
+    const read = (marks) => marks.filter(({ kind }) => kind === 'text').sort((a, b) => a.y - b.y || a.x - b.x).map(({ text }) => text).join('').replace(/ +/g, ' ').trim();
+    const seen = (markdown) => read(chat.layoutMarkdown(markdown, 8, measure).marks);
+    assert.equal(seen(`${one} \`npm run build && npm test\` ${one}`), `${one} npm run build && npm test ${one}`);
+    assert.equal(seen(`${one} \`x = 1 + 2\` ${one}`), `${one} x = 1 + 2 ${one}`);
+    assert.equal(seen(`${one} React 19 + Vite 8 ${one}`), `${one}React 19 + Vite 8${one} `.trim());
+    // Each line of what a person typed has its own direction.
+    const { marks } = chat.layoutMessages([{ who: 'person', text: `${one}\ngit log -5 | head -3`, name: 'x', note: '' }], 8, measure).bubbles[0];
+    const typed = marks.filter(({ text }) => text && text.includes('git'));
+    assert.deepEqual(plain(typed.map(({ text, style }) => [text, Boolean(style.rtl)])), [['git log -5 | head -3', false]]);
+});

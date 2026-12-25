@@ -30,7 +30,7 @@
     var p = sharedReady() ? state.playback?.getState() : null;
     return p ? {
       index: p.index, playing: p.playing, speed: p.speed, realTime: p.realTime, followLive: p.followLive,
-      maxGapMs: p.maxGapMs, asked: state.replayedAt || 0, card: readTurnCard(view)
+      maxGapMs: p.maxGapMs, catchingUp: p.catchingUp, asked: state.replayedAt || 0, card: readTurnCard(view)
     } : null;
   }
 
@@ -76,6 +76,8 @@
       return;
     }
     if (apart) { playback.seek(index); }
+    // Somebody is on the way to the present: at the same pace here.
+    if (there.catchingUp && index < here.count - 1 && playback.datasetGrew(index + 1)) { return; }
     // Playing at the last step of a finished session is having finished.
     if (index < here.count - 1 || (here.live && there.followLive)) { playback.play(there.maxGapMs || undefined); }
   }

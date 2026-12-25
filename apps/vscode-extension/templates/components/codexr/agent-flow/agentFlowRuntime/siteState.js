@@ -7,7 +7,7 @@
     for (var i = step.index; i >= 0; i -= 1) {
       var other = v.timeline.steps[i];
       if (other.turn !== step.turn) { break; }
-      if (other.kind === 'write') { other.files.forEach(function (fileIndex) { files[fileIndex] = true; }); }
+      if (other.kind === 'write' && !other.noEffect) { other.files.forEach(function (fileIndex) { files[fileIndex] = true; }); }
     }
     return Object.keys(files).map(Number);
   }
@@ -25,7 +25,7 @@
     workers.forEach(function (info) {
       if (!info.active || !info.step) { return; }
       var step = info.step;
-      if (step.kind === 'write') {
+      if (step.kind === 'write' && !step.noEffect) {
         step.files.forEach(function (fileIndex) {
           // A file the step deletes is torn down, not built: no scaffold, no crane (#594).
           if (step.deletes && step.deletes.indexOf(fileIndex) >= 0) { return; }

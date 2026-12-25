@@ -6,9 +6,21 @@
   // (skyLayers.js), as the building legends do (legendCards.js,
   // legendLayout.js). All decoration: none of it carries the raycaster class.
 
+  function ringCount(v) { return v.files.reduce(function (sum, file) { return sum + Math.max(1, file.turns.length); }, 0) || 1; }
+
+  /** A long live session puts more rings on the city than there was room for. */
+  function refreshTurnRings(v) {
+    if (ringCount(v) <= v.rings.capacity) { return; }
+    var mesh = v.rings.mesh;
+    if (v.buildingsEl?.getObject3D?.('turnRings') === mesh) { v.buildingsEl.removeObject3D('turnRings'); }
+    mesh.parent?.remove(mesh);
+    releaseObject(v, mesh);
+    buildTurnRings(v);
+  }
+
   function buildTurnRings(v) {
     var T = three();
-    var capacity = v.files.reduce(function (sum, file) { return sum + Math.max(1, file.turns.length); }, 0) || 1;
+    var capacity = ringCount(v) + v.files.length;
     var geometry = track(v, new T.BoxGeometry(1, 1, 1));
     var mesh = new T.InstancedMesh(geometry, track(v, new T.MeshBasicMaterial({ color: '#ffffff' })), capacity);
     mesh.count = 0;
@@ -55,19 +67,48 @@
     return turn ? turn.order : 0;
   }
 
+  /** Files edited or removed since the view was built (a live session) get their cap and their outline too. */
+  function refreshFileMarks(v) {
+    var written = capFiles(v);
+    if (written.length > v.caps.capacity) {
+      v.group.remove(v.caps.mesh);
+      releaseObject(v, v.caps.mesh);
+      buildDeltaCaps(v);
+    }
+    v.caps.maxAbs = largestDelta(written);
+    v.files.forEach(function (file, index) {
+      var ghost = v.ghosts[index];
+      if (file.deleted && !ghost) { buildGhost(v, file, index); }
+      if (!file.deleted && ghost) {
+        v.group.remove(ghost);
+        releaseObject(v, ghost);
+        delete v.ghosts[index];
+      }
+    });
+  }
+
+  function capFiles(v) { return v.files.filter(function (file) { return file.touches.writes > 0 || file.delta; }); }
+
+  function largestDelta(files) {
+    return files.reduce(function (max, file) { return Math.max(max, Math.abs(file.delta?.codeLines || 0)); }, 1);
+  }
+
   function buildDeltaCaps(v) {
     var T = three();
-    var written = v.files.filter(function (file) { return file.touches.writes > 0 || file.delta; });
+    var written = capFiles(v);
+    // Room to grow: a live session edits more files.
+    var capacity = Math.min(v.files.length, written.length * 2 + 16) || 1;
     var mesh = new T.InstancedMesh(
       track(v, new T.BoxGeometry(1, 1, 1)),
       track(v, new T.MeshStandardMaterial({ color: '#ffffff', roughness: 0.4, metalness: 0.1, emissive: '#1f2937', emissiveIntensity: 0.4 })),
-      Math.max(1, written.length)
+      capacity
     );
     mesh.count = 0;
     v.group.add(mesh);
     v.caps = {
       mesh: mesh,
-      maxAbs: written.reduce(function (max, file) { return Math.max(max, Math.abs(file.delta?.codeLines || 0)); }, 1)
+      capacity: capacity,
+      maxAbs: largestDelta(written)
     };
   }
 
@@ -95,22 +136,23 @@
   }
 
   function buildGhosts(v) {
-    var T = three();
     v.ghosts = {};
-    v.files.forEach(function (file, index) {
-      if (!file.deleted) { return; }
-      var height = Math.max(0.06, file.h);
-      var box = new T.BoxGeometry(file.w * FOOTPRINT_FILL, height, file.d * FOOTPRINT_FILL);
-      box.translate(0, height / 2, 0);
-      var lines = new T.LineSegments(track(v, new T.EdgesGeometry(box)), track(v, new T.LineBasicMaterial({
-        color: '#94a3b8', transparent: true, opacity: 0.55, depthWrite: false
-      })));
-      box.dispose();
-      lines.position.set(file.x, v.baseY[index], file.z);
-      lines.visible = false;
-      v.group.add(lines);
-      v.ghosts[index] = lines;
-    });
+    v.files.forEach(function (file, index) { if (file.deleted) { buildGhost(v, file, index); } });
+  }
+
+  function buildGhost(v, file, index) {
+    var T = three();
+    var height = Math.max(0.06, file.h);
+    var box = new T.BoxGeometry(file.w * FOOTPRINT_FILL, height, file.d * FOOTPRINT_FILL);
+    box.translate(0, height / 2, 0);
+    var lines = new T.LineSegments(track(v, new T.EdgesGeometry(box)), track(v, new T.LineBasicMaterial({
+      color: '#94a3b8', transparent: true, opacity: 0.55, depthWrite: false
+    })));
+    box.dispose();
+    lines.position.set(file.x, v.baseY[index], file.z);
+    lines.visible = false;
+    v.group.add(lines);
+    v.ghosts[index] = lines;
   }
 
   var GHOST_OPACITY = 0.55;
