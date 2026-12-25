@@ -153,6 +153,7 @@ The changes of rounds 1 to 4 were read again as if somebody else had written the
 | #1396 | Accents and emoji broken in the output of a Node.js program | the real adapter with 4 MB of accents, before and after |
 | #1396 | On Windows, breakpoints of an ES module ignored when its folder has a space or an accent | `debug.test.ts` |
 | #1397 | In a PDF, scrolling back near a search result jumped to it | a real browser, before and after |
+| #1403 | "Open in", "Fork" or undoing a change right after the answer said that the agent was still answering | `agentSessions.test.ts`, `ide-morning-chat-sync` |
 
 | What | Data | Before | After |
 |---|---|---|---|

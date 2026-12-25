@@ -62,6 +62,7 @@ export class ChatElsewhere {
         if (!agentSessionId) {
             throw new Error('This chat has not reached Claude Code yet: send a first message.');
         }
+        await live.ending;
         if (live.turnActive) {
             throw new Error('The agent is still answering; wait for it or stop it first.');
         }
@@ -109,6 +110,7 @@ export class ChatElsewhere {
         if (!this.options.openExternal) {
             throw new Error('This IDE cannot open other apps\' links in this mode.');
         }
+        await live.ending;
         if (live.turnActive) {
             throw new Error('The agent is still answering; wait for it or stop it first.');
         }

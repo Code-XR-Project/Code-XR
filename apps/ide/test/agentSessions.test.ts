@@ -608,6 +608,20 @@ describe('AgentSessionService with a fake ACP agent', () => {
         await service.stopAll();
     });
 
+    it('an action asked right after the answer waits for what is left of the turn instead of refusing', async () => {
+        let compared = (_count: number): void => undefined;
+        const { service, window, messages, ref } = await setup('ending', { afterTurn: () => new Promise((resolve) => { compared = resolve; }) });
+        const created = await service.create(window, ref);
+        const turn = service.prompt(window, created.id, 'hello', []);
+        await waitFor(() => messages.some((message) => message.kind === 'event' && message.event.type === 'turn-end'), 'the end of the turn');
+        // The window shows the turn as ended; its files are still being compared.
+        const asked = service.continueInTerminal(window, created.id, 80, 24);
+        setTimeout(() => compared(0), 20);
+        await assert.rejects(asked, /not a Claude Code session id/);
+        await turn;
+        await service.stopAll();
+    });
+
     it('snoozes a chat beside the chat store, never in the session, until its state changes (#942)', async () => {
         const { service, window, ref } = await setup('snooze');
         const created = await service.create(window, ref);
