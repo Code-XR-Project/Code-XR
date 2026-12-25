@@ -15,6 +15,21 @@ const { withLiveSession } = require('../helpers/liveSession.cjs');
 
 const LINE = 'x = 1\n';
 
+test('a checkout that changes hundreds of files fits in the command line of Windows', async () => {
+    const names = Array.from({ length: 1200 }, (_, index) => `src/some/deeply/nested/package/folder/module_number_${index}.py`);
+    await withLiveSession({ files: { 'keep.py': LINE, ...Object.fromEntries(names.slice(0, 600).map((name) => [name, LINE])) }, delayMs: 300 }, async ({ write, until, settle, rows, runs }) => {
+        names.forEach((name) => write(name, LINE.repeat(2)));
+        await until(() => Object.keys(rows()).length > names.length); // hashing them takes a while
+        await settle();
+        const now = rows();
+        assert.equal(Object.keys(now).length, 1201);
+        assert.equal(names.every((name) => now[name] === 2), true);
+        for (const args of runs()) {
+            assert.ok(args.join(' ').length < 32_000, `a command line of ${args.join(' ').length} characters`);
+        }
+    });
+});
+
 test('data.json is replaced whole when the view is recomputed', async () => {
     await withLiveSession({ files: { 'a.py': LINE } }, async ({ session, coordinator, settle }) => {
         const file = path.join(session.savedFilesPath, 'data.json');

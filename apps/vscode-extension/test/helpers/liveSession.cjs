@@ -172,9 +172,15 @@ async function withLiveSession(options, body) {
                     }
                 }
             };
+            /** Waits until `check` is true; when it never is, the assertion that follows says so. */
+            const until = async (check) => {
+                for (const deadline = Date.now() + 30_000; !check() && Date.now() < deadline;) {
+                    await sleep(50);
+                }
+            };
             try {
                 return await body({
-                    root, at, write, tune, session, registry, coordinator, fake, context, load, settle, sleep, data, SessionWatcherManager, LaunchControl,
+                    root, at, write, tune, until, session, registry, coordinator, fake, context, load, settle, sleep, data, SessionWatcherManager, LaunchControl,
                     /** relativePath -> totalLines, in the order of data.json. */
                     rows: () => Object.fromEntries(data().map((entry) => [entry.relativePath.replaceAll('\\', '/'), entry.totalLines])),
                     fullAnalysis: () => new ExecutePython(context).executeAnalysis(session, { silent: true }),
