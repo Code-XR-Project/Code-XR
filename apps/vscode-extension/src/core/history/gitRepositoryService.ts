@@ -117,7 +117,7 @@ export class GitRepositoryService {
             '--remotes',
             `--max-count=${PICKER_COMMIT_COUNT}`,
             '--date=short',
-            '--format=%H%x00%ad%x00%ct%x00%P%x00%s',
+            '--format=%H%x00%cd%x00%ct%x00%P%x00%s',
         ])).stdout;
         const sources: ComparisonSource[] = [
             this.buildWorkingCopySource(headName, detachedSha, workingTreeDirty),
@@ -210,7 +210,7 @@ export class GitRepositoryService {
             '--reverse',
             ...limitArguments,
             '--date=short',
-            '--format=%H%x00%ad%x00%ct%x00%P%x00%s',
+            '--format=%H%x00%cd%x00%ct%x00%P%x00%s',
             tip,
             ...(exclude ? [`^${exclude}`] : []),
             '--',
@@ -519,7 +519,7 @@ export class GitRepositoryService {
             .filter((source): source is ComparisonSource => source !== null);
     }
 
-    /** One `%H %ad %ct %P %s` log line (NUL-separated) as a commit source. */
+    /** One `%H %cd %ct %P %s` log line (NUL-separated) as a commit source. */
     private parseCommitLine(line: string): ComparisonSource | null {
         const [commitSha, date, committerUnix, parents, subject] = line.split('\0');
         if (!this.isCommitSha(commitSha)) {

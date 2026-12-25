@@ -49,3 +49,21 @@ test('a CRLF checkout has the size Git stores, for a folder and for one file', (
     const functions = await withRepositorySizes(service(file), [{ functionName: 'f', filePath: 'ñ a.py', fileSizeBytes: 19 }], file, 'file');
     assert.equal(functions[0].fileSizeBytes, 17);
 }));
+
+test('a commit is dated by its commit time, as the branch on it and the order of the movie are', () => withRepository(async ({ repo, service }) => {
+    const commit = (text, authored, committed) => {
+        fs.writeFileSync(path.join(repo, 'a.py'), text);
+        git(repo, 'add', '-A');
+        childProcess.execFileSync('git', ['commit', '--quiet', '-m', text.trim()], {
+            cwd: repo, env: { ...process.env, ...identity, GIT_AUTHOR_DATE: authored, GIT_COMMITTER_DATE: committed },
+        });
+    };
+    commit('a = 1\n', '2024-05-01T10:00:00Z', '2024-06-01T10:00:00Z');
+    // Rebased: written before the first one, committed after it.
+    commit('a = 2\n', '2024-01-01T10:00:00Z', '2024-07-01T10:00:00Z');
+    git(repo, 'branch', 'same');
+    const { sources } = await service().listReferences();
+    assert.deepEqual(sources.filter((source) => source.kind === 'gitRef').map((source) => source.date), ['2024-07-01', '2024-07-01', '2024-06-01']);
+    const timeline = await service().listTimelineSources(null);
+    assert.deepEqual(timeline.map((source) => source.description), ['2024-06-01 a = 1', '2024-07-01 a = 2']);
+}));
