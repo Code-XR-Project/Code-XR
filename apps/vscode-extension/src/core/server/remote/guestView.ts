@@ -11,6 +11,8 @@ import { sendErrorResponse } from '../http/httpRespond';
  *   user name among them) never leaves it: `C:\Users\Ana\shop\src` reads
  *   `C:\-\-\shop\src`. As many folders as before, so the city is laid out the
  *   same for everyone; a guest's own messages are read back the other way;
+ * - the signature of a function is code, with its default values (`connect(host="...")`): no page shows it, and
+ *   guests are told they do not see the code (#1488);
  * - without the chat (`chatVisible: false`, how it starts), Agent Flow is the reduced one of
  *   agentFlowGuestView.ts;
  * - the conversation of the panel beside the shared screen (#1202) is empty
@@ -65,6 +67,10 @@ function rewrites(root: string): { toGuest: Rewrite[]; fromGuest: Rewrite[] } {
     return { toGuest, fromGuest };
 }
 
+/** Between real quotes only: inside a string of the document they are escaped. */
+const SIGNATURES = /"qualifiedName"\s*:\s*"(?:[^"\\]|\\.)*"/g;
+const withoutSignatures = (text: string): string => text.replace(SIGNATURES, '"qualifiedName":""');
+
 const apply = (text: string, list: readonly Rewrite[]): string => list.reduce((done, { from, to }) => done.replace(from, () => to), text);
 
 /** As in the room, where only the host cancels (hostOnlyMessages.test.cjs). */
@@ -109,7 +115,7 @@ export class GuestView {
         if (!/^\s*[[{]/.test(text)) {
             return text;
         }
-        return apply(this.chatVisible ? text : withoutChatDocument(text, url), this.paths().toGuest);
+        return apply(withoutSignatures(this.chatVisible ? text : withoutChatDocument(text, url)), this.paths().toGuest);
     }
 
     /** Makes every JSON body `response` ends with pass through `document`; false when the request was refused here. */

@@ -46,6 +46,18 @@ test('Agent Flow without the chat keeps what the city needs and none of the chat
     assert.deepEqual(guest.actors.map((actor) => actor.label), ['Agent', 'Sub-agent 1']);
 });
 
+test('#1488 no document takes the signature of a function to a guest, and the rest of it arrives whole', () => {
+    const rows = [
+        { functionName: 'connect', qualifiedName: `connect(host="${SECRET}", path='C:\\\\x')`, lineCount: 3 },
+        { functionName: 'note', treePath: 'a "qualifiedName":"b" c', qualifiedName: 'note()' },
+    ];
+    for (const text of [JSON.stringify(rows), JSON.stringify(rows, null, 2)]) {
+        for (const view of [new GuestView(() => '/home/ana/shop'), new GuestView(() => null, true)]) {
+            assert.deepEqual(JSON.parse(view.document(text, '/drilldown/drill-1.json')), rows.map((row) => ({ ...row, qualifiedName: '' })));
+        }
+    }
+});
+
 test('the conversation with the AI is for guests only once the host says so (#1202)', () => {
     const entity = { entityKind: 'agent-chat', entityId: 'main', agentName: SECRET, entries: [{ text: SECRET }] };
     const view = new GuestView(() => null);
