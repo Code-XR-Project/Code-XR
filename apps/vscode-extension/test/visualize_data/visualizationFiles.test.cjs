@@ -21,8 +21,8 @@ function controllerOf(folder) {
     return JSON.parse(/<script id="codexr-tooling-config-xr-mapping-ui"[^>]*>(.*?)<\/script>/s.exec(html)[1]);
 }
 
-/** What a launch of bars over `city` and `people` leaves in the folder of the visualization. */
-async function launchBars(data, inspect) {
+/** What a launch of bars over these two fields leaves in the folder of the visualization. */
+async function launchBars(data, inspect, label = 'city', height = 'people') {
     const context = { ...fakeExtensionContext(), extensionPath };
     const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'codexr-visualization-'));
     const source = path.join(folder, 'source.json');
@@ -40,7 +40,7 @@ async function launchBars(data, inspect) {
                 selectedChart: chartTemplates.find(({ id }) => id === 'bars'),
                 selectedJsonPath: source,
                 jsonAnalysis: await JsonFieldAnalyzer.analyzeJsonFile(source),
-                dimensionMappings: [{ dimension: 'x_axis', dataField: 'city' }, { dimension: 'height', dataField: 'people' }],
+                dimensionMappings: [{ dimension: 'x_axis', dataField: label }, { dimension: 'height', dataField: height }],
             }, target, 'cities');
             assert.deepEqual(result, { success: true });
         });
@@ -64,6 +64,16 @@ test('the page of a visualization finds every script it loads, and the fields of
         assert.deepEqual(config.dimensions[1].fields, ['people']);
         assert.equal(config.chartEntityId, 'chart', 'and not the entity with its rows, which never becomes a chart to wait for');
     });
+});
+
+test('the name of a field may have any character of HTML', async () => {
+    const [label, height] = ['the "city" <b>', 'R&D ${cost}'];
+    await launchBars([{ [label]: 'Oslo', [height]: 3 }], (target) => {
+        const html = fs.readFileSync(path.join(target, 'index.html'), 'utf8');
+        const [, chart] = /babia-bars="([^"]*)"/.exec(html);
+        assert.match(chart, /x_axis: the &quot;city&quot; &lt;b&gt;;/);
+        assert.match(chart, /height: R&amp;D &#36;&#123;cost&#125;;/);
+    }, label, height);
 });
 
 test('a visualization stored without its scripts gets them when it is opened again', async () => {

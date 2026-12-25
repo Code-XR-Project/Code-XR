@@ -14,6 +14,8 @@ const HTML_ATTRIBUTE_ESCAPES: Record<string, string> = {
     '}': '&#125;',
 };
 
+const ESCAPED_IN_ATTRIBUTE = /[&"<>${}]/g;
+
 /**
  * Make a chart title safe inside `babia-<chart>="...; title: <here>; ..."`
  * (CHARTS-18). A-Frame splits a component string on `;` and has no escape
@@ -27,7 +29,12 @@ export function escapeChartTitleForComponent(title: string): string {
     return String(title ?? '')
         .replace(/[\r\n]+/g, ' ')
         .replace(/;/g, ',')
-        .replace(/[&"<>${}]/g, (character) => HTML_ATTRIBUTE_ESCAPES[character] ?? character);
+        .replace(ESCAPED_IN_ATTRIBUTE, (character) => HTML_ATTRIBUTE_ESCAPES[character] ?? character);
+}
+
+/** The name of a field in that attribute: the ones of a person's own JSON file have any character. */
+function escapeFieldName(fieldName: string): string {
+    return fieldName.replace(ESCAPED_IN_ATTRIBUTE, (character) => HTML_ATTRIBUTE_ESCAPES[character] ?? character);
 }
 
 /**
@@ -152,7 +159,7 @@ export class CreateChart {
         for (const mapping of mappings) {
             const dimension = chart.dimensions.find(d => d.name === mapping.dimension);
             if (dimension) {
-                const fieldName = mapping.dataField;
+                const fieldName = escapeFieldName(mapping.dataField);
                 const upperDimension = mapping.dimension.toUpperCase();
 
                 // Multiple placeholder formats for flexibility
