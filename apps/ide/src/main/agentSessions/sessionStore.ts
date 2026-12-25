@@ -128,6 +128,8 @@ export class SessionStore {
     private readonly pending = new Map<string, { state: AgentSessionState; timer: ReturnType<typeof setTimeout> }>();
     private writing: Promise<void> = Promise.resolve();
     private projectsCache: ProjectEntry[] | null = null;
+    /** What the chat list shows of each stored chat, by file: a chat is read again only when its file changed. */
+    private readonly summaries = new Map<string, { readonly mtimeMs: number; readonly size: number; readonly summary: SessionSummary }>();
 
     constructor(dir: string, options: { readonly debounceMs?: number } = {}) {
         this.dir = dir;
@@ -189,7 +191,9 @@ export class SessionStore {
         const { promptSuggestions: _live, ...stored } = state;
         const text = `${JSON.stringify(stored)}\n`;
         this.writing = this.writing.catch(() => undefined).then(async () => {
-            await replaceFile(this.fileOf(root, state.id), text);
+            const file = this.fileOf(root, state.id);
+            await replaceFile(file, text);
+            this.summaries.delete(file);
             await this.touchProject(root, state.updatedAt);
         });
         return this.writing;
@@ -231,7 +235,9 @@ export class SessionStore {
             this.pending.delete(id);
         }
         await this.writing.catch(() => undefined);
-        await fs.promises.rm(this.fileOf(root, id), { force: true });
+        const file = this.fileOf(root, id);
+        await fs.promises.rm(file, { force: true });
+        this.summaries.delete(file);
     }
 
     /** The ids of one project's chats: its files, and the chats not written yet. */
@@ -253,11 +259,26 @@ export class SessionStore {
 
     /** The chats of one project, newest first. */
     async list(root: string): Promise<SessionSummary[]> {
-        const states = await Promise.all([...await this.idsOf(root)].map((id) => this.load(root, id)));
-        return states
-            .filter((state): state is AgentSessionState => state !== null)
-            .map(summarize)
+        const summaries = await Promise.all([...await this.idsOf(root)].map((id) => this.summaryOf(root, id)));
+        return summaries
+            .filter((summary): summary is SessionSummary => summary !== null)
             .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+    }
+
+    private async summaryOf(root: string, id: string): Promise<SessionSummary | null> {
+        const file = this.fileOf(root, id);
+        const stat = this.pending.has(id) ? null : await fs.promises.stat(file).catch(() => null);
+        const known = this.summaries.get(file);
+        if (stat && known && known.mtimeMs === stat.mtimeMs && known.size === stat.size) {
+            return known.summary;
+        }
+        const state = await this.load(root, id);
+        const summary = state ? summarize(state) : null;
+        // A chat saved while it was being read is not kept: the next list reads what was written.
+        if (stat && summary && !this.pending.has(id)) {
+            this.summaries.set(file, { mtimeMs: stat.mtimeMs, size: stat.size, summary });
+        }
+        return summary;
     }
 
     /** The projects `listProjects` shows: `currentRoot` first, then the others by last use, at most `MAX_PROJECTS`. */
