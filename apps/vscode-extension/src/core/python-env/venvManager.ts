@@ -70,9 +70,7 @@ export class VenvManager {
         this.logInfo('PYTHON_ENV: Initializing Python environment...');
 
         try {
-            const venvExists = this.storage.isVenvValid();
-
-            if (venvExists) {
+            if (this.storage.isVenvValid() && await this.canBeRepairedInPlace()) {
                 this.logInfo('PYTHON_ENV: Existing valid environment found, verifying current installation');
                 await this.ensureRequiredPackagesAvailable();
                 await this.refreshEnvironmentMetadata();
@@ -80,7 +78,7 @@ export class VenvManager {
                 return;
             }
 
-            this.logInfo('PYTHON_ENV: No valid environment found, creating new one...');
+            this.logInfo('PYTHON_ENV: No usable environment found, creating new one...');
             await this.createEnvironment();
         } catch (error) {
             const detail = this.getErrorDetails(error);
@@ -98,6 +96,16 @@ export class VenvManager {
             this.logError('PYTHON_ENV: Failed to initialize environment:', error);
             throw error;
         }
+    }
+
+    /**
+     * False for an environment nothing can be installed into: its Python was
+     * replaced under it (a system upgrade leaves the packages in the folder of
+     * the old version, pip with them) or is too old for the packages.
+     */
+    private async canBeRepairedInPlace(): Promise<boolean> {
+        const version = PythonEnvUtils.extractPythonVersion(this.storage.getVenvPath());
+        return isPythonNewEnough(version) && await this.isVenvPipAvailable();
     }
 
     /**

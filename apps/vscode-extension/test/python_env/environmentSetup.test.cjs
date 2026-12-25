@@ -32,8 +32,9 @@ async function withManager(answer, body) {
     const lines = [];
     try {
         await withFakeVscode(fake, async ({ requireOut }) => {
-            const { VenvManager } = requireOut('core/python-env/venvManager.js');
+            // The state first: requireOut loads a fresh copy, and the manager must keep this one.
             const { PythonEnvUiStateService } = requireOut('core/python-env/pythonEnvUiState.js');
+            const { VenvManager } = requireOut('core/python-env/venvManager.js');
             const run = async (command) => {
                 const line = PythonEnvUtils.formatCommand(command);
                 lines.push(line);
@@ -78,5 +79,47 @@ test('with nothing but an old Python the set-up says which one it found and whic
             return true;
         });
         assert.equal(lines.some((line) => line.includes('-m venv')), false, 'an environment it cannot fill is not created');
+    });
+});
+
+test('an environment whose pip no longer runs is built again, not repaired for ever', async () => {
+    // What a distribution upgrade leaves: bin/python is now 3.12 and every package sits under lib/python3.10.
+    let rebuilt = false;
+    const answer = (line) => {
+        if (/python3 --version|py -3 --version/.test(line)) { return ok('Python 3.12.1'); }
+        if (line.includes('-m venv')) { rebuilt = true; return undefined; }
+        if (!rebuilt && (/-m (pip|ensurepip)/.test(line) || line.includes('import tree_sitter'))) { return new Error('No module named pip'); }
+        return undefined;
+    };
+    await withManager(answer, async ({ manager, venv, uiState }) => {
+        writeVenv(venv, '3.10.12');
+        await manager.initializeEnvironment();
+        assert.equal(rebuilt, true);
+        assert.equal(uiState.getState().status, 'ready');
+    });
+});
+
+test('an environment made with a Python that is now too old is built again', async () => {
+    let rebuilt = false;
+    const answer = (line) => {
+        if (/python3 --version|py -3 --version/.test(line)) { return ok('Python 3.12.1'); }
+        if (line.includes('-m venv')) { rebuilt = true; return undefined; }
+        if (!rebuilt && line.includes('import tree_sitter')) { return new Error('No module named tree_sitter_language_pack'); }
+        if (!rebuilt && line.includes('tree-sitter-language-pack')) { return new Error('No matching distribution found'); }
+        return undefined;
+    };
+    await withManager(answer, async ({ manager, venv, uiState }) => {
+        writeVenv(venv, '3.9.6');
+        await manager.initializeEnvironment();
+        assert.equal(rebuilt, true);
+        assert.equal(uiState.getState().status, 'ready');
+    });
+});
+
+test('a healthy environment is verified, not built again', async () => {
+    await withManager(() => undefined, async ({ manager, venv, lines }) => {
+        writeVenv(venv, '3.12.1');
+        await manager.initializeEnvironment();
+        assert.equal(lines.some((line) => line.includes('-m venv')), false);
     });
 });
