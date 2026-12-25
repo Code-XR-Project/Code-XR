@@ -591,11 +591,11 @@
   // ---- Reading back ------------------------------------------------------------------
 
   function scrollBy(metres) {
-    if (!state.view) { return; }
+    if (!state.view || !metres) { return; }
     let end = canScroll(state.view).end;
     state.scroll = clamp(state.scroll + metres, 0, end);
-    // Back at the end, the panel keeps up again.
-    state.follow = metres > 0 && state.scroll >= end - 0.01;
+    // Back at the end, the panel keeps up again. A step back leaves it, however small, unless there is nowhere to go.
+    state.follow = state.scroll >= end - (metres > 0 ? 0.01 : 0);
     render();
   }
 
@@ -747,7 +747,7 @@
     },
     __testing: {
       state: state, parseMarkdown: parseMarkdown, inlineRuns: inlineRuns, wrapRuns: wrapRuns, columnWidths: columnWidths, layoutMarkdown: layoutMarkdown, layoutMessages: layoutMessages, followScroll: followScroll, turnToFit: turnToFit,
-      controlsOf: controlsOf, cleanEntries: cleanEntries, draftOf: draftOf, press: press
+      controlsOf: controlsOf, cleanEntries: cleanEntries, draftOf: draftOf, press: press, scrollBy: scrollBy, applyEntity: applyEntity, render: render
     }
   };
 

@@ -144,3 +144,39 @@ test('the words being said now are a draft until they are in the conversation; a
     assert.deepEqual(plain(chat.cleanEntries([null, { text: 3 }, { text: '' }, { text: 'Hi', who: 'boss' }])), [{ id: '', who: 'agent', name: '', text: 'Hi', at: 0, final: true, typed: false }]);
     assert.deepEqual(plain(chat.cleanEntries('x')), []);
 });
+
+/** The panel with a canvas that only writes down what is drawn on it; `entries` are the room's. */
+function drawnPanel(entries, more = {}) {
+    const texts = [];
+    const ctx = new Proxy({ measureText: (text) => ({ width: Array.from(text).length * 10 }) }, { get: (target, key) => target[key] ?? (() => {}) });
+    ctx.fillText = (text) => texts.push({ text, align: ctx.textAlign, direction: ctx.direction });
+    const saved = [];
+    ctx.save = () => saved.push(ctx.textAlign);
+    ctx.restore = () => { ctx.textAlign = saved.pop(); };
+    Object.assign(chat.state, {
+        client: null, receivedAt: Date.now(), agent: { label: 'Claude Code' }, draft: null, readingAt: 0, pending: 0, scroll: 0, follow: true, unseen: false, view: null, drawnKey: '',
+        design: { width: 3.4, height: 3.6 }, panel: { ctx, paint: (_buttons, draw) => draw() }, ...more,
+    });
+    const panel = {
+        texts, state: chat.state,
+        show(list) { chat.applyEntity({ entries: list }); chat.render(); return panel; },
+        /** The first bubble whose message has this text. */
+        bubble: (text) => chat.state.view.layout.bubbles.find(({ message: { text: whole } }) => whole === text),
+        end: () => chat.state.view.layout.height - chat.state.view.room,
+    };
+    return panel.show(entries);
+}
+const said = (who, text, at, more) => ({ id: `m${at}`, who, name: who, text, at: Date.now() + at, ...more });
+const LONG = Array.from({ length: 40 }, (_, index) => `Step ${index}.\n`).join('\n');
+
+test('a wheel turned where there is nothing to scroll, or sideways, does not stop the panel from keeping up', () => {
+    const panel = drawnPanel([said('person', 'Hi', 1)]);
+    chat.scrollBy(-0.6);
+    assert.equal(panel.state.follow, true, 'everything fits: it is at the end whichever way the wheel turns');
+    panel.show([said('person', 'Hi', 1), said('agent', LONG, 2), said('agent', 'Done', 3)]);
+    assert.ok(Math.abs(panel.state.scroll - panel.end()) < 1e-9);
+    chat.scrollBy(0);
+    assert.equal(panel.state.follow, true, 'a swipe to the side');
+    chat.scrollBy(-0.005);
+    assert.equal(panel.state.follow, false, 'the least step back is a step back');
+});
