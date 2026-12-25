@@ -18,7 +18,7 @@ SCRIPT_SUFFIXES = (".ts", ".tsx", ".d.ts", ".js", ".jsx", ".mjs", ".cjs", ".mts"
 SCRIPT_REEXPORT = re.compile(
     r'(?m)^[ \t]*export\s+(?:type\s+)?(?:\*(?:\s+as\s+[\w$]+)?|\{[^{}]*\})\s*from\s*[\'"]([^\'"\n]+)[\'"]')
 # The names that a script takes from others: `import a, { b as c } from`, `const { d } = require(`.
-_TAKEN = re.compile(r'(?m)^[ \t]*import\s+(?:type\s+)?([\w$*{][^\'"`;()=]*?)\s*\bfrom\s*[\'"]([^\'"\s]+)'
+_TAKEN = re.compile(r'(?m)^[ \t]*import\s+(?:type\s+)?([\w$*{][^\'"`;()=]*?)\bfrom\s*[\'"]([^\'"\s]+)'
                     r'|\b(?:const|let|var)\s+([\w$]+|\{[^{}=()]*\})\s*=\s*(?:await\s+)?(?:require|import)\s*\(\s*[\'"]([^\'"\s]+)')
 _TAKEN_NAME = re.compile(r'(?:[\w$*]+\s*(?:\bas\s|:)\s*)?([\w$]+)')
 _COMPILED_FROM = {
