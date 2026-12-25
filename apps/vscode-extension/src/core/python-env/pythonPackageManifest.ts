@@ -26,6 +26,9 @@ export function getPinnedPythonRequirement(pkg: CodeXRPythonPackage): string {
 /** The oldest Python every package above installs on (their `Requires-Python`). */
 export const MINIMUM_PYTHON = [3, 10] as const;
 
+/** The same, for the messages of every host: an older Python is not used, so it does not count as found. */
+export const NEEDED_PYTHON = `Python ${MINIMUM_PYTHON.join('.')} or newer`;
+
 /** Whether `version` ("3.12.1") can hold the packages; one that cannot be read is let through to pip. */
 export function isPythonNewEnough(version: string | null): boolean {
     const parts = /^(\d+)\.(\d+)/.exec(version ?? '');

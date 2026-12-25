@@ -154,16 +154,11 @@ export class DirectoryWatcherOrchestrator {
 
         const entryName = filename.toString();
         const fullPath = path.join(dirPath, entryName);
-        if (this.sourceHashTracker.shouldSkipEvent(entryName) || shouldIgnoreDirectoryName(entryName)) {
+        if (eventType === 'rename') {
+            this.handleRename(dirPath, entryName, fullPath);
             return;
         }
-
-        if (eventType === 'rename') {
-            this.forgetWatchersUnder(fullPath);
-            if (entryName === path.basename(dirPath)) {
-                this.forgetWatchersUnder(dirPath); // the folder itself went away
-            }
-            this.scheduleDebouncedReanalysis(`rename-${entryName}`);
+        if (this.sourceHashTracker.shouldSkipEvent(entryName) || shouldIgnoreDirectoryName(entryName)) {
             return;
         }
 
@@ -186,6 +181,27 @@ export class DirectoryWatcherOrchestrator {
         }
 
         this.scheduleDebouncedReanalysis(`file-${eventType}`);
+    }
+
+    /** Something appeared, went away or was replaced in a watched folder, or the folder itself did. */
+    private handleRename(dirPath: string, entryName: string, fullPath: string): void {
+        const itself = entryName === path.basename(dirPath);
+        const skipped = shouldIgnoreDirectoryName(entryName)
+            || (this.sourceHashTracker.shouldSkipEvent(entryName) && !this.isFolder(fullPath));
+        if (skipped && !itself) {
+            return;
+        }
+        this.forgetWatchersUnder(itself ? dirPath : fullPath);
+        this.scheduleDebouncedReanalysis(`rename-${entryName}`);
+    }
+
+    /** A folder may have a name that is skipped for a file, such as Company.lib; one that was deleted is known by its watcher. */
+    private isFolder(fullPath: string): boolean {
+        try {
+            return this.watchers.has(fullPath) || fs.statSync(fullPath).isDirectory();
+        } catch {
+            return false;
+        }
     }
 
     private scheduleDebouncedReanalysis(reason: string): void {

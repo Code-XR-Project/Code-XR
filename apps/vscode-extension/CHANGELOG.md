@@ -318,7 +318,7 @@
 - Run Last runs the analysis its label names, also after another window ran a different one.
 - Analyze Directory (LivePanel Deep) asks which folder when several are open.
 - Launch Example, Show Example Details and Open Examples Folder work from the Command Palette.
-- The warnings of a deleted file leave the Problems view, and switching branch no longer starts a Python process per changed file.
+- The warnings of a deleted file leave the Problems view, and return with the file. Switching branch no longer starts a Python process per changed file.
 - Comparing a branch of files with long paths works on Windows.
 - **Server Configuration command and the Configure buttons** of a missing certificate: they ask for the mode and its files, and save them. They said that the configuration was updated and changed nothing.
 - **Guests from other networks are told that the session ended** however its server stops: also when its analysis is closed or launched again.

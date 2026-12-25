@@ -1,6 +1,7 @@
 import type { SceneInfo } from '@codexr/core/agent-context/agentActions';
 import { createStdioTransport } from '@codexr/core/agent-context/mcpStdioTransport';
 import { PythonEnvStorage } from '@codexr/core/python-env/pythonEnvStorage';
+import { NEEDED_PYTHON } from '@codexr/core/python-env/pythonPackageManifest';
 import { parseCommandLine, USAGE, type CommandLine } from './cli/args';
 import { askYesNo, HeadlessHost, openWithSystem } from './host/headlessHost';
 import { projectPaths, resolveInstallRoot, storageDirOf } from './host/kitPaths';
@@ -82,7 +83,7 @@ async function analysisRuntime(line: CommandLine): Promise<KitRuntime | null> {
     runtime.setAnswerOthers(answerOtherChats({ root: line.root, runtime }));
     if (!runtime.pythonReady()) {
         const agreed = line.yes || (interactive && await host.notifier.confirm(
-            'Code-XR needs its Python environment. Creating it needs Python 3.9+ and downloads the analysis packages from PyPI (about 50 MB, once).',
+            `Code-XR needs its Python environment. Creating it needs ${NEEDED_PYTHON} and downloads the analysis packages from PyPI (about 50 MB, once).`,
             { actions: ['Create it'] },
         ) === 'Create it');
         if (!agreed) {
@@ -143,7 +144,7 @@ async function setup(line: CommandLine): Promise<number> {
     const runtime = new KitRuntime({ root: line.root, host, paths, verbose: line.verbose });
     try {
         const agreed = line.yes || (interactive && await host.notifier.confirm(
-            'Create the Code-XR Python environment? It needs Python 3.9+ and downloads the analysis packages from PyPI (about 50 MB).',
+            `Create the Code-XR Python environment? It needs ${NEEDED_PYTHON} and downloads the analysis packages from PyPI (about 50 MB).`,
             { actions: ['Create it'] },
         ) === 'Create it');
         if (!agreed) {
