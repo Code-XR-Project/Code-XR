@@ -27,6 +27,8 @@ _NOT_CODE = re.compile(
 _NOT_A_LINE_BREAK = re.compile(r'[^\n]')
 _CONTINUED = re.compile(r'\\\n')
 _PACKAGE = "__init__"
+# Only what is inside one of these imports what is inside it.
+_ASIDE = re.compile(r'^(?:.*?/)??(?:examples?|samples?|demos?|docs?|tests?)/')
 
 
 def python_code(text: str) -> str:
@@ -82,6 +84,7 @@ class PythonImports:
             else:
                 self._modules.setdefault(stem, node_by_path[path])
         self._standard = _standard_library()
+        self._path_by_node = {node: path for path, node in node_by_path.items()}
         self._above = self._package_of(os.path.abspath(root)) if self._modules else ""
         self._endings = self._read_endings()
 
@@ -132,7 +135,14 @@ class PythonImports:
             return [], True
         # A script beside this one, in a folder that somebody made a package of.
         found = self._read(posixpath.join(own_folder, path), names, self._modules)
-        return found if found and itself not in found else self._read(path, names, self._endings), False
+        if not found or itself in found:
+            found = [node for node in self._read(path, names, self._endings) if self._may_import(importer, node)]
+        return found, False
+
+    def _may_import(self, importer: str, node: str) -> bool:
+        """Not celery/app the examples/pydantic of its repository: that `import pydantic` is of the package outside."""
+        aside = _ASIDE.match(self._path_by_node[node])
+        return not aside or importer.startswith(aside.group())
 
     def _source_roots(self, folder: str) -> list[str]:
         """The folders above the importer, nearest first, that are no package; and the analysed one."""

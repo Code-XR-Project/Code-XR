@@ -207,6 +207,18 @@ class ModuleNameTests(ImportFormsCase):
         names = {node["id"]: node.get("relativePath") or node["label"] for node in result["nodes"]}
         self.assertEqual({names[edge["target"]] for edge in result["edges"]}, {"json", "fields.py", "shop"})
 
+    def test_a_python_package_from_outside_is_not_an_example_with_its_name(self):
+        """Celery has examples/pydantic, and `import pydantic` in celery/app is not that one."""
+        files = {
+            "shop/__init__.py": "", "shop/app.py": "import pydantic\nimport redis.client\n",
+            "examples/pydantic/__init__.py": "", "examples/pydantic/tasks.py": "from pydantic import BaseModel\n",
+            "tests/fakes/redis/client.py": "", "tests/unit/test_app.py": "import redis.client\nimport lib_cart\n",
+            "packages/cart/lib_cart/__init__.py": "",
+        }
+        self.assertEqual(self.edges_to(files, "shop/app.py"), {"pydantic", "redis"})
+        self.assertEqual(self.edges_to(files, "tests/unit/test_app.py"),
+                         {"tests/fakes/redis/client.py", "packages/cart/lib_cart/__init__.py"})
+
     def test_python_text_is_not_an_import(self):
         self.assertEqual(self.graph({"a.py": '"""\nimport os\nfrom the shop import a cart\n"""\nimport re\n'
                                              "CODE = '''\nimport sys\n'''\n"})[1], {"re"})
