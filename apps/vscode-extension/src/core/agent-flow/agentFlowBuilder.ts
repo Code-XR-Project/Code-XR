@@ -22,6 +22,7 @@ import {
 import { type CityLayout, type LayoutRect, layoutCity, PLATE_HEIGHT } from './agentFlowLayout';
 import { isWindowsRoot, relativeToRoot } from './agentFlowPaths';
 import { foldTraceEvents, type MutableStep } from './agentFlowSteps';
+import { settleStanding } from './agentFlowStanding';
 import { buildLifecycle, type LifecycleResult } from './agentFlowLifecycle';
 import { buildFloors } from './agentFlowFloors';
 import { foldersMade, type TreeChanges } from './shellCommandClassifier';
@@ -394,6 +395,7 @@ export function buildAgentFlowDataset(input: AgentFlowBuildInput): AgentFlowBuil
     const currentByPath = metricsByPath(input.root, input.currentMetrics ?? []);
     useAnalysedSpelling(input.root, steps, baseByPath);
     expandFolders(steps, baseByPath);
+    const stood = settleStanding(steps, baseByPath.keys(), input.baseMeasuredAt);
     applySearchHits(steps, baseByPath);
     const { files, indexByPath, layout } = buildCityFiles(input, steps, baseByPath, currentByPath, warnings);
 
@@ -409,7 +411,7 @@ export function buildAgentFlowDataset(input: AgentFlowBuildInput): AgentFlowBuil
         seq: step.seq, createdPaths: step.createdPaths, deletedPaths: step.deletedPaths, movedPaths: step.tree?.moved,
         files: step.noEffect || !TOUCHING_KINDS.has(step.kind) ? [] : step.files,
     })), files.length, indexByPath);
-    files.forEach((file) => { file.existed = lifecycle.existed[file.index]; });
+    files.forEach((file) => { file.existed = lifecycle.existed[file.index] || stood.has(file.path); });
 
     // ---- 8. Function floors -------------------------------------------------
     const stepFloors = applyFloors(input, files, steps, lifecycle, warnings);

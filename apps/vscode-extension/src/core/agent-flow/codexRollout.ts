@@ -5,7 +5,8 @@
  * patch headers name the files it edits, creates and deletes. Pure: no fs.
  */
 import type { AgentTraceEvent } from './agentFlowModels';
-import { classifyShellCommand, foundNothing, parseApplyPatch, searchHitsFromOutput } from './shellCommandClassifier';
+import { parseApplyPatch } from './applyPatch';
+import { classifyShellCommand, foundNothing, searchHitsFromOutput } from './shellCommandClassifier';
 import { under } from './shellFolders';
 import { commandLineOf, simpleCommands } from './shellWords';
 import { parseCodexMcpToolName } from './mcpServers';

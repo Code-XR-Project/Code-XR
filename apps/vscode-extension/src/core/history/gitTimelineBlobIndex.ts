@@ -1,5 +1,6 @@
 import * as path from 'path';
 import {
+    EXPORT_MANIFEST_FILE_NAME,
     isDirectoryAnalysisFile,
     isMetricAnalysisFile,
     shouldIgnoreDirectoryName,
@@ -50,6 +51,11 @@ interface TreeEntry {
     name: string;
     objectName: string;
     kind: 'tree' | 'blob' | 'commit';
+}
+
+/** What a folder holds of the project: nothing when it is an exported scene, as in the analysis (#1393). */
+function ownEntries(entries: TreeEntry[], prefix: string): TreeEntry[] {
+    return prefix && entries.some((entry) => entry.name === EXPORT_MANIFEST_FILE_NAME) ? [] : entries;
 }
 
 function parseTreeObject(object: GitBatchObject): TreeEntry[] {
@@ -228,8 +234,7 @@ export class GitTimelineBlobIndex {
 
     private async flattenDirectory(treeSha: string, prefix: string): Promise<RawIndexedFile[]> {
         const result: RawIndexedFile[] = [];
-        const entries = await this.readTree(treeSha);
-        for (const entry of entries) {
+        for (const entry of ownEntries(await this.readTree(treeSha), prefix)) {
             this.throwIfCancelled();
             const relativePath = portableJoin(prefix, entry.name);
             if (entry.kind === 'tree') {

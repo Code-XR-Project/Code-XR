@@ -6,7 +6,7 @@
  */
 import type { AgentStepKind } from './agentFlowModels';
 import { type FileEffects, LineEffects, noEffects } from './shellFileEffects';
-import { pathsFrom, under } from './shellFolders';
+import { joinPath, namedInFolder, pathsFrom, under } from './shellFolders';
 import { simpleCommands, type SimpleCommand } from './shellWords';
 import { separateTestLogs } from './testCommands';
 
@@ -198,9 +198,17 @@ export function classifyShellCommand(command: string, cwd?: string): ClassifiedC
     const created = effects.created.filter(onProject);
     const deleted = effects.deleted.filter(onProject);
     if (written.length + created.length + deleted.length > 0) {
+        // `cat src/a.ts; cat > t.mjs ...; node t.mjs; rm t.mjs`: with t.mjs of its own, what it did was to read.
+        const own = new Set(effects.maybeOwn);
+        const looked = written.length + created.length === 0 && deleted.every((path) => own.has(path)) ? lookedAt(commands) : null;
+        if (looked && looked.paths.length > 0) { return { ...looked, deleted }; }
         return fileChange([...written, ...testLogs], created, deleted);
     }
-    if (testLogs.length > 0) { return { kind: 'execute', paths: testLogs }; }
+    return testLogs.length > 0 ? { kind: 'execute', paths: testLogs } : lookedAt(commands);
+}
+
+/** The step of a line that changed nothing: what its first command was for. */
+function lookedAt(commands: SimpleCommand[]): ClassifiedCommand {
     const primary = primaryCommand(commands);
     if (!primary) {
         return { kind: 'execute', paths: [] };
@@ -244,6 +252,11 @@ export function treeChanges(command: string | undefined): TreeChanges | null {
     if (!command || !TREE_COMMANDS.test(command)) { return null; }
     const { moved, bare, restored, toldGit } = lineEffects(simpleCommands(command));
     return moved.length + bare.length + restored.length > 0 || toldGit ? { moved, bare, restored, staged: toldGit } : null;
+}
+
+/** The names of the files a line wrote and then removed: they may have been there before it, or not. */
+export function scratchNames(command: string): Set<string> {
+    return new Set(lineEffects(simpleCommands(command)).maybeOwn.map(baseName));
 }
 
 /** Where a search looked. Its pattern (`backend\.utils\.validation`) and the tests of a `find` are not paths. */
@@ -298,17 +311,19 @@ function isFolderTarget(target: string, sources: number): boolean {
     return sources > 1 || /[/\\]$/.test(target) || target === '.' || target === '..' || !baseName(target).includes('.');
 }
 
-function joinPath(dir: string, name: string): string {
-    const trimmed = dir.replace(/[/\\]+$/, '');
-    return trimmed === '.' ? name : `${trimmed}/${name}`;
-}
-
 function pathsUnder(dir: string, words: string[]): string[] {
     return words.filter(looksLikePath).map((path) => under(dir, path));
 }
 
 /** PowerShell parameters whose value is not a file (`Set-Content a.ts -Value "x.y"`). */
-const VALUE_PARAMETERS = /^-(value|encoding|itemtype|type|filter|include|exclude|erroraction|pattern|totalcount|head|tail)$/i;
+const VALUE_PARAMETERS = /^-(value|encoding|itemtype|type|filter|include|exclude|erroraction|pattern|width|inputobject|totalcount|head|tail)$/i;
+
+/** What a `Set-Content` writes to: its `-Path`, or what it is given first; the next one is the text. */
+function powershellTarget(args: string[]): string[] {
+    const named = args.findIndex((word) => /^-(path|literalpath|filepath)$/i.test(word));
+    if (named >= 0) { return args.slice(named + 1, named + 2); }
+    return args.filter((word, i) => word && !word.startsWith('-') && !VALUE_PARAMETERS.test(args[i - 1] ?? '')).slice(0, 1);
+}
 
 /** Plain operands: no flags, no variables, no globs (a glob names no file we can know). */
 function operandsOf(args: string[]): string[] {
@@ -360,6 +375,13 @@ const POWERSHELL_WRITE_COMMANDS = new Set(['set-content', 'add-content', 'out-fi
 
 /** Commands that fail without their input. `ls`, `cat` or `git log` may only ask whether a file is there. */
 const NEEDY_COMMANDS = new Set(['sed', 'awk', 'jq', 'yq', 'sort', 'perl']);
+/** `head -5 a.ts > b.ts`; `ls a.ts > /dev/null` only asks. */
+function readsIntoFile(name: string, outputs: string[]): boolean {
+    return !TALKING_COMMANDS.has(name) && outputFiles(outputs).length > 0;
+}
+
+/** What they are given is text, and not what they read into their output (`grep -v x a.ts > b.ts`). */
+const TALKING_COMMANDS = new Set(['echo', 'printf', 'write-output', 'write-host']);
 
 /**
  * What one simple command did to files. Every command that changes the tree
@@ -371,9 +393,11 @@ function effectsOf(command: SimpleCommand): FileEffects {
     if (command.words.length > 0) {
         const { name, args, dir } = commandName(command.words);
         const operands = operandsOf(args);
-        FILE_EFFECTS.find((entry) => entry.names.has(name))?.apply(operands, args, own);
-        if (NEEDY_COMMANDS.has(name)) { own.needed.push(...withoutScript(name, operands, args).filter(looksLikePath)); }
+        const changes = FILE_EFFECTS.find((entry) => entry.names.has(name));
+        changes?.apply(operands, args, own);
+        if (NEEDY_COMMANDS.has(name) || !changes && readsIntoFile(name, command.outputs)) { own.needed.push(...withoutScript(name, operands, args).filter(looksLikePath)); }
         own.staged = ['git-rm', 'git-mv'].includes(name) || name === 'git' && ['add', 'commit'].includes(args[0]);
+        own.fromCommit = ['git-checkout', 'git-restore'].includes(name) && namesCommit(args);
         const seen = (paths: string[]) => pathsFrom(command.dir, paths.map((path) => under(dir, path)));
         for (const list of ['written', 'created', 'deleted', 'bare', 'restored', 'cleared', 'needed'] as const) { own[list] = seen(own[list]); }
         own.moved = own.moved.map((pair) => seen(pair)).filter((pair): pair is [string, string] => pair.length === 2);
@@ -418,9 +442,9 @@ const FILE_EFFECTS: Array<{ names: Set<string>; apply: (operands: string[], args
             });
         },
     },
-    { names: CREATE_COMMANDS, apply: (operands, _args, effects) => { effects.created.push(...operands.filter(looksLikePath)); } },
+    { names: CREATE_COMMANDS, apply: (operands, args, effects) => { effects.created.push(...namedInFolder(operands, args).filter(looksLikePath)); } },
     { names: WRITE_COMMANDS, apply: (operands, _args, effects) => { effects.written.push(...operands.filter(looksLikePath)); } },
-    { names: POWERSHELL_WRITE_COMMANDS, apply: (operands, _args, effects) => { effects.written.push(...operands.slice(0, 1).filter(looksLikePath)); } },
+    { names: POWERSHELL_WRITE_COMMANDS, apply: (_operands, args, effects) => { effects.written.push(...powershellTarget(args).filter(looksLikePath)); } },
     { names: new Set(['git-checkout', 'git-restore']), apply: (operands, args, effects) => { if (restoresFiles(args)) { effects.restored.push(...operands); } } },
     { names: new Set(['sed']), apply: (operands, args, effects) => { effects.written.push(...sedInPlaceFiles(operands, args)); } },
 ];
@@ -431,44 +455,16 @@ function restoresFiles(args: string[]): boolean {
     return !args.some((word) => /^(-b|-B|--orphan)$/.test(word)) && (!staged || args.some((word) => word === '--worktree' || word === '-W'));
 }
 
+/** `git checkout HEAD -- src`: from a commit, what was staged as removed comes back too. */
+function namesCommit(args: string[]): boolean {
+    const [first = ''] = args.filter((word) => word !== '-f' && word !== '-q');
+    return args.indexOf('--') > 0 && !first.startsWith('-') || args.length > 1 && /^(HEAD|[0-9a-f]{7,40}$)/.test(first) || args.some((word) => /^(-s|--source)/.test(word));
+}
+
 /** `sed -i 's/a/b/' file...` */
 function sedInPlaceFiles(operands: string[], args: string[]): string[] {
     if (!args.some((a) => /^-i/.test(a) || a === '--in-place')) { return []; }
     return withoutScript('sed', operands, args).filter(looksLikePath);
-}
-
-/**
- * The files an apply_patch body touches (`*** Update File: a/b.ts`, `*** Add
- * File:`, `*** Delete File:`), and the lines it adds/removes.
- */
-type ApplyPatchFiles = { updated: string[]; added: string[]; deleted: string[]; moved: Array<[string, string]>; plus: number; minus: number };
-
-/** A `*** Update|Add|Delete File:` or `*** Move to:` header; false when the line is not one. */
-function applyPatchHeader(line: string, result: ApplyPatchFiles): boolean {
-    const header = /^\*\*\* (Update|Add|Delete) File: (.+)$/.exec(line);
-    if (header) {
-        const target = header[2].trim();
-        const list = { Update: result.updated, Add: result.added, Delete: result.deleted }[header[1] as 'Update' | 'Add' | 'Delete'];
-        list.push(target);
-        return true;
-    }
-    const move = /^\*\*\* Move to: (.+)$/.exec(line);
-    if (!move) { return false; }
-    // The updated file is renamed: its old path goes away.
-    const from = result.updated.pop();
-    if (from !== undefined) { result.deleted.push(from); result.moved.push([from, move[1].trim()]); }
-    result.added.push(move[1].trim());
-    return true;
-}
-
-export function parseApplyPatch(patch: string): ApplyPatchFiles {
-    const result: ApplyPatchFiles = { updated: [], added: [], deleted: [], moved: [], plus: 0, minus: 0 };
-    for (const line of patch.split(/\r?\n/)) {
-        if (applyPatchHeader(line, result)) { continue; }
-        if (line.startsWith('+') && !line.startsWith('+++')) { result.plus += 1; }
-        else if (line.startsWith('-') && !line.startsWith('---')) { result.minus += 1; }
-    }
-    return result;
 }
 
 /**

@@ -21,9 +21,11 @@ export interface FileEffects {
     needed: string[];
     /** It told Git of the changes: from here on, a folder brought back lacks what was removed. */
     staged: boolean;
+    /** What it brings back comes from a commit, whatever Git was told. */
+    fromCommit: boolean;
 }
 
-export const noEffects = (): FileEffects => ({ written: [], created: [], deleted: [], moved: [], bare: [], restored: [], cleared: [], needed: [], staged: false });
+export const noEffects = (): FileEffects => ({ written: [], created: [], deleted: [], moved: [], bare: [], restored: [], cleared: [], needed: [], staged: false, fromCommit: false });
 
 /** Folders deeper than this are not told apart. */
 const MAX_DEPTH = 64;
@@ -94,6 +96,7 @@ export class LineEffects {
     /** Where what this line moved was before it, by where it is now. */
     private readonly origins = new Map<string, [string, string]>();
     private readonly broughtBack = new FileSet();
+    private readonly scratch = new Set<string>();
     private staged = false;
 
     public get written(): string[] { return this.writes.list(); }
@@ -103,12 +106,16 @@ export class LineEffects {
     public get bare(): string[] { return this.bareWords.list(); }
     public get restored(): string[] { return this.broughtBack.list(); }
     public get toldGit(): boolean { return this.staged; }
+    /** The removed ones that the line itself had written: only who knows the project can say if they were there before. */
+    public get maybeOwn(): string[] { return this.removes.list().filter((path) => this.scratch.has(path)); }
 
     /** The next command. */
     public add(next: FileEffects): void {
         const old = (path: string) => !this.makes.has(path);
         const removed = next.deleted.filter(old);
-        for (const path of next.needed.filter(old)) { this.needs.add(path); }
+        // What the line itself wrote says nothing of what was there.
+        for (const path of next.needed.filter((needed) => old(needed) && !this.writes.has(needed))) { this.needs.add(path); }
+        for (const path of removed.filter((gone) => this.writes.has(gone) && !this.needs.has(gone))) { this.scratch.add(path); }
         for (const path of next.bare.filter(old)) { this.bareWords.add(path); }
         this.follow(next);
         for (const path of [...next.deleted, ...next.cleared]) { this.makes.remove(path); this.writes.remove(path); }
@@ -130,10 +137,10 @@ export class LineEffects {
         for (const pair of pairs) { this.origins.set(samePath(pair[1]), pair); }
     }
 
-    private restore({ restored, staged }: FileEffects): void {
+    private restore({ restored, staged, fromCommit }: FileEffects): void {
         this.staged ||= staged;
         for (const path of restored) {
-            if (this.staged) { this.removes.removeFile(path); } else { this.removes.remove(path); }
+            if (this.staged && !fromCommit) { this.removes.removeFile(path); } else { this.removes.remove(path); }
             this.bareWords.remove(path);
             this.broughtBack.add(path);
         }
