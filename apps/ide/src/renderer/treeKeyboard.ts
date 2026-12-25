@@ -48,8 +48,11 @@ export function installTreeKeyboard(container: HTMLElement, options: TreeKeyboar
     function setStop(rows: readonly HTMLElement[], target: HTMLElement | undefined): void {
         for (const row of rows) {
             const on = row === target;
-            row.setAttribute('tabindex', on ? '0' : '-1');
-            row.setAttribute('aria-selected', String(on));
+            // Only the rows that change: a tree can have thousands, and most keep what they had.
+            if (row.getAttribute('tabindex') !== (on ? '0' : '-1') || row.getAttribute('aria-selected') !== String(on)) {
+                row.setAttribute('tabindex', on ? '0' : '-1');
+                row.setAttribute('aria-selected', String(on));
+            }
         }
         if (target) {
             current = keyOf(target);
