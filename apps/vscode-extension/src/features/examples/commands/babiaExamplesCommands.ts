@@ -1,3 +1,4 @@
+import * as path from 'path';
 import * as vscode from 'vscode';
 import { BABIA_EXAMPLE_LIBRARIES, BabiaExample } from '../model/babiaExampleModel';
 import { ExampleClickHandler } from '../views/handleExampleClicks';
@@ -20,13 +21,26 @@ export class BabiaExamplesCommands {
         context.subscriptions.push({
             dispose: () => clickHandler.cleanup(),
         });
+        /** The palette runs the commands without an example. */
+        const pickExample = async (): Promise<BabiaExample | undefined> => {
+            const examples = await clickHandler.getExampleLauncher().getExamples();
+            const picked = await vscode.window.showQuickPick(
+                examples.map(example => ({ label: example.name, description: example.description, example })),
+                { placeHolder: 'Select a Babia example' },
+            );
+            return picked?.example;
+        };
 
         return [
             {
                 id: 'codeXR.babiaExamples.launchExample',
                 module: 'EXAMPLES',
                 description: 'Launch Babia example',
-                handler: async (example: BabiaExample) => {
+                handler: async (chosen?: BabiaExample) => {
+                    const example = chosen ?? await pickExample();
+                    if (!example) {
+                        return;
+                    }
                     logger.debug(() => `Launch command triggered for "${example.name}"`);
                     await clickHandler.handleExampleClick(example);
                 },
@@ -97,14 +111,8 @@ export class BabiaExamplesCommands {
                 module: 'EXAMPLES',
                 description: 'Open Babia examples folder',
                 handler: async () => {
-                    const workspaceRoots = vscode.workspace.workspaceFolders;
-                    if (!workspaceRoots || workspaceRoots.length === 0) {
-                        void vscode.window.showWarningMessage('No workspace folder is open');
-                        return;
-                    }
-
-                    const examplesPath = vscode.Uri.joinPath(workspaceRoots[0].uri, 'examples', 'charts');
-                    await vscode.commands.executeCommand('vscode.openFolder', examplesPath, { forceNewWindow: false });
+                    const examplesPath = vscode.Uri.file(path.join(context.extensionPath, 'examples', 'charts'));
+                    await vscode.commands.executeCommand('vscode.openFolder', examplesPath, { forceNewWindow: true });
                 },
                 errorMessage: 'Failed to open Babia examples folder'
             },
@@ -112,7 +120,11 @@ export class BabiaExamplesCommands {
                 id: 'codeXR.babiaExamples.showDetails',
                 module: 'EXAMPLES',
                 description: 'Show Babia example details',
-                handler: async (example: BabiaExample) => {
+                handler: async (chosen?: BabiaExample) => {
+                    const example = chosen ?? await pickExample();
+                    if (!example) {
+                        return;
+                    }
                     const details = [
                         `# Babia Example: ${example.name}`,
                         '',

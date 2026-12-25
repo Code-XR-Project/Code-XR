@@ -51,6 +51,9 @@ export interface UnifiedAnalysisSession {
     savedFilesPath?: string;       // Path where processed template files are saved
     port?: number;                 // Port where analysis is being served (if applicable)
     
+    /** Epoch ms when the backend started reading: a file changed since then may not be in the results. */
+    readingStartedAt?: number;
+
     // Directory analysis specific fields
     filesToHash?: FileHash[];           // File paths and their SHA256 hashes (only for directory analysis)
     

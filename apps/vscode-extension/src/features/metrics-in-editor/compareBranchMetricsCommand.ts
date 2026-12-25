@@ -51,9 +51,12 @@ export function baseItems(bases: { readonly branches: readonly string[]; readonl
 }
 
 export async function compareBranchMetricsCommand(context: vscode.ExtensionContext): Promise<void> {
+    if (!vscode.workspace.workspaceFolders?.length) {
+        void vscode.window.showInformationMessage('Open a folder under Git to compare its branch metrics.');
+        return;
+    }
     const folder = await pickFolder();
     if (!folder) {
-        void vscode.window.showInformationMessage('Open a folder under Git to compare its branch metrics.');
         return;
     }
     const root = folder.uri.fsPath;

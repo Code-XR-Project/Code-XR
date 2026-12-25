@@ -83,7 +83,7 @@ function writeFakeBackend(extensionPath, stderrLines, exitCode) {
     fs.writeFileSync(path.join(scriptDirectory, 'main.py'), script);
 }
 
-async function runFileAnalysis(stderrLines, exitCode = 0) {
+async function runFileAnalysis(stderrLines, exitCode = 0, options = undefined) {
     const extensionPath = fs.mkdtempSync(path.join(os.tmpdir(), 'codexr-stderr-'));
     writeFakeBackend(extensionPath, stderrLines, exitCode);
     const fake = createFakeVscode();
@@ -101,11 +101,11 @@ async function runFileAnalysis(stderrLines, exitCode = 0) {
                     analysisMode: 'LivePanel',
                     targetType: 'file',
                     targetPath: path.join(extensionPath, 'target.py'),
-                }) };
+                }, options) };
             } catch (error) {
                 outcome = { error };
             }
-            return { ...outcome, reports: fake.progressReports.map((entry) => entry.report) };
+            return { ...outcome, reports: fake.progressReports.map((entry) => entry.report), messages: fake.messages };
         });
     } finally {
         silence.restore();
@@ -141,4 +141,17 @@ test('stderr is split on newlines inside one chunk, and a non-zero exit still re
         'three',
         'Analysis failed',
     ]);
+});
+
+test('a folder with more files than one analysis takes says so once, and never in a silent re-analysis', async () => {
+    const line = '{"fileLimit":{"kept":5000,"found":18487}}';
+
+    const { messages, reports } = await runFileAnalysis([line]);
+    assert.deepEqual(messages.map(({ kind, message }) => [kind, message]), [[
+        'warning',
+        'This folder has 18,487 source files and one analysis takes 5,000: the others are not shown. Analyze a subfolder to see them.',
+    ]]);
+    assert.deepEqual(reports.map((report) => report.message), ['Starting LivePanel analysis...', 'File analysis completed!']);
+
+    assert.deepEqual((await runFileAnalysis([line], 0, { silent: true })).messages, []);
 });

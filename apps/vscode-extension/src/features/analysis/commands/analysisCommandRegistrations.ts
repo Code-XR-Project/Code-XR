@@ -50,13 +50,8 @@ function createRunLastRegistrations(context: vscode.ExtensionContext): Extension
         module: 'ANALYSIS',
         description: `Run last analysis (${action.kind})`,
         handler: async (...args: any[]) => {
-            const targetKind = getLastAnalysisKind(context);
-            const targetCommandId = ANALYSIS_ACTION_BY_KIND.get(targetKind as any)
-                || ANALYSIS_ACTION_BY_KIND.get(DEFAULT_LAST_ANALYSIS_KIND);
-            if (!targetCommandId) {
-                throw new Error('No Code-XR analysis command is available to run.');
-            }
-            await vscode.commands.executeCommand(targetCommandId, ...args);
+            // The kind of the entry, not the stored one, which another window may have changed.
+            await vscode.commands.executeCommand(action.commandId, ...args);
         },
         errorMessage: 'Failed to run last Code-XR analysis',
     }));

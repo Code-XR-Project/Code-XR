@@ -325,6 +325,28 @@
   - Files with accents in their name count their recent commits, in the heat metric and in the hotspots ([#1344](https://github.com/Code-XR-Project/Code-XR/issues/1344)).
   - A set-up of the Python environment that was cut short is asked for again, instead of analysing without its packages (#1354).
   - Two answers that reach the scene at the same moment are both there (#1355).
+- **Python set-up**:
+  - It says which Python it needs (3.10 or later) and skips one that is too old; before it failed with pip's own text.
+  - An environment that a system upgrade left without pip is rebuilt instead of failing at every start.
+  - A project with a file called `venv.py` or `json.py` no longer breaks it, nor is that file run.
+  - Installing may take ten minutes, not one, for slow networks and antivirus programs.
+  - Two windows that open at once no longer set it up at the same time.
+  - Recreate can be cancelled at its second question, and an environment whose set-up stopped halfway can be deleted.
+- **Visualize Data**:
+  - A `null` in a record no longer hides the fields after it.
+  - Texts that start with digits, such as addresses and dates, are no longer offered as numbers.
+  - JSON files saved as UTF-16 or with a byte order mark are read.
+  - JSON files with large nested values no longer fill the field picker and the stored state of the workspace.
+  - Two stored visualizations with the same name can be open together.
+- Open Active Analyses, in the message about an analysis that already runs, opens the sidebar. It did nothing.
+- Project Structure and Files by Language no longer say 0 files in a project with a folder of more than about 120,000 data files. They are not scanned again at every save or for changes in `node_modules`, and the scan of a large project takes about half the time.
+- Clicking a file in Project Structure that is already analyzed no longer says that its analysis started.
+- Analysis settings changed in two windows no longer undo each other, and a loaded profile reaches the analyses that are running.
+- Run Last runs the analysis its label names, also after another window ran a different one.
+- Analyze Directory (LivePanel Deep) asks which folder when several are open.
+- Launch Example, Show Example Details and Open Examples Folder work from the Command Palette.
+- The warnings of a deleted file leave the Problems view, and return with the file. Switching branch no longer starts a Python process per changed file.
+- Comparing a branch of files with long paths works on Windows.
 - **Server Configuration command and the Configure buttons** of a missing certificate: they ask for the mode and its files, and save them. They said that the configuration was updated and changed nothing.
 - **Guests from other networks are told that the session ended** however its server stops: also when its analysis is closed or launched again.
 - **Analysis settings** (#1241):
@@ -368,6 +390,39 @@
   - Letters such as "ñ" are no longer broken now and then in a chat.
   - The review guidelines count the changed files with accents in their names.
   - Sessions are found also when `CLAUDE_CONFIG_DIR` or `CODEX_HOME` is set but empty.
+- **Large projects** (measured on 4 cores): Django takes 10 s instead of 24, the TypeScript repository 28 s instead of 51, and the dependency graph of Kubernetes 14 s instead of 41. A folder with more than 5,000 source files says how many it has and that only those are shown, and no longer skips files of a folder with more than 1,000. One long file (tables of data, minified code, blank lines) no longer takes minutes.
+- **Metrics and heat of unusual files**
+  - Files saved as Latin-1, UTF-16 or with a byte order mark keep their classes, comments and imports.
+  - Files with accents or quotes in their name, long Windows paths and projects with submodules have their heat.
+  - A file with an impossible date, a named pipe, or a file deleted at that moment no longer stops or hangs the analysis.
+  - Swift optionals (`Int?`, `try?`) no longer count as conditions, and an R file keeps its functions while a `switch` is being written.
+- **Dependency graph**
+  - Grouped Go imports, re-exports, PHP namespaces, `require_relative` and imports that start at a source folder reach the files of the project.
+  - Words of comments and keywords are no longer drawn as packages, methods belong to their class, and no function appears twice.
+  - A chain of more than 1,000 imports, or a file name that is not UTF-8, no longer leaves the graph empty.
+- **Historical comparison and project evolution**
+  - The last commit compared with a clean working copy says that nothing changed, also with Windows line endings.
+  - Commits are dated by when they were committed, and those of a detached HEAD are offered.
+  - Repositories with SHA-256 ids have a history, and so do folders whose name ends in a space.
+  - A symbolic link counts as the file it points at, and files with a line break in their name are read.
+  - After `git fetch --refetch` the revisions of a partial clone are offered again. Its message is clear with Git in any language.
+  - Reading the history never makes your own commit fail with "index.lock exists".
+- **Export of an analysis**
+  - An export made on Windows no longer contains your user name, and none carries forecasts, futures or drill-down data.
+  - Two exports of one analysis can run at once, and Cancel works while the workers start.
+  - A full disk is reported as such. On Windows the export waits for the antivirus instead of failing at the end.
+- **Drill-down, dependency graph and metrics follow a file saved while it was being analysed**; the graph of one file also follows changes in the files it imports.
+- **Compare Branch Metrics** does not count a file over 1 MB as deleted, and many files in deep folders work on Windows.
+- **DOM visualisation** opens pages that contain `$'` or `$&`, for example in a script.
+- **Auto-analysis of a project follows your files** (audit of December 2026):
+  - Saving one file changes that file only: style sheets, or the files over the limit of 5000, no longer come in with it, and links and folders such as `Company.lib/` no longer go away. In a very big project the first save took minutes and froze VS Code.
+  - A saved file keeps its place in the scene and in the LivePanel. It moved to the end.
+  - What you save while the first analysis runs, or while a refresh fails, is analysed.
+  - A folder that is deleted and comes back, as after changing branch, is still followed. If it is the analysed one, the analysis waits for it.
+  - Windows: changing branch with hundreds of changed files updates the analysis, and an open page no longer makes a refresh fail.
+  - New files no longer stay at zero when an update fails.
+  - Closing an analysis during an update shows no error and leaves nothing running.
+  - The progress message no longer shows pieces of internal data.
 - **Agent Flow, what each step did**:
   - The buildings keep their place in projects with more than 900 files (#1284).
   - Text inside quotes or a here-document is not read as a command: a commit message no longer demolishes a building (#1285).

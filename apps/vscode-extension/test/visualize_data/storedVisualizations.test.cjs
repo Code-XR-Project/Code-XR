@@ -12,12 +12,12 @@ const { createFakeVscode, withFakeVscode, fakeExtensionContext } = require('../h
 
 const STORED = { name: 'sales', folderName: 'sales_1', folderPath: '/x', indexPath: '/x/index.html', dataPath: '/x/data.json', isValid: true };
 
-async function relaunch(result) {
+async function relaunch(result, running = []) {
     const fake = createFakeVscode();
     const context = fakeExtensionContext();
     try {
         await withFakeVscode(fake, async ({ requireOut }) => {
-            requireOut('core/server/registry/activeServerRegistry.js').getActiveServerRegistry = () => ({ getAllServers: () => [] });
+            requireOut('core/server/registry/activeServerRegistry.js').getActiveServerRegistry = () => ({ getAllServers: () => running });
             requireOut('core/server/launchServerWithFile.js').launchServerWithFile = async (...args) => {
                 assert.deepEqual(args, [context, '/x/index.html', 'sales']);
                 return result;
@@ -38,4 +38,10 @@ test('a relaunched visualization says that it runs', async () => {
 test('ANA-B7: a relaunch whose server fails says why', async () => {
     assert.deepEqual(await relaunch({ success: false, error: 'no free port' }), [['error', 'Failed to launch visualization "sales": no free port']]);
     assert.deepEqual(await relaunch({ success: false }), [['error', 'Failed to launch visualization "sales": Unknown error']]);
+});
+
+test('a stored visualization opens although another one with the same name is running', async () => {
+    const other = { customName: 'sales', htmlFile: '/other/index.html' };
+    assert.deepEqual(await relaunch({ success: true }, [other]), [['info', 'Launched visualization: sales']]);
+    assert.deepEqual(await relaunch({ success: true }, [{ ...other, htmlFile: '/x/index.html' }]), [['info', 'Visualization "sales" is already running']]);
 });

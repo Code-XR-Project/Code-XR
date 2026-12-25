@@ -19,6 +19,9 @@ const SKIPPED_EXACT_NAMES = new Set([
     'Thumbs.db',
 ]);
 
+/** One comparer for every entry: localeCompare makes its own each time. */
+const byName = new Intl.Collator(undefined, { sensitivity: 'base' });
+
 export function shouldSkipWorkspaceEntry(name: string): boolean {
     if (!name) {
         return true;
@@ -37,6 +40,6 @@ export function sortWorkspaceEntries<T extends WorkspaceEntryDescriptor>(entries
             return left.isDirectory ? -1 : 1;
         }
 
-        return left.name.localeCompare(right.name, undefined, { sensitivity: 'base' });
+        return byName.compare(left.name, right.name);
     });
 }

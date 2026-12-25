@@ -18,6 +18,8 @@ export interface LocalPathReplacement {
     readonly from: string;
     /** What stands for it. */
     readonly to: string;
+    /** Letters match in any case (a path of a file system that ignores it). */
+    readonly anyCase?: boolean;
 }
 
 const escapeRegExp = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -38,9 +40,9 @@ function characterPattern(character: string): string {
     return forms.length === 1 ? forms[0] : `(?:${forms.join('|')})`;
 }
 
-function patternOf(from: string): RegExp {
+function patternOf({ from, anyCase }: LocalPathReplacement): RegExp {
     // Windows and macOS do not tell letters apart by case, and tools write the drive both ways.
-    const flags = /^[A-Za-z]:/.test(from) || process.platform === 'darwin' ? 'gi' : 'g';
+    const flags = anyCase || /^[A-Za-z]:/.test(from) || process.platform === 'darwin' ? 'gi' : 'g';
     return new RegExp(`${[...from].map(characterPattern).join('')}(?![\\w-])`, flags);
 }
 
@@ -52,18 +54,18 @@ function startsPath(text: string, at: number): boolean {
 
 /** `text` without the paths; the same string when it has none. */
 export function withoutLocalPaths(text: string, replacements: readonly LocalPathReplacement[]): string {
-    return replacements.reduce((current, { from, to }) => {
-        const written = JSON.stringify(to).slice(1, -1);
-        return current.replace(patternOf(from), (found: string, at: number) => (startsPath(current, at) ? written : found));
+    return replacements.reduce((current, replacement) => {
+        const written = JSON.stringify(replacement.to).slice(1, -1);
+        return current.replace(patternOf(replacement), (found: string, at: number) => (startsPath(current, at) ? written : found));
     }, text);
 }
 
-function gitTop(folder: string): string | null {
-    for (let current = folder; ; current = path.dirname(current)) {
-        if (fs.existsSync(path.join(current, '.git'))) {
+function gitTop(folder: string, platformPath: typeof path): string | null {
+    for (let current = folder; ; current = platformPath.dirname(current)) {
+        if (fs.existsSync(platformPath.join(current, '.git'))) {
             return current;
         }
-        if (path.dirname(current) === current) {
+        if (platformPath.dirname(current) === current) {
             return null;
         }
     }
@@ -77,21 +79,49 @@ function realPath(target: string): string {
     }
 }
 
+/**
+ * A Windows path as the datasets write it: the backend's
+ * normalize_path_for_babia takes the drive letter off (and one of the two
+ * slashes of a share), so `C:\Users\Ana\shop` is `/Users/Ana/shop` in every
+ * row. Null for a folder at the root of a drive, which names nobody and may
+ * be an address of the page (`/assets`).
+ */
+function withoutDrive(absolute: string): string | null {
+    const bare = absolute.replace(/^(?:[A-Za-z]:|[\\/](?=[\\/]))/, '');
+    return bare !== absolute && /^[\\/][^\\/]+[\\/]+[^\\/]/.test(bare) ? bare : null;
+}
+
 /** What to replace for an analysis of `targetPath`, the longest path first. */
-export function localPathsOf(targetPath: string, targetType: string, home: string = os.homedir()): LocalPathReplacement[] {
-    const folder = targetType === 'file' ? path.dirname(path.resolve(targetPath)) : path.resolve(targetPath);
+export function localPathsOf(
+    targetPath: string,
+    targetType: string,
+    home: string = os.homedir(),
+    platformPath: typeof path = path,
+): LocalPathReplacement[] {
+    const folder = targetType === 'file' ? platformPath.dirname(platformPath.resolve(targetPath)) : platformPath.resolve(targetPath);
     // The whole repository keeps one shape: a sub-folder of it reads `repository/sub`.
-    const top = gitTop(folder) ?? folder;
-    const found = new Map<string, string>();
-    for (const [from, to] of [[folder, path.posix.join(path.basename(top), ...path.relative(top, folder).split(path.sep))], [top, path.basename(top)], [path.resolve(home), '~']]) {
+    const top = gitTop(folder, platformPath) ?? folder;
+    const { basename, dirname, relative, resolve, sep } = platformPath;
+    const found = new Map<string, LocalPathReplacement>();
+    const add = (from: string, to: string, anyCase?: true): void => {
+        if (!found.has(from)) {
+            found.set(from, { from, to, ...(anyCase ? { anyCase } : {}) });
+        }
+    };
+    for (const [from, to] of [[folder, path.posix.join(basename(top), ...relative(top, folder).split(sep))], [top, basename(top)], [resolve(home), '~']]) {
         for (const written of [from, realPath(from)]) {
             // A drive or `/` itself says nothing about the person.
-            if (path.dirname(written) !== written && !found.has(written)) {
-                found.set(written, to);
+            if (dirname(written) === written) {
+                continue;
+            }
+            add(written, to);
+            const bare = withoutDrive(written);
+            if (bare) {
+                add(bare, to, true);
             }
         }
     }
-    return [...found].map(([from, to]) => ({ from, to })).sort((a, b) => b.from.length - a.from.length);
+    return [...found.values()].sort((a, b) => b.from.length - a.from.length);
 }
 
 /** Rewrites the text files of a package being made; how many changed. Only ever the staging copy. */

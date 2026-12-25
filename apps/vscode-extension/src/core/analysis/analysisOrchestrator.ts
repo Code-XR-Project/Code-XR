@@ -48,7 +48,8 @@ function warnAboutDuplicateSession(duplicateSession: UnifiedAnalysisSession): vo
 export class AnalysisOrchestrator {
     
     /**
-     * Orchestrate analysis based on mode, target type and depth
+     * Orchestrate analysis based on mode, target type and depth.
+     * False when the same analysis exists already; the person has been told.
      */
     static async orchestrateAnalysis(
         targetPath: string,
@@ -56,7 +57,7 @@ export class AnalysisOrchestrator {
         targetType: TargetType,
         context: CoreContext,
         isDeep: boolean = false
-    ): Promise<void> {
+    ): Promise<boolean> {
         logger.debug(() => `Orchestrating ${analysisMode} analysis for ${targetType}: ${targetPath} (deep: ${isDeep})`);
         
         try {
@@ -83,7 +84,7 @@ export class AnalysisOrchestrator {
                 if (creation.kind === 'duplicate') {
                     logger.debug(`Session creation skipped (duplicate detected) - stopping orchestration`);
                     warnAboutDuplicateSession(creation.existing);
-                    return;
+                    return false;
                 }
                 session = creation.session;
                 
@@ -121,6 +122,7 @@ export class AnalysisOrchestrator {
                 { targetPath: session.targetPath, targetType: session.targetType, analysisMode, isDeep: session.isDeep },
                 (error) => logger.warn('An analysis listener failed:', error),
             );
+            return true;
 
         } catch (error) {
             logger.error('Error orchestrating analysis:', error);

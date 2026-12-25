@@ -87,6 +87,9 @@ export class DrillDownService {
     private requestSeq = 0;
     private running: AbortController | null = null;
     private disposed = false;
+    /** A jump the person asked for is being computed (not a background refresh). */
+    private moving = false;
+    private refreshAfterMove = false;
 
     constructor(options: DrillDownServiceOptions) {
         this.options = options;
@@ -163,7 +166,12 @@ export class DrillDownService {
      */
     public async handleSourcesChanged(): Promise<void> {
         this.datasets.invalidateSeed();
-        if (this.disposed || this.history.atHome || this.entity.status === 'loading') {
+        if (this.disposed || this.history.atHome) {
+            return;
+        }
+        if (this.moving) {
+            // The jump may have read the files before the save: refresh when it ends.
+            this.refreshAfterMove = true;
             return;
         }
         await this.show(null, { quiet: true });
@@ -181,6 +189,7 @@ export class DrillDownService {
         this.requestSeq++;
         this.running?.abort();
         this.running = null;
+        this.stopMove();
         this.history.goHome();
         this.publish(this.homeEntity());
     }
@@ -227,12 +236,14 @@ export class DrillDownService {
         this.running?.abort();
         this.running = null;
         if (this.history.atHome) {
+            this.stopMove();
             this.publish(this.homeEntity());
             await this.options.activate('single');
             return this.entity;
         }
         const controller = new AbortController();
         this.running = controller;
+        this.moving = options.quiet !== true;
         const loadingTimer = options.quiet ? null : this.scheduleLoading(target, seq);
         try {
             const [dataset, chart] = await Promise.all([
@@ -252,8 +263,23 @@ export class DrillDownService {
             }
             if (this.running === controller) {
                 this.running = null;
+                this.endMove();
             }
         }
+    }
+
+    private endMove(): void {
+        this.moving = false;
+        if (this.refreshAfterMove) {
+            this.refreshAfterMove = false;
+            void this.handleSourcesChanged();
+        }
+    }
+
+    /** Home is on the table: there is no drilled target left to refresh. */
+    private stopMove(): void {
+        this.moving = false;
+        this.refreshAfterMove = false;
     }
 
     private isSuperseded(seq: number): boolean {

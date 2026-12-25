@@ -12,12 +12,14 @@ applies its own thresholds, so changing one needs no new run.
 from __future__ import annotations
 
 import os
+from functools import partial
 from pathlib import Path
 from typing import Any, Iterable
 
 from directory_analysis_engine import collect_directory_targets
 from file_analysis_engine import analyze_file_functions, normalize_function_metrics
 from metric_language_contract import get_metric_language
+from parallel_analysis import map_in_order
 from progress_logger import emit_directory_progress
 
 FUNCTION_FIELDS = ('functionName', 'qualifiedName', 'lineStart', 'lineEnd', 'lineCount', 'complexity', 'parameters', 'maxNestingDepth')
@@ -62,7 +64,8 @@ def analyze_function_metrics(
 
     files = collect_directory_targets(target, recursive=recursive, filtered_files=filtered_files)
     entries = []
+    results = map_in_order(partial(file_function_metrics, root=target), files)
     for index, file_path in enumerate(files, start=1):
         emit_directory_progress(index, len(files), file_path)
-        entries.append(file_function_metrics(file_path, target))
+        entries.append(next(results))
     return entries
