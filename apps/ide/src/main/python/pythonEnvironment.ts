@@ -32,6 +32,7 @@ export class PythonEnvironmentService {
     private readonly venv: VenvManager;
     private readonly venvFolder: string;
     private readonly onChange: (status: PythonEnvStatus) => void;
+    private settingUp: Promise<PythonEnvStatus> | null = null;
     private busy: { message?: string | undefined; percent?: number | undefined } | null = null;
     private lastError: string | null = null;
     private last: PythonEnvStatus | null = null;
@@ -71,7 +72,13 @@ export class PythonEnvironmentService {
         return status;
     }
 
-    async setUp(): Promise<PythonEnvStatus> {
+    /** One at a time: a second call (the button, while the start-up one still looks for Python) joins the first. */
+    setUp(): Promise<PythonEnvStatus> {
+        this.settingUp ??= this.runSetUp().finally(() => { this.settingUp = null; });
+        return this.settingUp;
+    }
+
+    private async runSetUp(): Promise<PythonEnvStatus> {
         if (this.busy) {
             return this.last ?? this.status();
         }
@@ -224,7 +231,7 @@ export class PythonEnvironmentService {
     }
 
     async remove(): Promise<PythonEnvStatus> {
-        if (this.busy) {
+        if (this.busy || this.settingUp) {
             return this.last ?? this.status();
         }
         // The core asks for confirmation itself (a native dialog through the host).

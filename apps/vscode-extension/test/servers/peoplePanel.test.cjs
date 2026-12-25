@@ -440,3 +440,28 @@ test('#1338 a server that runs out of files goes on, and can still be stopped', 
 test('#1342 a second stop waits for the first', async (t) => withScene(t, async ({ server }) => {
     await Promise.all([server.stop(), server.stop()]);
 }));
+
+test('#1398 a share ends with the page that shares, whoever else of that person is in', async (t) => withScene(t, async ({ port }) => {
+    const [panel, tab] = [await browser(port).enter(), await browser(port).enter()];
+    assert.equal(panel.id, tab.id, 'one person, two pages');
+    const guest = await fromNetwork(port).enter();
+    const screen = (page, active) => page.send('entity-updated', {
+        entityKind: 'screen', entityId: 'main', broadcastStatus: active ? 'live' : 'idle', broadcast: { active, broadcasterPeerId: active ? page.id : '' },
+    });
+    const seen = () => guest.received.filter((message) => message.payload?.entityKind === 'screen').at(-1)?.payload.broadcast;
+    screen(panel, false);
+    screen(tab, true);
+    await until(() => seen()?.active, 'the share');
+    const messages = guest.received.length;
+    // The other page publishes the same share when it moves the screen.
+    screen(panel, true);
+    await until(() => guest.received.length > messages, 'the screen moved');
+    const third = await browser(port).enter();
+    third.socket.close();
+    await new Promise((resolve) => { setTimeout(resolve, 100); });
+    assert.equal(seen().active, true, 'another page that closes ends nothing');
+    tab.socket.close();
+    await until(() => !seen().active, 'the share ended');
+    screen(guest, true);
+    await until(() => panel.received.filter((message) => message.payload?.entityKind === 'screen').at(-1)?.payload.broadcast.broadcasterPeerId === guest.id, 'somebody else can share');
+}));

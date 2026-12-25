@@ -16,27 +16,37 @@ function part(name, returned, scope) {
 
 /** A page that shares a source whose frames the test gives, one by one. */
 function sharingPage() {
-    const page = { encoders: 0, configured: [], encoded: [], now: 100000, socket: { readyState: 1, bufferedAmount: 0, send: nothing } };
+    const page = { waiting: null, open: 0, stamps: [], encoders: 0, configured: [], encoded: [], now: 100000, socket: { readyState: 1, bufferedAmount: 0, send: nothing } };
     let give = null;
     class VideoEncoder {
         constructor() { page.encoders += 1; this.state = 'unconfigured'; this.encodeQueueSize = 0; }
         configure(config) { this.state = 'configured'; page.configured.push([config.width, config.height]); }
-        encode(frame, { keyFrame }) { page.encoded.push([frame.displayWidth, frame.displayHeight, keyFrame]); }
+        encode(frame, { keyFrame }) { page.stamps.push(frame.timestamp); page.encoded.push([frame.displayWidth, frame.displayHeight, keyFrame]); }
         close() { this.state = 'closed'; }
         static async isConfigSupported() { return { supported: true }; }
     }
     const win = {
+        setTimeout: (run) => { page.waiting = run; return 1; }, clearTimeout: () => { page.waiting = null; },
+        VideoFrame: class { constructor(frame, { timestamp }) { Object.assign(this, frame, { timestamp }); page.open += 1; } close() { page.open -= 1; } },
         VideoEncoder, VideoDecoder: class {}, WebSocket: { OPEN: 1 }, Date: { now: () => page.now },
         MediaStreamTrackProcessor: class { constructor() { this.readable = { getReader: () => ({ read: () => new Promise((resolve) => { give = resolve; }), cancel: nothing }) }; } },
     };
     const state = { streamSourceType: 'local', stream: { getVideoTracks: () => [{ readyState: 'live' }], getAudioTracks: () => [] } };
     const refs = { signalingSocket: page.socket, config: { labels: { broadcasting: '' } } };
-    const relay = part('relayTransport', 'startRelaySender, updateRelayAudience', { win, refs, state, updateStatus: nothing });
+    const relay = part('relayTransport', 'startRelaySender, updateRelayAudience, requestRelayKeyframe, stopRelaySender', { win, refs, state, updateStatus: nothing });
     relay.startRelaySender({ relayViewerCount: 1 });
+    page.somebodyComes = () => relay.requestRelayKeyframe();
+    page.stop = () => relay.stopRelaySender();
+    /** A second in which the source gives no picture. */
+    page.stillness = async () => { page.now += 1000; const run = page.waiting; page.waiting = null; await run?.(); };
     page.audience = (relayViewerCount) => relay.updateRelayAudience({ relayViewerCount });
     page.frame = async (displayWidth, displayHeight) => {
         page.now += 40;
-        give({ value: { displayWidth, displayHeight, timestamp: page.now * 1000, close: nothing }, done: false });
+        const picture = () => {
+            page.open += 1;
+            return { displayWidth, displayHeight, timestamp: page.now * 1000, close: () => { page.open -= 1; }, clone: picture };
+        };
+        give({ value: picture(), done: false });
         await settled();
     };
     return page;
@@ -79,6 +89,31 @@ test('#1306 a connection that cannot carry the video skips frames instead of kee
     page.socket.bufferedAmount = 0;
     await page.frame(1280, 720);
     assert.equal(page.encoded.length, sent + 1, 'it goes on as soon as it is sent');
+});
+
+test('#1399 a picture that does not change is sent again to who comes later, or when it could not go', async () => {
+    const page = sharingPage();
+    await page.frame(1280, 720);
+    await page.stillness();
+    assert.equal(page.encoded.length, 1, 'nobody asks for it');
+    page.somebodyComes();
+    await page.stillness();
+    assert.deepEqual(page.encoded.map(([,, whole]) => whole), [true, true]);
+
+    page.socket.bufferedAmount = 900000;
+    await page.frame(1280, 720);
+    await page.stillness();
+    assert.equal(page.encoded.length, 2);
+    page.socket.bufferedAmount = 0;
+    await page.stillness();
+    assert.equal(page.encoded.length, 3, 'the last slide arrives when the connection can');
+    await page.frame(1280, 720);
+    assert.deepEqual(page.stamps, page.stamps.toSorted((a, b) => a - b));
+
+    page.somebodyComes();
+    page.stop();
+    await page.stillness();
+    assert.deepEqual([page.encoded.length, page.open], [4, 0], 'no picture is kept in memory');
 });
 
 test('#1307 the page that shares lets go of the direct connections of who left', () => {

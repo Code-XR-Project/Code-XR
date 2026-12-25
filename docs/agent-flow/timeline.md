@@ -167,8 +167,4 @@ Harness section (h) checks the first three rules, and
 - **A file deleted by the session** has no floors before its deletion,
   because its functions are not on disk any more. The exception is a moved
   file, which takes the floors of its new path.
-- **Shell paths after a `cd`** in the same line are resolved from the folder the
-  command started in.
 - **The rest of a removed folder of more than 300 files** stays standing.
-- **`git stash`, `git reset --hard` and changing branch** change files that no
-  command line names: the next analysis shows them, the timeline does not.

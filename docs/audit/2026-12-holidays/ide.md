@@ -187,3 +187,26 @@ Nothing to correct in the language servers, the local preview, or the sign-in an
 | #1418 | With more than 12 notifications, an extension waited for ever for the answer to one that had made room | a real browser, before and after |
 
 Nothing to correct in the Settings and Keyboard Shortcuts editors, the Connectors page, the board of chats, the command palette, the terminal profiles, the catalog of agents, the store of keys or the translation of the agent protocol.
+
+## Round 8: panel, terminals, outline, automations, set-up of Python, updates
+
+| Issue | What the person saw | Test |
+|---|---|---|
+| #1420 | The outline of a file changed while its tab was closed was the old one; after setting Python up, it still asked to set it up | read in the code |
+| #1421 | When a shell ended, another terminal took the keyboard while the person was typing in the editor | a real browser, before and after |
+| #1422 | The last lines of the Output panel were shown twice when it was opened while something was writing | `output.test.ts` |
+| #1422 | In Automations, the keyboard lost its button every 30 seconds | a real browser, before and after |
+| #1423 | Pressing "Set up Python" while the IDE was already doing it by itself started again and deleted what was installed | `pythonEnvironment.test.ts` |
+
+Nothing to correct in the tasks, the search, the Problems panel, the layout, the symbols and files of quick open, the notes and highlights of the scene, the checkpoints, the update check, the log files, or the folder trust.
+
+## Round 9: the Code-XR view, extension trees and webviews, viewers, usage and budget
+
+| Issue | What the person saw | Test |
+|---|---|---|
+| #1426 | Opening a server with the keyboard lost the focus, and so did every update of the servers and the analyses | a real browser, before and after |
+| #1426 | A folder of an extension's tree that was closed during a refresh showed the old content when it was opened | a real browser, before and after |
+
+`renderer/keepFocus.ts` is the one place that keeps the keyboard when a list is drawn again: use it in any list that follows live data.
+
+Nothing to correct in the usage and budget, the context inspector, the image viewer, the webviews of extensions, the sync of open documents or the local preview. Rounds 8 and 9 found only small faults, so the area is closed.

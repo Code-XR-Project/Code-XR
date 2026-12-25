@@ -1,6 +1,7 @@
 import { t } from '../../shared/i18n/i18n.ts';
 import type { AnalysisAction, AnalysisInfo, CodeXrViewApi } from '../../shared/codexr.ts';
 import { closeIcon, el, icon } from '../dom.ts';
+import { keepFocus } from '../keepFocus.ts';
 import type { CodeXrSection } from './codexrView.ts';
 import { analysisActionDone, analysisDescription, analysisDetail, closeAnalysisQuestion } from './sceneModel.ts';
 import { errorText } from '../../shared/errorText.ts';
@@ -47,7 +48,7 @@ export function createAnalysesSection(
         const close = el('button', { className: 'icon-button', attrs: { type: 'button', title: t('codexr.closeAnalysis'), 'aria-label': t('codexr.closeNamedAnalysis', { name: analysis.name }), 'data-testid': 'analysis-close' } }, [closeIcon()]);
         close.addEventListener('click', () => act(analysis, 'close'));
         actions.append(close);
-        return el('li', { className: 'codexr-server', attrs: { 'data-testid': 'analysis-row', 'data-status': analysis.status, 'data-session': analysis.id } }, [
+        return el('li', { className: 'codexr-server', attrs: { 'data-testid': 'analysis-row', 'data-status': analysis.status, 'data-session': analysis.id, 'data-focus': analysis.id } }, [
             el('div', { className: 'codexr-row' }, [
                 el('div', { className: 'codexr-row-text codexr-row-static', attrs: { title: `${analysis.targetPath}\n${analysisDescription(analysis)}\n${detail}` } }, [
                     el('span', { className: 'codexr-row-name', text: analysis.name }),
@@ -61,7 +62,8 @@ export function createAnalysesSection(
 
     function render(): void {
         const now = Date.now();
-        list.replaceChildren(...analyses.map((analysis) => row(analysis, now)));
+        const rows = analyses.map((analysis) => row(analysis, now));
+        keepFocus(list, () => list.replaceChildren(...rows));
         list.hidden = analyses.length === 0;
         empty.hidden = analyses.length > 0;
         section.setBadge(analyses.length > 0 ? String(analyses.length) : '');

@@ -54,7 +54,9 @@ export class OutputService {
         if (!isOutputChannel(channel)) {
             throw new Error('Unknown output channel.');
         }
-        return this.buffers.get(channel)?.snapshot() ?? [];
+        // What waits to be sent arrives as an event: in both, the page would show it twice.
+        const lines = this.buffers.get(channel)?.snapshot() ?? [];
+        return lines.slice(0, Math.max(0, lines.length - (this.pending.get(channel)?.length ?? 0)));
     }
 
     clear(channel: unknown): void {

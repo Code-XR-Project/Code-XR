@@ -175,6 +175,9 @@ test('#1159 only the prose of an answer is shown and read: no code, diffs, table
     assert.deepEqual(plain(speakableText('Done: all 12 tests pass.')), { text: 'Done: all 12 tests pass.', cut: false });
     assert.deepEqual(plain(speakableText('```js\nrun()\n```')), { text: '', cut: true }, 'an answer that is only code says nothing');
     assert.equal(speakableText('Look at `' + 'x'.repeat(60) + '` there.').text, 'Look at there.', 'long inline code is code');
+    // #1400: a point of a point is not code.
+    assert.deepEqual(plain(speakableText('1. Open the settings\n    - turn off the cache\n\n    and wait\n\t* a tab\n2. Restart')), { text: 'Open the settings. turn off the cache. and wait. a tab. Restart', cut: false });
+    assert.deepEqual(plain(speakableText('- Run this:\n\n        rm cache\n\nThen this.\n\n    npm test')), { text: 'Run this: Then this.', cut: true });
     const long = speakableText('One sentence here. '.repeat(200), 100);
     assert.ok(long.text.length <= 100 && long.text.endsWith('.'), long.text);
     assert.equal(long.cut, true);

@@ -287,6 +287,8 @@ export function createTreeView(deps: TreeViewDeps): ExtensionTreeView {
                 if (data.collapsible === 0) {
                     old.expanded = false;
                 }
+                // Its children are asked for again: now if it is open, else when it opens.
+                old.loaded = old.expanded && old.loaded;
                 redraw(old);
                 node = old;
             } else {

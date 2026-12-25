@@ -448,6 +448,7 @@
 
     function minimize() {
       state.presentationMode = 'minimized';
+      refs.foldedByStop = false;
       layout();
       refreshUi();
       updateStatus(refs.config.labels.minimized);
@@ -456,6 +457,7 @@
 
     function expand() {
       state.presentationMode = 'expanded';
+      refs.foldedByStop = false;
       layout();
       refreshUi();
       updateStatus(state.currentSourceLabel || refs.config.labels.idle);
