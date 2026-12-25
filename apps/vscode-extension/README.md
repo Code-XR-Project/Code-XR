@@ -6,7 +6,7 @@ Code-XR is a Visual Studio Code extension that analyzes your code (complexity, s
 
 **No VR headset required.** Everything works on a normal desktop with mouse and keyboard, and the 2D LivePanel mode doesn't even leave VS Code. If you do have a headset, the same scene becomes immersive. That's the XR in Code-XR: an extra dimension when you want it, never a requirement.
 
-Everything runs on your machine: local analysis, local servers, no telemetry, no account, and nothing is downloaded without asking you first (your answer is remembered, so you are asked once).
+Everything runs on your machine: local analysis, local servers, no telemetry, no account. Two things come from the internet by themselves: the first set-up installs the Python packages of the analyzer, in an environment of its own that leaves your Python as it is, and your browser loads the 3D libraries of a scene (A-Frame, BabiaXR) from their public servers. What an optional feature needs, such as `cloudflared` for a session across networks, is downloaded only after asking you (your answer is remembered, so you are asked once).
 
 [![VISSOFT 2025 Distinguished Artifact Award](https://img.shields.io/badge/VISSOFT%202025-Distinguished%20Artifact%20Award-FFD700)](https://conf.researchr.org/info/icsme-2025/icsme-2025-awards)
 [![DOI](https://img.shields.io/badge/DOI-10.1109%2FVISSOFT67405.2025.00034-1f6feb)](https://doi.org/10.1109/VISSOFT67405.2025.00034)
