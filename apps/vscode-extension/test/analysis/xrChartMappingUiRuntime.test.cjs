@@ -1356,3 +1356,31 @@ test('a field somebody else picks reaches this page, and only this page\'s own p
     assert.ok(Object.keys(facet.items()).every((key) => key.startsWith('boats|')));
     assert.deepEqual(facet.shared, [], 'drawing the panel shares nothing');
 });
+
+test('#1430 coming back to an analysis puts on it the fields of the room, though this page took them before', () => {
+    const later = [];
+    const rooms = {};
+    const client = {
+        // As the real one: an entry it applied once is settled, and only reapply() puts it on the scene again.
+        createSharedInteraction(options) {
+            const room = rooms[options.facet] = { settled: true, entry: null };
+            const run = () => { room.settled = options.apply(room.entry, {}) !== false; };
+            return { share() {}, shareItem() {}, retry() { if (room.entry && !room.settled) { run(); } }, reapply() { if (room.entry) { run(); } } };
+        },
+    };
+    const { runtime } = loadRuntimeWithFakeDom({
+        dimensions: [{ id: 'height', label: 'height', defaultField: 'totalLines', currentField: 'totalLines', options: ['totalLines', 'complexity'].map((field) => ({ value: field, label: field })) }],
+        currentMapping: { height: 'totalLines' },
+    }, { CodeXRCollaborationRuntime: { getClient: () => client }, setTimeout: (run, ms) => { if (ms === 0) { later.push(run); } return 1; } });
+    runtime.autoInit?.();
+    const show = (contextId) => {
+        runtime.switchMappingContext(contextId, { applyToEntities: false });
+        later.splice(0).forEach((run) => run());
+        return runtime.getState().selectedByDimension.height;
+    };
+    assert.equal(show('project-evolution'), 'totalLines');
+    // Picked here and sent, but the analysis changed before this page had checked it.
+    rooms['mapping:project-evolution'].entry = { items: { 'boats|height': 'complexity' } };
+    assert.equal(show('normal-analysis'), 'totalLines');
+    assert.equal(show('project-evolution'), 'complexity');
+});
