@@ -106,3 +106,10 @@ test('#1308 giving up on sharing leaves the screen somebody else began to share 
     await startCapture('screen');
     assert.deepEqual([calls, refs.broadcastState, state.hasAudio], [['idle'], live, true]);
 });
+
+test('#1307 the server says who left: their connection goes at once', () => {
+    const closed = [];
+    const { handleSignalMessage } = part('signalingAndRemote', 'handleSignalMessage', { refs: {}, state: {}, win: {}, closePeerConnection: (id) => closed.push(id) });
+    handleSignalMessage({ type: 'viewer-left', viewerId: 'ana' });
+    assert.deepEqual(closed, ['ana']);
+});

@@ -99,6 +99,9 @@
         case 'viewer-join':
           void handleViewerJoin(message.viewerId || '');
           return;
+        case 'viewer-left':
+          closePeerConnection(message.viewerId || '');
+          return;
         // Relay control: the server routes viewers it knows peer-to-peer
         // cannot reach (see relayTransport.js).
         case 'relay-start':
