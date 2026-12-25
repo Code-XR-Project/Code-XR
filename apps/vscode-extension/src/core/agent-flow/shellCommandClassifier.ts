@@ -185,12 +185,19 @@ function gitCommand(args: string[]): NamedCommand {
     return { name: folded ? `git-${args[i]}` : 'git', args: folded ? args.slice(i + 1) : args.slice(i), dir };
 }
 
-export function classifyShellCommand(command: string): ClassifiedCommand {
+/** The system's folder for scratch files. */
+const TEMP_FOLDER = /^(\/private)?\/(var\/)?tmp\/|[/\\]AppData[/\\]Local[/\\]Temp[/\\]/i;
+
+/** `cwd` is where the line ran, when it is known: what it leaves in the temporary folder is then no work on the project. */
+export function classifyShellCommand(command: string, cwd?: string): ClassifiedCommand {
     const { commands, logs } = separateTestLogs(simpleCommands(command));
     const testLogs = unique(outputFiles(logs));
     const effects = new LineEffects();
-    for (const part of commands) { effects.add(effectsOf(part), filesUsed(part)); }
-    const { written, created, deleted } = effects;
+    for (const part of commands) { effects.add(effectsOf(part)); }
+    const onProject = (path: string) => !cwd || !TEMP_FOLDER.test(path) || TEMP_FOLDER.test(`${cwd}/`);
+    const written = effects.written.filter(onProject);
+    const created = effects.created.filter(onProject);
+    const deleted = effects.deleted.filter(onProject);
     if (written.length + created.length + deleted.length > 0) {
         return fileChange([...written, ...testLogs], created, deleted);
     }
@@ -247,12 +254,6 @@ export function failedWithoutEffect(command: string): boolean {
 }
 
 function unique(list: string[]): string[] { return [...new Set(list)]; }
-
-/** The files a command took as its input: they were there. `[ -f a.ts ]` and `ls a.ts` only ask. */
-function filesUsed({ words, dir }: SimpleCommand): string[] {
-    const { name, args, dir: gitDir } = commandName(words.length > 0 ? words : ['']);
-    return ['test', '[', '[[', 'ls', 'mkdir', 'echo', 'printf'].includes(name) ? [] : pathsFrom(dir, pathsUnder(gitDir, operandsOf(args)));
-}
 
 /** A command that changed files is a write: the files it names are its locations. */
 function fileChange(written: string[], created: string[], deleted: string[]): ClassifiedCommand {
@@ -325,7 +326,12 @@ const REMOVE_COMMANDS = new Set(['rm', 'git-rm', 'del', 'erase', 'remove-item', 
 const MOVE_COMMANDS = new Set(['mv', 'git-mv', 'move', 'move-item', 'mi', 'rename-item', 'ren', 'rename']);
 const COPY_COMMANDS = new Set(['cp', 'copy', 'copy-item', 'cpi', 'xcopy', 'robocopy']);
 const CREATE_COMMANDS = new Set(['touch', 'new-item', 'ni']);
-const WRITE_COMMANDS = new Set(['tee', 'set-content', 'add-content', 'out-file', 'sc', 'ac', 'truncate']);
+const WRITE_COMMANDS = new Set(['tee', 'truncate']);
+/** Their second operand is the text. */
+const POWERSHELL_WRITE_COMMANDS = new Set(['set-content', 'add-content', 'out-file', 'sc', 'ac']);
+
+/** Commands that fail without their input. `ls`, `cat` or `git log` may only ask whether a file is there. */
+const NEEDY_COMMANDS = new Set(['sed', 'awk', 'jq', 'yq', 'sort', 'perl']);
 
 /**
  * What one simple command did to files. Every command that changes the tree
@@ -336,16 +342,15 @@ function effectsOf(command: SimpleCommand): FileEffects {
     const own = noEffects();
     if (command.words.length > 0) {
         const { name, args, dir } = commandName(command.words);
-        FILE_EFFECTS.find((entry) => entry.names.has(name))?.apply(operandsOf(args), args, own);
-        const seen = (paths: string[]) => pathsFrom(command.dir, paths.map((path) => under(dir, path)));
-        own.written = seen(own.written);
-        own.created = seen(own.created);
-        own.deleted = seen(own.deleted);
-        own.restored = seen(own.restored);
-        own.cleared = seen(own.cleared);
+        const operands = operandsOf(args);
+        FILE_EFFECTS.find((entry) => entry.names.has(name))?.apply(operands, args, own);
+        if (NEEDY_COMMANDS.has(name)) { own.needed.push(...withoutScript(name, operands, args).filter(looksLikePath)); }
+        own.staged = ['git-rm', 'git-mv'].includes(name) || name === 'git' && ['add', 'commit'].includes(args[0]);
+        for (const list of ['written', 'created', 'deleted', 'restored', 'cleared', 'needed'] as const) {
+            own[list] = pathsFrom(command.dir, own[list].map((path) => under(dir, path)));
+        }
     }
-    own.redirected = outputFiles(command.outputs);
-    own.written.unshift(...own.redirected);
+    own.written.unshift(...outputFiles(command.outputs));
     return own;
 }
 
@@ -358,21 +363,36 @@ const FILE_EFFECTS: Array<{ names: Set<string>; apply: (operands: string[], args
             if (args.includes('--cached')) { return; }
             effects.deleted.push(...operands.filter(looksLikePath));
             effects.cleared.push(...operands);
+            // `rm -f` says nothing of a file that is not there.
+            if (!args.some((word) => /^-\w*f/i.test(word))) { effects.needed.push(...operands.filter(looksLikePath)); }
         },
     },
     {
         names: MOVE_COMMANDS,
         apply: (operands, _args, effects) => {
             const moved = destinations(operands);
-            if (moved) { effects.created.push(...moved.targets); effects.deleted.push(...moved.sources); }
+            if (moved) { effects.created.push(...moved.targets); effects.deleted.push(...moved.sources); effects.needed.push(...moved.sources); }
         },
     },
-    { names: COPY_COMMANDS, apply: (operands, _args, effects) => { effects.created.push(...(destinations(operands)?.targets ?? [])); } },
+    {
+        names: COPY_COMMANDS,
+        apply: (operands, _args, effects) => {
+            const copied = destinations(operands);
+            if (copied) { effects.created.push(...copied.targets); effects.needed.push(...copied.sources); }
+        },
+    },
     { names: CREATE_COMMANDS, apply: (operands, _args, effects) => { effects.created.push(...operands.filter(looksLikePath)); } },
     { names: WRITE_COMMANDS, apply: (operands, _args, effects) => { effects.written.push(...operands.filter(looksLikePath)); } },
-    { names: new Set(['git-checkout', 'git-restore']), apply: (operands, _args, effects) => { effects.restored.push(...operands); } },
+    { names: POWERSHELL_WRITE_COMMANDS, apply: (operands, _args, effects) => { effects.written.push(...operands.slice(0, 1).filter(looksLikePath)); } },
+    { names: new Set(['git-checkout', 'git-restore']), apply: (operands, args, effects) => { if (restoresFiles(args)) { effects.restored.push(...operands); } } },
     { names: new Set(['sed']), apply: (operands, args, effects) => { effects.written.push(...sedInPlaceFiles(operands, args)); } },
 ];
+
+/** `git checkout -b name` makes a branch, and `git restore --staged` leaves the files as they are. */
+function restoresFiles(args: string[]): boolean {
+    const staged = args.some((word) => word === '--staged' || word === '-S');
+    return !args.some((word) => /^(-b|-B|--orphan)$/.test(word)) && (!staged || args.some((word) => word === '--worktree' || word === '-W'));
+}
 
 /** `sed -i 's/a/b/' file...` */
 function sedInPlaceFiles(operands: string[], args: string[]): string[] {

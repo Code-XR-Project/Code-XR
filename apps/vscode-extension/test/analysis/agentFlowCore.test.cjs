@@ -79,9 +79,9 @@ test('the commands of a line count in their order', () => {
     assert.deepEqual(classifyShellCommand('rm a.ts && git checkout a.ts'), { kind: 'execute', paths: [] });
     assert.deepEqual(classifyShellCommand('rm a.ts b.ts; git restore -- a.ts').deleted, ['b.ts']);
     assert.deepEqual(classifyShellCommand('rm a.ts && cat > a.ts <<E\nx\nE'), { kind: 'write', paths: ['a.ts'] });
-    // A file written, run and removed in one line was never there, unless the line used it before.
-    assert.deepEqual(classifyShellCommand("cat > t.cjs <<'E'\nx\nE\nnode t.cjs; rm t.cjs").deleted, undefined);
-    assert.deepEqual(classifyShellCommand('cat a.ts; echo x > a.ts; rm a.ts'), { kind: 'write', paths: ['a.ts'], deleted: ['a.ts'] });
+    // An earlier line may have made it: the removal counts.
+    assert.deepEqual(classifyShellCommand("cat > t.cjs <<'E'\nx\nE\nnode t.cjs; rm t.cjs").deleted, ['t.cjs']);
+    assert.deepEqual(classifyShellCommand('echo x >> a.ts; git mv a.ts b.ts'), { kind: 'write', paths: ['a.ts', 'b.ts'], created: ['b.ts'], deleted: ['a.ts'] });
     assert.deepEqual(classifyShellCommand('git checkout feature/x.y'), { kind: 'execute', paths: [] });
 });
 
@@ -93,14 +93,20 @@ test('a line that names one file in several ways talks of one file (#1372)', () 
     nothing('rm src/a.ts && git checkout -- .');
     nothing('rm src/a.ts src/b.ts; git restore src/');
     assert.deepEqual(classifyShellCommand('rm src/a.ts lib/b.ts; git checkout -- src').deleted, ['lib/b.ts']);
+    for (const line of ['git restore --staged .', 'git checkout -b src', 'git add -A && git checkout .', 'cp -r ../tpl/src .']) {
+        assert.deepEqual(classifyShellCommand(`rm src/a.ts && ${line}`).deleted, ['src/a.ts'], line);
+    }
     assert.deepEqual(classifyShellCommand('rm srcs/a.ts; git checkout -- src').deleted, ['srcs/a.ts'], 'a name that only starts alike');
 });
 
 test('a file replaced by an edited copy of itself is not a new one (#1372)', () => {
-    for (const line of ["sed 's/a/b/' a.ts > a.ts.tmp && mv a.ts.tmp a.ts", 'mv a.ts a.ts.bak; npm test; mv a.ts.bak a.ts', "jq '.v=1' a.ts > t.json && mv t.json a.ts"]) {
-        assert.deepEqual(classifyShellCommand(line), { kind: 'write', paths: ['a.ts'] }, line);
+    for (const line of ["sed 's/a/b/' a.ts > a.ts.tmp && mv a.ts.tmp a.ts", 'mv a.ts a.ts.bak; npm test; mv a.ts.bak a.ts', "jq '.v=1' a.ts > t.json && mv t.json a.ts", 'cp a.ts a.ts.bak; npm test; mv a.ts.bak a.ts']) {
+        assert.equal(classifyShellCommand(line).created, undefined, line);
     }
-    assert.deepEqual(classifyShellCommand('[ -f b.ts ] || cp a.ts b.ts').created, ['b.ts'], 'to ask for it is not to use it');
+    // To ask for it is not to need it.
+    for (const line of ['[ -f b.ts ] || cp a.ts b.ts', 'cat b.ts 2>/dev/null || cp a.ts b.ts', 'rm -f b.ts && cp a.ts b.ts', 'if (!(Test-Path b.ts)) { New-Item b.ts }', 'git log --oneline -- b.ts; git mv a.ts b.ts']) {
+        assert.deepEqual(classifyShellCommand(line).created, ['b.ts'], line);
+    }
     assert.deepEqual(classifyShellCommand('ls src/x; touch src/x/b.ts').created, ['src/x/b.ts']);
 });
 
@@ -117,9 +123,17 @@ test('a line of thousands of commands is read at once, and an odd one never thro
     assert.ok(many(`echo {${'a,'.repeat(20000)}`, 1)[0] < 1000, 'a brace that never closes');
 });
 
+test('what a line leaves in the temporary folder does not hide what it did in the project (#1372)', () => {
+    const line = 'S=/tmp/s; cat src/a.ts src/b.ts > $S/all.txt; wc -l $S/all.txt';
+    assert.deepEqual(classifyShellCommand(line, '/work/app'), { kind: 'read', paths: ['src/a.ts', 'src/b.ts'] });
+    assert.deepEqual(classifyShellCommand('rm src/a.ts > /tmp/log.txt', '/work/app').paths, ['src/a.ts']);
+    assert.deepEqual(classifyShellCommand('echo x > /tmp/app/a.ts', '/tmp/app').paths, ['/tmp/app/a.ts'], 'a project of the temporary folder');
+});
+
 test('PowerShell lists and the `&` of cmd (#1372)', () => {
     assert.deepEqual(classifyShellCommand('Remove-Item src\\a.ts, src\\b.ts').deleted, ['src\\a.ts', 'src\\b.ts']);
     assert.deepEqual(classifyShellCommand('Set-Content a.ts -Value "x,y.z"').paths, ['a.ts']);
+    assert.deepEqual(classifyShellCommand('$v = "1.2.3"; Set-Content version.txt $v').paths, ['version.txt']);
     assert.deepEqual(classifyShellCommand('cmd /c "cd /d apps\\x & del a.ts"').deleted, ['apps\\x/a.ts']);
 });
 
@@ -132,6 +146,9 @@ test('a folder reached by a variable, by ~ or in a loop is known (#1370)', () =>
     removes('cd $HOME/app && rm a.ts', '~/app/a.ts');
     removes('cd %USERPROFILE%\\app && del a.ts', '~\\app/a.ts');
     removes('for d in x y; do cd $d && npm test && cd ..; done; rm src/a.ts', 'src/a.ts');
+    removes('D=src; rm $D/{a,b}.ts', 'src/a.ts', 'src/b.ts');
+    removes('if [ -d src ]; then D=src; else D=lib; fi; rm $D/a.ts');
+    removes('$f = "src/a.ts"; foreach ($f in $files) { Remove-Item $f }');
     removes('d=x; for d in y z; do rm $d/a.ts; done');
     removes('R=x; read R; rm $R/a.ts');
     removes('R=x node run.js; rm $R/a.ts');

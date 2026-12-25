@@ -333,7 +333,7 @@
   - Agent Flow reads the chats of the current Codex as they are: one turn for each prompt, a planet for each MCP server, and no sub-agent among the chats (#1380).
   - Without a scene open, Claude and Codex are told to ask for `/code-xr`, not only for VS Code (#1382).
   - Agent Flow knows the folder of a command written with `~`, `$HOME`, `$(pwd)`, a variable of the same line or a loop (#1370).
-  - In Agent Flow, a file replaced by its edited copy is no new building, and a scratch file made and removed in one command leaves none (#1372).
+  - In Agent Flow, a file replaced by its edited copy is no new building, and what a command leaves in the temporary folder does not hide the files it read (#1372).
   - Agent Flow makes no empty turn when Claude only says that a background task ended (#1391).
   - A chat where `/code-xr` was the first thing typed takes its name from its first prompt (#1392).
   - A scene exported into the project (`/code-xr export demo`) no longer adds its scripts to the city (#1393).

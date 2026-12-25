@@ -133,9 +133,9 @@ interface ToolCallShape {
 }
 
 /** A shell command: its own label, and a read or search verb when it is one. */
-function applyCommand(shape: ToolCallShape, command: string): void {
+function applyCommand(shape: ToolCallShape, command: string, cwd: string | undefined): void {
     shape.command = command;
-    const classified = classifyShellCommand(command);
+    const classified = classifyShellCommand(command, cwd);
     shape.kind = classified.kind;
     for (const path of classified.paths) { shape.locations.push({ path }); }
     if (classified.created?.length) { shape.created = classified.created; }
@@ -160,12 +160,12 @@ function applySearch(shape: ToolCallShape, name: string, input: Json): void {
     shape.title = `${name} ${pattern}`.trim();
 }
 
-function toolCallShape(name: string, input: Json): ToolCallShape {
+function toolCallShape(name: string, input: Json, cwd: string | undefined): ToolCallShape {
     const shape: ToolCallShape = { kind: claudeToolKind(name), locations: [], title: name };
     applyFilePath(shape, name, input);
     if (shape.kind === 'search') { applySearch(shape, name, input); }
     const command = shape.kind === 'execute' ? str(input.command) : undefined;
-    if (command) { applyCommand(shape, command); }
+    if (command) { applyCommand(shape, command, cwd); }
     if ((shape.kind === 'think' || shape.kind === 'delegate') && str(input.description)) {
         shape.title = `${name}: ${String(input.description)}`;
     }
@@ -403,7 +403,7 @@ export class ClaudeCodeTranscriptParser {
         const id = str(block.id);
         if (!id) { return null; }
         const name = str(block.name) ?? 'tool';
-        const step = this.toolStep(id, name, asRecord(block.input) ?? {}, at, subagent);
+        const step = this.toolStep(id, name, asRecord(block.input) ?? {}, at, subagent, cwd);
         this.tools.set(id, { name, kind: step.kind, command: step.command, cwd });
         if (cwd) { step.cwd = cwd; }
         return step;
@@ -417,8 +417,8 @@ export class ClaudeCodeTranscriptParser {
         return { type: 'turn-start', at, prompt };
     }
 
-    private toolStep(id: string, name: string, input: Json, at: number, subagent: boolean): StepEvent {
-        const { kind, locations, title, command, created, deleted } = toolCallShape(name, input);
+    private toolStep(id: string, name: string, input: Json, at: number, subagent: boolean, cwd: string | undefined): StepEvent {
+        const { kind, locations, title, command, created, deleted } = toolCallShape(name, input, cwd);
         const { added, removed } = editLineCounts(name, input);
         const step: StepEvent = {
             type: 'step', at, id, kind, tool: name, title, status: 'running', subagent,
