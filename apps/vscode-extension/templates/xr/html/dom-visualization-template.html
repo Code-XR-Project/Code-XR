@@ -12,6 +12,13 @@
     <script src="https://unpkg.com/aframe-environment-component@1.5.0/dist/aframe-environment-component.min.js"></script>
     <script src="https://unpkg.com/aframe-babia-components@1.5.0/dist/aframe-babia-components.min.js"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
+    <style>
+        /* The copy of the page that BabiaXR measures. An element with an
+           absolute or fixed position is placed in the page, as in a browser of
+           its own, and not in the window: a fixed header was drawn metres
+           above the rest. */
+        #babiaHtmlDiv { contain: layout; }
+    </style>
     <script>
         // babia-html compares with `previousOldData`, which A-Frame no longer
         // sets: its update threw, so Collapse and Expand drew a second model

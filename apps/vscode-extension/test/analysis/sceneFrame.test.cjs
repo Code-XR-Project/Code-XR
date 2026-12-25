@@ -295,6 +295,12 @@ test('DOM scene: pictures that wait for an image that never arrives do not hold 
     assert.equal(await Promise.race([next, new Promise((resolve) => setTimeout(resolve, 5000, 'nothing'))]), 'picture');
 });
 
+test('DOM scene: a fixed header is placed in the page, not in the window of the scene', () => {
+    // Without it, in Chromium, a header with position: fixed was 10.9 units above a page that starts at 0.
+    const html = fs.readFileSync(path.join(templatesRoot, 'xr/html/dom-visualization-template.html'), 'utf8');
+    assert.match(html, /#babiaHtmlDiv \{ contain: layout; \}/);
+});
+
 test('DOM scene: the pictures of a page are drawn a few at a time, without the scene in each', async () => {
     const html = fs.readFileSync(path.join(templatesRoot, 'xr/html/dom-visualization-template.html'), 'utf8');
     const script = [...html.matchAll(/<script>\r?\n([\s\S]*?)<\/script>/g)]
