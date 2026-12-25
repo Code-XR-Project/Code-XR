@@ -278,6 +278,20 @@ The README said that a removed guest comes back with a new invitation and a new 
 
 Found sound: a guest from the internet gets no code of an analysed folder in the classic city, dependencies, evolution, comparison and Agent Flow (looked for with markers in comments, strings and default values); the names that the join page promises; five wrong codes in a row; the answers of `/code-xr share` against the state of the server.
 
+## Round 20
+
+LivePanel and DOM visualization shared, with every control pressed by guests and the file broken, emptied, deleted and restored; guests with two tabs; movies led and recorded from several windows; and the internet link with every analysis. What reached the guest was searched for planted secrets.
+
+| Issue | What the person saw | Test |
+|---|---|---|
+| #1488 | A guest from the internet got the signature of every function of a file, with its default values, though the question before sharing says that they do not see the code | `servers/remoteGuestView` |
+| #1489 | The evolution of a single file told the guest the folder of Code-XR's storage on the host's computer, which is in the home of the user | `analysis/gitHistoryServices` |
+| #1490 | Small: a guest with two tabs who muted one was still heard from the other | `servers/voiceRelay` |
+
+Left: a window that reloads while the AI thinks does not read the answer aloud. Its text is in the chat panel.
+
+Found sound: the pages stayed equal in LivePanel and DOM whatever happened to the file; another page takes the movie over in 12 to 16 seconds when its driver goes; both tabs of an expelled guest leave; four analyses opened, closed and turned off while their links start leave no tunnel behind; no e-mails of authors reach a guest.
+
 ## Checked with real browsers
 
 Host, a visitor of the local network and guests through a stand-in for Cloudflare, each with a browser of their own: shared screen with sound, and the people panel complete (codes, names, administrator, expulsion, and that whoever was expelled does not come back with the same link, a new one or by reloading).
