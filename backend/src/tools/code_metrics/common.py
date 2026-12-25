@@ -16,7 +16,8 @@ def is_ternary(tokens: list[Token], index: int) -> bool:
         return False
     balance = 1
     depth = 0
-    for token in tokens[index + 1:]:
+    for position in range(index + 1, len(tokens)):   # not a slice: it copies the rest of the file
+        token = tokens[position]
         text = token.text
         if token.kind == 'op':
             if text in '([{':

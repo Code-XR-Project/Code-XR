@@ -26,7 +26,10 @@ class Function:
     halstead: dict = field(default_factory=dict)
 
     def own(self, token: Token, level: int = 0) -> None:
-        self.lines.update(range(token.line, token.end_line + 1))
+        if token.line == token.end_line:
+            self.lines.add(token.line)
+        else:
+            self.lines.update(range(token.line, token.end_line + 1))
         if token.end_line > self.end_line:
             self.end_line = token.end_line
         key = id(token)

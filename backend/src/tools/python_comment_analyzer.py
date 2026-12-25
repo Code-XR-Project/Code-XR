@@ -99,6 +99,19 @@ def analyze_python_comments(file_path, content):
     return comment_lines
 
 
+def lines_of_matches(pattern, content):
+    """The 1-based lines every match of `pattern` covers. The newlines are counted from the previous
+    match, not from the start of the file: that took minutes on a file of 2 MB full of short comments."""
+    lines = set()
+    line = 1
+    counted_to = 0
+    for match in pattern.finditer(content):
+        line += content.count('\n', counted_to, match.start())
+        counted_to = match.start()
+        lines.update(range(line, line + match.group(0).count('\n') + 1))
+    return lines
+
+
 def analyze_c_style_comments(content):
     comment_lines = set()
     string_pattern = re.compile(r'("(\\.|[^"\\])*"|\'(\\.|[^\'\\])*\')')
@@ -108,11 +121,7 @@ def analyze_c_style_comments(content):
     content_wo_strings = '\n'.join(content_wo_strings)
 
     multiline_pattern = re.compile(r'/\*.*?\*/', re.DOTALL)
-    for match in multiline_pattern.finditer(content_wo_strings):
-        start = content_wo_strings[:match.start()].count('\n') + 1
-        lines = match.group(0).split('\n')
-        for offset in range(len(lines)):
-            comment_lines.add(start + offset)
+    comment_lines.update(lines_of_matches(multiline_pattern, content_wo_strings))
 
     content_no_multiline = multiline_pattern.sub(lambda m: '\n' * m.group(0).count('\n'), content_wo_strings)
 
@@ -181,11 +190,7 @@ def analyze_vue_comments(content):
     content_wo_strings = '\n'.join(content_wo_strings)
 
     html_comment_pattern = re.compile(r'<!--.*?-->', re.DOTALL)
-    for match in html_comment_pattern.finditer(content_wo_strings):
-        start = content_wo_strings[:match.start()].count('\n') + 1
-        lines = match.group(0).split('\n')
-        for offset in range(len(lines)):
-            comment_lines.add(start + offset)
+    comment_lines.update(lines_of_matches(html_comment_pattern, content_wo_strings))
 
     script_match = find_vue_script(content)
     if script_match:

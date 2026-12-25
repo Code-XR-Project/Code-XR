@@ -333,12 +333,17 @@ def _scan(content: str, patterns: list[tuple[str, str]], flags: int) -> list[dic
     """Every match of every pattern, pattern by pattern, with its 1-based line."""
     class_details = []
     for pattern, class_type in patterns:
+        line = 1
+        counted_to = 0
         for match in re.finditer(pattern, content, flags):
             class_name = match.group(1) if match.groups() else 'Unknown'
+            # Counted from the previous match: from the start of the file it is quadratic.
+            line += content.count('\n', counted_to, match.start())
+            counted_to = match.start()
             class_details.append({
                 'name': class_name,
                 'type': class_type,
-                'line': content[:match.start()].count('\n') + 1
+                'line': line
             })
     return class_details
 
