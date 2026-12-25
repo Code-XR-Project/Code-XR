@@ -38,6 +38,7 @@
         result: result
       });
     } catch (error) {
+      if (request !== state.offlineRequest) { return; }
       setStatus(error instanceof Error ? error.message : String(error), 'error');
     }
   }

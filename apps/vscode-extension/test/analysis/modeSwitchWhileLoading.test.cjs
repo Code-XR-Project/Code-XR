@@ -151,6 +151,20 @@ test('an exported comparison is titled with the revisions it was asked for', asy
     assert.deepEqual(titles(), ['three ./three.json', 'two ./two.json']);
 });
 
+test('an exported comparison that could not be loaded says nothing about the one asked for since', async () => {
+    const answers = {};
+    const comparisons = [{ revision: 1, url: './first.json' }, { revision: 2, url: './second.json' }];
+    const { runtime } = comparisonScene({
+        CodeXRCollaborationRuntime: { getClient: () => ({ isOfflineExport: () => true, getOfflineExportManifest: () => ({ historicalComparison: { comparisons } }) }) },
+        fetch: (url) => (answers[url.split('?')[0]] ||= deferred()).promise,
+    });
+    runtime.__testing.startComparison();
+    runtime.__testing.startComparison();
+    answers['./first.json'].resolve({ ok: false });
+    await settle();
+    assert.doesNotMatch(runtime.getState().status, /could not be loaded/);
+});
+
 /** The mapping runtime over a page whose data entities come and go, and the timers it set. */
 function slicedScene() {
     const byId = {};
