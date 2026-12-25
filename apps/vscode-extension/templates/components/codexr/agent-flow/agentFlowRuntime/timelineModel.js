@@ -74,14 +74,23 @@
    * older ones only flag the file, so a created file appears at its first
    * step and a deleted one goes at its last.
    */
-  function createdFilesOf(step, seq, files, validFile) {
-    if (Array.isArray(step.created)) { return fileIndexesOf(step.created, files, validFile); }
-    return files.filter(function (file) { return file.created && file.firstStep === seq; }).map(function (file) { return file.index; });
+  function createdFilesOf(step, seq, files, validFile, flagged) {
+    return Array.isArray(step.created) ? fileIndexesOf(step.created, files, validFile) : (flagged.created[seq] || []).slice();
   }
 
-  function deletedFilesOf(step, seq, files, validFile) {
-    if (Array.isArray(step.deleted)) { return fileIndexesOf(step.deleted, files, validFile); }
-    return files.filter(function (file) { return file.deleted && file.lastStep === seq; }).map(function (file) { return file.index; });
+  function deletedFilesOf(step, seq, files, validFile, flagged) {
+    return Array.isArray(step.deleted) ? fileIndexesOf(step.deleted, files, validFile) : (flagged.deleted[seq] || []).slice();
+  }
+
+  /** The flagged files by the step that creates or removes them, read once: most steps change no file. */
+  function flaggedFiles(files) {
+    var flagged = { created: {}, deleted: {} };
+    var add = function (list, seq, index) { (list[seq] = list[seq] || []).push(index); };
+    files.forEach(function (file) {
+      if (file.created) { add(flagged.created, file.firstStep, file.index); }
+      if (file.deleted) { add(flagged.deleted, file.lastStep, file.index); }
+    });
+    return flagged;
   }
 
   /**
@@ -115,6 +124,7 @@
     fitHeights(files);
     var fileCount = files.length;
     var validFile = function (index) { return Number.isInteger(index) && index >= 0 && index < fileCount; };
+    var flagged = flaggedFiles(files);
     var steps = (Array.isArray(raw.steps) ? raw.steps : [])
       .filter(function (step) { return step && typeof step === 'object'; })
       .map(function (step, order) {
@@ -129,8 +139,8 @@
           files: (Array.isArray(step.files) ? step.files : []).map(Number).filter(validFile),
           actor: Math.max(0, Math.floor(toNumber(step.actor, 0))),
           spawns: step.spawns === undefined || step.spawns === null ? null : Math.floor(toNumber(step.spawns, -1)),
-          creates: createdFilesOf(step, seq, files, validFile),
-          deletes: deletedFilesOf(step, seq, files, validFile),
+          creates: createdFilesOf(step, seq, files, validFile, flagged),
+          deletes: deletedFilesOf(step, seq, files, validFile, flagged),
           floors: normalizeStepFloors(step.floors, files),
           mcp: step.mcp === undefined || step.mcp === null ? null : Math.floor(toNumber(step.mcp, -1)),
           mcpTool: step.mcpTool ? String(step.mcpTool) : ''
