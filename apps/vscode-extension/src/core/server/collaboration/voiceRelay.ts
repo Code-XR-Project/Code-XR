@@ -41,30 +41,35 @@ export function setMicrophone(registry: CollaborationRoomRegistry, peer: Collabo
     peer.microphone = state === 'prompt' && !peer.local ? 'on' : state;
     // One person, one microphone (#1458): what they do in this window counts for the others.
     for (const view of otherViewsOf(registry, peer, room)) {
-        if ((view.microphone ?? 'off') !== 'off') {
-            view.microphone = 'off';
-            send(view, { type: 'microphone-elsewhere', peerId: participantIdOf(peer), roomId: room.id, payload: {} });
-        }
+        closeMicrophone(view, room);
     }
     publishMicrophone(registry, room, peer);
     // The tabs of a guest are people apart in the room, and one person all the same (#1490).
     for (const tab of otherTabsOfGuest(registry, peer, room)) {
-        if ((tab.microphone ?? 'off') !== 'off') {
-            tab.microphone = 'off';
-            send(tab, { type: 'microphone-elsewhere', peerId: participantIdOf(tab), roomId: room.id, payload: {} });
-            publishMicrophone(registry, room, tab);
-        }
+        closeMicrophone(tab, room);
+        publishMicrophone(registry, room, tab);
     }
 }
 
-/** By the session they came in with, or by their browser on the local network. */
-function otherTabsOfGuest(registry: CollaborationRoomRegistry, peer: CollaborationPeer, room: CollaborationRoomState): CollaborationPeer[] {
-    if (peer.local) {
-        return [];
+function closeMicrophone(view: CollaborationPeer, room: CollaborationRoomState): void {
+    if ((view.microphone ?? 'off') !== 'off') {
+        view.microphone = 'off';
+        send(view, { type: 'microphone-elsewhere', peerId: participantIdOf(view), roomId: room.id, payload: {} });
     }
-    const { session, device } = peer;
-    return Array.from(registry.peers.values()).filter((other) => other !== peer && !other.local && other.joinedRoom && other.roomId === room.id
-        && (session ? other.session?.sessionId === session.sessionId : !other.session && !!device.id && other.device.id === device.id));
+}
+
+/** The session they came in with, or their browser on the local network; '' on this computer or for a program with neither. */
+function guestKey(peer: CollaborationPeer): string {
+    if (peer.local) {
+        return '';
+    }
+    return peer.session ? `session ${peer.session.sessionId}` : peer.device.id;
+}
+
+function otherTabsOfGuest(registry: CollaborationRoomRegistry, peer: CollaborationPeer, room: CollaborationRoomState): CollaborationPeer[] {
+    const guest = guestKey(peer);
+    return !guest ? [] : Array.from(registry.peers.values())
+        .filter((other) => other !== peer && other.joinedRoom && other.roomId === room.id && guestKey(other) === guest);
 }
 
 /** The microphone of a participant is the most open of their views' ones; told when it changed. */
