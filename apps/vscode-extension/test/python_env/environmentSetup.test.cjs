@@ -222,3 +222,17 @@ test('building and installing are given minutes, not the time of a version check
         assert.deepEqual(short, []);
     });
 });
+
+test('an environment whose set-up stopped halfway can be seen and deleted', async () => {
+    await withManager(() => undefined, async ({ venv, context, fake, requireOut }) => {
+        writeVenv(venv, '3.12.1');
+        const { PythonEnvCommands } = requireOut('features/python-env/commands/pythonEnvCommands.js');
+        const registrations = new PythonEnvCommands(context).getCommandRegistrations();
+        const run = (name) => registrations.find(({ id }) => id === `codeXR.pythonEnv.${name}`).handler();
+        fake.queueAnswer('Delete Environment');
+        await run('delete');
+        assert.equal(fs.existsSync(venv), false, fake.messages.map(({ message }) => message).join('\n'));
+        await run('delete');
+        assert.equal(fake.messages.at(-1).message, 'No Python virtual environment exists to delete.');
+    });
+});

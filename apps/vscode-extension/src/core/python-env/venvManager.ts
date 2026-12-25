@@ -487,7 +487,8 @@ export class VenvManager {
         const isValid = this.storage.isVenvValid();
 
         return {
-            exists: metadata !== null,
+            // A set-up that stopped halfway leaves the folder without its metadata.
+            exists: metadata !== null || fs.existsSync(this.storage.getVenvPath()),
             isValid,
             metadata,
         };
