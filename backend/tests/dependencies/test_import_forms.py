@@ -118,6 +118,14 @@ class SourceRootTests(ImportFormsCase):
         edges, _externals = self.graph({"a/lib/tool.py": "", "b/lib/tool.py": "", "main.py": "import x.lib\n"})
         self.assertEqual(edges, {("main.py", "x")})
 
+    def test_one_edge_when_a_file_is_imported_in_two_ways(self):
+        with tempfile.TemporaryDirectory() as folder:
+            for name, text in {"lib/money.js": "", "app/a.js": "import x from 'lib/money';\nimport y from './money';\n"}.items():
+                Path(folder, name).parent.mkdir()
+                Path(folder, name).write_text(text, encoding="utf-8")
+            edges = analyze_dependencies(folder, recursive=True)["edges"]
+        self.assertEqual([(edge["confidence"], edge["occurrences"]) for edge in edges], [("exact", 2)])
+
 
 if __name__ == "__main__":
     unittest.main()

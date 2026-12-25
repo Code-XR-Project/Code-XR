@@ -1072,10 +1072,20 @@ def _resolve_edge_counts(
     return edge_counts
 
 
+_CONFIDENCE_ORDER = ("exact", "probable", "ambiguous")
+
+
 def _build_edges(edge_counts: dict[tuple[str, str, str, str], int]) -> list[dict[str, object]]:
-    edges = []
+    """One edge per source, target and kind, which make its id: found with two confidences, the better one stays."""
+    edges: list[dict[str, object]] = []
+    by_id: dict[str, dict[str, object]] = {}
     for (source, target, kind, confidence), occurrences in edge_counts.items():
         edge_id = _node_id("edge", f"{source}\0{target}\0{kind}")
+        known = by_id.get(edge_id)
+        if known:
+            known["occurrences"] += occurrences
+            known["confidence"] = min(known["confidence"], confidence, key=_CONFIDENCE_ORDER.index)
+            continue
         edges.append({
             "id": edge_id,
             "source": source,
@@ -1084,6 +1094,7 @@ def _build_edges(edge_counts: dict[tuple[str, str, str, str], int]) -> list[dict
             "confidence": confidence,
             "occurrences": occurrences,
         })
+        by_id[edge_id] = edges[-1]
     return edges
 
 
