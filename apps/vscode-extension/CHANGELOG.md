@@ -571,6 +571,9 @@
 - A long JSON file whose rows start with the same text no longer freezes VS Code when Code-XR draws it.
 - A Code-XR comparison of a file no longer mixes two functions whose names differ only in capitals (`Get` and `get`).
 - One very long line of generated code no longer stops the Code-XR dependency graph of the whole project.
+- Two quick jumps between folders and files of a Code-XR scene no longer leave the table empty for everyone in it, also after a reload.
+- The list of active analyses in the Code-XR sidebar stays open when an analysis starts or is closed.
+- A git checkout, commit or rebase of yours no longer fails with "index.lock: File exists" when Code-XR measures the heat of a saved file at that moment.
 
 #### Removed
 

@@ -72,6 +72,10 @@ export class DrillRequestError extends Error {
     }
 }
 
+function emptyMessage(kind: DrillTarget['kind']): string {
+    return kind === 'file' ? 'No functions were found in this file.' : 'No analysable files in this folder.';
+}
+
 export class DrillDownService {
     private readonly options: DrillDownServiceOptions;
     private readonly boundaryRoot: string;
@@ -79,6 +83,8 @@ export class DrillDownService {
     private readySignature = '';
     private readonly rootLabel: string;
     private readonly history: DrillHistory;
+    /** The history as of what the table shows: a jump that was overtaken never got there. */
+    private shown: { entries: DrillTarget[]; index: number };
     private readonly datasets: DrillDatasetBuilder;
     private readonly caseInsensitive: boolean;
     private readonly now: () => number;
@@ -99,6 +105,7 @@ export class DrillDownService {
         this.rootLabel = rootLabelOf(this.boundaryRoot);
         const homeRelative = toRelative(this.boundaryRoot, options.targetPath) ?? '';
         this.history = new DrillHistory({ kind: options.targetType, relativePath: homeRelative });
+        this.shown = this.history.snapshot();
         this.datasets = new DrillDatasetBuilder({
             analyzer: options.analyzer,
             readSessionSeed: options.readSessionSeed,
@@ -133,25 +140,21 @@ export class DrillDownService {
      */
     public async open(input: string, kind: DrillTargetKind): Promise<DrillDownEntity> {
         const target = this.resolveTarget(input, kind);
-        const before = this.history.snapshot();
         this.history.push(target);
-        return this.show(before);
+        return this.show();
     }
 
     public async back(): Promise<DrillDownEntity> {
-        const before = this.history.snapshot();
-        return this.history.back() ? this.show(before) : this.entity;
+        return this.history.back() ? this.show() : this.entity;
     }
 
     public async forward(): Promise<DrillDownEntity> {
-        const before = this.history.snapshot();
-        return this.history.forward() ? this.show(before) : this.entity;
+        return this.history.forward() ? this.show() : this.entity;
     }
 
     public async goHome(): Promise<DrillDownEntity> {
-        const before = this.history.snapshot();
         this.history.goHome();
-        return this.show(before);
+        return this.show();
     }
 
     /** A breadcrumb jump: `relativePath` comes from the entity's own crumbs. */
@@ -174,7 +177,7 @@ export class DrillDownService {
             this.refreshAfterMove = true;
             return;
         }
-        await this.show(null, { quiet: true });
+        await this.show({ quiet: true });
     }
 
     /**
@@ -191,6 +194,7 @@ export class DrillDownService {
         this.running = null;
         this.stopMove();
         this.history.goHome();
+        this.shown = this.history.snapshot();
         this.publish(this.homeEntity());
     }
 
@@ -224,19 +228,17 @@ export class DrillDownService {
     }
 
     /**
-     * Shows the history's current target. `before` is the history to put back
-     * if it cannot be shown (null for a refresh, which keeps the history).
+     * Shows the history's current target. If it cannot be shown, the history
+     * goes back to what the table has (a refresh keeps it as it is).
      */
-    private async show(
-        before: { entries: DrillTarget[]; index: number } | null,
-        options: { quiet?: boolean } = {},
-    ): Promise<DrillDownEntity> {
+    private async show(options: { quiet?: boolean } = {}): Promise<DrillDownEntity> {
         const target = this.history.current;
         const seq = ++this.requestSeq;
         this.running?.abort();
         this.running = null;
         if (this.history.atHome) {
             this.stopMove();
+            this.shown = this.history.snapshot();
             this.publish(this.homeEntity());
             await this.options.activate('single');
             return this.entity;
@@ -253,10 +255,10 @@ export class DrillDownService {
             if (this.isSuperseded(seq)) {
                 return this.entity;
             }
-            await this.publishReady(target, dataset, chart, options.quiet === true);
+            await this.publishReady(target, dataset, chart, seq, options.quiet === true);
             return this.entity;
         } catch (error) {
-            return this.handleShowError(error, target, seq, before);
+            return this.handleShowError(error, target, seq, options.quiet === true);
         } finally {
             if (loadingTimer) {
                 clearTimeout(loadingTimer);
@@ -308,7 +310,8 @@ export class DrillDownService {
         target: DrillTarget,
         dataset: DrillDataset,
         chart: DrillChart,
-        quiet = false,
+        seq: number,
+        quiet: boolean,
     ): Promise<void> {
         // A refresh can be asked twice for one save (the drilled target's own
         // watcher, then the session's re-analysis): the second finds the same
@@ -317,9 +320,14 @@ export class DrillDownService {
         if (quiet && signature === this.readySignature && this.entity.status === 'ready') {
             return;
         }
+        const datasetUrl = await this.datasets.write(dataset.rows, () => !this.isSuperseded(seq));
+        if (!datasetUrl || this.isSuperseded(seq)) {
+            // Somebody jumped while the file was being written. The history is
+            // already theirs: these rows would be drawn as their target.
+            return;
+        }
         this.readySignature = signature;
-        const datasetUrl = await this.datasets.write(dataset.rows);
-        const empty = target.kind === 'file' ? 'No functions were found in this file.' : 'No analysable files in this folder.';
+        this.shown = this.history.snapshot();
         this.publish(this.buildEntity({
             status: 'ready',
             datasetUrl,
@@ -331,7 +339,7 @@ export class DrillDownService {
             source: dataset.source,
             analyzed: dataset.analyzed,
             reused: dataset.reused,
-            message: dataset.rows.length ? '' : empty,
+            message: dataset.rows.length ? '' : emptyMessage(target.kind),
         }));
         // A refresh changes the data only: the room may be on another analysis (#1440).
         if (!quiet) {
@@ -344,13 +352,13 @@ export class DrillDownService {
         error: unknown,
         target: DrillTarget,
         seq: number,
-        before: { entries: DrillTarget[]; index: number } | null,
+        quiet: boolean,
     ): DrillDownEntity {
         if (this.isSuperseded(seq)) {
             return this.entity;
         }
-        if (before) {
-            this.history.reset(before);
+        if (!quiet) {
+            this.history.reset(this.shown);
         }
         const message = describeDrillError(error, target, this.rootLabel);
         this.publish({
@@ -362,7 +370,7 @@ export class DrillDownService {
             message,
             startedAt: null,
         });
-        if (!before) {
+        if (quiet) {
             return this.entity;
         }
         throw new DrillRequestError(message);

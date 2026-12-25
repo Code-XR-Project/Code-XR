@@ -353,6 +353,7 @@ export class ActiveAnalysesDataService {
             const activeCount = analyses.length - failedCount;
             const parts = [...(activeCount > 0 ? [`${activeCount} running`] : []), ...(failedCount > 0 ? [`${failedCount} failed`] : [])];
             return {
+                id: 'activeAnalyses',
                 label: `Active Analyses (${activeCount})`,
                 collapsibleState: 1, // Expanded
                 contextValue: 'activeAnalysesSubsection',

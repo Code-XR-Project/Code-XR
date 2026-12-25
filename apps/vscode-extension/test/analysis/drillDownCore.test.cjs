@@ -389,6 +389,72 @@ test('a refused jump leaves the history as it was and names the reason', async (
     }
 });
 
+/** Runs `next` while the first dataset is being written, as a second click in a fast scene. */
+async function jumpedDuringWrite(service, open, next) {
+    const { writeFile } = fs.promises;
+    let second = null;
+    fs.promises.writeFile = async (...args) => {
+        fs.promises.writeFile = writeFile;
+        second = next();
+        // The second jump goes as far as it can before the first file is on disk.
+        await second;
+        return writeFile(...args);
+    };
+    try {
+        await open();
+        await second;
+    } finally {
+        fs.promises.writeFile = writeFile;
+    }
+}
+
+test('going home while a dataset is being written leaves the home on the table', async () => {
+    const project = makeProject();
+    try {
+        const { service, last, modes, staticRoot } = makeService(project);
+        await jumpedDuringWrite(service, () => service.open('src/a.ts', 'file'), () => service.goHome());
+        assert.equal(last().atHome, true);
+        assert.equal(last().datasetUrl, null, 'the functions of the file are not the data of the project');
+        assert.equal(modes.at(-1), 'single');
+        assert.deepEqual(fs.readdirSync(path.join(staticRoot, 'drilldown')), []);
+    } finally {
+        project.cleanup();
+    }
+});
+
+test('a second jump while a dataset is being written keeps its own rows', async () => {
+    const project = makeProject();
+    try {
+        const { service, last, staticRoot } = makeService(project);
+        await jumpedDuringWrite(service, () => service.open('src/a.ts', 'file'), () => service.open('docs', 'directory'));
+        const rows = JSON.parse(fs.readFileSync(path.join(staticRoot, last().datasetUrl), 'utf8'));
+        assert.equal(last().target.relativePath, 'docs');
+        assert.deepEqual(rows.map((row) => row[last().treeField]), ['docs/readme.ts'], 'every row has the path the city is built on');
+    } finally {
+        project.cleanup();
+    }
+});
+
+test('a jump that fails goes back to what the table shows, not to a jump that was overtaken', async () => {
+    const project = makeProject();
+    try {
+        const analyzer = fakeAnalyzer();
+        let release;
+        analyzer.analyzeFiles = () => new Promise((resolve) => { release = () => resolve([]); });
+        analyzer.analyzeFunctions = async () => { throw new Error('boom'); };
+        const { service, last } = makeService(project, { analyzer });
+        const overtaken = service.open('src', 'directory');
+        await assert.rejects(service.open('src/a.ts', 'file'), /boom/);
+        release?.();
+        await overtaken;
+        assert.equal(last().status, 'error');
+        assert.equal(last().target.relativePath, '', 'the table never left the project');
+        assert.equal(last().atHome, true);
+    } finally {
+        project.cleanup();
+    }
+});
+
 test('a slow jump publishes the loading state; the classic analysis picked from the menu becomes home', async () => {
     const project = makeProject();
     try {

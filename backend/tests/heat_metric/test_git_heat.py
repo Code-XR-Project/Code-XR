@@ -69,6 +69,16 @@ class GitHeatTests(unittest.TestCase):
         counts = git_heat.recent_commit_counts([self.path('a.py'), self.path('b.py'), self.path('c.py')])
         self.assertEqual(counts, {self.path('a.py'): 1, self.path('b.py'): 2, self.path('c.py'): 0})
 
+    def test_asking_never_takes_the_index_a_checkout_of_the_person_needs(self):
+        # A date newer than the index makes a plain `git status` lock and rewrite it.
+        for name in ('a.py', 'b.py', 'c.py'):
+            os.utime(self.path(name), (NOW, NOW))
+        index = Path(self.repo, '.git', 'index')
+        before = index.read_bytes()
+        counts = git_heat.recent_commit_counts([self.path('a.py'), self.path('b.py'), self.path('c.py')])
+        self.assertEqual(counts[self.path('b.py')], 2)
+        self.assertEqual(index.read_bytes(), before)
+
     def test_names_that_git_would_quote_count_too(self):  # #1344
         names = ['src/ñandú.py', 'a "quoted" one.py'] if os.name != 'nt' else ['src/ñandú.py']
         _commit(self.repo, {name: 'x = 1\n' for name in names}, NOW - 5 * DAY)
