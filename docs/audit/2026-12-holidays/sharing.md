@@ -32,6 +32,48 @@ A reviewer who had not written the fixes read them all and found four defects in
 
 A message is written once for everybody who gets the same. Somebody whose connection is behind misses positions on the way and gets the last ones when they catch up.
 
+## Round 2: voice, shared screen, downloads and reconnections
+
+| Issue | What the person saw | Test |
+|---|---|---|
+| #1300 | After a phone call the voices, the AI and a shared screen stayed silent until the page was reloaded | `analysis/roomVoice`, `analysis/voiceRuntime`, `analysis/virtualScreenRuntime` |
+| #1301 | Two scenes shared at once spoiled each other's download of `cloudflared`; a network that stopped answering left it waiting for ever | `servers/cloudflaredDownload` |
+| #1302 | A full disk while a voice was downloaded gave no reason, or ended the process | `localVoice` |
+| #1303 | Two quick changes could leave the settings of the servers unreadable, and they went back to the defaults | `servers/serverSettingsFile` |
+| #1305 | A shared window that changed size was squeezed into its first size for who watched over the internet | `analysis/screenRelay` |
+| #1306 | On a slow upload a shared screen fell further and further behind | `analysis/screenRelay` |
+| #1307 | The page that shares kept a connection for every viewer who had left | `analysis/screenRelay` |
+| #1308 | Opening the list of windows while somebody else began to share took the screen from them, choosing one or not | `analysis/screenRelay` |
+| #1311 | A screen added from a second window of the same computer took the name of the first one, which could not be used any more | `analysis/multiScreenManager` |
+| #1313 | Two scenes opened at once for the first time could leave a certificate that never worked (1 time in 20) | `servers/httpsCertificates` |
+| #1315 | A window that is not 16:9 was seen stretched | `analysis/screenRelay` |
+| #1327 | IDE: a share waiting behind an analysis opened after connections across networks were turned off | `apps/ide/test/sceneShare` |
+
+The review of this round, by somebody who had not written it, found six defects in the fixes (three of them only half fixed); all are corrected above.
+
+Suspected and not reproduced, so nothing was changed:
+
+- A browser whose first request for its session fails shows the simple avatar until it is reloaded.
+- `setMicrophone` has no limit of changes per second, and a position message may weigh up to 256 KB.
+
+## Round 3: permissions, long sessions and reconnections, with fresh eyes
+
+Somebody who had not taken part in rounds 1 and 2 looked for ways to break a shared scene with real servers and sockets.
+
+| Issue | What the person saw | Test |
+|---|---|---|
+| #1338 | One malformed message from any visitor ended the process of the scene, or left a room nobody else could enter | `servers/peoplePanel` |
+| #1339 | Two hosts, after giving the role to one person and then to another | `servers/peoplePanel` |
+| #1340 | Who shared a screen and changed network lost the share, and was told that somebody else was sharing | `servers/peoplePanel` |
+| #1341 | Removing somebody whose device was asleep did nothing for 30 seconds, and letting them back in needed two tries | `servers/peoplePanel` |
+| #1342 | Stopping a server twice said that it did not stop cleanly | `servers/peoplePanel` |
+
+The review of these fixes, by somebody else, found that four of them stopped short, and each got its test: a share whose page came back to the room last stayed closed for the others (#1340), a role given away could go back to a host who had been away (#1339), who was removed could join by a connection opened before (#1341, access), and a server that ran out of files could not be stopped afterwards (#1338).
+
+Checked with nothing found: 34 addresses with 6 methods as this computer, a visitor and a guest; about 270 kinds of message before and after joining; 400 people who join, speak, share and leave (nothing stays behind); invitation codes (one use, five tries, five minutes).
+
+Known and left: an admitted guest who wanted to could fill the memory with things of their own making. The administrator can expel them.
+
 ## Checked with real browsers
 
 Host, a visitor of the local network and guests through a stand-in for Cloudflare, each with a browser of their own: shared screen with sound, and the people panel complete (codes, names, administrator, expulsion, and that whoever was expelled does not come back with the same link, a new one or by reloading).

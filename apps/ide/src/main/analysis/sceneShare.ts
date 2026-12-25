@@ -56,3 +56,16 @@ export function toSceneShareState(remote: unknown): SceneShareState {
 export function sameShareState(a: SceneShareState, b: SceneShareState): boolean {
     return a.status === b.status && a.publicUrl === b.publicUrl && a.error === b.error;
 }
+
+/**
+ * Starts a share when its turn comes, behind the analyses that are starting.
+ * Whether sharing is allowed is asked first, to answer at once, and again in
+ * its turn: the person may have turned it off meanwhile (#1327).
+ */
+export function shareInTurn<T>(turns: { run<R>(task: () => Promise<R>): Promise<R> }, assertAllowed: () => void, start: () => Promise<T>): Promise<T> {
+    assertAllowed();
+    return turns.run(async () => {
+        assertAllowed();
+        return start();
+    });
+}

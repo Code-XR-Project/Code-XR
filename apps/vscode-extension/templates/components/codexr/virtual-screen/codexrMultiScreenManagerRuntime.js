@@ -210,9 +210,14 @@
 
       buildManagedScreenId: function () {
         const peerId = this.getLocalPeerId() || 'anon';
-        const counter = this.nextManagedInstance;
-        this.nextManagedInstance += 1;
-        return `screen:${peerId}:${counter}`;
+        // The windows of one computer are one person, and each counts from 1:
+        // the name may be taken by a screen of another window (#1311).
+        let id;
+        do {
+          id = `screen:${peerId}:${this.nextManagedInstance}`;
+          this.nextManagedInstance += 1;
+        } while (this.activeScreens.has(id));
+        return id;
       },
 
       createWallControls: function () {

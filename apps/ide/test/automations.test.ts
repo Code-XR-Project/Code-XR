@@ -156,6 +156,30 @@ describe('automations in the IDE (#950)', () => {
         again.dispose();
     });
 
+    it('a commit made by the run of an automation does not start it again', async () => {
+        const root = repo('own-commit');
+        const automations = service(path.join(base, 'storage-own-commit'));
+        const { window, prompts } = fakeWindow(root);
+        const send = window.chats.prompt;
+        window.chats.prompt = async (sessionId, text) => {
+            await send(sessionId, text);
+            git(root, 'commit', '-q', '--allow-empty', '-m', 'By the agent');
+        };
+        automations.windowFolderChanged(window);
+        automations.save(window, null, { name: 'Tidy', trigger: { kind: 'commit' }, agentRef: 'acp:x', target: { kind: 'new-chat' }, prompt: 'Tidy and commit {commit}' });
+        await until(() => automations.snapshot(window).git);
+        await new Promise((resolve) => setTimeout(resolve, 200));
+        git(root, 'commit', '-q', '--allow-empty', '-m', 'Mine');
+        await automations.pollHead(root);
+        await until(() => prompts.length > 0);
+        await automations.engineOf(root)?.settled();
+        await automations.pollHead(root);
+        await new Promise((resolve) => setTimeout(resolve, 300));
+        assert.equal(prompts.length, 1);
+        assert.deepEqual(automations.snapshot(window).items[0]?.runs.map((run) => run.outcome), ['skipped', 'done']);
+        automations.dispose();
+    });
+
     it('an untrusted folder runs nothing and says why', async () => {
         const root = repo('untrusted');
         const automations = service(path.join(base, 'storage-untrusted'));

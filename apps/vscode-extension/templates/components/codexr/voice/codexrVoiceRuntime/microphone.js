@@ -116,6 +116,11 @@
     return name === 'NotFoundError' ? 'audio-capture' : 'local-capture';
   }
 
+  /** #1300: the browser took the sound of the page: `suspended`, or `interrupted` in Safari (a call, Siri, another app). */
+  function soundTaken(context) {
+    return !!context && context.state !== 'running' && context.state !== 'closed' && typeof context.resume === 'function';
+  }
+
   /**
    * `playedLevel()` is how loud this page is sounding (0..1).
    * join(listener) → a promise of the sample rate, once it records; the listener is
@@ -192,6 +197,8 @@
         listeners = listeners.filter(function (entry) { return entry !== listener; });
         if (!listeners.length) { close(); }
       },
+      /** An open microphone the browser stopped records again. */
+      wake: function () { if (soundTaken(live?.context)) { Promise.resolve(live.context.resume()).catch(function () { /* the next click */ }); } },
       contextState: function () { return live?.context.state || 'closed'; }
     };
   }

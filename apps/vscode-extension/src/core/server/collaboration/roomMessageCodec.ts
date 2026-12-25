@@ -1,5 +1,6 @@
 import { RawData, WebSocket } from 'ws';
 import { DEFAULT_ROOM_ID } from '../ws/webSocketEndpoint';
+import { readWireMessage } from '../ws/wireMessage';
 import {
     CollaborationMessage,
     CollaborationPeer,
@@ -17,8 +18,7 @@ import {
 export function parseMessage(raw: RawData, peer?: CollaborationPeer): CollaborationMessage | null {
     try {
         const text = raw.toString('utf8');
-        const parsed = JSON.parse(peer?.guestView ? peer.guestView.received(text) : text);
-        return parsed && typeof parsed === 'object' ? parsed as CollaborationMessage : null;
+        return readWireMessage<CollaborationMessage>(peer?.guestView ? peer.guestView.received(text) : text);
     } catch {
         return null;
     }

@@ -548,6 +548,18 @@ export function createAgentsView(container: HTMLElement, api: AgentsApi, callbac
         return agents.find((agent) => agent.id === open?.session.agentId)?.name ?? 'Agent';
     }
 
+    let streamFrame = 0;
+    function drawStream(state: NonNullable<typeof open>): void {
+        if (!state.streaming) {
+            return; // ended since: the whole answer is drawn
+        }
+        const nearBottom = state.transcript.scrollHeight - state.transcript.scrollTop - state.transcript.clientHeight < 60;
+        state.streaming.replaceChildren(renderMarkdown(state.streamText, { copy }));
+        if (nearBottom) {
+            state.transcript.scrollTop = state.transcript.scrollHeight;
+        }
+    }
+
     api.onChat((event: AgentChatEvent) => {
         if (event.type === 'review') {
             // The diff opens over the editor whichever chat is on screen, so a review is never lost.
@@ -583,11 +595,11 @@ export function createAgentsView(container: HTMLElement, api: AgentsApi, callbac
             state.transcript.append(article);
         } else if (event.type === 'delta' && state.streaming) {
             state.streamText += event.text;
-            const nearBottom = state.transcript.scrollHeight - state.transcript.scrollTop - state.transcript.clientHeight < 60;
-            state.streaming.replaceChildren(renderMarkdown(state.streamText, { copy }));
-            if (nearBottom) {
-                state.transcript.scrollTop = state.transcript.scrollHeight;
-            }
+            // Once a frame at most: a long answer is drawn whole each time.
+            streamFrame ||= requestAnimationFrame(() => {
+                streamFrame = 0;
+                drawStream(state);
+            });
         } else if (event.type === 'tool' && state.streamTools) {
             upsertToolRun(state.streamTools, event.run, toolActions);
         } else if (event.type === 'approval') {
