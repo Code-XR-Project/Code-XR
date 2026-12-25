@@ -133,6 +133,26 @@ test('a symbolic link in a revision is the file it points at, as in the working 
     assert.equal(plain.indexed['link.py'], 'lib/real.py');
 }));
 
+test('names with a line break and a repository folder that ends in a space are read', { skip: POSIX_ONLY }, () => withRepository(async ({ base, repo }) => {
+    const spaced = `${repo} `;
+    fs.renameSync(repo, spaced);
+    for (const folder of ['s', '[slug]', ':(top)x']) {
+        fs.mkdirSync(path.join(spaced, folder));
+        fs.writeFileSync(path.join(spaced, folder, 'two\nlines.py'), 'a = 1\n');
+    }
+    git(spaced, 'add', '-A');
+    git(spaced, 'commit', '--quiet', '-m', 'one');
+    const all = await filesOfHead(spaced, base);
+    assert.deepEqual(Object.keys(all.copied).sort(), [':(top)x/two\nlines.py', '[slug]/two\nlines.py', 's/two\nlines.py']);
+    assert.deepEqual(all.copied, all.indexed);
+    for (const folder of ['[slug]', ':(top)x']) {
+        const one = await filesOfHead(spaced, base, path.join(spaced, folder));
+        assert.deepEqual(one.copied, { 'two\nlines.py': 'a = 1\n' }, folder);
+        const { workingTreeDirty } = await new GitRepositoryService(path.join(spaced, folder), path.join(base, 'snapshots')).listReferences();
+        assert.equal(workingTreeDirty, false);
+    }
+}));
+
 test('Git answers in English and never holds a lock the user needs', () => {
     const environment = gitOfflineEnvironment({ PATH: 'x', LANG: 'es_ES.UTF-8', LC_ALL: 'es_ES.UTF-8', LANGUAGE: 'es' });
     assert.equal(environment.LC_ALL, 'C', 'the messages of a partial clone are recognised by their English text');

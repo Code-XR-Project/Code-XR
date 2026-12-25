@@ -53,7 +53,7 @@ function planTreeEntry(
     targetRelativePath: string,
     recursive: boolean,
 ): PlannedSnapshotFile | { warning: string } | null {
-    const match = entry.match(/^(\d+)\s+(\w+)\s+([0-9a-f]{40})\s+(\S+)\t(.+)$/);
+    const match = entry.match(/^(\d+)\s+(\w+)\s+([0-9a-f]{40,64})\s+(\S+)\t([\s\S]+)$/);
     if (!match) {
         return null;
     }

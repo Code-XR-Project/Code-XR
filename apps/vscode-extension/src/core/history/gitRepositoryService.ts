@@ -380,7 +380,7 @@ export class GitRepositoryService {
             ? this.targetPath
             : path.dirname(this.targetPath);
         const result = await this.runGit(startPath, ['rev-parse', '--show-toplevel']);
-        const repositoryRoot = path.resolve(result.stdout.trim());
+        const repositoryRoot = path.resolve(result.stdout.replace(/\r?\n$/, ''));
         if (!repositoryRoot) {
             throw new Error('not-a-git-repository');
         }
