@@ -81,7 +81,11 @@ export function hotspotsText(records: readonly FileMetrics[]): string {
     const head = changing
         ? 'Hotspots: files with complex functions (max CCN) that change often (recent commits).'
         : 'Files with the most complex functions (max CCN). None has recent commits, so change does not count here.';
-    return `${head}\n${table(rows, ['right', 'right', 'right', 'right', 'left'])}\nSee one with /code-xr focus ${path.posix.basename(ranked[0]?.relativePath ?? '')}`;
+    // Its name when that is enough to find it.
+    const first = ranked[0]?.relativePath ?? '';
+    const name = path.posix.basename(first);
+    const example = 'record' in matchFile(records, name, '') ? name : first;
+    return `${head}\n${table(rows, ['right', 'right', 'right', 'right', 'left'])}\nSee one with /code-xr focus ${example}`;
 }
 
 const FUNCTION_ROWS = 15;

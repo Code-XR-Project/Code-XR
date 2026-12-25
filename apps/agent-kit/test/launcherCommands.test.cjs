@@ -218,6 +218,10 @@ test('hotspots: complexity times recent commits; the complexity alone when nothi
     assert.deepEqual(order(hotspotsText(RECORDS)), ['src/cart.py', 'src/api.py', 'cart.py'], 'a file without commits is no hotspot; the last line is the hint');
     assert.deepEqual(order(hotspotsText(RECORDS.map((record) => ({ ...record, recentCommits: 0 })))), ['src/api.py', 'src/cart.py', 'lib/api.py']);
     assert.match(hotspotsText([]), /^No hotspot/);
+    // The command it names has to work (#1330).
+    const twins = ['src/a/index.ts', 'src/b/index.ts'].map((relativePath) => ({ ...RECORDS[0], relativePath }));
+    const typed = /focus (.+)$/.exec(hotspotsText(twins))[1];
+    assert.equal(matchFile(twins, typed, '/p').record, twins[0]);
 });
 
 test('a file is found by its path, absolute or not, or by the end of it', () => {
