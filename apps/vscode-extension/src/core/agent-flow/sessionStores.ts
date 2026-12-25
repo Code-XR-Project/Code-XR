@@ -10,6 +10,7 @@
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
+import { isSameOrInside } from '../common/containment';
 import { encodeClaudeProjectDir } from './claudeCodeTranscript';
 
 export interface StoreLocationOptions {
@@ -31,6 +32,21 @@ export function codexHomeDir(options: StoreLocationOptions = {}): string {
 /** Claude Code cuts the encoded name of a very long folder here, and adds a `-` and a hash of its own. */
 const ENCODED_MAX = 200;
 
+/** A folder as it is named and, when that goes through a link, as the disk names it: agents write the second one in their chats. */
+export function namesOfRoot(root: string): string[] {
+    const named = path.resolve(root);
+    try {
+        return [...new Set([named, fs.realpathSync(named)])];
+    } catch {
+        return [named];
+    }
+}
+
+/** A chat that ran in `cwd` is of `root`: the same folder or one inside it, by either of its names. */
+export function isChatOfRoot(root: string, cwd: string): boolean {
+    return isSameOrInside(root, cwd) || namesOfRoot(root).some((name) => isSameOrInside(name, cwd));
+}
+
 /**
  * The project folders of `root` and of the folders inside it. The encoded name
  * is lossy (`a-b` and `a/b` collide): who reads a chat confirms its cwd.
@@ -39,11 +55,10 @@ const ENCODED_MAX = 200;
  */
 export function claudeProjectFolders(configDir: string, root: string): string[] {
     const projects = path.join(configDir, 'projects');
-    const encoded = encodeClaudeProjectDir(path.resolve(root)).toLowerCase();
-    const cut = `${encoded.slice(0, ENCODED_MAX)}-`;
+    const names = namesOfRoot(root).map((name) => encodeClaudeProjectDir(name).toLowerCase());
     try {
         return fs.readdirSync(projects)
-            .filter((name) => name.toLowerCase() === encoded || name.toLowerCase().startsWith(cut))
+            .filter((name) => names.some((encoded) => name.toLowerCase() === encoded || name.toLowerCase().startsWith(`${encoded.slice(0, ENCODED_MAX)}-`)))
             .map((name) => path.join(projects, name));
     } catch {
         return [];

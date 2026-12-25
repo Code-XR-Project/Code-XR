@@ -468,15 +468,16 @@ folder the CLI runs in (there is no `CLAUDE_PROJECT_DIR` outside Claude Code).
 
 ```bash
 cat apps/agent-kit/dist/codex/config.toml >> ~/.codex/config.toml   # [mcp_servers.code-xr], absolute path to this folder
-mkdir -p ~/.codex/prompts
-cp apps/agent-kit/dist/codex/prompts/code-xr.md ~/.codex/prompts/
+mkdir -p ~/.codex/skills
+cp -r apps/agent-kit/dist/codex/skills/code-xr ~/.codex/skills/
 ```
 
-Restart Codex in a Git repository and type **`/prompts:code-xr`** (or
-`/prompts:code-xr stop`). The scene opens in Agent Flow following the newest
+Restart Codex in a Git repository and type **`$code-xr`** (or
+`$code-xr stop`). The scene opens in Agent Flow following the newest
 live Codex session of the project, which is the one you are typing in while
-it works. Codex marks custom prompts as deprecated in favour of skills; they
-still work, and a skill can replace the prompt when they stop.
+it works. It is a skill that only the person starts (`agents/openai.yaml`):
+Codex took the custom prompts of before (`/prompts:code-xr`) out (#1379,
+checked with 0.180). Delete `~/.codex/prompts/code-xr.md` if you had it.
 
 **Gemini CLI** (`dist/gemini-extension/`):
 
@@ -524,7 +525,7 @@ src/mcp/               the MCP server: core tools + show_city + the view resourc
 src/view/              the city view (Canvas2D, no network) and its HTML template
 plugin/                Claude Code plugin sources (commands/, hooks/, .mcp.json)
 src/settings/          the settings: their list, and what each becomes in the core
-codex/                 Codex custom prompt source (prompts/code-xr.md)
+codex/                 Codex skill source (skills/code-xr/)
 gemini/                Gemini CLI extension sources (gemini-extension.json, commands/code-xr.toml)
 scripts/stagePlugin.cjs  stages dist/claude-plugin, dist/codex and dist/gemini-extension
 vendor/ext-apps/       @modelcontextprotocol/ext-apps 2.2.0 App SDK (MIT), bundled into the view

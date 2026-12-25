@@ -1,7 +1,7 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import { FileHash } from '../utils/fileHashCalculator';
-import { shouldIgnoreDirectoryName, isDirectoryAnalysisFile } from './analysisFilePolicy';
+import { EXPORT_MANIFEST_FILE_NAME, shouldIgnoreDirectoryName, isDirectoryAnalysisFile } from './analysisFilePolicy';
 
 export interface FileStatSnapshot {
     filePath: string;
@@ -59,19 +59,21 @@ export async function buildTrackedFileSnapshot(filePath: string, hash: string): 
     };
 }
 
+/** What a folder has; nothing when it cannot be read, null when it is a scene exported into the project. */
+async function entriesOf(directoryPath: string, rootPath: string): Promise<fs.Dirent[] | null> {
+    const entries = await fs.promises.readdir(directoryPath, { withFileTypes: true }).catch((): fs.Dirent[] => []);
+    const exported = directoryPath !== rootPath && entries.some(({ name }) => name === EXPORT_MANIFEST_FILE_NAME);
+    return exported ? null : entries;
+}
+
 export async function scanDirectoryScope(rootPath: string, isDeep: boolean): Promise<DirectoryScopeSnapshot> {
     const files: FileStatSnapshot[] = [];
     const watchedDirectories: string[] = [];
 
     async function visitDirectory(directoryPath: string, allowRecursion: boolean): Promise<void> {
+        const entries = await entriesOf(directoryPath, rootPath);
+        if (!entries) { return; }
         watchedDirectories.push(directoryPath);
-
-        let entries: fs.Dirent[];
-        try {
-            entries = await fs.promises.readdir(directoryPath, { withFileTypes: true });
-        } catch {
-            return;
-        }
 
         for (const entry of entries) {
             const fullPath = path.join(directoryPath, entry.name);

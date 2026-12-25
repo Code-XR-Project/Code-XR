@@ -325,6 +325,18 @@
   - Files with accents in their name count their recent commits, in the heat metric and in the hotspots ([#1344](https://github.com/Code-XR-Project/Code-XR/issues/1344)).
   - A set-up of the Python environment that was cut short is asked for again, instead of analysing without its packages (#1354).
   - Two answers that reach the scene at the same moment are both there (#1355).
+  - An old chat that is resumed opens in Agent Flow at once, also when the project has more than 25 newer ones (#1366).
+  - Agent Flow follows `cd` in a shell line: the files of `cd apps/x && rm a.ts` are those of `apps/x`, and what is written outside the project makes no building (#1370).
+  - Agent Flow finds the chats of a project opened through a link, and draws their files (#1371).
+  - Agent Flow counts the commands of a line in their order: `mv Foo.ts tmp.ts && mv tmp.ts foo.ts` leaves one building (#1372).
+  - The Codex command of Code-XR works again: it is `$code-xr` now, because Codex took its custom prompts out (#1379).
+  - Agent Flow reads the chats of the current Codex as they are: one turn for each prompt, a planet for each MCP server, and no sub-agent among the chats (#1380).
+  - Without a scene open, Claude and Codex are told to ask for `/code-xr`, not only for VS Code (#1382).
+  - Agent Flow knows the folder of a command written with `~`, `$HOME`, `$(pwd)`, a variable of the same line or a loop (#1370).
+  - In Agent Flow, a file replaced by its edited copy is no new building, and what a command leaves in the temporary folder does not hide the files it read (#1372).
+  - Agent Flow makes no empty turn when Claude only says that a background task ended (#1391).
+  - A chat where `/code-xr` was the first thing typed takes its name from its first prompt (#1392).
+  - A scene exported into the project (`/code-xr export demo`) no longer adds its scripts to the city (#1393).
 - **Python set-up**:
   - It says which Python it needs (3.10 or later) and skips one that is too old; before it failed with pip's own text.
   - An environment that a system upgrade left without pip is rebuilt instead of failing at every start.
@@ -395,6 +407,10 @@
 - **Removing a guest who was made administrator** works from VS Code and the IDE too, as it did in the scene.
 - **Joining with a link that has ended** says so, and turning "Internet link with every analysis" off and on shares again a server whose link failed.
 - **A virtual screen that follows you** goes on doing so after a short cut of the connection.
+- **Opening a shared scene without its invitation** shows a page that says how to enter, not a line of code. It also happened after the 12 hours of a guest's session.
+- **Asking to enter from a phone**: if the page loads again while you look for the code, it still waits for the same one.
+- **A shared screen** comes back too after a cut that nobody announces. Before, it stayed on its last picture.
+- **Names in any alphabet** are read over the avatar: `Иван` or `王伟` were `????`.
 - **Sound after a phone call**: on an iPhone or iPad, the voices of the room, the AI, the microphone and a shared screen sound again after a call, Siri or another app took the sound. Before, the page stayed silent until it was loaded again.
 - **Names with `$`** in files and projects are written as they are in the scene (#1241).
 - **Refresh of the BabiaXR examples** works, and a stored visualization whose server fails no longer says that it was launched (#1241).
@@ -457,6 +473,9 @@
 - **Agent Flow, numbers**: waits, tests, lines, moves and sub-agents are counted right in the metrics export and in the turn card (#1346).
 - **Agent Flow, privacy**: a guest reads no piece of a command in a permission, and a replay without paths has none after `>` or a flag either (#1347).
 - **Agent Flow with several people**: a hidden tab or a page that records no longer moves the replay of the others (#1350).
+- **Agent Flow, functions in your hands**: a live update no longer changes the function you hold or pinned, and an open building takes it between the floors you see (#1387).
+- **Agent Flow, other agents**: commands with spaces or run in another folder show the right files, and a search with no results is not a failure (#1389).
+- **Writing in the scene**: Enter on Cancel, or to accept a word in a Japanese or Chinese keyboard, no longer sends the text; a note on `package.json` marks only that file (#1388).
 - **Chat panel of the call**:
   - It scrolls to the end of a long answer and keeps following the chat. A trackpad moves it as far as the fingers do (#1293).
   - Names, tables, code with emoji or Chinese letters, indentation, Arabic and Hebrew are written right (#1294).

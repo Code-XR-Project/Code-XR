@@ -549,6 +549,7 @@ export class AgentSessionService {
         const message = requireString(messageId, 'message', 200);
         const flags = forkOptions && typeof forkOptions === 'object' ? (forkOptions as { worktree?: unknown; restore?: unknown }) : {};
         const wantsWorktree = flags.worktree === true;
+        await live.ending;
         if (live.turnActive) {
             throw new Error('The agent is still working. Stop it or wait for it to finish, then fork.');
         }
@@ -741,7 +742,8 @@ export class AgentSessionService {
             this.flushTerminalOutput(live);
             const turnId = randomUUID();
             this.emit(live, { type: 'turn-end', id: turnId, stopReason: live.cancelRequested ? 'cancelled' : stopReasonOf(response.stopReason), at: this.now(), ...(live.cancelRequested && live.sendNowCancel ? { interrupted: true } : {}) });
-            await this.reportPendingChanges(live, turnId);
+            live.ending = this.reportPendingChanges(live, turnId);
+            await live.ending;
         } catch (error) {
             this.flushTerminalOutput(live);
             this.cancelPermissions(live);
@@ -752,7 +754,8 @@ export class AgentSessionService {
                 this.reportFailure(live, error);
                 this.emit(live, { type: 'turn-end', id: turnId, stopReason: 'error', at: this.now() });
             }
-            await this.reportPendingChanges(live, turnId);
+            live.ending = this.reportPendingChanges(live, turnId);
+            await live.ending;
             if (!taken) {
                 // The history before it could not be read: the message is not in the chat, so its sender keeps it.
                 throw error;
@@ -1364,6 +1367,7 @@ export class AgentSessionService {
             stops: 0,
             cancelStart: null,
             turnActive: false,
+            ending: null,
             cancelRequested: false,
             cancelTimer: null,
             replaying: false,

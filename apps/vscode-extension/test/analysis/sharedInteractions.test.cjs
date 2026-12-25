@@ -417,6 +417,20 @@ test('a page that stands still (its tab is hidden, it is being filmed) gives up 
     assert.equal(ana.shared.leads(), false);
 });
 
+test('a replay that ends while its leader is hidden stays ended when the leader comes back', async (t) => {
+    const { page } = await room(t);
+    const [ana, ben] = [replay(await page()), replay(await page())];
+    ana.person({ playing: true, index: 3 });
+    await until(() => ben.state.playing, 'the play');
+    ana.hidden = true;
+    await settle();
+    Object.assign(ben.state, { playing: false, index: 13 });
+    await until(() => !ana.state.playing && ana.state.index === 13, 'the end, told by a page that did not lead');
+    ana.hidden = false;
+    await settle();
+    assert.deepEqual([ben.state.playing, ben.state.index], [false, 13]);
+});
+
 test('paused, where it really stopped is told once it is there, also to who joins later', async (t) => {
     const { page } = await room(t);
     const [ana, ben] = [replay(await page()), replay(await page())];

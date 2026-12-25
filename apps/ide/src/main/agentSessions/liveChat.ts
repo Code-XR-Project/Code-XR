@@ -33,6 +33,8 @@ export interface Live {
     /** Ends a turn's wait for its starting agent (the person pressed Stop). */
     cancelStart: (() => void) | null;
     turnActive: boolean;
+    /** What is left of a turn that its window already shows as ended (its files are being compared); an action that needs a quiet chat waits for it. */
+    ending: Promise<void> | null;
     cancelRequested: boolean;
     cancelTimer: ReturnType<typeof setTimeout> | null;
     replaying: boolean;

@@ -23,7 +23,8 @@ const freePort = () => new Promise((resolve, reject) => {
 });
 
 /** A guest's browser with the invitation open. `address` may change, as a phone's does. */
-async function openInvitation(port, invitation, address = '203.0.113.7') {
+async function openInvitation(port, invitation, address = '203.0.113.7', kept = new Map()) {
+    const sessionStorage = { getItem: (key) => kept.get(key) ?? null, setItem: (key, value) => { kept.set(key, value); }, removeItem: (key) => { kept.delete(key); } };
     const guest = { address, offline: false, tunnelDown: false, left: null };
     const ask = (url, { method = 'GET', headers = {}, body } = {}) => new Promise((resolve, reject) => {
         if (guest.offline) { reject(new TypeError('Failed to fetch')); return; }
@@ -32,7 +33,7 @@ async function openInvitation(port, invitation, address = '203.0.113.7') {
             let text = '';
             response.setEncoding('utf8');
             response.on('data', (chunk) => { text += chunk; });
-            response.on('end', () => resolve({ ok: response.statusCode < 300, status: response.statusCode, text, json: async () => JSON.parse(text) }));
+            response.on('end', () => resolve({ ok: response.statusCode < 300, status: response.statusCode, text, location: response.headers.location, cookie: String(response.headers['set-cookie'] ?? '').split(';')[0], json: async () => JSON.parse(text) }));
         }).once('error', reject);
         sent.end(body);
     });
@@ -44,14 +45,14 @@ async function openInvitation(port, invitation, address = '203.0.113.7') {
         querySelector: (selector) => (selector.includes('identity"]:checked') ? { value: mode } : element(selector)),
         querySelectorAll: () => [],
     };
-    vm.runInNewContext(/<script>([\s\S]*)<\/script>/.exec(html)[1], { document, fetch: ask, location: { replace: (url) => { guest.left = url; } }, setTimeout });
+    vm.runInNewContext(/<script>([\s\S]*)<\/script>/.exec(html)[1], { document, sessionStorage, fetch: ask, location: { replace: (url) => { guest.left = url; } }, setTimeout });
     const settle = async () => {
         for (let i = 0; i < 100 && /\.\.\.$/.test(element('#status').textContent); i += 1) { await new Promise((resolve) => { setTimeout(resolve, 20); }); }
         return element('#status').textContent;
     };
     await settle();
     return Object.assign(guest, {
-        element, settle, status: () => element('#status').textContent,
+        ask, element, settle, status: () => element('#status').textContent,
         useName: (name) => { mode = 'custom'; element('#name').value = name; },
         request: async () => { await element('#request').onclick(); return settle(); },
         confirm: async (code) => { element('#code').value = code; await element('#confirm').onclick(); return settle(); },
@@ -72,7 +73,7 @@ async function withShare(body) {
             const invitation = server.createInvitation();
             const codeOf = () => authority.listPendingPairingRequests().at(-1)?.code;
             try {
-                await body({ open: (address) => openInvitation(port, invitation, address), authority, codeOf, invitation });
+                await body({ open: (address, kept) => openInvitation(port, invitation, address, kept), authority, codeOf, invitation });
             } finally {
                 await server.stop();
             }
@@ -144,4 +145,44 @@ test('each failure says what happened, and the page goes on', (t) => withShare(a
     assert.match(await page.request(), /Enter the code/);
     await page.confirm(codeOf());
     assert.ok(page.left);
+}));
+
+test('#1384 a page that loads again while its owner looks for the code still waits for it', () => withShare(async ({ open, codeOf, authority }) => {
+    const kept = new Map();
+    await (await open(undefined, kept)).request();
+    let page = await open(undefined, kept);
+    assert.equal(page.asksForCode(), true);
+    // It ran out, or the name was wrong.
+    await page.element('#again').onclick();
+    assert.equal(page.asksForCode(), false);
+    assert.equal(kept.size, 0);
+    authority.pairingRequests.clear();
+    page.useName('Ana');
+    await page.request();
+    page = await open(undefined, kept);
+    assert.match(page.status(), /Enter the code/);
+    await page.confirm(codeOf());
+    assert.ok(page.left);
+    assert.equal(authority.getPendingRequestCount(), 0, 'nobody else is waiting for the host');
+    assert.equal((await open(undefined, kept)).asksForCode(), false, 'a request that was used is forgotten');
+}));
+
+test('#1383 who opens the scene without the invitation, or after their session, reads how to enter', () => withShare(async ({ open, codeOf, authority }) => {
+    const page = await open();
+    const browser = { accept: 'text/html,*/*' };
+    const refused = await page.ask('/', { headers: browser });
+    assert.equal(refused.status, 404);
+    assert.match(refused.text, /<h1>Enter with the invitation link/);
+    assert.match((await page.ask('/')).text, /"Resource not found"/, 'a program reads JSON');
+
+    await page.request();
+    await page.confirm(codeOf());
+    const { pathname, search } = new URL(page.left);
+    const { cookie, location } = await page.ask(pathname + search, { headers: browser });
+    assert.equal(location, '/');
+    const again = await page.ask(pathname + search, { headers: { ...browser, cookie } });
+    assert.deepEqual([again.status, again.location], [303, '/'], 'the entry address opened twice leads to the scene');
+    assert.match((await page.ask(pathname + search, { headers: browser })).text, /<h1>Enter with/, 'and lets nobody else in');
+    authority.sessions.clear();
+    assert.match((await page.ask('/', { headers: { ...browser, cookie } })).text, /<h1>Enter with/);
 }));

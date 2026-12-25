@@ -231,7 +231,8 @@ test('#541 Agent Flow hands out its buildings and their world boxes (highlightBo
             }
         },
     };
-    const part = new Function('three', `${partSource}\nreturn { highlightEntitiesOf, highlightBoxOf };`)(() => THREE);
+    const part = new Function('three', 'standingFloorRects', 'accordionTopY', `${partSource}\nreturn { highlightEntitiesOf, highlightBoxOf };`)(
+        () => THREE, (v, index) => v.city.getStandingFloorRects(index), (v) => v.openTop ?? null);
     const view = {
         files: [
             { path: 'src/a.ts', floors: [{ name: 'run', diedStep: -1 }, { name: 'gone', diedStep: 4 }] },
@@ -243,7 +244,7 @@ test('#541 Agent Flow hands out its buildings and their world boxes (highlightBo
         city: {
             getBuildingBase: () => ({ x: 1, y: 0.1, z: 2 }),
             getFootprint: () => ({ w: 0.2, d: 0.4 }),
-            getFloorRects: () => [{ floor: 0, y0: 0.1, y1: 0.3 }],
+            getStandingFloorRects: () => [{ floor: 0, y0: 0.1, y1: 0.3 }],
         },
         cityEl: { object3D: { matrixWorld: { dx: 10, dy: 1 }, updateMatrixWorld() {} } },
     };
@@ -258,6 +259,7 @@ test('#541 Agent Flow hands out its buildings and their world boxes (highlightBo
     const floor = part.highlightBoxOf(view, 0, 0);
     near(floor.min, { y: 1.1 });
     near(floor.max, { y: 1.3 });
+    near(part.highlightBoxOf({ ...view, openTop: 0.9 }, 0).max, { y: 1.9 });
     assert.equal(part.highlightBoxOf(view, 0, 1), null, 'a floor that does not stand');
     assert.equal(part.highlightBoxOf(view, 1), null, 'a building of no height');
     assert.equal(part.highlightBoxOf(null, 0), null);

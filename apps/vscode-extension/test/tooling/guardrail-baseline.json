@@ -83,10 +83,10 @@
     }
   },
   "informational": {
-    "src.files": 597,
-    "src.lines": 102335,
-    "src.functions": 9137,
-    "src.unreachableLines": 2758,
+    "src.files": 599,
+    "src.lines": 102982,
+    "src.functions": 9240,
+    "src.unreachableLines": 2780,
     "console.byFile": {
       "src/platform/logging/sink.ts": 2
     },
@@ -253,11 +253,11 @@
     "size.largest10": [
       {
         "file": "src/core/python-env/venvManager.ts",
-        "lines": 945
+        "lines": 946
       },
       {
         "file": "src/core/server/httpServer.ts",
-        "lines": 863
+        "lines": 865
       },
       {
         "file": "src/core/server/collaboration/collaborationRoomServer.ts",
@@ -265,7 +265,7 @@
       },
       {
         "file": "src/core/export/exportManifest.ts",
-        "lines": 768
+        "lines": 769
       },
       {
         "file": "src/core/history/gitRepositoryService.ts",
@@ -277,7 +277,7 @@
       },
       {
         "file": "src/core/server/broadcast/screenBroadcastSignalingServer.ts",
-        "lines": 629
+        "lines": 631
       },
       {
         "file": "src/features/active-servers/views/handleServerActions.ts",

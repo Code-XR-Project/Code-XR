@@ -116,6 +116,7 @@
    */
   function refreshViewDataset(dataset) {
     var previousTimeline = view.timeline;
+    var filesBefore = view.files;
     view.dataset = dataset;
     view.files = dataset.files;
     view.timeline = buildTimeline(dataset);
@@ -152,7 +153,9 @@
       // #1127: a card showing takes the fresher numbers; a turn that just closed under the playhead opens its own.
       refreshTurnSummary(view);
       syncTurnSummaryClosed(view, previousTimeline);
+      keepPinOnFloor(view, filesBefore);
     }
+    keepCarriedFloor(view, filesBefore);
     return kept;
   }
 
@@ -200,6 +203,8 @@
     var workers = workersAt(v.timeline, cityState.stepIndex);
     v.workerInfo = workers;
     syncAccordion(v, cityState, animate);
+    // A seek opens or folds a building at once: the proposals' frames go with its floors.
+    if (refactorState.markers.length) { renderRefactorMarkers(v); }
     if (animate) {
       var hopMs = hopDuration(cityState.stepIndex);
       state.playback?.hopStarted();

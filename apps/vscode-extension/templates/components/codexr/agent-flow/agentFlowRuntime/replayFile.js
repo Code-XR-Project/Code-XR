@@ -39,8 +39,8 @@
 
   // ---- pure: the replay file (mirror of agentFlowReplay.ts) ---------------
 
-  var REPLAY_ABSOLUTE_PATH = /(^|[\s"'`“”‘«(\[{<>=,;:&|@!]|(?<=^|\s)-[A-Za-z])((?:file:\/\/)?(?:\\\\(?=[^\\/\s])|(?:~|[A-Za-z]:)?[\\/](?![\\/\s]))[^\s"'`“”«»<>|]*)/g;
-  var REPLAY_PATH_CONTINUATION = /^ [^\s"'`<>|\\/]+[\\/][^\s"'`<>|]*/;
+  var REPLAY_ABSOLUTE_PATH = /(^|[\s"'`“”‘«(\[{<>=,;:&|]|(?<!#)[^\w\s./\\#*$%)}\]~-](?=(?:file:\/\/)?(?:\\\\|~[\\/]|[A-Za-z]:[\\/]|\/(?:home|Users|root|tmp|var|private|opt|usr|etc|mnt|media|srv|Volumes|workspaces?)\/))|(?<=^|[\s"'`(\[{=,])-[A-Za-z]+(?=(?:file:\/\/)?(?:\\\\|~[\\/]|[A-Za-z]:[\\/]|\/)))((?:file:\/\/)?(?:\\\\(?=[^\\/\s])|(?:~|[A-Za-z]:)?[\\/](?![\\/\s]))[^\s"'`“”«»<>|]*)/g;
+  var REPLAY_PATH_CONTINUATION = /^ (?!-[A-Za-z]+[\\/])[^\s"'`<>|\\/]+[\\/][^\s"'`<>|]*/;
   var REPLAY_TRAILING = /[.,;:)\]}]+$/;
   var REPLAY_FILE_NAME = /^[^.\s][^\s]*\.[A-Za-z0-9]{1,8}$/;
 

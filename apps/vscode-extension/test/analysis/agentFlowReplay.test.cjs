@@ -88,9 +88,17 @@ test('an absolute path after a redirection, an operator or a flag is taken out t
         ['make&&/home/ana/run.sh', 'make&&<path>/run.sh'],
         ['cat a|/home/ana/bin/x', 'cat a|<path>'],
         ['cc -I/home/ana/include x.c', 'cc -I<path> x.c'],
+        ['cc -I/data/ana/include -L/data/ana/lib x.c', 'cc -I<path> -L<path> x.c'],
         ['curl -d @/home/ana/body.json', 'curl -d @<path>/body.json'],
         ['Read “/home/ana/x.ts”', 'Read “<path>/x.ts”'],
+        ['CFLAGS="-I/home/ana/include" make', 'CFLAGS="-I<path>" make'],
+        ['tar -xzf/home/ana/x.tgz', 'tar -xzf<path>/x.tgz'],
+        ['a.ts→/home/ana/b.ts', 'a.ts→<path>/b.ts'],
         ['ls src/**/x/y.ts', 'ls src/**/x/y.ts'],
+        // An import, a page of a site and a script's first line say nothing of the computer.
+        ['import x from "@/components/ui/Button"', 'import x from "@/components/ui/Button"'],
+        ['https://x.com/#!/ana/tweets', 'https://x.com/#!/ana/tweets'],
+        ['#!/usr/bin/env node', '#!/usr/bin/env node'],
     ]) {
         assert.equal(core.redactAbsolutePaths(text), expected);
         assert.equal(share.redactAbsolutePaths(text), expected, `${text} (runtime)`);

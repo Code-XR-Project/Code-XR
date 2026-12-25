@@ -283,8 +283,18 @@
     return v.refactor.visuals;
   }
 
+  /** A building's floors where they stand now: the accordion may have lifted them. */
+  function standingFloorRects(v, fileIndex) {
+    return v.city.getStandingFloorRects?.(fileIndex) || v.city.getFloorRects?.(fileIndex) || [];
+  }
+
+  /** The top of a building as it stands now, the opened accordion included. */
+  function standingTopY(v, fileIndex) {
+    return accordionTopY(v, fileIndex) ?? v.city.getBuildingTop(fileIndex).y;
+  }
+
   function floorRect(v, fileIndex, floorIndex) {
-    var rects = v.city.getFloorRects?.(fileIndex) || [];
+    var rects = standingFloorRects(v, fileIndex);
     for (var i = 0; i < rects.length; i += 1) { if (rects[i].floor === floorIndex) { return rects[i]; } }
     return null;
   }
@@ -334,8 +344,7 @@
     for (var i = 0; i < v.files.length; i += 1) {
       var base = v.city.getBuildingBase(i);
       var foot = v.city.getFootprint(i);
-      var top = v.city.getBuildingTop(i);
-      if (Math.abs(point.x - base.x) <= foot.w / 2 && Math.abs(point.z - base.z) <= foot.d / 2 && point.y >= base.y - 0.02 && point.y <= top.y + 0.12) { return i; }
+      if (Math.abs(point.x - base.x) <= foot.w / 2 && Math.abs(point.z - base.z) <= foot.d / 2 && point.y >= base.y - 0.02 && point.y <= standingTopY(v, i) + 0.12) { return i; }
     }
     return -1;
   }
@@ -344,7 +353,7 @@
   function floorNearLocal(v, point, reach) {
     var best = null;
     for (var i = 0; i < v.files.length; i += 1) {
-      var rects = v.city.getFloorRects?.(i) || [];
+      var rects = standingFloorRects(v, i);
       if (!rects.length) { continue; }
       var base = v.city.getBuildingBase(i);
       var foot = v.city.getFootprint(i);
@@ -393,6 +402,7 @@
     var visuals = ensureRefactorVisuals(v);
     if (!visuals || !carry) { return; }
     carry.at = local;
+    frameCarrySource(v, visuals, carry);
     var foot = v.city.getFootprint(carry.file);
     var height = carry.height;
     var ghostW = foot.w * REFACTOR.ghostScale;
@@ -405,12 +415,12 @@
     visuals.ghost.visible = !!local;
     if (target >= 0) {
       var base = v.city.getBuildingBase(target);
-      var top = v.city.getBuildingTop(target);
+      var topY = standingTopY(v, target);
       var tfoot = v.city.getFootprint(target);
-      var slot = refactorSlotAt(v.city.getFloorRects?.(target) || [], local.y);
+      var slot = refactorSlotAt(standingFloorRects(v, target), local.y);
       carry.slot = slot;
-      frameBuilding(v, visuals.target, target, base.y, top.y, 0.012);
-      var barY = slot.y === null ? top.y : slot.y;
+      frameBuilding(v, visuals.target, target, base.y, topY, 0.012);
+      var barY = slot.y === null ? topY : slot.y;
       visuals.bar.position.set(base.x, barY - REFACTOR.barHeight / 2, base.z);
       visuals.bar.scale.set(tfoot.w + 0.03, REFACTOR.barHeight, tfoot.d + 0.03);
       visuals.bar.visible = true;
@@ -438,14 +448,16 @@
     renderRefactorMarkers(v);
   }
 
-  /** A carried floor, outlined where it was taken from. */
+  /** The outline of where the carried floor was taken from. */
+  function frameCarrySource(v, visuals, carry) {
+    var rect = floorRect(v, carry.file, carry.floor);
+    visuals.source.visible = !!rect;
+    if (rect) { frameBuilding(v, visuals.source, carry.file, rect.y0, rect.y1, 0.006); }
+  }
+
+  /** A carried floor. */
   function createCarry(v, pick) {
     var rect = floorRect(v, pick.file, pick.floor);
-    var visuals = ensureRefactorVisuals(v);
-    if (visuals && rect) {
-      frameBuilding(v, visuals.source, pick.file, rect.y0, rect.y1, 0.006);
-      visuals.source.scale.x = v.city.getFootprint(pick.file).w + 0.012;
-    }
     return { file: pick.file, floor: pick.floor, height: rect ? Math.max(0.012, rect.y1 - rect.y0) : 0.03, target: -1, slot: null, at: null };
   }
 
@@ -457,6 +469,29 @@
     setStatus('Carrying ' + (v.files[pick.file]?.floors?.[pick.floor]?.name || 'function') + '(): drop it on another building, or press Escape.');
     updateCarry(v, v.refactor.carry, null);
     shareCarry(v);
+  }
+
+  /** Fresher data of the same session: what is carried is still the same function, or it is let go when it is gone. */
+  function keepCarriedFloor(v, filesBefore) {
+    var gesture = v.refactor?.gesture;
+    var held = v.refactor?.carry || gesture?.pick;
+    if (held) {
+      var name = filesBefore[held.file]?.floors?.[held.floor]?.name;
+      var floor = sameFloorIn(filesBefore[held.file], v.files[held.file], held.floor);
+      if (!refactorSourceOk(v.files, held.file, floor)) {
+        var carrying = gesture.state === 'carrying';
+        gesture.cancel();
+        if (carrying) { setStatus(name + '() is not there any more: nothing was sent.'); }
+      } else {
+        [v.refactor.carry, gesture.pick].forEach(function (one) { if (one) { one.floor = floor; } });
+      }
+    }
+    if (v.refactor?.carry) { updateCarry(v, v.refactor.carry, v.refactor.carry.at, v.refactor.carry.hit); }
+    var seen = v.refactor?.seen;
+    if (seen) {
+      seen.floor = sameFloorIn(filesBefore[seen.file], v.files[seen.file], seen.floor);
+      if (seen.floor < 0) { endSeenCarry(v); }
+    }
   }
 
   function endCarry(v) {
@@ -645,8 +680,7 @@
       var target = fileIndexOfPath(v, marker.target);
       if (target < 0) { return; }
       var base = v.city.getBuildingBase(target);
-      var top = v.city.getBuildingTop(target);
-      frameBuilding(v, visuals.markers[i * 2], target, base.y, top.y, 0.02);
+      frameBuilding(v, visuals.markers[i * 2], target, base.y, standingTopY(v, target), 0.02);
       shown += 1;
       var source = fileIndexOfPath(v, marker.source);
       var floor = source >= 0 ? floorIndexOfName(v.files[source], marker.name) : -1;
@@ -763,6 +797,8 @@
   /** Per frame: the hold timer, a pending grip, the carried ghost following its pointer. */
   function tickRefactor(v) {
     drawSeenCarry(v);
+    // The accordion moves the floors the markers are drawn round.
+    if (v.accordionMoving && refactorState.markers.length) { renderRefactorMarkers(v); }
     var r = v.refactor;
     var gesture = r?.gesture;
     if (!gesture) { return; }

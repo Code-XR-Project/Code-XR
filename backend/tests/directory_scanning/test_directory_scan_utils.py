@@ -72,6 +72,20 @@ class DirectoryScanUtilsTests(unittest.TestCase):
 
             self.assertEqual(relative_paths, ['index.ts'])
 
+    def test_a_scene_exported_into_the_project_is_none_of_it(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            exported = root / 'demo' / 'assets'
+            exported.mkdir(parents=True)
+            (root / 'app.js').write_text('let a;\n', encoding='utf-8')
+            (root / 'demo' / 'codexr-export-manifest.json').write_text('{}', encoding='utf-8')
+            for name in ('main.js', 'assets/room.js'):
+                (root / 'demo' / name).write_text('let b;\n', encoding='utf-8')
+
+            for folder, expected in ((root, ['app.js']), (root / 'demo', ['main.js', 'room.js'])):
+                found = scan_directory_files_for_analysis(str(folder), recursive=True)
+                self.assertEqual(sorted(Path(file_path).name for file_path in found), expected)
+
     def test_explicit_file_filter_keeps_only_existing_analyzable_files(self):
         with tempfile.TemporaryDirectory() as temp_dir:
             root = Path(temp_dir)

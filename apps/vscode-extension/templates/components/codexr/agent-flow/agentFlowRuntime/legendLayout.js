@@ -285,6 +285,14 @@
     return v.pin;
   }
 
+  /** Fresher data of the same session: the pinned card stays on its function, or on its building when the function is gone. */
+  function keepPinOnFloor(v, filesBefore) {
+    var pin = v.pin;
+    if (!pin || pin.station || pin.floor < 0) { return; }
+    var floor = sameFloorIn(filesBefore[pin.file], v.files[pin.file], pin.floor);
+    if (floor !== pin.floor) { setPin(v, { file: pin.file, floor: floor }); }
+  }
+
   /** A planet's card goes with its planet when the playhead is before its first call, and comes back with it. */
   function syncPlanetCard(v, legend) {
     var away = planetAway(v, legend?.station);

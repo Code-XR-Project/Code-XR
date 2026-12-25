@@ -45,9 +45,9 @@ function baseName(path: string): string {
 }
 
 /** A step that deletes `a/x.ts` and creates `b/x.ts` (or deletes one file and creates one) moved it. */
-function pairMoves(created: number[], deleted: number[], pathOf: (index: number) => string): Array<[number, number]> {
+export function pairMoves<T>(created: readonly T[], deleted: readonly T[], pathOf: (file: T) => string): Array<[T, T]> {
     if (created.length === 1 && deleted.length === 1) { return [[deleted[0], created[0]]]; }
-    const moves: Array<[number, number]> = [];
+    const moves: Array<[T, T]> = [];
     for (const from of deleted) {
         const to = created.find((index) => baseName(pathOf(index)) === baseName(pathOf(from)) && !moves.some((move) => move[1] === index));
         if (to !== undefined) { moves.push([from, to]); }

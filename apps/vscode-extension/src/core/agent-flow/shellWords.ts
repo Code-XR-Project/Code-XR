@@ -1,18 +1,27 @@
 /**
  * Reads a shell command line the way a shell does, as far as Agent Flow needs
  * it: which simple commands it runs (`cd x && cat y | head` is three), their
- * words without quotes, and the files their output is redirected to. Words
+ * words without quotes, the folder each one runs in, and the files their
+ * output is redirected to. Words
  * inside a quote, a here-document or a `$(...)` are text, not commands:
  * `git commit -m "remove; rm old.ts"` removes nothing. Bash and PowerShell
- * lines alike; Windows paths keep their backslashes. Pure, no imports.
+ * lines alike; Windows paths keep their backslashes. Pure.
  */
+import { ASSIGNMENT, pathsFrom, ShellFolders, ShellVariables } from './shellFolders';
 
 export interface SimpleCommand {
     /** The command and its arguments, unquoted and without redirections. */
     words: string[];
-    /** Files its standard output is written to (`> a.log`, `>> a.log`, `&> a.log`). */
+    /** Files its standard output is written to (`> a.log`, `>> a.log`, `&> a.log`), seen from where the line starts. */
     outputs: string[];
+    /** The folder it runs in, seen from where the line starts ('' there); null when nobody can know it (`cd $DIR`). */
+    dir: string | null;
+    /** It reads what the command before it printed (`npm test | tee a.log`). */
+    piped?: boolean;
 }
+
+/** A command as it is written, and the `(...)` and `... &` it is in: a `cd` there changes nothing outside. */
+interface WrittenCommand { words: string[]; outputs: string[]; groups: readonly number[]; piped?: boolean }
 
 /** `bash -c "sh -c '...'"`: how deep a wrapper inside a wrapper is read. */
 const MAX_WRAPPER_DEPTH = 4;
@@ -81,9 +90,34 @@ function skipHereDocuments(text: string, newline: number, pending: readonly Here
     return at;
 }
 
+/** Longer than any list of names a person or an agent writes in braces. */
+const MAX_BRACED = 2000;
+
+/** `src/{a,b}.ts` is two words. `$D/{a,b}.ts` too. One with a `${...}`, or with more than a person types, stays as it is. */
+function expandBraces(word: string): string[] {
+    let words = [word];
+    for (let round = 0; round < 4 && word.length <= MAX_BRACED && !/\$[({`]/.test(word); round += 1) {
+        const next = words.flatMap((one) => {
+            const list = /^(.*?)\{([^{}]*,[^{}]*)\}(.*)$/s.exec(one);
+            return list ? list[2].split(',').map((part) => list[1] + part + list[3]) : [one];
+        });
+        if (next.length > 200) { return [word]; }
+        words = next;
+    }
+    return words;
+}
+
 class ShellReader {
-    private readonly commands: SimpleCommand[] = [];
-    private command: SimpleCommand = { words: [], outputs: [] };
+    private readonly commands: WrittenCommand[] = [];
+    private command: WrittenCommand = { words: [], outputs: [], groups: [] };
+    private groups: readonly number[] = [];
+    private groupCount = 0;
+    /** Parentheses that are open: past MAX_NESTING they are no groups of their own. */
+    private depth = 0;
+    /** The first command of the list being read: a `&` at its end sends it all to the background. */
+    private listStart = 0;
+    /** The word has a `{` that no quote covers. */
+    private hasBrace = false;
     private word = '';
     /** A quoted empty string ('') is still a word. */
     private hasWord = false;
@@ -94,7 +128,7 @@ class ShellReader {
 
     constructor(private readonly text: string) {}
 
-    public read(): SimpleCommand[] {
+    public read(): WrittenCommand[] {
         while (this.i < this.text.length) { this.step(); }
         this.endCommand();
         return this.commands;
@@ -118,8 +152,40 @@ class ShellReader {
         if (ch === '#' && !this.hasWord) { this.i = lineEnd(this.text, this.i); return; }
         if (/\s/.test(ch)) { this.endWord(); this.i += 1; return; }
         if (this.text.startsWith('&>', this.i)) { this.redirection(); return; }
-        if (';|&()'.includes(ch)) { this.endCommand(); this.i += 1; return; }
+        if (';|&()'.includes(ch)) { this.control(ch); return; }
+        if (ch === '{') { this.hasBrace = true; }
         this.add(ch, 1);
+    }
+
+    /** What ends a command: `;`, `|`, `||`, `&&`, `&` and the parentheses of a subshell. */
+    private control(ch: string): void {
+        // `|&` pipes the errors too.
+        const operator = /^(\|\||&&|\|&)/.exec(this.text.slice(this.i, this.i + 2))?.[0] ?? ch;
+        this.endCommand(operator === '|' || operator === '|&');
+        if (operator === '&') { this.toBackground(); }
+        if (operator === '(') { this.openGroup(); }
+        if (operator === ')') { this.closeGroup(); }
+        if ('&();'.includes(operator)) { this.listStart = this.commands.length; }
+        this.i += operator.length;
+    }
+
+    private openGroup(): void {
+        this.depth += 1;
+        if (this.depth <= MAX_NESTING) { this.groups = [...this.groups, this.groupCount += 1]; }
+    }
+
+    private closeGroup(): void {
+        if (this.depth <= MAX_NESTING) { this.groups = this.groups.slice(0, -1); }
+        this.depth = Math.max(0, this.depth - 1);
+    }
+
+    /** `cd server && npm start &`: a shell of its own runs the list. */
+    private toBackground(): void {
+        const depth = this.groups.length;
+        const group = this.groupCount += 1;
+        for (const command of this.commands.slice(this.listStart)) {
+            command.groups = [...command.groups.slice(0, depth), group, ...command.groups.slice(depth)];
+        }
     }
 
     /** Adds `text` to the current word and moves past `length` characters. */
@@ -132,24 +198,29 @@ class ShellReader {
     private endWord(): void {
         if (!this.hasWord) { return; }
         if (!this.redirect) {
-            this.command.words.push(this.word);
+            this.command.words.push(...(this.hasBrace ? expandBraces(this.word) : [this.word]));
         } else if (this.redirect.keep) {
             this.command.outputs.push(this.word);
         }
         this.redirect = null;
         this.word = '';
         this.hasWord = false;
+        this.hasBrace = false;
     }
 
-    private endCommand(): void {
+    private endCommand(pipes = false): void {
         this.endWord();
         this.redirect = null;
-        if (this.command.words.length + this.command.outputs.length > 0) { this.commands.push(this.command); }
-        this.command = { words: [], outputs: [] };
+        const empty = this.command.words.length + this.command.outputs.length === 0;
+        if (!empty) { this.commands.push({ ...this.command, groups: this.groups }); }
+        // `a |` and the rest on the next line, or in parentheses: the pipe still waits for its command.
+        const piped = pipes || (empty && this.command.piped);
+        this.command = { words: [], outputs: [], groups: this.groups, ...(piped ? { piped } : {}) };
     }
 
     private newline(): void {
         this.endCommand();
+        this.listStart = this.commands.length;
         this.i = skipHereDocuments(this.text, this.i, this.hereDocuments) + 1;
         this.hereDocuments = [];
     }
@@ -255,8 +326,6 @@ const PLAIN_PREFIXES = new Set(['do', 'then', 'else', 'elif', 'if', 'while', 'un
 const OPTION_PREFIXES = new Map<string, RegExp>([
     ['sudo', /^-[ughpCrtTD]$/], ['env', /^-[uSC]$/], ['nice', /^-n$/], ['ionice', /^-[cnp]$/], ['stdbuf', /^-[ioe]$/], ['timeout', /^-[sk]$/],
 ]);
-const ASSIGNMENT = /^[A-Za-z_][A-Za-z0-9_]*\+?=/;
-
 function afterOptions(words: string[], start: number, takesValue: RegExp): number {
     let i = start;
     while (i < words.length && (words[i].startsWith('-') || ASSIGNMENT.test(words[i]))) { i += takesValue.test(words[i]) ? 2 : 1; }
@@ -294,25 +363,36 @@ function wrappedCommand(words: string[]): string | null {
     // PowerShell and cmd take the rest of the line.
     const option = WINDOWS_SHELL_COMMAND.get(name);
     const flag = option ? words.findIndex((word) => option.test(word)) : -1;
-    return flag > 0 && flag + 1 < words.length ? words.slice(flag + 1).join(' ') : null;
+    if (flag <= 0 || flag + 1 >= words.length) { return null; }
+    const line = words.slice(flag + 1).join(' ');
+    // In cmd a `&` only separates two commands.
+    return name === 'cmd' ? line.replace(/(?<![&>])&(?![&>])/g, ';') : line;
 }
 
 const WINDOWS_SHELL_COMMAND = new Map([['pwsh', /^-c(ommand)?$/i], ['powershell', /^-c(ommand)?$/i], ['cmd', /^\/{1,2}[ck]$/i]]);
 
+/** What a simple command learns from the ones before it: the folder they left and the variables they set. */
+interface ShellState { folders: ShellFolders; variables: ShellVariables }
+
 /** Every simple command a line runs, in order, those of a shell inside the shell included. */
-export function simpleCommands(line: string, depth = 0): SimpleCommand[] {
+export function simpleCommands(line: string, depth = 0, start: string | null = ''): SimpleCommand[] {
     const out: SimpleCommand[] = [];
-    for (const { words, outputs } of new ShellReader(line).read()) {
-        const command = withoutPrefixes(words);
-        const inner = depth < MAX_WRAPPER_DEPTH ? wrappedCommand(command) : null;
-        if (inner !== null) { out.push(...simpleCommands(inner, depth + 1)); }
-        if (command.length > 0 && inner === null) {
-            out.push({ words: command, outputs });
-        } else if (outputs.length > 0) {
-            out.push({ words: [], outputs });
-        }
-    }
+    const state = { folders: new ShellFolders(start), variables: new ShellVariables() };
+    for (const written of new ShellReader(line).read()) { out.push(...commandsOf(written, state, depth)); }
     return out;
+}
+
+/** The command that was written, or those of the shell it starts (`bash -c "..."`). */
+function commandsOf({ words, outputs: written, groups, ...rest }: WrittenCommand, { folders, variables }: ShellState, depth: number): SimpleCommand[] {
+    const plain = withoutPrefixes(words);
+    const dir = folders.of(groups).at;
+    const command = plain.map((word) => variables.expand(word, dir));
+    const outputs = pathsFrom(dir, written.map((word) => variables.expand(word, dir)));
+    variables.learn(words, plain, dir);
+    folders.enter(groups, words, command);
+    const inner = depth < MAX_WRAPPER_DEPTH ? wrappedCommand(command) : null;
+    if (inner === null) { return command.length + outputs.length > 0 ? [{ words: command, outputs, dir, ...rest }] : []; }
+    return [...simpleCommands(inner, depth + 1, dir), ...(outputs.length > 0 ? [{ words: [], outputs, dir, ...rest }] : [])];
 }
 
 /** A command given as a list of words, as the line a person would type. */

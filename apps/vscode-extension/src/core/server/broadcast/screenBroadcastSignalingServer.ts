@@ -43,6 +43,8 @@ export class ScreenBroadcastSignalingServer {
         this.endpoint = attachWebSocketEndpoint(server, path, {
             authorize: (req) => this.authorizeUpgrade(req),
             onConnection: (socket, request) => this.handleConnection(socket, this.resolveScope(request), this.deviceIdOf(request)),
+            // #1385: a page cannot see a ping.
+            heartbeatMessage: JSON.stringify({ type: 'heartbeat' }),
         });
     }
 

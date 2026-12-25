@@ -390,6 +390,10 @@
         heard(entity, own) {
           heardAt = Date.now();
           leads = own || entity.source === interactionSource;
+          // Where it stopped is known already.
+          if (!own && entity.value && !entity.value.playing && entity.value.settled !== false) {
+            endTold = true;
+          }
         },
       });
 
@@ -399,20 +403,24 @@
           return;
         }
         if (options.mayLead?.() === false) {
+          // Its silence starts when it can lead again: a page that kept playing takes over first.
           leads = false;
+          heardAt = Date.now();
           return;
         }
+        const silent = Date.now() - heardAt > silenceMs;
         if (!now.playing) {
           // It stopped, by itself or by hand: where it ended is said once, for
           // whoever joins later and for a page that heard two people at once
-          // in another order.
-          if (leads && !endTold && now.settled !== false) {
+          // in another order. Without a leader, any page that followed it says it.
+          if ((leads || silent) && !endTold && now.settled !== false) {
             endTold = true;
             interaction.tick(now);
           }
           return;
         }
-        if (!leads && Date.now() - heardAt > silenceMs) {
+        endTold = false;
+        if (!leads && silent) {
           heardAt = Date.now();
           if (options.onSilence) {
             options.onSilence();
@@ -421,7 +429,6 @@
           leads = true;
         }
         if (leads) {
-          endTold = false;
           interaction.tick(now);
         }
       }

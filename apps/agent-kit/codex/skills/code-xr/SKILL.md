@@ -1,12 +1,12 @@
 ---
-description: Open the Code-XR visualization of this repository in Agent Flow, following the newest live Codex session ("stop" stops it)
-argument-hint: "[stop]"
+name: code-xr
+description: Open the Code-XR visualization of this repository in Agent Flow, following this Codex session. Write "stop" after it to stop it.
 ---
-The argument of this command is: "$1".
+The argument of this command is what I wrote after `$code-xr`.
 
 If the argument is `stop`: call `stop_scene` of the code-xr MCP server, reply in one line with what it answered, and do nothing else.
 
-Otherwise, first run `git rev-parse --show-toplevel` in this session's folder. If git says it is not a repository, answer in one line that `/prompts:code-xr` needs a session working in a Git repository, and do nothing else.
+Otherwise, first run `git rev-parse --show-toplevel` in this session's folder. If git says it is not a repository, answer in one line that `$code-xr` needs a session working in a Git repository, and do nothing else.
 
 Otherwise open the Code-XR visualization of that repository in Agent Flow, following the newest live Codex session of the project (this one, while it works):
 

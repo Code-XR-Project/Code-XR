@@ -4,6 +4,9 @@ import {
 } from '../languages/supportedLanguages';
 import { isExcludedFolder } from './excludedFolders';
 
+/** What every exported scene has: inside a project, its folder is none of it (EXPORT_MANIFEST_FILE in the backend). */
+export const EXPORT_MANIFEST_FILE_NAME = 'codexr-export-manifest.json';
+
 /** The folders a full analysis skips: EXCLUDED_DIRECTORIES in the backend's directory_scan_utils.py, and every hidden one. */
 const DIRECTORY_IGNORES = new Set([
     '.git',

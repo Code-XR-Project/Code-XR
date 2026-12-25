@@ -8,10 +8,12 @@
  * The input types are structural on purpose: core cannot import the IDE.
  */
 import type { AgentStepKind, AgentStepStatus, AgentTraceEvent, AgentTraceLineTouch, AgentTraceLocation } from './agentFlowModels';
-import { splitHunks } from '../agent-review/hunkReview';
-import { lineCount, touchFromCreatedContent } from './lineTouches';
-import { classifyShellCommand, searchHitsFromOutput, searchHitsFromText } from './shellCommandClassifier';
+import { changedLineCounts } from './stepLines';
+import { touchFromCreatedContent } from './lineTouches';
+import { classifyShellCommand, foundNothing, searchHitsFromOutput, searchHitsFromText } from './shellCommandClassifier';
 import { parseMcpToolName } from './mcpServers';
+import { commandLineOf } from './shellWords';
+import { parseRecord } from '../common/jsonRecord';
 
 export type AcpToolKind = 'read' | 'edit' | 'delete' | 'move' | 'search' | 'execute' | 'think' | 'fetch' | 'switch_mode' | 'other';
 export type AcpToolStatus = 'pending' | 'in_progress' | 'completed' | 'failed';
@@ -80,16 +82,20 @@ function acpStatus(status: AcpToolStatus | undefined): AgentStepStatus | undefin
     }
 }
 
-function parseRawCommand(rawInput: string | undefined): string | undefined {
+/** What a shell tool runs, and the folder it runs in when it names one. */
+interface RawCommand {
+    line: string;
+    cwd?: string;
+}
+
+function parseRawCommand(rawInput: string | undefined): RawCommand | undefined {
     if (!rawInput) { return undefined; }
-    try {
-        const parsed = JSON.parse(rawInput) as Record<string, unknown>;
-        const command = parsed.command ?? parsed.cmd;
-        if (Array.isArray(command)) { return command.map(String).join(' '); }
-        return typeof command === 'string' ? command : undefined;
-    } catch {
-        return undefined;
-    }
+    const parsed = parseRecord(rawInput);
+    const command = parsed?.command ?? parsed?.cmd;
+    const line = Array.isArray(command) ? commandLineOf(command.map(String)) : command;
+    if (typeof line !== 'string') { return undefined; }
+    const cwd = parsed?.cwd ?? parsed?.workdir;
+    return typeof cwd === 'string' && cwd ? { line, cwd } : { line };
 }
 
 const DELTA_CODE_LINES = new Set(['codeLines', 'code lines', 'loc']);
@@ -138,16 +144,6 @@ function metricDeltaEvent(event: AcpEventOf<'metric-delta'>, at: number, turnEnd
 
 function wasRejected(outcome: string): boolean {
     return /reject|deny|cancel/i.test(outcome);
-}
-
-/** The lines a diff adds and removes: agents send the text around a change too, up to the whole file. */
-function changedLines(oldText: string | null, newText: string): { added: number; removed: number } {
-    if (oldText === null) { return { added: lineCount(newText), removed: 0 }; }
-    const hunks = splitHunks(oldText, newText);
-    return {
-        added: hunks.reduce((sum, hunk) => sum + hunk.diskLines.length, 0),
-        removed: hunks.reduce((sum, hunk) => sum + hunk.baseLines.length, 0),
-    };
 }
 
 function permissionResolvedEvent(done: AcpEventOf<'permission-resolved'>, at: number): AgentTraceEvent {
@@ -226,6 +222,18 @@ function createdTouch(path: string, newText: string, into: AgentTraceLineTouch[]
     if (touch) { into.push(touch); }
 }
 
+/** What one diff creates and how many lines it changes, added to the tool's summary. */
+function readDiff(diff: { path: string; oldText: string | null; newText: string }, summary: ToolContentSummary): void {
+    if (diff.oldText === null) {
+        summary.created.push(diff.path);
+        createdTouch(diff.path, diff.newText, summary.lines);
+    }
+    const changed = changedLineCounts(diff.oldText ?? '', diff.newText);
+    summary.added = (summary.added ?? 0) + changed.added;
+    summary.removed = (summary.removed ?? 0) + changed.removed;
+    if (summary.kind === 'other') { summary.kind = 'write'; }
+}
+
 function toolStep(id: string, kind: AgentStepKind, at: number, fields: ToolStepFields): StepEvent {
     const step: StepEvent = { type: 'step', at, id, kind };
     if (fields.status) { step.status = fields.status; }
@@ -254,7 +262,10 @@ export class AcpSessionEventMapper {
     /** The sub-agent (its Agent/Task call id) each tool ran in. */
     private readonly owners = new Map<string, string>();
     /** The command line of each shell tool, kept for the update that brings its output. */
-    private readonly commands = new Map<string, string>();
+    private readonly commands = new Map<string, RawCommand>();
+    /** How each terminal ended, and the command each tool ran in one: a stored chat says it in the tool, a live one apart (sometimes first). */
+    private readonly terminalExits = new Map<string, number>();
+    private readonly exits = new Map<string, number>();
     /** The tool each open permission request is for, and the tools the person rejected. */
     private readonly askedFor = new Map<string, string>();
     private readonly rejected = new Set<string>();
@@ -285,12 +296,20 @@ export class AcpSessionEventMapper {
     }
 
     private terminalOutput(output: AcpEventOf<'terminal-output'>, at: number): AgentTraceEvent[] {
+        if (output.exitCode === undefined || output.exitCode === null) { return []; }
+        this.terminalExits.set(output.terminalId, output.exitCode);
         const toolId = this.terminals.get(output.terminalId);
-        if (!toolId || output.exitCode === undefined || output.exitCode === null) { return []; }
+        if (!toolId) { return []; }
+        this.exits.set(toolId, output.exitCode);
         return [{
             type: 'step', at, id: toolId, kind: 'execute', exitCode: output.exitCode,
-            status: output.exitCode === 0 ? 'done' : 'failed',
+            status: output.exitCode === 0 || this.foundNone(toolId) ? 'done' : 'failed',
         }];
+    }
+
+    /** A search that ended with "nothing found": an answer, whatever its tool's status says. */
+    private foundNone(toolId: string): boolean {
+        return foundNothing(this.commands.get(toolId)?.line ?? '', this.exits.get(toolId) ?? 0);
     }
 
     private permission(ask: AcpEventOf<'permission'>, at: number): AgentTraceEvent {
@@ -335,16 +354,11 @@ export class AcpSessionEventMapper {
         for (const content of event.content ?? []) {
             if (content.type === 'diff') {
                 if (!locations.some((loc) => loc.path === content.path)) { locations.push({ path: content.path }); }
-                if (content.oldText === null) {
-                    summary.created.push(content.path);
-                    createdTouch(content.path, content.newText, summary.lines);
-                }
-                const changed = changedLines(content.oldText, content.newText);
-                summary.added = (summary.added ?? 0) + changed.added;
-                summary.removed = (summary.removed ?? 0) + changed.removed;
-                if (summary.kind === 'other') { summary.kind = 'write'; }
+                readDiff(content, summary);
             } else if (content.type === 'terminal') {
                 this.terminals.set(content.terminalId, event.id);
+                const exit = content.exitCode ?? this.terminalExits.get(content.terminalId);
+                if (exit !== undefined) { this.exits.set(event.id, exit); }
             }
         }
         return summary;
@@ -372,14 +386,19 @@ export class AcpSessionEventMapper {
             step.mcp = mcp;
             if (!event.title) { step.title = `${mcp.server}: ${mcp.tool}`; }
         }
-        return this.withOwner(step);
+        return this.withKnown(step);
     }
 
-    /** Who ran the tool, and whether the person let it run. */
-    private withOwner(step: StepEvent): StepEvent {
+    /** What is known of the tool from its other events: who ran it and where, whether the person let it run, how it ended. */
+    private withKnown(step: StepEvent): StepEvent {
         const owner = this.owners.get(step.id);
         if (owner) { step.actor = owner; step.subagent = true; }
+        const exitCode = this.exits.get(step.id);
+        if (exitCode !== undefined) { step.exitCode = exitCode; }
+        const cwd = this.commands.get(step.id)?.cwd;
+        if (cwd) { step.cwd = cwd; }
         if (this.rejected.has(step.id)) { step.notRun = true; }
+        if (step.status === 'failed' && this.foundNone(step.id)) { step.status = 'done'; }
         return step;
     }
 
@@ -392,7 +411,7 @@ export class AcpSessionEventMapper {
         const command = kind === 'execute' ? parseRawCommand(event.rawInput) : undefined;
         if (command) {
             this.commands.set(event.id, command);
-            kind = applyShellCommand(command, locations, content.created, deleted);
+            kind = applyShellCommand(command.line, locations, content.created, deleted);
         }
         this.kinds.set(event.id, kind);
         if (locations.length > 0) { this.locations.set(event.id, locations); }
@@ -405,9 +424,9 @@ export class AcpSessionEventMapper {
             deleted,
             added: content.added,
             removed: content.removed,
-            command,
+            command: command?.line,
         });
-        const hits = kind === 'search' ? searchHitsOf(event.content, this.commands.get(event.id)) : [];
+        const hits = kind === 'search' ? searchHitsOf(event.content, this.commands.get(event.id)?.line) : [];
         if (hits.length > 0) { step.hits = hits; }
         return withLineTouches(step, locations, content.lines);
     }

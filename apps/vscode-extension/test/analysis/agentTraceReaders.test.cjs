@@ -8,8 +8,9 @@ const os = require('os');
 const path = require('path');
 
 const core = (...parts) => require(path.resolve(__dirname, '..', '..', 'out', 'core', ...parts));
-const { JsonlFileAgentTraceSource, PushAgentTraceSource, claudeSubagentTranscripts, discoverClaudeCodeSessions, discoverCodexSessions } = core('agent-flow', 'agentTraceSources.js');
+const { JsonlFileAgentTraceSource, PushAgentTraceSource, claudeSubagentTranscripts, discoverClaudeCodeSessions, discoverCodexSessions, listAgentTraceSources, agentTraceSourcesWith } = core('agent-flow', 'agentTraceSources.js');
 const { ClaudeCodeTranscriptParser } = core('agent-flow', 'claudeCodeTranscript.js');
+const { AgentFlowService } = core('agent-flow', 'agentFlowService.js');
 const { JsonlTail } = core('agent-flow', 'jsonlTail.js');
 
 function fixture(t) {
@@ -51,6 +52,82 @@ test('#1265 newer chats of a sibling folder hide none of the project\'s, in Clau
     assert.deepEqual(discoverCodexSessions(root, options).map((source) => source.id), ['codex:rollout-mine']);
     assert.equal(discoverClaudeCodeSessions(`${root}-old`, options).length, 25, 'the sibling still has its own, newest ones');
     assert.equal(discoverClaudeCodeSessions(`${root}-old`, options)[0].id, 'claude-code:other-39');
+});
+
+test('a chat followed before its first prompt takes its name from it', (t) => {
+    const { root, options, line, write } = fixture(t);
+    const file = path.join(options.home, '.claude', 'projects', root.replace(/[^A-Za-z0-9]/g, '-'), 'new.jsonl');
+    const start = line({ type: 'system', subtype: 'local_command', content: '<command-name>/code-xr</command-name>', cwd: root, timestamp: '2026-12-01T10:00:00.000Z' });
+    write(file, start);
+    const [source] = discoverClaudeCodeSessions(root, options);
+    assert.equal(source.label(), 'Claude Code session');
+    const said = (uuid, content) => line({ type: 'user', uuid, cwd: root, timestamp: '2026-12-01T10:00:01.000Z', message: { role: 'user', content } });
+    const cleared = said('c', '<command-name>/clear</command-name>\n<command-message>clear</command-message>');
+    write(file, start + cleared);
+    assert.equal(source.label(), '/clear');
+    write(file, start + cleared + said('u', 'Fix the login'));
+    assert.equal(source.label(), 'Fix the login');
+});
+
+test('#1371 a project opened through a link has its chats, and their files are its buildings', (t) => {
+    const { home, root, options, line, claude, codex } = fixture(t);
+    fs.mkdirSync(root, { recursive: true });
+    const link = path.join(home, 'link');
+    fs.symlinkSync(root, link, 'junction');
+    const file = claude(root, 'mine', 'Mine');
+    const target = path.join(root, 'src', 'a.ts');
+    fs.appendFileSync(file, line({ type: 'assistant', cwd: root, timestamp: '2026-12-01T10:00:01.000Z', message: { role: 'assistant', content: [{ type: 'tool_use', id: 't1', name: 'Read', input: { file_path: target } }] } }));
+    codex(root, 'mine');
+    assert.deepEqual(listAgentTraceSources(link, options).map((source) => source.id).sort(), ['claude-code:mine', 'codex:rollout-mine']);
+    const service = new AgentFlowService({ root: link, staticRoot: home, discovery: options });
+    t.after(() => service.dispose());
+    service.open('claude-code:mine');
+    assert.deepEqual(service.rebuildNow().files.map((entry) => entry.path), ['src/a.ts']);
+});
+
+test('#1380 what Codex 0.180 writes: skills and notices are no prompts, MCP calls have a namespace, a sub-agent is no chat', (t) => {
+    const { root, options, line, write, home } = fixture(t);
+    const entry = (type, payload) => line({ timestamp: '2026-12-25T11:43:44.000Z', type, payload });
+    const said = (kind, text) => entry('response_item', { type: 'message', role: 'user', content: [{ type: 'input_text', text }], internal_chat_message_metadata_passthrough: { content_item_kinds: [kind] } });
+    const folder = path.join(home, '.codex', 'sessions', '2026', '12', '25');
+    const text = entry('session_meta', { id: 'main', cwd: root, source: 'exec', thread_source: 'user' })
+        + said('environments.environment_context', '<environment_context>x</environment_context>')
+        + said('user.text', '$code-xr')
+        + said('skills.selected_skill_instructions', '<skill>\n<name>code-xr</name>\n</skill>')
+        + entry('response_item', { type: 'function_call', id: 'fc', call_id: 'c1', name: 'open_scene', namespace: 'mcp__code_xr', arguments: '{}' })
+        + entry('event_msg', { type: 'item_completed', item: { type: 'McpToolCall', id: 'c1', server: 'code-xr', tool: 'open_scene', arguments: {}, status: 'completed' } })
+        + entry('response_item', { type: 'function_call_output', call_id: 'c1', output: 'Wall time: 0.1 seconds\nOutput:\nopened' })
+        + entry('response_item', { type: 'function_call', call_id: 'c2', name: 'exec_command', arguments: JSON.stringify({ cmd: "cd src && apply_patch <<'EOF'\n*** Begin Patch\n*** Add File: n.ts\n+x\n*** End Patch\nEOF" }) })
+        + said('multi_agent.subagent_notification', '<subagent_notification>{}</subagent_notification>')
+        + entry('event_msg', { type: 'task_complete' });
+    write(path.join(folder, 'rollout-main.jsonl'), text);
+    write(path.join(folder, 'rollout-helper.jsonl'), entry('session_meta', { id: 'helper', cwd: root, source: { subagent: { thread_spawn: { parent_thread_id: 'main' } } }, thread_source: 'subagent' }) + said('user.text', 'look at b.py'));
+    for (let i = 0; i < 2; i += 1) { assert.deepEqual(discoverCodexSessions(root, options).map((source) => source.id), ['codex:rollout-main']); }
+    const service = new AgentFlowService({ root, staticRoot: home, discovery: options });
+    t.after(() => service.dispose());
+    service.open('codex:rollout-main');
+    const { turns, steps, mcpServers, files } = service.rebuildNow();
+    assert.deepEqual(turns.map((turn) => turn.prompt), ['$code-xr']);
+    assert.deepEqual(steps.map((step) => step.kind), ['mcp', 'write']);
+    assert.deepEqual(mcpServers.map((server) => [server.name, server.calls]), [['code_xr', 1]]);
+    assert.deepEqual(files.map((file) => file.path), ['src/n.ts']);
+});
+
+test('#1366 an old chat is not listed, but it opens when it is asked for by its id: it was resumed', (t) => {
+    const { root, options, claude } = fixture(t);
+    claude(root, 'old', 'Old');
+    claude(`${root}-old`, 'sibling');
+    for (let i = 0; i < 30; i += 1) { claude(root, `new-${i}`); }
+    const listed = listAgentTraceSources(root, options).length;
+    const asked = (id) => agentTraceSourcesWith(root, id, options);
+    assert.equal(asked('claude-code:old').length, listed + 1);
+    assert.equal(asked('claude-code:old').at(-1).label(), 'Old');
+    for (const id of ['claude-code:new-29', 'claude-code:sibling', 'claude-code:none', 'claude-code:../x', 'codex:old', '']) {
+        assert.equal(asked(id).length, listed, id);
+    }
+    const service = new AgentFlowService({ root, staticRoot: options.home, discovery: options });
+    t.after(() => service.dispose());
+    assert.equal(service.open('claude-code:old').sourceId, 'claude-code:old');
 });
 
 test('#1267 listing again reads nothing, however many chats there are', (t) => {
