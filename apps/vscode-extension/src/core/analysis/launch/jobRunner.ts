@@ -78,6 +78,8 @@ interface ActiveJob<TRequest, TResult> {
     timer: ReturnType<typeof setTimeout> | null;
     promise: Promise<TResult> | null;
     executed: boolean;
+    /** Nobody asked for it: it gives its slot to the next start, and `status` does not tell of it. */
+    background: boolean;
     /** Releases the slot; idempotent. */
     free: () => void;
 }
@@ -128,11 +130,17 @@ export class JobRunner<TRequest extends object, TResult> {
 
     /**
      * Takes the slot synchronously, or returns null when a job holds it.
-     * The returned ticket must be executed or released.
+     * A background job is cancelled instead, and the new one runs once it has
+     * ended. The returned ticket must be executed or released.
      */
-    public tryReserve(request: TRequest): JobTicket<TResult> | null {
+    public tryReserve(request: TRequest, options: { background?: boolean } = {}): JobTicket<TResult> | null {
+        let before: Promise<void> | undefined;
         if (this.active) {
-            return null;
+            if (!this.active.background || options.background) {
+                return null;
+            }
+            before = this.released;
+            this.cancel('cancelled');
         }
         const job: ActiveJob<TRequest, TResult> = {
             status: { id: newJobId(), state: 'queued', startedAt: new Date().toISOString() },
@@ -141,6 +149,7 @@ export class JobRunner<TRequest extends object, TResult> {
             timer: null,
             promise: null,
             executed: false,
+            background: options.background === true,
             free: () => undefined,
         };
         let releaseSlot!: () => void;
@@ -159,7 +168,7 @@ export class JobRunner<TRequest extends object, TResult> {
         };
         job.free = free;
         this.active = job;
-        this.publish(job.status);
+        this.publish(job);
 
         return {
             id: job.status.id,
@@ -175,7 +184,13 @@ export class JobRunner<TRequest extends object, TResult> {
                     return Promise.reject(new Error('job-already-executed'));
                 }
                 job.executed = true;
-                job.promise = this.runJob(job, request, work, free);
+                job.promise = this.runJob(job, request, before ? async (signal) => {
+                    await before;
+                    if (signal.aborted) {
+                        throw this.cancelledError(signal);
+                    }
+                    return work(signal);
+                } : work, free);
                 return job.promise;
             },
         };
@@ -222,7 +237,7 @@ export class JobRunner<TRequest extends object, TResult> {
             throw this.cancelledError(signal);
         }
         job.status = { ...job.status, state: 'running' };
-        this.publish(job.status);
+        this.publish(job);
         if (this.options.timeoutMs > 0) {
             job.timer = setTimeout(() => {
                 if (!signal.aborted) {
@@ -283,10 +298,13 @@ export class JobRunner<TRequest extends object, TResult> {
             return;
         }
         job.status = { ...job.status, state, endedAt: new Date().toISOString(), ...(error ? { error } : {}) };
-        this.publish(job.status);
+        this.publish(job);
     }
 
-    private publish(status: JobStatus): void {
+    private publish({ status, background }: ActiveJob<TRequest, TResult>): void {
+        if (background) {
+            return;
+        }
         this.latestStatus = { ...status };
         try {
             this.options.onStateChange?.({ ...status });

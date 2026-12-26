@@ -715,6 +715,34 @@ test('S6: cancelling a movie kills its analyses, discards it, frees the job and 
     });
 });
 
+test('the movie made in the background gives way to the one a person asks for, and is not announced', async () => {
+    const session = makeSession();
+    writeWorkingCopy(session, [{ filePath: 'main.js', totalLines: 1 }]);
+    await withServices({ sessions: [session] }, async ({ ProjectEvolutionService, context, analyzer }) => {
+        const evolution = new ProjectEvolutionService(context, session.id, session.staticRoot, createCatalog());
+        const refs = await evolution.getReferences();
+        const commitId = (sha) => refs.sources.find((s) => s.kind === 'gitRef' && s.commitSha === sha && s.refType === 'commit').id;
+
+        analyzer.respond = () => new Promise(() => {}); // still at work
+        const background = evolution.generate({ mode: 'auto' }, () => {}, { background: true });
+        const stopped = assert.rejects(background, /project-evolution-cancelled/);
+        await waitFor(() => analyzer.calls.length > 0);
+        assert.equal((await evolution.getReferences()).job, null, 'the panel waits for no movie that nobody will send');
+        await assert.rejects(evolution.generate({ mode: 'auto' }, () => {}, { background: true }), /project-evolution-busy/);
+
+        analyzer.respond = null;
+        const asked = evolution.reserveGeneration({ mode: 'manual', sourceIds: [commitId(fixture.shas.c1), commitId(fixture.shas.c2)] });
+        assert.ok(asked, 'a person is not refused');
+        assert.equal(evolution.reserveGeneration({ mode: 'auto' }), null, 'two people still are');
+        const movie = await evolution.runGeneration(asked, { mode: 'manual', sourceIds: [commitId(fixture.shas.c1), commitId(fixture.shas.c2)] }, () => {});
+        await stopped;
+        assert.deepEqual(movie.frames.map((frame) => frame.source.commitSha), [fixture.shas.c1, fixture.shas.c2]);
+        assert.deepEqual([evolution.isBusy(), evolution.getJobStatus().state], [false, 'done']);
+        assert.deepEqual(fs.readdirSync(path.join(session.staticRoot, 'evolution')), [`revision-${movie.revision}`]);
+        await evolution.dispose();
+    });
+});
+
 test('S6: Clear during a generation cancels it and waits, so no late movie lands after the clear', async () => {
     const session = makeSession();
     writeWorkingCopy(session, [{ filePath: 'main.js', totalLines: 1 }]);

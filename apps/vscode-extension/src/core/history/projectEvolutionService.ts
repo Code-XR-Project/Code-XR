@@ -124,10 +124,14 @@ export class ProjectEvolutionService {
 
     /**
      * Takes the job slot synchronously (before the caller's first await), or
-     * returns null when a movie is already being generated.
+     * returns null when a movie is already being generated. The background
+     * movie gives way; what it has analysed is in the cache.
      */
-    public reserveGeneration(request: ProjectEvolutionRequest): JobTicket<ProjectEvolutionResult> | null {
-        return this.jobs.tryReserve(request);
+    public reserveGeneration(
+        request: ProjectEvolutionRequest,
+        options?: { background?: boolean },
+    ): JobTicket<ProjectEvolutionResult> | null {
+        return this.jobs.tryReserve(request, options);
     }
 
     /** Runs a reserved generation. Rejects with project-evolution-cancelled/-timeout when stopped. */
@@ -143,8 +147,9 @@ export class ProjectEvolutionService {
     public generate(
         request: ProjectEvolutionRequest,
         onProgress: (progress: ProjectEvolutionProgress) => void,
+        options?: { background?: boolean },
     ): Promise<ProjectEvolutionResult> {
-        const ticket = this.reserveGeneration(request);
+        const ticket = this.reserveGeneration(request, options);
         if (!ticket) {
             return Promise.reject(new Error('project-evolution-busy'));
         }
