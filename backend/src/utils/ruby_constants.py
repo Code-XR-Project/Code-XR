@@ -14,6 +14,14 @@ _OF_RUBY = set(
     "Array BasicObject Class Comparable Data Date DateTime Dir ENV Encoding Enumerator Etc Exception FileUtils File Float GC Hash IO "
     "Integer JSON Kernel Logger Math Method Module Object Process Proc Queue Random Range Rational Regexp Set Signal StandardError "
     "String StringIO Struct Symbol Tempfile Thread Time URI YAML Zlib".split())
+# What the gems that most projects have call themselves: `Rails.root` is not of a `Dotenv::Rails` of the project, nor
+# `I18n.t` of a `Redmine::I18n`.
+_OF_GEMS = set(
+    "ActionCable ActionController ActionDispatch ActionMailer ActionText ActionView ActiveJob ActiveModel ActiveRecord ActiveStorage "
+    "ActiveSupport Arel Aws Base64 Benchmark BigDecimal Bundler CSV Capybara Devise Digest ERB FactoryBot Faker Faraday Fiber Gem GraphQL "
+    "HTTParty Haml I18n Liquid Mail Marshal Minitest Money Monitor Mutex Net Nokogiri ObjectSpace OmniAuth Open3 OpenSSL OpenStruct "
+    "Pathname Puma RSpec Rack Rails Rake Redis RestClient SecureRandom Sentry Sequel Shellwords Sidekiq Sinatra Slim Socket Stripe "
+    "TCPSocket Thor Timeout Warden WebMock Zeitwerk".split()) | _OF_RUBY
 _OPENS = re.compile(r"(?m)^([ \t]*)(class|module)[ \t]+((?:::)?[A-Z]\w*(?:::[A-Z]\w*)*)([^\n]*)")
 _CONSTANT = re.compile(r"\b[A-Z]\w*")
 _CLOSED = re.compile(r";[ \t]*end\b")
@@ -95,7 +103,7 @@ class RubyConstants:
         words = self._words.get(importer, set())
         inside = [whole for whole in self._by_last.get(wanted[-1], ())
                   if whole[-len(wanted):] == wanted and (not is_variable or words.issuperset(whole[:-1]))]
-        return self._files_with(inside[0]) if len(inside) == 1 and wanted[0] not in _OF_RUBY else []
+        return self._files_with(inside[0]) if len(inside) == 1 and wanted[0] not in _OF_GEMS else []
 
     def _files_with(self, whole: tuple[str, ...]) -> list[str]:
         """A module is opened again in each file that puts something in it: it is of the file with its name, or of the

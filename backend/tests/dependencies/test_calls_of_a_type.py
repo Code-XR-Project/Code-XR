@@ -162,6 +162,16 @@ class CallsOfATypeTests(unittest.TestCase):
         }), {("app/models/user.rb", "lib/setup.rb"), ("app/models/user.rb", "lib/tools.rb"),
              ("app/models/user.rb", "config/initializers/console.rb")})
 
+    def test_the_rails_and_the_i18n_of_a_module_are_not_the_gems(self):
+        """Any `Rails.root` was a call of the Dotenv::Rails that Huginn has in vendor, and `I18n.t` one of Redmine::I18n."""
+        self.assertEqual(self.calls({
+            "lib/dotenv/rails.rb": "module Dotenv\n  class Rails < ::Rails::Railtie\n    def self.load(a) = a\n  end\nend\n",
+            "lib/redmine/i18n.rb": "module Redmine\n  module I18n\n    def l(a) = a\n  end\nend\n",
+            "lib/redmine/menu.rb": "module Redmine\n  class Menu\n    def self.map(a) = a\n  end\nend\n",
+            "app/models/user.rb": "class User\n  include Redmine::I18n\n  def f = I18n.t('a') + Rails.root.join('b') + Menu.map(1)\nend\n",
+            "spec/env_spec.rb": "Dotenv::Rails.load(1)\n::I18n.t('a')\nRails.logger.info('a')\n",
+        }), {("app/models/user.rb", "lib/redmine/menu.rb"), ("spec/env_spec.rb", "lib/dotenv/rails.rb")})
+
     def test_a_type_inside_of_another_of_swift_is_of_its_file(self):
         self.assertEqual(self.calls({
             "Tests/ObserverTests.swift": "final class Parent {\n  func start() {}\n}\nstruct Options {\n}\n",
