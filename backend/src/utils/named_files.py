@@ -16,9 +16,9 @@ from collections import defaultdict
 from c_functions import CFunctions
 from declared_names import DeclaredNames
 from metric_language_contract import EXTENSION_LANGUAGE_MAP, get_metric_language
+from project_texts import ProjectTexts
 from ruby_constants import RubyConstants
 from shared_names import SharedNames
-from source_text import read_source_text     # in tools/, which the engine puts on the path
 
 _FAMILIES = {"C": "C", "C++": "C", "Objective-C": "C", "Java": "JVM", "Kotlin": "JVM", "Scala": "JVM",
              "JavaScript": "script", "TypeScript": "script", "Vue": "script"}
@@ -66,8 +66,9 @@ def _nearest(paths: list[str], importer: str, name: str = "") -> str:
 
 
 class NamedFiles:
-    def __init__(self, root: str, node_by_path: dict[str, str]):
+    def __init__(self, root: str, node_by_path: dict[str, str], texts: ProjectTexts):
         self._root = root
+        self._texts = texts
         self._node_by_path = node_by_path
         self._by_lower_path: dict[str, str] = {}
         self._by_name: dict[str, list[str]] = defaultdict(list)
@@ -85,7 +86,7 @@ class NamedFiles:
         self._packages: tuple[str, list[str]] = ("", [])
         self._c_functions: CFunctions | None = None
         self._ruby_constants: RubyConstants | None = None
-        self._shared = SharedNames(root, sorted(node_by_path))
+        self._shared = SharedNames(texts, sorted(node_by_path))
 
     def find_all(self, reference: str, importer: str) -> tuple[list[str], bool]:
         """(node ids, whether that is certain) of the files `reference` names; none for one from outside. The importer
@@ -138,7 +139,7 @@ class NamedFiles:
                 self._called.clear()     # of the last importer
             if language == "Ruby":
                 if self._ruby_constants is None:
-                    self._ruby_constants = RubyConstants(self._root, [
+                    self._ruby_constants = RubyConstants(self._texts, [
                         path for path in sorted(self._node_by_path) if get_metric_language(path) == "Ruby"])
                 paths = [path for path in self._ruby_constants.files_of(head, importer) if path != importer]
                 self._called[importer, name] = self._node_by_path[_nearest(paths, importer)] if paths else None
@@ -152,7 +153,7 @@ class NamedFiles:
     def c_function(self, name: str, importer: str, included: set[str]) -> str | None:
         """The node id of the file with the body of the function `name`, which one of the files `included` declares."""
         if self._c_functions is None:
-            self._c_functions = CFunctions(self._root, [path for path in sorted(self._node_by_path) if language_family(path) == "C"])
+            self._c_functions = CFunctions(self._texts, [path for path in sorted(self._node_by_path) if language_family(path) == "C"])
         paths = self._c_functions.files_of(name, importer, included)
         return self._node_by_path[_nearest(paths, importer, name)] if paths else None
 
@@ -184,7 +185,7 @@ class NamedFiles:
 
     def _read_declared(self) -> DeclaredNames:
         if self._declared is None:
-            self._declared = DeclaredNames(self._root, list(self._node_by_path))
+            self._declared = DeclaredNames(self._texts, list(self._node_by_path))
         return self._declared
 
     def _declarations(self, reference: str, importer: str) -> tuple[list[str], bool]:
@@ -283,8 +284,7 @@ class NamedFiles:
         """The namespace that a file declares, as a path in lower case; '' when it has none."""
         if path not in self._namespaces:
             try:
-                with open(os.path.join(self._root, path), encoding="utf-8", errors="ignore") as file:
-                    found = _NAMESPACE.search(file.read(65_536))
+                found = _NAMESPACE.search(self._texts.read(path), 0, 65_536)
             except OSError:
                 found = None
             self._namespaces[path] = "/".join(part for part in _SEPARATOR.split(found.group(1).lower()) if part) if found else ""

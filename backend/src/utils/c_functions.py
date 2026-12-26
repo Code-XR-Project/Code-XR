@@ -3,14 +3,13 @@ of a header. `Curl_dyn_add(` of a file that includes dynbuf.h is of dynbuf.c."""
 
 from __future__ import annotations
 
-import os
 import posixpath
 import re
 from collections import defaultdict
 from typing import Iterator
 
 from declared_names import without_comments
-from source_text import read_source_text     # in tools/, which the engine puts on the path
+from project_texts import ProjectTexts
 
 # From the start of a line to its first parenthesis: `static int` may be in the line above.
 _HEAD = re.compile(r"(?m)^([A-Za-z_][^\n(;={}\"#]*)\(")
@@ -30,14 +29,14 @@ def _is_header(path: str) -> bool:
 
 
 class CFunctions:
-    def __init__(self, root: str, paths: list[str]):
+    def __init__(self, texts: ProjectTexts, paths: list[str]):
         self._defined: dict[str, list[str]] = defaultdict(list)       # name -> the files with its body, for others to call
         self._inline: dict[str, list[str]] = defaultdict(list)        # name -> the headers with its body
         self._declared: dict[str, set[str]] = defaultdict(set)        # name -> the files that declare it
         self._own: dict[str, set[str]] = defaultdict(set)             # file -> all the functions that it has, also static ones
         for path in paths:
             try:
-                text = _ATTRIBUTE.sub(" ", without_comments(read_source_text(os.path.join(root, path), "replace")))
+                text = _ATTRIBUTE.sub(" ", without_comments(texts.read(path)))
             except OSError:
                 continue
             head = _INDENTED_HEAD if _is_header(path) and not _CLASS.search(text) else _HEAD

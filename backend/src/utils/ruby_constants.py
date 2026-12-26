@@ -3,12 +3,11 @@ there is one, and everywhere else the User of the models."""
 
 from __future__ import annotations
 
-import os
 import posixpath
 import re
 from collections import defaultdict
 
-from source_text import read_source_text     # in tools/, which the engine puts on the path
+from project_texts import ProjectTexts
 
 # Of Ruby itself: `String.new` is not of the file that adds a method to String.
 _OF_RUBY = set(
@@ -47,14 +46,14 @@ def _is_called(path: str, whole: tuple[str, ...]) -> int:
 
 
 class RubyConstants:
-    def __init__(self, root: str, paths: list[str]):
+    def __init__(self, texts: ProjectTexts, paths: list[str]):
         self._files: dict[tuple[str, ...], list[str]] = defaultdict(list)
         self._scopes: dict[str, list[tuple[str, ...]]] = {}     # file -> the modules around its code, the innermost first
         self._by_last: dict[str, list[tuple[str, ...]]] = defaultdict(list)
         self._words: dict[str, set[str]] = {}
         for path in paths:
             try:
-                text = read_source_text(os.path.join(root, path), "replace")
+                text = texts.read(path)
             except OSError:
                 continue
             names = _constants(text)

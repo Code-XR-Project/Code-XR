@@ -33,6 +33,7 @@ from metric_language_contract import get_metric_language, get_metric_language_na
 from named_files import is_file_name, language_family
 from parallel_analysis import map_in_order
 from progress_logger import emit_file_limit
+from project_texts import ProjectTexts, text_hash
 from python_imports import python_code, python_imports
 from rust_imports import rust_imports
 from script_imports import NOT_THE_NEXT_IMPORT, SCRIPT_REEXPORT, names_taken
@@ -1231,6 +1232,12 @@ def _wait_for_files(file_paths: list[str]) -> None:
         time.sleep(0.1)
 
 
+def _wait_for_texts(texts: ProjectTexts) -> None:
+    until = time.monotonic() + AWAY_SECONDS
+    while not texts.are_back() and time.monotonic() < until:
+        time.sleep(0.1)
+
+
 TargetTuple = Tuple[str, str, str]
 
 
@@ -1307,7 +1314,7 @@ def _extract_file_targets(source: tuple[str, str]) -> tuple[list[TargetTuple], b
     """
     file_path, language = source
     text, warning = _read_text(file_path)
-    content_hash = hashlib.sha256(text.encode("utf-8")).hexdigest()
+    content_hash = text_hash(text)
     parser_available, structured_targets = _extract_structured_targets(language, text)
     targets = sorted({
         target
@@ -1396,9 +1403,8 @@ def analyze_dependencies(
 ) -> dict[str, object]:
     root = os.path.realpath(directory_path)
     refresh = _load_refresh_request(root, refresh_request_path)
-    nodes: list[dict[str, object]] = []
+    file_nodes: dict[str, dict[str, object]] = {}
     warnings: list[str] = []
-    parsed: list[str] = []
     parser_availability: dict[str, bool] = {}
     cache = _load_cache(cache_path)
     cached_files = cache["files"] if cache.get("root") == root else {}
@@ -1420,18 +1426,10 @@ def analyze_dependencies(
         (file_path, language) for relative, file_path, language in files if cached_by_file[relative] is None
     ])
 
-    for relative, file_path, language in files:
+    def add_file(relative: str, language: str, extracted: Sequence) -> None:
         # The exact path: `Util.ts` and `util.ts` are two files (DEPGRAPH-10).
         node_id = _node_id("file", relative)
-        cached = cached_by_file[relative]
-        if cached is None:
-            *cached, warning = next(read_now)
-            if warning and not os.path.exists(file_path):
-                missing.add(relative)
-                cached = _cached_targets(cached_files.get(relative), language) or cached
-            elif warning:
-                warnings.append(f"{relative}: {warning}")
-        targets, parser_available, content_hash, total_lines = cached
+        targets, parser_available, content_hash, total_lines = extracted
         parser_availability.setdefault(language, parser_available)
         extracted_by_node[node_id] = targets
         next_cached_files[relative] = {
@@ -1441,13 +1439,37 @@ def analyze_dependencies(
             "targets": [list(item) for item in targets],
             "totalLines": total_lines,
         }
-        nodes.append(_file_node(node_id, relative, language, total_lines))
+        file_nodes[node_id] = _file_node(node_id, relative, language, total_lines)
         relative_by_node[node_id] = relative
-        parsed.append(node_id)
 
-    edges = _build_edges(_resolve_edge_counts(
-        parsed, extracted_by_node, nodes, ProjectImports(root, relative_by_node),
-    ))
+    for relative, file_path, language in files:
+        cached = cached_by_file[relative]
+        if cached is None:
+            *cached, warning = next(read_now)
+            if warning and not os.path.exists(file_path):
+                missing.add(relative)
+                cached = _cached_targets(cached_files.get(relative), language) or cached
+            elif warning:
+                warnings.append(f"{relative}: {warning}")
+        add_file(relative, language, cached)
+
+    for is_last in (False, True):
+        texts = ProjectTexts(root, {relative: str(entry["hash"]) for relative, entry in next_cached_files.items()})
+        nodes = list(file_nodes.values())
+        edge_counts = _resolve_edge_counts(
+            list(file_nodes), extracted_by_node, nodes, ProjectImports(root, relative_by_node, texts))
+        if is_last or not texts.others:
+            break
+        # They are away for a moment, or changed and the next request says it.
+        _wait_for_texts(texts)
+        for relative in sorted(texts.others):
+            file_path, language = files_by_relative[relative], get_metric_language(relative)
+            *extracted, _warning = _extract_file_targets((file_path, language))
+            if os.path.exists(file_path):
+                add_file(relative, language, extracted)
+            else:
+                missing.add(relative)
+    edges = _build_edges(edge_counts)
     _add_graph_metrics(nodes, edges)
 
     for language, available in parser_availability.items():

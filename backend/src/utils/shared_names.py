@@ -3,12 +3,11 @@ Erlang. And the types of the languages where a file may be called otherwise."""
 
 from __future__ import annotations
 
-import os
 import re
 from collections import defaultdict
 
 from metric_language_contract import get_metric_language
-from source_text import read_source_text     # in tools/, which the engine puts on the path
+from project_texts import ProjectTexts
 
 _DECLARES = {
     # What follows tells it from a template in a string: `class_name Dialogic"""+name` of the add-on Dialogic.
@@ -35,8 +34,8 @@ _ONE_LANGUAGE = {"C": "C++", "Objective-C": "C++"}
 
 
 class SharedNames:
-    def __init__(self, root: str, paths: list[str]):
-        self._root = root
+    def __init__(self, texts: ProjectTexts, paths: list[str]):
+        self._texts = texts
         self._paths = paths
         self._files: dict[str, dict[str, list[str]]] = {}     # language -> name -> the files that declare it
         self._types: dict[str, dict[str, list[str]]] = {}
@@ -68,7 +67,7 @@ class SharedNames:
             return []
         if self._own[0] != importer:
             try:
-                self._own = (importer, set(_SWIFT_FUNCTION.findall(read_source_text(os.path.join(self._root, importer), "replace"))))
+                self._own = (importer, set(_SWIFT_FUNCTION.findall(self._texts.read(importer))))
             except OSError:
                 self._own = (importer, set())
         return [] if name in self._own[1] else self._swift[name]
@@ -80,7 +79,7 @@ class SharedNames:
             if _ONE_LANGUAGE.get(own, own) != language:
                 continue
             try:
-                text = read_source_text(os.path.join(self._root, path), "replace")
+                text = self._texts.read(path)
             except OSError:
                 continue
             for name in dict.fromkeys(declares.findall(text)):

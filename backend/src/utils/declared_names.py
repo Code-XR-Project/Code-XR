@@ -13,6 +13,7 @@ from collections import defaultdict
 from typing import NamedTuple
 
 from metric_language_contract import get_metric_language
+from project_texts import ProjectTexts
 
 _FAMILY = {"Java": "JVM", "Kotlin": "JVM", "Scala": "JVM", "C#": "C#"}
 _PACKAGE = re.compile(r"(?m)^[ \t]*(?:package(?:[ \t]+object)?|namespace)[ \t]+([\w.`]+)")
@@ -85,8 +86,8 @@ def _declarations(path: str, text: str) -> _File:
 
 
 class DeclaredNames:
-    def __init__(self, root: str, paths: list[str]):
-        self._root = root
+    def __init__(self, texts: ProjectTexts, paths: list[str]):
+        self._texts = texts
         self._files: dict[str, _File] = {}
         self._using: tuple[str, set[str], set[str], set[str], set[str]] | None = None
         self._imported: tuple[str, dict[str, str]] = ("", {})
@@ -114,8 +115,7 @@ class DeclaredNames:
 
     def _read(self, path: str) -> str:
         try:
-            with open(os.path.join(self._root, path), encoding="utf-8-sig", errors="ignore") as file:
-                return _COMMENT_OR_STRING.sub(lambda match: '""' if match.group(1) else " ", file.read())
+            return _COMMENT_OR_STRING.sub(lambda match: '""' if match.group(1) else " ", self._texts.read(path))
         except OSError:
             return ""
 
