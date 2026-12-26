@@ -93,7 +93,8 @@ _CPP_PATTERNS: list[tuple[str, str]] = [
     (r'^\s*enum\s+class\s+(\w+)', 'enum_class'),
     (r'^\s*enum\s+struct\s+(\w+)', 'enum_struct'),
     (r'^\s*enum\s+(\w+)', 'enum'),
-    (r'^\s*typedef\s+(?:class|struct)\s+(\w+)', 'typedef_class'),
+    (r'^\s*typedef\s+(?:class|struct|enum|union)\s+(\w+)', 'typedef_class'),
+    (r'^\s*typedef\s+(?:struct|enum|union)\s*(?={)', 'typedef_unnamed'),
 ]
 
 # C# classes, interfaces, structs, enums, delegates, records
@@ -257,6 +258,8 @@ _C_PATTERNS: list[tuple[str, str]] = [
     (r'^\s*typedef\s+union\s+(\w+)', 'typedef_union'),
     (r'^\s*union\s+(\w+)\s*{', 'union'),
     (r'^\s*typedef\s+.*\s+(\w+);', 'typedef'),
+    # `typedef struct {`, unless the pattern above has it, all on one line
+    (r'^\s*typedef\s+(?:struct|enum|union)\s*(?={)(?!.*\s\w+;)', 'typedef_unnamed'),
 ]
 
 # Solidity contracts (equivalent to classes)

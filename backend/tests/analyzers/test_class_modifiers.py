@@ -88,6 +88,11 @@ class ClassModifiersTest(unittest.TestCase):
         self.assert_lines('template <typename T>\nclass A {\n};\n\ntemplate <typename T, int N>\nstruct B : A<T> {\n};\n'
                           'template <class T> struct C { };\ntemplate <class T>\nclass Ahead;\n', [2, 6, 8], ('.h', '.hpp', '.cpp'))
 
+    def test_a_typedef_of_a_type_without_a_name(self):
+        self.assert_lines('typedef struct {\n  int a;\n} point_t;\ntypedef enum\n{\n  ONE\n} kind_t;\ntypedef union {\n  int a;\n} any_t;\n'
+                          'typedef struct named {\n  int a;\n} named_t;\n', [1, 4, 8, 11], ('.c', '.h', '.cpp'))
+        self.assert_lines('typedef struct { int a; } one_line;\n', [1], ('.c', '.h'))
+
 
 if __name__ == '__main__':
     unittest.main()
