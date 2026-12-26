@@ -597,7 +597,7 @@ class BraceParser:
         if name in ('C++', 'Dart') and self.level == 0 and any(
                 isinstance(item, Group) and not isinstance(after, Group) and (
                     self.text(after) == ':' or self.text(after) == 'noexcept' and self.text(after + 1) == ':')
-                for item, after in zip(header, header[1:])):
+                for item, after in zip(header[:_TYPE_LENGTH], header[1:_TYPE_LENGTH])):
             # constructor initializers: `A() : v_{1} {`, `A() : _m = {} {`
             if name == 'C++':
                 return 'init' if self.t[index - 1].kind == 'id' or prev == '>' else ''
