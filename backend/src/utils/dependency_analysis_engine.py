@@ -36,7 +36,7 @@ from progress_logger import emit_file_limit
 from project_texts import ProjectTexts, text_hash
 from python_imports import python_code, python_imports
 from rust_imports import rust_imports
-from script_imports import NOT_THE_NEXT_IMPORT, SCRIPT_EXPORT, SCRIPT_REEXPORT, names_taken
+from script_imports import NOT_THE_NEXT_IMPORT, SCRIPT_EXPORT, SCRIPT_REEXPORT, amd_imports, names_taken
 from source_text import read_source_text
 from source_text import source_lines as split_lines
 from tree_sitter_parsers import LONGEST_PARSED, grammar_for, with_deep_stack
@@ -63,7 +63,8 @@ RELATIONS = ("import", "include", "require", "inheritance", "implementation", "c
 # 17: `string.format(` and `grid:add(` of Lua, and `$self->get(` of Perl, are no calls of other files.
 # 18: `Global::get(` of C++ says that it is of Global, and `local core = require("core")` of Lua what core is.
 #     `log() {` of Shell is no call.
-CACHE_VERSION = 18
+# 19: `define(["./cart"], ` of a script is an import.
+CACHE_VERSION = 19
 
 CAPABILITIES = {
     language: {
@@ -469,6 +470,8 @@ def _iter_raw_targets(text: str, language: str = "", between_files: bool = False
         imports = []
     elif language in _SCRIPT_LANGUAGES:
         imports = _JS_IMPORTS
+        for value, offset in amd_imports(text):
+            yield "import", value, "exact", offset
         for reference, taken in names_taken(text):
             yield _TAKEN_NAMES, f"{reference}\t{' '.join(taken)}", "exact", 0
         if language == "JavaScript" and SCRIPT_EXPORT.search(text):

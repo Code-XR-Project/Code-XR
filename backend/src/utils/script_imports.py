@@ -12,6 +12,7 @@ import json
 import os
 import posixpath
 import re
+from typing import Iterator
 
 SCRIPT_SUFFIXES = (".ts", ".tsx", ".d.ts", ".js", ".jsx", ".mjs", ".cjs", ".mts", ".cts", ".vue")
 # `export * from './cart'`, every index.ts.
@@ -26,6 +27,9 @@ NOT_THE_NEXT_IMPORT = r'\n(?![ \t]*import\b(?!\s+as\b))'
 _TAKEN = re.compile(r'(?m)^[ \t]*import\s+(?:type\s+)?([\w$*{](?:[^\'"`;()=\n]|' + NOT_THE_NEXT_IMPORT + r')*?)\bfrom\s*[\'"]([^\'"\s]+)'
                     r'|\b(?:const|let|var)\s+([\w$]+|\{[^{}=()]*\})\s*=\s*(?:await\s+)?(?:require|import)\s*\(\s*[\'"]([^\'"\s]+)')
 _TAKEN_NAME = re.compile(r'(?:[\w$*]+\s*(?:\bas\s|:)\s*)?([\w$]+)')
+# `define(["jquery", "./cart"], function ($, cart) {` of RequireJS. With a name before, it is a piece of a file put together.
+_AMD = re.compile(r'(?m)(?:^|[\s;.({])define\s*\(\s*\[([^\[\]]*)\]\s*,')
+_AMD_NAME = re.compile(r'[\'"]([^\'"\s!]+)[\'"]')
 _COMPILED_FROM = {
     ".js": (".ts", ".tsx", ".d.ts"), ".jsx": (".tsx",), ".mjs": (".mts", ".d.mts"), ".cjs": (".cts", ".d.cts"),
 }
@@ -47,6 +51,14 @@ def names_taken(text: str) -> list[tuple[str, list[str]]]:
     return [(match.group(2) or match.group(4),
              [name for name in _TAKEN_NAME.findall(match.group(1) or match.group(3)) if name != "type"])
             for match in _TAKEN.finditer(text)]
+
+
+def amd_imports(text: str) -> Iterator[tuple[str, int]]:
+    """(module, offset) of what a script asks RequireJS for."""
+    for found in _AMD.finditer(text):
+        for name in _AMD_NAME.finditer(found.group(1)):
+            if name.group(1) not in ("exports", "require", "module"):
+                yield name.group(1), found.start(1) + name.start(1)
 
 
 def _keep_strings(found: re.Match) -> str:
