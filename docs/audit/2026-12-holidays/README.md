@@ -2,7 +2,7 @@
 
 Audits in cycles, bug fixes and changes that help the code grow, done while nobody can test by hand. It starts from everything that is waiting for the maintainer: the cleanup (#1247), the people panel (#1234), the VS Code parity (#1235), the voice between people (#1237) and the test branch.
 
-Working branch: `audit/holidays-2026-12`. None of the branches above is changed or merged; the fixes stay here until the maintainer has tried them.
+Working branch: `audit/holidays-2026-12`. On December 26 the maintainer asked to stop and to merge everything into `v1.3.0` (#1534). The result is in [REPORT.md](REPORT.md).
 
 Epic: #1249. Stories: sharing #1250, Agent Flow #1251, analyses #1252, `/code-xr` #1253, IDE and integration #1254.
 
