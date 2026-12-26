@@ -51,6 +51,13 @@ class ClassModifiersTest(unittest.TestCase):
                     self.assertEqual(''.join(sorted(c['name'] for c in result['classes'])), expected)
                     self.assertEqual(result['classCount'], len(expected))
 
+    def test_a_kotlin_class_named_by_a_sentence(self):
+        with tempfile.TemporaryDirectory() as folder:
+            target = Path(folder) / 'SampleSpec.kt'
+            target.write_text('class A {\n  @Nested\n  inner class `an empty list` {\n  }\n  class `x`\n}\n', encoding='utf-8')
+            self.assertEqual([(c['name'], c['line']) for c in analyze_classes(str(target))['classes']],
+                             [('A', 1), ('an empty list', 3), ('x', 5)])
+
 
 if __name__ == '__main__':
     unittest.main()
