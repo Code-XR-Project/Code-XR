@@ -532,6 +532,19 @@ class NameTests(ImportFormsCase):
         self.assertEqual(self.named({"base/actor.gd": "extends Node\n", "hero.gd": 'extends "res://base/actor.gd"\n'}),
                          {("hero.gd", "base/actor.gd", "inheritance"), ("base/actor.gd", "Node", "inheritance")})
 
+    def test_a_module_of_javascript_without_imports_is_no_script_of_a_page(self):
+        """The util.js that every file imports made a cycle of 174 files in pdf.js: `document.createElement(` was a call of document.js."""
+        page = "function draw() { throw new Error(document.createElement('a')); }\n"
+        files = {"src/document.js": "import { draw } from './util.js';\nexport class Document {}\n", "src/error.js": "",
+                 "src/util.js": page + "export { draw };\n"}
+        self.assertEqual(self.named(files), set())
+        for text in ("module.exports = { draw };\n", "exports.draw = draw;\n", "export default draw;\n"):
+            with self.subTest(text):
+                self.assertEqual(self.named({**files, "src/util.js": page + text}), set())
+        # A library for both: it is a script of the page too.
+        both = "(function () {\n  if (typeof module !== 'undefined') {\n    module.exports = draw;\n  }\n  slug(1);\n})();\n"
+        self.assertEqual(self.named({"js/slug.js": "function slug(s) {}\n", "js/draw.js": both}), {("js/draw.js", "js/slug.js", "call")})
+
     def test_one_import_is_counted_once_in_the_graph_of_a_file(self):
         """Two of the patterns read `import a.b.C`: each import of Kotlin, Java or Swift counted as two."""
         with tempfile.TemporaryDirectory() as folder:

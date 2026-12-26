@@ -36,7 +36,7 @@ from progress_logger import emit_file_limit
 from project_texts import ProjectTexts, text_hash
 from python_imports import python_code, python_imports
 from rust_imports import rust_imports
-from script_imports import NOT_THE_NEXT_IMPORT, SCRIPT_REEXPORT, names_taken
+from script_imports import NOT_THE_NEXT_IMPORT, SCRIPT_EXPORT, SCRIPT_REEXPORT, names_taken
 from source_text import read_source_text
 from source_text import source_lines as split_lines
 from tree_sitter_parsers import LONGEST_PARSED, grammar_for, with_deep_stack
@@ -59,7 +59,8 @@ RELATIONS = ("import", "include", "require", "inheritance", "implementation", "c
 # 14: `Cart::of(` of PHP and `Cart.all` of Ruby are calls, and so is `render {` of Kotlin and Swift; what a comment
 #     mentions is none.
 # 15: `hash(1).ToString()` and `std::any_of(` of C++ are no functions of the project, nor `Handle(1).Retry(3)` of C# a type.
-CACHE_VERSION = 15
+# 16: a module of JavaScript that imports nothing says that it is one.
+CACHE_VERSION = 16
 
 CAPABILITIES = {
     language: {
@@ -428,6 +429,8 @@ def _iter_raw_targets(text: str, language: str = "", between_files: bool = False
         imports = _JS_IMPORTS
         for reference, taken in names_taken(text):
             yield _TAKEN_NAMES, f"{reference}\t{' '.join(taken)}", "exact", 0
+        if language == "JavaScript" and SCRIPT_EXPORT.search(text):
+            yield _TAKEN_NAMES, _IS_MODULE, "exact", 0
     else:
         imports = _LANGUAGE_IMPORTS.get(language, []) + IMPORT_PATTERNS
         for match in _DART_PART_OF.finditer(text) if language == "Dart" else ():
@@ -1011,6 +1014,7 @@ _IMPORTS_WHAT_IT_USES = {"Python", "JavaScript", "TypeScript", "Vue", "Go", "Rus
 _DECLARES_TYPES = {"Java", "Kotlin", "Scala", "C#", "PHP", "Swift", "Dart", "C", "C++", "Objective-C"}
 # Not a relation: the names that a script takes from its imports, and the library that a piece of Dart is of.
 _TAKEN_NAMES = "names"
+_IS_MODULE = "\t"     # it takes nothing from nobody
 
 
 def _names_by_family(relative_by_node: dict[str, str]) -> dict[str, dict[str, str]]:
@@ -1082,8 +1086,10 @@ def _resolve_targets(
         for relation, reference, *_rest in targets if relation in _IMPORT_RELATIONS
     }
     language = get_metric_language(importer)
-    # A script without a single import shares its names with the page's other scripts.
-    if language in _IMPORTS_WHAT_IT_USES and (imported or language != "JavaScript"):
+    # A script without a single import shares its names with the page's other scripts, unless it is a module: `new Error(` of
+    # an util.js that only exports is no error.js.
+    is_module = language != "JavaScript" or bool(imported) or any(target[:2] == (_TAKEN_NAMES, _IS_MODULE) for target in targets)
+    if language in _IMPORTS_WHAT_IT_USES and is_module:
         used = [files for files, _certain in imported.values()]
         if language == "Dart":
             used += [project.files_of(value.partition("\t")[0], importer)[0]

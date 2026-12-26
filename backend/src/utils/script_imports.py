@@ -17,6 +17,8 @@ SCRIPT_SUFFIXES = (".ts", ".tsx", ".d.ts", ".js", ".jsx", ".mjs", ".cjs", ".mts"
 # `export * from './cart'`, every index.ts.
 SCRIPT_REEXPORT = re.compile(
     r'(?m)^[ \t]*export\s+(?:type\s+)?(?:\*(?:\s+as\s+[\w$]+)?|\{[^{}]*\})\s*from\s*[\'"]([^\'"\n]+)[\'"]')
+# Not indented, as in a library that is also for a page: `if (typeof module !== 'undefined') module.exports = Cart`.
+SCRIPT_EXPORT = re.compile(r'(?m)^(?:export\b[ \t]*(?=[{*\w])|module\.exports\b|exports\.\w)')
 # What a line of an unfinished import may not go on to: the next import. Without it, each of thousands of them
 # reads the rest of the file. `import as x` is a name inside braces.
 NOT_THE_NEXT_IMPORT = r'\n(?![ \t]*import\b(?!\s+as\b))'
