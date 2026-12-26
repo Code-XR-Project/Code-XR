@@ -76,6 +76,18 @@ class ClassModifiersTest(unittest.TestCase):
                     self.assertEqual(sorted(c['line'] - first for c in analyze_classes(str(target))['classes']),
                                      [1, 7, 11, 12, 13, 14, 15, 20, 21])
 
+    def assert_lines(self, source, lines, extensions):
+        with tempfile.TemporaryDirectory() as folder:
+            for extension in extensions:
+                with self.subTest(extension=extension):
+                    target = Path(folder) / f'sample{extension}'
+                    target.write_text(source, encoding='utf-8')
+                    self.assertEqual(sorted(c['line'] for c in analyze_classes(str(target))['classes']), lines)
+
+    def test_a_template_with_its_class_on_the_next_line_is_one_class(self):
+        self.assert_lines('template <typename T>\nclass A {\n};\n\ntemplate <typename T, int N>\nstruct B : A<T> {\n};\n'
+                          'template <class T> struct C { };\ntemplate <class T>\nclass Ahead;\n', [2, 6, 8], ('.h', '.hpp', '.cpp'))
+
 
 if __name__ == '__main__':
     unittest.main()
