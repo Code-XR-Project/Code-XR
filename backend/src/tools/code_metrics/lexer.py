@@ -131,6 +131,7 @@ _PARAMETER_LABEL = re.compile(r'[ \t]+\w+[ \t]*:')
 _LUA_LONG_COMMENT = re.compile(r'--\[(=*)\[')
 _FORTRAN_DOT_OPERATOR = re.compile(r'\.(and|or|not|eqv|neqv|eq|ne|lt|le|gt|ge|true|false)\.', re.IGNORECASE)
 _DASH_OPERATOR = re.compile(r'-([a-zA-Z]+)')
+_BEFORE_A_PATTERN = re.compile(r'(?:[(,=:\[!&|?{};*%~]|=>|(?<!\+)\+|(?<!-)-|\b(?:return|typeof|case|in|of))\s*\Z')
 _R_RAW_OPENER = re.compile(r'(-*)([(\[{])')
 
 
@@ -637,6 +638,9 @@ class Lexer:
                     if text[i] == '`':
                         i = self._scan_template(text, i + 1)
                         continue
+                    if text[i] == '/':
+                        i = self._scan_slash(text, i)
+                        continue
                     if text[i] == '{':
                         depth += 1
                     elif text[i] == '}':
@@ -645,6 +649,16 @@ class Lexer:
                 continue
             i += 1
         return n
+
+    def _scan_slash(self, text: str, i: int) -> int:
+        """Where the comment, the pattern or the division at i ends, in the `${...}` of a template:
+        `"${value.replace(/"/g, '""')}"` has a quote that opens no string."""
+        if text.startswith(('//', '/*'), i):
+            end = text.find('\n' if text[i + 1] == '/' else '*/', i + 2)
+            return len(text) if end < 0 else end + (0 if text[i + 1] == '/' else 2)
+        if _BEFORE_A_PATTERN.search(text, max(i - 40, 0), i):
+            return max(self._scan_regex(text, i + 1), i + 1)
+        return i + 1
 
     @staticmethod
     def _scan_regex(text: str, i: int, multiline: bool = False) -> int:
