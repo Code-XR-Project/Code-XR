@@ -386,6 +386,39 @@ Round 27 judged the dependency graph of ordinary projects against a judge of its
 - Right in a real VS Code: paths with accents and spaces, submodules, a workspace opened by a symbolic link, two workspace folders, no git, no Python and then installed, a broken environment, ports in use, keyboard only, a panel of 340 px, the upgrade from 1.2.1.
 - 2,772 functions of four repositories against tree-sitter: none missing, none invented.
 
+## Rounds 29 and 30
+
+Round 29 reviewed the graph of round 27 on 26 more repositories. Round 30 compared every two ways to reach the same numbers.
+
+| Issue | Area | Fixes |
+|---|---|---|
+| #1518 | Dependency graph | 4 |
+| #1519 | Agent Flow | 1 |
+| #1520 | Folders opened from the scene | 2 |
+
+- **FFmpeg had no dependency graph**: a C table of 32,768 numbers filled the stack of Python. Now it takes 27 s, with 13,709 calls between files.
+- **Calls between files were missing in C, Ruby, Kotlin and Swift**, some since always and some since round 27. A call follows now the rules of its language.
+
+| Project | Calls drawn, before round 27 | After round 27 | Now | True |
+|---|---|---|---|---|
+| curl, C files | 39 | not measured | 3,173 | 3,180 |
+| forem (Ruby) | 1,335 | 3,572 | 5,449 | 6,046 |
+| jekyll (Ruby) | 78 | 143 | 224 | 230 |
+| koin (Kotlin) | 7 | 4 | 373 | 393 |
+| vapor (Swift) | 34 | 8 | 85 | 94 |
+
+- **In a chat that wrote more than 40 files, Agent Flow kept old floors** in the files after the 40th.
+- Going up from a file to a big folder takes about what its own analysis takes. Kubernetes stops now at 5,000 files, as the direct analysis does, and says it.
+
+| Project | Direct | Opened from a file, before | Now |
+|---|---|---|---|
+| 252 files | 0.7 s | 2.1 s | 0.7 s |
+| Django, 3,037 files | 5.4 s | 29.8 s | 7.9 s |
+| Kubernetes `vendor`, 4,401 files | 12.0 s | 62.6 s | 17.0 s |
+
+- Folder, subfolder, file, LivePanel, scene, lenses, comparison, last frame of the movie, tools for agents and Agent Kit give the same numbers in every field (uptime-kuma, BookStack, Django), except the heat, which has the scale of each view. The window of the IDE was not opened: it uses the same core.
+- 158 random series of changes end with the graph equal to one made from zero.
+
 ## Numbers of round 1
 
 4 shared cores, Linux. Repositories: Django (3,037 source files), Kubernetes (18,487), TypeScript (70,138 files on disk).
@@ -458,6 +491,8 @@ To repeat a measurement: `python backend/src/main.py --mode xr --type directory 
 - The page for the headset tells to press the VR button also for a LivePanel, which has none.
 - Inheritance of Python, Ruby, Solidity, Rust and Go never appears in the dependency graph. It would be new.
 - A base class nested in a type of another file (`Filter.Listener`) gives no arrow, nor do the anonymous objects of Kotlin.
+- Calls are best effort: C# usings relative to a namespace, PHP functions outside a class, C++ `Type::method(`, functions made by C macros and variables of Ruby whose class is guessed can be missing or go to the nearest file.
+- The warnings of a closed analysis stay in Problems until the window closes.
 - The own types of TypeScript (`Omit`, `Record`) appear as external packages.
 - When the Python environment breaks with VS Code open, the message gives no next step. Verify in the side bar repairs it.
 - "Analyze File" without an open folder says its message twice.
