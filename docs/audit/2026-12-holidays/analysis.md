@@ -318,6 +318,20 @@ A driver that plays random series of saves, renames, moves, checkouts, stashes a
 - `codexr` no longer ends when a file takes the place of an opened folder, and a rename of only capitals does not show each warning twice on Windows and macOS.
 - A file that a program writes without a pause is measured without a pause, about 500 times a minute with the delay in real time. It was so before, and it stops with the writing. With a delay it is measured once at the end.
 
+## Round 24
+
+A review of round 23, and the promises of the README and the guide, one by one, in a real VS Code with projects of 37, 666 and 4,218 files.
+
+| Issue | Area | Fixes |
+|---|---|---|
+| #1512 | Views, warnings, README | 6 |
+
+- **Files of another branch stayed in the scene** and in the comparison when they came and went with a change of view in the middle.
+- Files, lines, functions, classes, imports, comparisons and movies are exact in the three projects.
+- Seven sentences of the README were false: they named filters, settings and clicks that do not exist, and other limits for the maintainability index. They say now what there is.
+- With 4,218 files a save took 16 s to be seen in the scene, and now 6 s, on a busy computer without a graphics card.
+- 110 random series of changes on two more repositories end equal to a clean analysis.
+
 ## Numbers of round 1
 
 4 shared cores, Linux. Repositories: Django (3,037 source files), Kubernetes (18,487), TypeScript (70,138 files on disk).
@@ -387,6 +401,7 @@ To repeat a measurement: `python backend/src/main.py --mode xr --type directory 
 - The comparison picked in the first half second goes back to the normal view with a message. The second click works.
 - The search of the LivePanel also looks at numbers that are not on screen.
 - Over 5,000 files, only the notification at the start says that some are left out: not the scene, its guests or the exports. Saving one of them brings it in.
+- The page for the headset tells to press the VR button also for a LivePanel, which has none.
 - "Files by Language" also counts the files that are not supported.
 - For a file outside every scene, the message says that no folder scene is running, also when another folder has one.
 - A folder of more than 5,000 files cannot be compared by revision. The message says it.
