@@ -59,7 +59,8 @@ export interface DrillDownServiceOptions {
 }
 
 const DEFAULT_LOADING_DELAY_MS = 150;
-const DEFAULT_BATCH_SIZE = 80;
+/** Each run starts Python and asks git again, and shares its files out among the cores; a run that is stopped is lost. */
+const DEFAULT_BATCH_SIZE = 1000;
 // A drilled folder's city is built on `drillPath` (`<folder>/<path re-rooted
 // at the folder>`), so it starts at the folder instead of climbing every level
 // of the absolute path, and the folder is its one top district.

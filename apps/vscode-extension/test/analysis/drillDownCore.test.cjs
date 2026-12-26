@@ -876,3 +876,51 @@ test('the heat of an opened folder has one scale, whatever is measured again', a
         project.cleanup();
     }
 });
+
+/** A project that is only a list of files: nothing of it is on the disk. */
+function listedAnalyzer(root, names) {
+    const calls = [];
+    return {
+        ...fakeAnalyzer(),
+        batches: calls,
+        listFolderFiles: async () => names.map((name) => path.join(root, ...name.split('/'))),
+        analyzeFiles: async (files) => {
+            calls.push(files.length);
+            return files.map((filePath) => ({ filePath, fileName: path.basename(filePath), totalLines: 1 }));
+        },
+        io: { stat: async () => ({ size: 1, mtimeMs: 1, ctimeMs: 1 }), hash: async (file) => file },
+    };
+}
+
+test('a big folder opened from a file starts Python a few times, and keeps what was measured when it is stopped', async () => {
+    const project = makeProject();
+    try {
+        const names = Array.from({ length: 3037 }, (_, index) => `src/f${String(index).padStart(4, '0')}.ts`);
+        const analyzer = listedAnalyzer(project.root, names);
+        const { service, last } = makeService(project, { analyzer });
+        await service.open('src', 'directory');
+        assert.equal(last().rowCount, 3037);
+        assert.ok(analyzer.batches.length <= 4, `Python was started ${analyzer.batches.length} times`);
+
+        const stopped = listedAnalyzer(project.root, names);
+        const measure = stopped.analyzeFiles;
+        const second = makeService(project, { analyzer: stopped });
+        stopped.analyzeFiles = async (files, signal) => {
+            const rows = await measure(files, signal);
+            if (stopped.batches.length === 2) {
+                stopped.analyzeFiles = measure;
+                await second.service.goHome();
+                throw new Error('killed');
+            }
+            return rows;
+        };
+        await second.service.open('src', 'directory');
+        const [first] = stopped.batches;
+        stopped.batches.length = 0;
+        await second.service.open('src', 'directory');
+        assert.equal(second.last().rowCount, 3037);
+        assert.equal(second.last().reusedCount, first, 'the first group is not measured again');
+    } finally {
+        project.cleanup();
+    }
+});
