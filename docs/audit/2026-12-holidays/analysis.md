@@ -263,6 +263,24 @@ In the files compared by hand, three of Slim and CsvHelper, ours were right.
 - After the fixes: Git has 10 functions missing and 12 invented of 12,179, and Shell none of 1,041. Go, Rust, Ruby, Kotlin, Swift, JavaScript, Vue, Lua and Objective-C had no systematic loss.
 - Team ghosts, team replay and the newcomer tour belong to the paused features, and were not tried.
 
+## Round 21
+
+The same comparison in every language: 69 projects not used before, some 400,000 functions against tree-sitter, with the files that it reads with errors. And Agent Flow against Git, each feature in the first seconds and after ten minutes, and the LivePanel against an independent count.
+
+| Issue | Area | Fixes |
+|---|---|---|
+| #1508 | Metrics of the languages | 20 |
+| #1507 | Agent Flow | 1 |
+
+- **React**: the text between tags ("Don't", "if", "for") was read as code. The complexity was wrong in 1.5 to 3 % of the functions.
+- **C++**: a reference `&&` (`auto&& x`) counted as a condition: 1,584 of 97,219 functions.
+- **Erlang**: the functions after a text in triple quotes were lost (1,366 of 66,282). The same happened in Scala and Kotlin with a `\` before the closing quotes, and in C with old-style parameters.
+- **Sub-agents in Agent Flow**: a change of +3 -2 showed +167. The lines now equal those of Git.
+- No difference that matters is left in PHP, Python, Java, Go, C#, Ruby, Lua, Dart, TypeScript, GDScript and Solidity. Where a number still differs, the files looked at by hand were errors of the other parser.
+- 91,080 functions of nine languages that were already right do not change. The time is the same within 5 %. A generated file with 20,000 initializers took 61 s and takes 1 s.
+- LivePanel: totals, averages, bands, orders and searches equal an independent count over 288 files, odd ones included.
+- Each feature works right after the analysis opens and after ten minutes without use. Closing in the middle leaves nothing running.
+
 ## Numbers of round 1
 
 4 shared cores, Linux. Repositories: Django (3,037 source files), Kubernetes (18,487), TypeScript (70,138 files on disk).
@@ -327,6 +345,10 @@ To repeat a measurement: `python backend/src/main.py --mode xr --type directory 
 - C: definitions in the K&R style and functions that return a pointer to a function are not found (52 of 8,049 in OpenSSL). Go: types declared in a group. Kotlin: a name declared for several platforms links to one of them.
 - Reset All Visualizations with one of them open leaves its server running, and its page says "File Not Found" when it is loaded again.
 - Without a Python environment, what is saved meanwhile shows after the next save.
+- Rare forms in several languages: shell functions without braces, `operator const char*()` and a function that is one `try` in C++, `extension` blocks of C# 14. Classes written inside a long text are counted in Swift, Kotlin, Dart and Python.
+- Agent Flow: `rm -f` of a file that does not exist counts as deleted, and `git checkout -- file` is not shown.
+- The comparison picked in the first half second goes back to the normal view with a message. The second click works.
+- The search of the LivePanel also looks at numbers that are not on screen.
 - "Files by Language" also counts the files that are not supported.
 - For a file outside every scene, the message says that no folder scene is running, also when another folder has one.
 - A folder of more than 5,000 files cannot be compared by revision. The message says it.
@@ -354,7 +376,7 @@ To repeat a measurement: `python backend/src/main.py --mode xr --type directory 
 18. **Bars, cylinders, maps, bubbles and pies draw one element per name, the largest file.** A project with one folder per page, each with its `script.js`, shows a single bar, and nothing says why. The city shows them all. Adding the folder to repeated names would solve it. It is a rule since 1.2.0, held by two tests.
 19. In a VS Code that runs in the browser (code-server), a scene does not open with HTTPS, and with HTTP it has no live updates, because the pages do not know the prefix of its proxy. The desktop VS Code with a remote folder looks right, by reading only.
 20. The lens of the risk, the project briefing and the MCP server read the data of the classic view, which rests while the scene shows another one. Only the MCP server says so. Keeping it always fresh costs a measurement per save.
-21. A sub-agent of Claude Code does not record the real lines of a change. When it writes an existing file again, Agent Flow counts all its text as added. "Unknown" would be more honest than a number.
+21. Claude Code now records the exact change of the files that a Bash command writes (`bashEditDiff`). Agent Flow does not use it: it would give those lines, but it is new behaviour.
 22. In Lua, every `local x = {}` counts as a class since 1.0 (277 in Penlight).
 
 ## Not verified
