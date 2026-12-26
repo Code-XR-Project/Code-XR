@@ -8,6 +8,7 @@ Code-XR became an npm-workspaces monorepo so that the VS Code extension and the 
 .
 ├── apps/
 │   ├── vscode-extension/   the published extension (npm workspace "code-xr")
+│   ├── agent-kit/          /code-xr for AI agents (npm workspace "code-xr-agent-kit"), beta
 │   └── ide/                the Code-XR IDE (npm workspace "code-xr-ide"), in development
 ├── backend/
 │   ├── src/                Python analysis backend
@@ -25,6 +26,8 @@ Code-XR became an npm-workspaces monorepo so that the VS Code extension and the 
 ├── package.json            workspace root: workspaces, mirrored scripts, overrides
 └── package-lock.json       the only lockfile
 ```
+
+One more repository belongs to this one: [`Code-XR-Project/code-xr-agents`](https://github.com/Code-XR-Project/code-xr-agents), private for now. It holds no source, only the built `/code-xr` plugin, because Claude Code installs a plugin by cloning a repository and this one is too large for that and does not commit builds. `apps/agent-kit/scripts/stageInstallRepo.cjs` writes all of it (see [`apps/agent-kit/README.md`](../apps/agent-kit/README.md)). The plugin has its own version, from 0.1.0.
 
 ## What moved where
 

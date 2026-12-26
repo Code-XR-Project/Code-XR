@@ -13,7 +13,7 @@ plus a Claude Code plugin that wraps it.
 | Headless host | K0 #1101 | `src/host/`: the core's `CodeXRHost` for a terminal (files under `~/.codexr`, prompts on the TTY, the system browser). Findings: [docs/k0-spike.md](docs/k0-spike.md) |
 | `codexr` command | K1 #1102 | `analyze`, `serve`, `setup`, `status`, `open`, `stop`, `export`, `clean-chats`, `mcp` (below) |
 | Action tools | K2 #1103 | `analyze_project`, `refresh_analysis`, `open_scene`, `focus_file`, defined in the shared core (`core/agent-context/agentActions.ts`) next to the 15 read tools of #632 |
-| Claude Code plugin | K3 #1104 | `plugin/`: the MCP server and one command, `/code-xr` (#1110). Installed locally, not published |
+| Claude Code plugin | K3 #1104 | `plugin/`: the MCP server and one command, `/code-xr` (#1110). Installed from [`code-xr-agents`](https://github.com/Code-XR-Project/code-xr-agents), private for now, or locally |
 | In-chat city | K5 #1106 | `show_city` + the `ui://codexr/city` MCP App: an interactive isometric city drawn in the chat by clients that render MCP Apps |
 | Agent Flow from the chat | KX1 #1124 | `/code-xr` opens the scene in Agent Flow, following the chat it was typed in, live |
 | Codex and Gemini CLI | KX2 #1125 | The same `/code-xr` from the same bundle: `dist/codex/` and `dist/gemini-extension/` |
