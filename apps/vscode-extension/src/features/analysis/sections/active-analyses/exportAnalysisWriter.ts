@@ -27,7 +27,7 @@ import {
 import type { GitRevisionExportRequest } from '../../../../core/export/gitExportOptions';
 import type { GitExportOutcome } from '../../../../core/export/gitRevisionExportCore';
 import { exportGitRevisionData } from '../../../../core/export/gitRevisionExporter';
-import { hideLocalPaths } from '../../../../core/export/localPaths';
+import { hideLocalPaths } from '../../../../core/common/localPaths';
 import type { ExportPlan } from './exportAnalysisPlan';
 
 class ExportCancelledError extends Error {

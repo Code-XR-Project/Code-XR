@@ -2,7 +2,7 @@ import * as fs from 'fs';
 import type * as http from 'http';
 import * as os from 'os';
 import { guestDataset, guestEntity, guestSources, isAgentFlowDataset } from '../../agent-flow/agentFlowGuestView';
-import { withoutLocalPaths, type LocalPathReplacement } from '../../export/localPaths';
+import { withoutLocalPaths, type LocalPathReplacement } from '../../common/localPaths';
 import { withoutConversation } from '../analysis/agentChatLog';
 import { sendErrorResponse } from '../http/httpRespond';
 
@@ -134,6 +134,10 @@ export class GuestView {
     }
 
     private withoutPaths(text: string): string {
+        // No path without a separator, as itself or in a URL: where people are, most of what a room says, goes by.
+        if (!/[\\/%]/.test(text)) {
+            return text;
+        }
         const { toGuest, hidden } = this.paths();
         return withoutLocalPaths(apply(text, toGuest), hidden);
     }

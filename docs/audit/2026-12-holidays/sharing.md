@@ -300,6 +300,8 @@ Every byte an internet guest receives in each analysis, in 18 file types and in 
 |---|---|---|
 | #1492 | A guest could read where the project or the storage of Code-XR is on the host's computer, with the name of the user: in git's advice to trust a repository of another user, in the real folder of a project opened through a link, in the errors of git and of the file system, and in the whole live channel of the LivePanel, which did not go through the guests' view | `servers/remoteGuestView`, `servers/liveChannelHub` |
 
+Joining it, the new hiding of paths cost 37 µs for each message of a room and each guest, instead of 2.3, and a room of 60 people sends tens of thousands a second. The patterns are now made once and a message without a separator is let by: 2.8 µs. `localPaths.ts` moved to `core/common`, as exports, `/code-xr` and guests use it.
+
 A row of an analysis with a field that nobody looked at for the guests now fails `xr_schema/test_xr_schema.py`. The dependency graph has its golden files, and Agent Flow without the chat names what it lets through.
 
 Left: a guest who was offline while the host made the movie comes back to the same buildings and frame, with "Ready to generate" in the status line (seen once). A JavaScript method with a computed name shows its expression, which is its name. A folder of data kept outside the home and the temporary folder is named as it is.

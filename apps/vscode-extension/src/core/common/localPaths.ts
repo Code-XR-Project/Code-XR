@@ -43,7 +43,16 @@ function characterPattern(character: string): string {
     return forms.length === 1 ? forms[0] : `(?:${forms.join('|')})`;
 }
 
-function patternOf({ from, anyCase }: LocalPathReplacement): RegExp {
+const patterns = new WeakMap<LocalPathReplacement, RegExp>();
+
+/** Made once for each replacement: the messages of a room ask for them thousands of times a second. */
+function patternOf(replacement: LocalPathReplacement): RegExp {
+    const pattern = patterns.get(replacement) ?? makePattern(replacement);
+    patterns.set(replacement, pattern);
+    return pattern;
+}
+
+function makePattern({ from, anyCase }: LocalPathReplacement): RegExp {
     // Windows and macOS do not tell letters apart by case, and tools write the drive both ways.
     const flags = anyCase || /^[A-Za-z]:/.test(from) || process.platform === 'darwin' ? 'gi' : 'g';
     return new RegExp(`${[...from].map(characterPattern).join('')}(?![\\w-])`, flags);
