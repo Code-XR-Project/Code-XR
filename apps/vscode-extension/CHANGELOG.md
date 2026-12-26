@@ -650,6 +650,11 @@
 - **Dependency graph**: a rebase, or a checkout there and back, right after a save no longer takes files out of the graph of Code-XR. They were missing, with their relations, until the analysis was opened again.
 - **Auto-analysis**: a file saved right before a rebase, or a checkout there and back, gets its new numbers in Code-XR. It could keep the old ones, or zeros, until the next save.
 - **Warnings and lenses** of Code-XR in the editor come back after a rebase or a checkout there and back. The files kept none until each one was saved.
+- **Auto-analysis**: git stash and git stash pop, or two checkouts, right after a save no longer leave the numbers and the arrows of the other version of a file in Code-XR.
+- **Analysis of one file**: the page of Code-XR keeps its numbers while the file is away for a moment. It could end empty.
+- **Drill-down**: a folder that you opened is followed again after a checkout, a rename or a deletion replaces it. `codexr` ends no more when a file takes the place of such a folder.
+- On Windows and macOS, a file whose name only changes its capitals has its Code-XR warnings once, not twice.
+- In a big project, a branch switch that deletes hundreds of files no longer stops the VS Code window for two seconds while Code-XR takes their warnings away.
 - **Agent Kit**: `codexr export` no longer makes `codexr status`, `open` and `stop` forget the Code-XR scene that is open.
 - The guide of a Code-XR scene says 28 languages, and no longer promises that a comparison includes unsaved edits.
 - **React and other JSX files**: Code-XR no longer reads the text between the tags as code. An apostrophe, a word such as `if` or `for` in a sentence gave wrong complexity, and some functions ended at the end of the file.

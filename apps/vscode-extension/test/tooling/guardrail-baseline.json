@@ -83,9 +83,9 @@
     }
   },
   "informational": {
-    "src.files": 609,
-    "src.lines": 105113,
-    "src.functions": 9608,
+    "src.files": 610,
+    "src.lines": 105299,
+    "src.functions": 9639,
     "src.unreachableLines": 2803,
     "console.byFile": {
       "src/platform/logging/sink.ts": 2
@@ -233,12 +233,6 @@
       },
       {
         "ccn": 15,
-        "lines": 57,
-        "function": "handleDirectoryChange",
-        "file": "src/core/analysis/watchers/directoryWatcherOrchestrator.ts"
-      },
-      {
-        "ccn": 15,
         "lines": 159,
         "function": "launchServer",
         "file": "src/core/server/multiServerLauncher.ts"
@@ -248,6 +242,12 @@
         "lines": 37,
         "function": "handlePairingRequest",
         "file": "src/core/server/remote/remotePairingApi.ts"
+      },
+      {
+        "ccn": 15,
+        "lines": 88,
+        "function": "startLocalServer",
+        "file": "src/features/servers/commands/serverCommands.ts"
       }
     ],
     "size.largest10": [
@@ -272,6 +272,10 @@
         "lines": 742
       },
       {
+        "file": "src/core/analysis/refresh/analysisRefreshCoordinator.ts",
+        "lines": 654
+      },
+      {
         "file": "src/core/remote-access/remoteSessionAuthority.ts",
         "lines": 647
       },
@@ -286,10 +290,6 @@
       {
         "file": "src/core/server/analysis/analysisFeatureHost.ts",
         "lines": 614
-      },
-      {
-        "file": "src/core/analysis/python/executePython.ts",
-        "lines": 612
       }
     ]
   },
