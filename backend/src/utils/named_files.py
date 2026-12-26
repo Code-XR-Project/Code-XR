@@ -301,6 +301,10 @@ class NamedFiles:
             others = [path for path in self._by_stem.get((language_family(importer), parts[0]), ())
                       if path != importer and self._is_module(path, value, importer)]
             return found or (nearest(others, importer) if others else None), bool(found)
+        if get_metric_language(importer) == "Perl":     # `Shop::Core::Types` is Shop/Core/Types.pm in some folder, and nothing of a Core.pm
+            same = [path for path in self._by_stem.get((language_family(importer), parts[-1]), ())
+                    if ("/" + self._module_path(path)).endswith("/" + "/".join(parts))]
+            return (nearest(same, importer) if same else None), False
         # The folders need not repeat the namespace: Composer says that `Acme\\Shop` is src/, and Kotlin leaves out the root.
         for length in range(len(parts), max(len(parts) - 2, 1), -1):
             same = [path for path in self._by_stem.get((language_family(importer), parts[length - 1]), ())
