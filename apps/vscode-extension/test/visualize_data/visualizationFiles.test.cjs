@@ -111,6 +111,14 @@ test('every row of the data has its own place in the tree the boats are built fr
         ['Oslo (2)', 'Oslo (2) (2)', 'Oslo (3)', 'Oslo'], 'a path that the data brings is taken too');
 });
 
+test('a text among the numbers of the chart is no value, and does not break the others', async () => {
+    let rows;
+    await launchBars([{ city: 'Oslo', people: 1 }, { city: 'N/A', people: 'N/A' }, { city: 'Rome', people: '3' }, { city: 'Bern', people: '' }], (target) => {
+        rows = JSON.parse(fs.readFileSync(path.join(target, 'data.json'), 'utf8'));
+    });
+    assert.deepEqual(rows.map(({ city, people }) => [city, people]), [['Oslo', 1], ['N/A', null], ['Rome', '3'], ['Bern', '']]);
+});
+
 test('thousands of rows with the same text are prepared at once', () => {
     const { prepareRowsForScene } = require('../../out/features/visualize-data/services/jsonText.js');
     const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'codexr-rows-'));

@@ -316,13 +316,15 @@ export class AgentFlowService {
         this.chatListeners.clear();
     }
 
-    /** The analysis re-ran (the agent saved files): rebuild for fresh deltas. */
-    public requestRefresh(): void {
+    /** The analysis re-ran: rebuild for fresh deltas. `changed` are the files (absolute) that it measured again. */
+    public requestRefresh(changed: readonly string[] = []): void {
         if (!this.source) { return; }
         this.schedule();
-        // The functions of what the agent wrote moved: re-read those files only.
+        // Their functions moved: re-read those files only. The chat may not have told of the last ones yet, nor does it of what others change.
         const written = (this.lastDataset?.files ?? []).filter((file) => file.touches.writes > 0 || file.created).map((file) => file.path);
-        if (written.length > 0) { this.requestFunctions(written); }
+        const moved = changed.map((file) => path.relative(this.options.root, file).split(path.sep).join('/'));
+        const files = [...new Set([...written, ...moved])];
+        if (files.length > 0) { this.requestFunctions(files); }
     }
 
     /** Settles when no function read is pending (tests). */

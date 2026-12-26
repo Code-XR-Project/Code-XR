@@ -64,7 +64,7 @@ export function toFloorFunctions(payload: unknown): AgentFlowFileFunctions[] {
 /**
  * The floors' functions from the Python backend (`--mode functions`): the
  * whole folder once when a session opens, then only the files the agent
- * wrote after each re-analysis. Host-neutral: the IDE runs the same core.
+ * wrote and those that changed after each re-analysis. Host-neutral: the IDE runs the same core.
  */
 export function createPythonFunctionProvider(
     root: string,
@@ -103,10 +103,10 @@ export function wireAgentFlow(input: AgentFlowWiringInput): AgentFlowSlot {
             analysisRefreshCoordinator.setSnapshotAvailable(input.sessionId, 'agent-flow', typeof entity.datasetUrl === 'string');
             input.publish(entity);
         }),
-        analysisRefreshCoordinator.registerHandler(input.sessionId, 'agent-flow', async () => {
+        analysisRefreshCoordinator.registerHandler(input.sessionId, 'agent-flow', async ({ changedFiles, addedFiles, removedFiles }) => {
             // Its dataset is made from data.json, which only the classic refresh writes.
             await analysisRefreshCoordinator.refreshMode(input.sessionId, 'single');
-            service.requestRefresh();
+            service.requestRefresh([...changedFiles, ...addedFiles, ...removedFiles]);
         }),
         followChatInPanel(service, () => input.chatRoom?.() ?? null),
         registerAgentFlowController({ service, activate: input.activate }),
