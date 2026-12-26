@@ -387,6 +387,22 @@ test('a text or a negative number among the areas of the boats does not break th
     assert.equal(rows[0].people, 'N/A');
 });
 
+test('the boats of rows that count children are buildings and not districts', () => {
+    const { sandbox } = loadSandbox();
+    const boats = new sandbox.AFRAME.components['babia-boats'].Component();
+    const rows = [{ name: 'Smith', children: 4, income: 9 }, { name: 'Jones', children: 0, income: 7 }, { name: 'Brown', children: '9', income: 8 }];
+    const drawn = (data) => {
+        boats.data = data;
+        boats.processData([{ name: 'families', children: rows }]);
+        return [...boats.boxes.values()].map(({ babiaFigure }) => [Number(babiaFigure.width.toFixed(2)), babiaFigure.height]);
+    };
+    assert.deepEqual(drawn({ area: 'income', height: 'children' }), [[3, 4], [2.65, 0], [2.83, 9]]);
+    const data = { area: 'children', height: 'income' };
+    assert.deepEqual(drawn(data), [[2, 9], [0.71, 7], [3, 8]]);
+    assert.equal(boats.data, data);
+    assert.equal(boats.boxes.get('Smith').babiaRawData, rows[0]);
+});
+
 test('the anchor keeps the axes on the table when centring the bars would push them off', () => {
     const { testing } = loadSandbox();
     // Three bars centred at x = 0, with an axis running 2.4 m to the right of
