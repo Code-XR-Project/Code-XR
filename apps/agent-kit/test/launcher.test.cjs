@@ -222,7 +222,7 @@ test('where a hooks module cannot reach the tool, the other hook answers (Claude
 
 test('with its server down the hooks module says so and still does not spend a turn', async () => {
     const { result, calls } = await runHook({ connected: false });
-    assert.match(result.text, /server of this plugin is not connected \(failed\)/);
+    assert.match(result.text, /server of this plugin is not connected \(failed\)\. It needs Node\.js 20/);
     assert.equal(calls.length, 0);
 });
 

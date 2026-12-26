@@ -25,10 +25,12 @@
  *   dist/gemini-extension/   gemini-extension.json, commands/code-xr.toml, lib/, runtime/
  *                            (gemini extensions link|install apps/agent-kit/dist/gemini-extension)
  *
- * Nothing is published anywhere (decision of 2026-12-20).
+ * Nothing is published from here. scripts/stageInstallRepo.cjs turns dist/claude-plugin into the
+ * repository people install from.
  */
 const fs = require('node:fs');
 const path = require('node:path');
+const { thirdPartyNotices } = require('./thirdPartyNotices.cjs');
 
 const kitRoot = path.resolve(__dirname, '..');
 const repoRoot = path.resolve(kitRoot, '..', '..');
@@ -74,7 +76,16 @@ function stageBundle(target) {
             fs.copyFileSync(file, path.join(target, license));
         }
     }
-    fs.copyFileSync(path.join(kitRoot, 'vendor', 'ext-apps', 'LICENSE'), path.join(target, 'lib', 'ext-apps.LICENSE'));
+    fs.writeFileSync(path.join(target, 'THIRD_PARTY_NOTICES.md'), thirdPartyNotices(path.join(dist, 'bundled-packages')));
+}
+
+/** The kit has one version, written where each reader looks for it; a release with two is a mistake. */
+function assertOneVersion(version) {
+    const { version: packaged } = JSON.parse(fs.readFileSync(path.join(kitRoot, 'package.json'), 'utf8'));
+    const [, inCode] = /KIT_VERSION = '([^']+)'/.exec(fs.readFileSync(path.join(kitRoot, 'src', 'main.ts'), 'utf8')) ?? [];
+    if (version !== packaged || version !== inCode) {
+        throw new Error(`The versions differ: plugin.json ${version}, package.json ${packaged}, main.ts ${inCode}.`);
+    }
 }
 
 /** A TOML basic string (JSON's escapes are valid TOML ones for paths and quotes). */
@@ -138,8 +149,12 @@ function main() {
     fs.rmSync(plugin, { recursive: true, force: true });
     copyTree(path.join(kitRoot, 'plugin'), plugin);
     stageBundle(plugin);
+    for (const page of ['README.md', 'PRIVACY.md']) {
+        fs.copyFileSync(path.join(kitRoot, 'install-repo', page), path.join(plugin, page));
+    }
 
     const manifest = JSON.parse(fs.readFileSync(path.join(plugin, '.claude-plugin', 'plugin.json'), 'utf8'));
+    assertOneVersion(manifest.version);
     fs.mkdirSync(path.join(dist, '.claude-plugin'), { recursive: true });
     fs.writeFileSync(path.join(dist, '.claude-plugin', 'marketplace.json'), `${JSON.stringify({
         name: 'code-xr-local',

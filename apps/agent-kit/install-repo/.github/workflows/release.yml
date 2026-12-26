@@ -1,0 +1,68 @@
+name: Bring a version from Code-XR
+
+# Builds the plugin from the source repository and commits it here. Run by hand:
+# nothing arrives on its own. It needs no secret, because the source is public and
+# this repository's own token is enough to commit here.
+#
+# Do not edit the rest of the repository by hand: it is written by
+# apps/agent-kit/scripts/stageInstallRepo.cjs in Code-XR.
+
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: 'Branch, tag or commit of Code-XR-Project/Code-XR'
+        required: true
+        default: v1.3.0
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release
+
+env:
+  DO_NOT_TRACK: '1'
+  PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1'
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - name: This repository
+        uses: actions/checkout@v4
+        with:
+          path: install
+          fetch-depth: 0
+
+      - name: Code-XR
+        uses: actions/checkout@v4
+        with:
+          repository: Code-XR-Project/Code-XR
+          ref: ${{ inputs.ref }}
+          path: source
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: source/.nvmrc
+
+      - name: Build and test
+        working-directory: source
+        run: |
+          npm ci --no-audit --no-fund
+          npm test --workspace=code-xr-agent-kit
+          node apps/agent-kit/scripts/stageInstallRepo.cjs --previous "$GITHUB_WORKSPACE/install"
+
+      - name: Commit and tag
+        run: |
+          # The token of a workflow cannot change workflows: .github is updated by hand.
+          rsync -a --delete --exclude .git --exclude .github source/apps/agent-kit/dist/install-repo/ install/
+          version=$(node -p "require('./install/plugins/code-xr/.claude-plugin/plugin.json').version")
+          commit=$(git -C source rev-parse HEAD)
+          cd install
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add -A
+          git commit -m "code-xr $version" -m "Built from Code-XR-Project/Code-XR@$commit"
+          git tag "code-xr--v$version"
+          git push origin HEAD "code-xr--v$version"
