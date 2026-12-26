@@ -303,6 +303,63 @@
     return true;
   }
 
+  // Boats takes the size of a building from its field as it comes: one "N/A", or
+  // one negative area (a balance), was a size that is not a number for every
+  // building after it, and the scale of the table stayed broken with any other
+  // field. While it draws, a number written as a text is one, and what cannot be
+  // a size is no value, which it draws with the smallest one.
+  function drawableBoatValue(value, isSize) {
+    if (value === undefined || value === null) { return value; }
+    var number = typeof value === 'string' && value.trim() === '' ? NaN : Number(value);
+    return isFinite(number) && !(isSize && number < 0) ? number : null;
+  }
+
+  function withDrawableBoats(tree, data, originals) {
+    var sizes = data.area ? [data.area] : [data.width, data.depth];
+    var fields = [data.height, data.windows, data.glow].concat(sizes);
+    return tree.map(function (node) {
+      if (node?.children) {
+        var children = withDrawableBoats(node.children, data, originals);
+        return children.every(function (child, index) { return child === node.children[index]; })
+          ? node : Object.assign({}, node, { children: children });
+      }
+      var copy = node;
+      fields.forEach(function (field) {
+        var value = node && field ? node[field] : undefined;
+        var drawn = drawableBoatValue(value, sizes.indexOf(field) >= 0);
+        if (drawn === value) { return; }
+        if (copy === node) { copy = Object.assign({}, node); }
+        copy[field] = drawn;
+      });
+      if (copy !== node) { originals.set(copy, node); }
+      return copy;
+    });
+  }
+
+  function installBabiaBoatsCompat(aframe) {
+    var proto = aframe?.components?.['babia-boats']?.Component?.prototype;
+    if (typeof proto?.processData !== 'function' || proto.processData[BABIA_COMPAT_PATCH_FLAG]) { return false; }
+    var originalProcessData = proto.processData;
+    var patchedProcessData = function (tree) {
+      if (!Array.isArray(tree)) { return originalProcessData.apply(this, arguments); }
+      var originals = new Map();
+      var drawn = withDrawableBoats(tree, this.data || {}, originals);
+      var result = originalProcessData.call(this, drawn);
+      this.newData = tree;
+      // The label of a building says what its file has.
+      if (originals.size) {
+        this.boxes?.forEach?.(function (box) {
+          var node = originals.get(box.babiaRawData);
+          if (node) { box.babiaRawData = box.babiaFigure.rawData = node; }
+        });
+      }
+      return result;
+    };
+    patchedProcessData[BABIA_COMPAT_PATCH_FLAG] = true;
+    proto.processData = patchedProcessData;
+    return true;
+  }
+
   var CHART_SOURCE_PRODUCER_COMPONENTS = ['babia-queryjson', 'babia-treebuilder', 'babia-filter'];
 
   /**
@@ -349,4 +406,5 @@
   installBabiaTreeBuilderCompat(AFRAME);
   installBabiaAxisChartCompat(AFRAME);
   installBabiaCylsmapAxisCompat(AFRAME);
+  installBabiaBoatsCompat(AFRAME);
 
