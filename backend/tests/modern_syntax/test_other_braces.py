@@ -35,6 +35,26 @@ class CFamilyTest(unittest.TestCase):
         self.assertEqual([f.name for f in measure('.cpp', 'class API_EXPORT X {\n  explicit operator bool() const { return ok; }\n'
                                                           '  void f() { }\n};\n')], ['X::operator bool', 'X::f'])
 
+    def test_a_header_of_cpp_is_read_as_cpp(self):
+        source = ('namespace y {\nclass API Out {\n public:\n  Out& operator=(const Out& o) { return *this; }\n'
+                  '  int size() const { return n; }\n};\n'
+                  'inline Out& operator<<(Out& o, bool v) {\n  return o.put(v);\n}\n'
+                  'inline Out& operator<<(Out& o, int v) {\n  return o.put(v);\n}\n}\n')
+        self.assertEqual(spans('.h', source), spans('.cpp', source))
+        self.assertEqual(len(measure('.h', source)), 4)
+        # One sign is enough, whichever it is.
+        for source in ('inline bool operator==(A a, A b) {\n  return a.x == b.x;\n}\n',
+                       'template <typename T>\nT operator+(T a, T b) {\n  return a;\n}\n'):
+            self.assertEqual(len(measure('.h', source)), 1, source)
+
+    def test_a_header_of_c_stays_c(self):
+        # Words of C++ that C uses as names, and the guard for C++ of nearly every header.
+        source = ('#ifdef __cplusplus\nextern "C" {\n#endif\nstruct class *class_of(struct class *class);\n'
+                  'static inline int f(struct template *template, int namespace, int operator) {\n'
+                  '  return template->private < namespace ? operator : 0;\n}\n#ifdef __cplusplus\n}\n#endif\n')
+        self.assertEqual(found('.h', source), [('f', 5, 7, 3)])
+        self.assertEqual(found('.h', source), found('.c', source))
+
     def test_objective_c_blocks_and_ivars_are_not_functions(self):
         self.assertEqual(found('.m', '@interface Cache () {\n  int size;\n}\n@end\n@implementation Cache\n- (void)go:(int)a {\n'
                                      '  run(^BOOL(id x) {\n    return YES;\n  });\n}\n@end\n'),

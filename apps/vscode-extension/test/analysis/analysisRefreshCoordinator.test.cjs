@@ -439,3 +439,12 @@ test('who waits for the data of a mode with a limit is told when a run hangs, in
   coordinator.publishChanges('s2', { changedFiles: ['a.py'], addedFiles: [], removedFiles: [] });
   await coordinator.refreshMode('s2', 'dependency-graph', 20);
 });
+
+test('who asks for new data with a limit is told also when the run that it starts hangs', async () => {
+  const coordinator = new AnalysisRefreshCoordinator();
+  coordinator.registerHandler('s1', 'dependency-graph', () => new Promise(() => {}));
+  await assert.rejects(Promise.race([
+    coordinator.forceRefreshModeAndWait('s1', 'dependency-graph', 20),
+    new Promise((resolve) => { setTimeout(resolve, 2000); }),
+  ]), /Timed out waiting for dependency-graph export data/);
+});
