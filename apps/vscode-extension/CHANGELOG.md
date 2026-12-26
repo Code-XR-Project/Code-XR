@@ -655,6 +655,10 @@
 - **Drill-down**: a folder that you opened is followed again after a checkout, a rename or a deletion replaces it. `codexr` ends no more when a file takes the place of such a folder.
 - On Windows and macOS, a file whose name only changes its capitals has its Code-XR warnings once, not twice.
 - In a big project, a branch switch that deletes hundreds of files no longer stops the VS Code window for two seconds while Code-XR takes their warnings away.
+- **Warnings and lenses** of Code-XR: files that a checkout brings and takes away again within a second or two leave none behind.
+- **Warnings and lenses** of Code-XR: saving a file in a folder that no analysis reads, such as `bin` or one that you excluded, adds none. They showed until the next analysis.
+- **Java**: Code-XR counts the methods with the name `record`.
+- The README no longer promises what Code-XR does not do, such as zoom with the wheel or filters by file type.
 - **Agent Kit**: `codexr export` no longer makes `codexr status`, `open` and `stop` forget the Code-XR scene that is open.
 - The guide of a Code-XR scene says 28 languages, and no longer promises that a comparison includes unsaved edits.
 - **React and other JSX files**: Code-XR no longer reads the text between the tags as code. An apostrophe, a word such as `if` or `for` in a sentence gave wrong complexity, and some functions ended at the end of the file.
