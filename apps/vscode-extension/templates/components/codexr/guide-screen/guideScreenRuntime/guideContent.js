@@ -34,7 +34,7 @@
       title: 'Normal analysis',
       color: '#0e7490',
       lines: [
-        'Charts of per-file and per-function metrics (~23 languages).',
+        'Charts of per-file and per-function metrics (28 languages).',
         'Map lines of code, complexity, functions or parameters.',
         'The Field Mapping panel picks the metric per dimension.',
         'Mapping changes apply once you confirm them.',
@@ -95,7 +95,7 @@
       ],
       metrics: [
         { term: 'Reference', definition: 'The branch, tag or commit you compare against.' },
-        { term: 'Working copy', definition: 'Your current files, including unsaved edits.' },
+        { term: 'Working copy', definition: 'Your current files, including uncommitted edits.' },
         { term: 'Delta', definition: 'New value minus old value for each metric.' },
         { term: 'Compared metrics', definition: 'Lines, functions, complexity: the normal set.' }
       ]

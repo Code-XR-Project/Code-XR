@@ -430,7 +430,7 @@ export class ClaudeCodeTranscriptParser {
         if (!id) { return null; }
         const name = str(block.name) ?? 'tool';
         const step = this.toolStep(id, name, asRecord(block.input) ?? {}, at, subagent, cwd);
-        this.tools.set(id, { name, kind: step.kind, command: step.command, cwd });
+        this.tools.set(id, { name, kind: step.kind, command: step.command, cwd, path: step.locations?.[0]?.path });
         if (cwd) { step.cwd = cwd; }
         return step;
     }

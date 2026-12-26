@@ -20,6 +20,8 @@ export interface ToolUse {
     command?: string;
     /** The folder it ran in, which its relative paths start from. */
     cwd?: string;
+    /** The file it names, for a Read, Edit or Write. */
+    path?: string;
 }
 
 function str(value: unknown): string | undefined {
@@ -73,6 +75,10 @@ export function applyResultText(update: StepEvent, tool: ToolUse, text: string, 
         if (neverRan(tool, text)) { update.notRun = true; }
         const code = tool.kind === 'execute' ? /^\s*(?:Error: )?Exit code (\d+)/.exec(text)?.[1] : undefined;
         if (code !== undefined) { update.exitCode = Number(code); }
+    }
+    // The transcript of a sub-agent keeps this sentence and no `toolUseResult`.
+    if (tool.name === 'Write' && tool.path && update.status !== 'failed' && text.startsWith('File created successfully')) {
+        update.created = [tool.path];
     }
     // A long output is cut in the text and whole in the record.
     Object.assign(update, printedResult(tool.command, [text, result?.stdout, result?.stderr].filter((part) => typeof part === 'string').join('\n')));

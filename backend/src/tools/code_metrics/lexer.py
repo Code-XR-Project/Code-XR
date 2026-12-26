@@ -16,6 +16,7 @@ A token is ``Token(text, kind, line, end_line, col)``:
 from __future__ import annotations
 
 import re
+from bisect import bisect_left
 from dataclasses import dataclass, field
 from functools import lru_cache
 
@@ -711,24 +712,30 @@ def _find_php_close(text: str, i: int, missed: list) -> int:
     return n
 
 
-_HEREDOC = re.compile(r'<<(-?)\s*([\'"]?)([A-Za-z_][A-Za-z0-9_]*)\2')
+_HEREDOC = re.compile(r'<<(-?)[ \t]*(?:([\'"])([^\'"\n]+)\2|\\?([A-Za-z_][\w.-]*))')
 
 
 def _blank_heredocs(text: str) -> str:
     """Shell here-documents: the lines between `<<EOF` and `EOF` are data, not code."""
     lines = text.split('\n')
+    at: dict[str, list[int]] | None = None      # where each line is, to look for a closer once
     index = 0
     while index < len(lines):
-        found = [m for m in _HEREDOC.finditer(lines[index]) if not lines[index][:m.start()].endswith('<')]
+        found = [] if lines[index].lstrip().startswith('#') else [
+            m for m in _HEREDOC.finditer(lines[index]) if not lines[index][:m.start()].endswith('<')]
         index += 1
         for match in found:
-            strip_tabs, delimiter = match.group(1) == '-', match.group(3)
-            while index < len(lines):
-                body = lines[index].lstrip('\t') if strip_tabs else lines[index]
-                lines[index] = ''
-                index += 1
-                if body.strip() == delimiter:
-                    break
+            if at is None:
+                at = {}
+                for number, line in enumerate(lines):
+                    at.setdefault(line.strip(), []).append(number)
+            closers = at.get((match.group(3) or match.group(4)).strip(), ())
+            next_closer = bisect_left(closers, index)
+            if next_closer == len(closers):
+                continue                        # no closer: a shift, `$((1 << bits))`, or words in a comment
+            end = closers[next_closer] + 1
+            lines[index:end] = [''] * (end - index)
+            index = end
     return '\n'.join(lines)
 
 

@@ -55,6 +55,47 @@ class CFamilyTest(unittest.TestCase):
         self.assertEqual(found('.h', source), [('f', 5, 7, 3)])
         self.assertEqual(found('.h', source), found('.c', source))
 
+    def test_macros_and_attributes_around_the_name(self):
+        # cJSON, the Apache libraries, OpenSSL, GCC attributes, the lock annotations of Abseil and LevelDB.
+        for source in ('API_PUBLIC(cJSON *) f(int a)\n{\n}\n', 'static void __attribute__((noinline)) f(int a)\n{\n}\n',
+                       'int __declspec(dllexport) f(int a)\n{\n}\n', 'int f(int a) REQUIRES(mu)\n{\n}\n',
+                       'int f(int a) NOEXCEPT\n{\n}\n', 'const char *f(int a) __attribute__((format(printf, 1, 2)))\n{\n}\n'):
+            for extension in ('.c', '.cpp', '.m'):
+                self.assertEqual(found(extension, source), [('f', 1, 3, 1)], source)
+        # A macro that is the name stays so, and the ones that stand alone before a function are none.
+        self.assertEqual(found('.c', 'TEST(a, b) {\n}\n'), [('TEST', 1, 2, 2)])
+        self.assertEqual(found('.c', 'static MARK(1) MARK(2)\nconst char *g(int a) {\n}\n'), [('g', 2, 3, 1)])
+
+    def test_functions_that_return_a_struct_or_an_enum(self):
+        for returned in ('struct pair', 'static enum state', 'static inline union u', 'const struct pair', 'struct pair *'):
+            for extension in ('.c', '.cpp', '.m'):
+                self.assertEqual(found(extension, returned + ' f(int a)\n{\n}\n'), [('f', 1, 3, 1)], returned)
+        self.assertEqual(found('.c', 'struct page *__alloc(int a)\n{\n}\n'), [('__alloc', 1, 3, 1)])
+        self.assertEqual([f.name for f in measure('.cpp', 'struct A {\n  struct B g() { }\n  enum C h() { }\n};\n'
+                                                          'class __declspec(dllexport) D : public E<int(int)> {\n  void f() { }\n};\n'
+                                                          'struct V operator+(struct V a, struct V b) { }\n')],
+                         ['A::g', 'A::h', 'D::f', 'operator +'])
+
+    def test_a_loop_made_with_a_macro_is_part_of_its_function(self):
+        source = ('int f(int a)\n{\n  list_for_each_entry(p, head, list) {\n    if (p) a++;\n  }\n'
+                  '  for (;;) {\n    TAILQ_FOREACH(q, a, b) {\n      if (q) a++;\n    }\n  }\n  return a;\n}\n')
+        for extension in ('.c', '.cpp', '.m'):
+            self.assertEqual([(f.name, f.start_line, f.end_line, f.complexity) for f in measure(extension, source)],
+                             [('f', 1, 12, 4)], extension)
+        source = 'void f() {\n  struct Local {\n    Local() { }\n    void g() { }\n  };\n}\nBOOST_AUTO_TEST_CASE(x) {\n}\n'
+        self.assertEqual([f.name.split('::')[-1] for f in measure('.cpp', source)], ['f', 'Local', 'g', 'BOOST_AUTO_TEST_CASE'])
+
+    def test_an_enum_of_objective_c_is_no_function(self):
+        source = ('typedef NS_ENUM(NSInteger, Status) {\n  StatusOne,\n};\ntypedef NS_OPTIONS(NSUInteger, Flags) {\n  FlagOne = 1 << 0,\n};\n'
+                  'static int f(int a) {\n  return a;\n}\n')
+        for extension in ('.h', '.m'):
+            self.assertEqual(found(extension, source), [('f', 7, 9, 1)])
+
+    def test_rvalue_references_and_operator_new_and_delete(self):
+        source = ('T&& take(T& a) {\n}\nstruct A {\n  A&& move() && { }\n  void* operator new(size_t n) { }\n};\n'
+                  'void operator delete[](void* p) noexcept {\n}\n')
+        self.assertEqual([f.name for f in measure('.cpp', source)], ['take', 'A::move', 'A::operator new', 'operator delete [ ]'])
+
     def test_objective_c_blocks_and_ivars_are_not_functions(self):
         self.assertEqual(found('.m', '@interface Cache () {\n  int size;\n}\n@end\n@implementation Cache\n- (void)go:(int)a {\n'
                                      '  run(^BOOL(id x) {\n    return YES;\n  });\n}\n@end\n'),
