@@ -237,6 +237,12 @@ class MetricsInEditor implements vscode.CodeLensProvider, vscode.CodeActionProvi
         if (root !== undefined && gone && measured.length > 0) {
             measured.forEach((file) => this.gone.add(file.path));
             void this.tracker.remeasure(root, measured.map((file) => ({ relativePath: file.path, absolutePath: uri.fsPath, deleted: true })));
+        } else if (this.tracker.measuringFolder) {
+            // The run over the folder may have read it already.
+            const place = this.placeOf(uri);
+            if (place) {
+                void this.tracker.remeasure(place.root, [{ relativePath: place.relative, absolutePath: uri.fsPath, deleted: true }]);
+            }
         }
     }
 

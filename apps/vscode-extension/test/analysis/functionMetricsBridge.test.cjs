@@ -276,8 +276,8 @@ test('in VS Code: what changes while the folder is measured, and a file that get
     await withFakeVscode(fake, async ({ requireOut }) => {
         const root = path.dirname(__dirname);
         const uriOf = (relative) => fake.vscode.Uri.file(path.join(root, relative));
-        const [saved, changed, first] = ['analysis/firstView.test.cjs', 'analysis/jobRunner.test.cjs', 'analysis/drillDownCore.test.cjs'];
-        const complexities = { [saved]: 11, [changed]: 11 };
+        const [saved, changed, first, gone] = ['analysis/firstView.test.cjs', 'analysis/jobRunner.test.cjs', 'analysis/drillDownCore.test.cjs', 'analysis/notThere.cjs'];
+        const complexities = { [saved]: 11, [changed]: 11, [gone]: 11 };
         const entries = () => Object.entries(complexities).map(([relativePath, complexity]) => (
             { relativePath, functions: [{ functionName: 'f', lineStart: 1, lineEnd: 2, lineCount: 2, complexity, parameters: 0 }] }));
         const { ExecutePython } = requireOut('core/analysis/python/executePython.js');
@@ -298,12 +298,14 @@ test('in VS Code: what changes while the folder is measured, and a file that get
             [path.relative(root, file).split(path.sep).join('/'), Number(/complexity of (\d+)/.exec(problem.message)[1])])));
         const settle = () => new Promise((done) => setTimeout(done, 800));
 
-        // The run over the folder has read both files: one is saved in VS Code, the other by another program.
+        // The run over the folder has read three files: one is saved in VS Code, one by another program, and one is deleted.
         notifyAnalysisLaunched({ targetPath: root, targetType: 'directory', analysisMode: 'XR', isDeep: true }, assert.fail);
         complexities[saved] = 21;
         complexities[changed] = 22;
+        delete complexities[gone];
         listeners.save({ uri: uriOf(saved) });
         listeners.disk(uriOf(changed));
+        listeners.deleted(uriOf(gone));
         await settle();
         endFolder();
         await settle();

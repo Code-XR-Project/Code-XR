@@ -67,6 +67,11 @@ export class FunctionMetricsTracker {
         return this.root === null ? null : { root: this.root, files: this.files };
     }
 
+    /** Whether a run over the whole folder is going on. */
+    get measuringFolder(): boolean {
+        return this.run !== null;
+    }
+
     /** An analysis of `root` ran: measure every function under it. */
     analyse(root: string): void {
         if (this.root !== root) {
