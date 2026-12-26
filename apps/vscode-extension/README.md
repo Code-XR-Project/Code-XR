@@ -4,7 +4,7 @@
 
 Code-XR is a Visual Studio Code extension that analyzes your code (complexity, size, structure, dependencies, history) and turns the numbers into something you can actually look at: a 3D scene served locally and opened **in the browser you already have**. Walk around your codebase like a city, watch it update live as you edit, compare two points of its Git history side by side, or replay its whole evolution as a film.
 
-**No VR headset required.** Everything works on a normal desktop with mouse and keyboard, and the 2D LivePanel mode doesn't even leave VS Code. If you do have a headset, the same scene becomes immersive. That's the XR in Code-XR: an extra dimension when you want it, never a requirement.
+**No VR headset required.** Everything works on a normal desktop with mouse and keyboard, and the 2D LivePanel mode can open beside your code in VS Code (*Server Configuration* > *Open Mode*). If you do have a headset, the same scene becomes immersive. That's the XR in Code-XR: an extra dimension when you want it, never a requirement.
 
 Everything runs on your machine: local analysis, local servers, no telemetry, no account. Two things come from the internet by themselves: the first set-up installs the Python packages of the analyzer, in an environment of its own that leaves your Python as it is, and your browser loads the 3D libraries of a scene (A-Frame, BabiaXR) from their public servers. What an optional feature needs, such as `cloudflared` for a session across networks, is downloaded only after asking you (your answer is remembered, so you are asked once).
 
@@ -100,7 +100,7 @@ They appear in *Files by Language* and get every metric, in the LivePanel, in th
 |---|---|---|
 | **Cognitive complexity** | How hard a function's control flow is to *read*. Each `if`, loop or `catch` costs more the deeper it is nested (SonarSource's definition). | Two functions with the same cyclomatic complexity can differ a lot here: the deeply nested one is harder to understand. |
 | **Halstead metrics** | Volume, difficulty, effort and estimated bugs, measured from the operators and operands a function uses. | Higher volume and effort mean more code to hold in your head; estimated bugs is a rough count of defects to expect. |
-| **Maintainability index** | One score from 0 to 100 that combines Halstead volume, cyclomatic complexity and lines of code. | Above 50 is good, 20 to 50 is moderate, below 20 is hard to maintain. |
+| **Maintainability index** | One score from 0 to 100 that combines Halstead volume, cyclomatic complexity and lines of code. | 20 or more is good, 10 to 19 is moderate, below 10 is hard to maintain (the bands of Visual Studio, and the colors of the LivePanel). |
 
 Where to see them: the LivePanel tables and cards, and any numeric axis of the chart control panel in the XR scene. Folder and project analyses add per-file summaries (average and maximum cognitive complexity, average and minimum maintainability index, total Halstead volume and estimated bugs).
 
@@ -370,11 +370,11 @@ Everything above builds on the workflows introduced up to v1.1.0: the UI, the an
 - **Function List**: Sortable table with complexity, lines of code, and parameter counts
 - **Complexity Distribution**: Visual charts showing complexity patterns across your codebase
 - **Cyclomatic Density**: Advanced complexity metrics per function
-- **Drill-down Details**: Click any function for detailed analysis and code navigation
+- **Function Details**: Lines, nesting, density, cognitive complexity, maintainability and Halstead figures of each function, with a search box
 - **Aggregated Metrics**: Directory and project-level summaries
 - **Dependency Summary**: Node, edge, external and cycle counters with top fan-in / fan-out rankings
 - **Historical Comparison**: Pick two versions and get counts, a metric totals chart and a searchable delta table
-- **Export Capabilities**: Save analysis results for documentation and reporting
+- **Export**: Save a copy of the analysis from its menu in Active Analyses
 
 ### XR Visualization Features
 - **Four analyses on one table**: The classic chart, the dependency graph, the historical dual table and the evolution movie; switch between them in-scene, each keeps its state
@@ -396,16 +396,16 @@ Everything above builds on the workflows introduced up to v1.1.0: the UI, the an
 Code-XR offers powerful analysis modes, each optimized for different file types and use cases. **All analysis modes support 28 code languages plus HTML DOM visualization** with comprehensive file, directory, and project analysis capabilities.
 
 ### LivePanel Analysis Mode
-**Best for:** Detailed metrics review, reporting, and comprehensive code analysis without leaving VS Code
+**Best for:** Detailed metrics review, reporting, and comprehensive code analysis, in your browser or in a panel of VS Code
 
 **Features:**
 - Comprehensive function-level analysis with accurate metrics
 - Enhanced complexity distribution charts with improved layout
 - Cyclomatic density calculations and complexity metrics
-- Interactive drill-down panels for detailed function analysis
+- A table of every function with its metrics, to search and sort
 - Dependency Summary and 2D Historical Comparison sections
 - Real-time updates as you edit code, directories, and projects
-- Export capabilities for reporting and documentation
+- Export of a copy of the analysis from its menu in Active Analyses
 - Support for both standard and deep analysis modes
 
 ### XR Analysis Mode
@@ -449,21 +449,21 @@ Code-XR offers powerful analysis modes, each optimized for different file types 
 
 - **Single File Focus**: Concentrated analysis of one file with detailed function-by-function breakdown
 - **Function-level Metrics**: Individual function complexity, parameters, and lines of code
-- **Code Navigation**: Direct navigation to specific functions and classes from analysis results
+- **Code Navigation**: *Open in editor*, in the dependency graph of the XR scene, opens a file or a symbol in VS Code
 - **Instant Analysis**: Immediate results for quick code quality assessment
-- **Export Individual Reports**: Save detailed reports for specific files
+- **Export**: Save a copy of the analysis of a file
 
 ### Directory Analysis Specifics
 Complete directory analysis implementation
 
 - **Batch Processing**: Analyze entire directories with progress tracking and status updates
-- **Recursive Scanning**: Deep analysis modes for comprehensive subdirectory traversal (configurable depth)
+- **Recursive Scanning**: Deep analysis modes for comprehensive subdirectory traversal
 - **Hierarchical Metrics**: Aggregated complexity and LOC metrics across directory structures
 - **Smart File Detection**: Automatic identification and filtering of analyzable files by extension
 - **Directory-level Reporting**: Combined metrics showing directory complexity distribution
 - **Subdirectory Comparison**: Compare complexity across different subdirectories
 - **Large Directory Optimization**: Efficient processing of directories with hundreds of files
-- **Selective Analysis**: Option to exclude certain subdirectories or file patterns
+- **Selective Analysis**: Leave out folders by name, with the setting `codeXR.analysis.excludedFolders`
 
 ### Project Analysis Specifics
 **Workspace-wide comprehensive analysis:**
@@ -537,7 +537,7 @@ Code-XR provides comprehensive analysis for 28 code languages, plus HTML DOM vis
 ### Desktop (no headset needed)
 - **Mouse**: Click and drag to rotate view around code visualizations
 - **WASD Keys**: Navigate through the 3D space like a first-person game
-- **Scroll Wheel**: Zoom in and out for detailed or overview perspectives
+- **Scroll Wheel**: Push or pull a screen while you drag it; to see the charts closer, walk to them
 - **Arrow Keys**: Alternative navigation for fine-tuned movement
 
 ### VR Controllers (optional)
@@ -559,7 +559,7 @@ The **"Active Analyses"** section in the tree view provides comprehensive sessio
 - **Easy Cleanup**: Close analyses you no longer need to free system resources
 - **Session Details**: View detailed information about each active analysis
 - **Browser Integration**: Open analyses directly in your browser
-- **Export a self-contained copy**: Exporting opens a selector where you choose what travels: the normal analysis (always included), the dependency graph (generated during export if you never opened it), and the two git analyses. Picking those pre-analyzes the whole git timeline (up to 240 revisions, shared between both modes, cancellable; it can take a while on big repositories) so the copy is fully interactive offline: serve it with any static HTTP server (`npx serve`) and you can compare ANY two exported revisions and generate ANY movie (Auto, Range or Manual) without Code-XR behind it. A `README-EXPORT.md` inside the copy explains the details
+- **Export a self-contained copy**: Exporting opens a selector where you choose what travels: the normal analysis (always included), the dependency graph (generated during export if you never opened it), and the two git analyses. Picking those pre-analyzes the git timeline that you choose, all the commits of the branch or the latest ones (shared between both modes, cancellable; it can take a while on big repositories) so the copy is fully interactive offline: serve it with any static HTTP server (`npx serve`) and you can compare ANY two exported revisions and generate ANY movie (Auto, Range or Manual) without Code-XR behind it. A `README-EXPORT.md` inside the copy explains the details
 
 ## Configuration and Customization
 
@@ -570,7 +570,7 @@ Access settings directly from the tree view or VS Code preferences:
 - **Deep Analysis Settings**: Configure default behavior for directory and project analysis
 - **Debounce Timing**: Adjust how quickly analysis responds to code changes
 - **Auto-analysis**: Enable/disable automatic re-analysis on file save
-- **File Filtering**: Configure which file types to include/exclude from analysis
+- **Folders left out**: Name the folders that no analysis reads (`codeXR.analysis.excludedFolders`)
 - **Internet link with every analysis**: open a Cloudflare link with every server you start (off by default; you can share a single server from Active Servers either way). Turning it off stops every tunnel and removes the `cloudflared` copy Code-XR downloaded. Declining the one-time `cloudflared` download turns it off too.
 
 ### XR Environment Settings
@@ -578,9 +578,8 @@ Customize your scene:
 
 - **Chart Types**: Bars, cylinders, bubbles, boats, and more visualization options
 - **Color Palettes**: Business, Blues, Commerce, Flat, Foxy, and other professional themes
-- **Environment Themes**: Forest, Dream, City, Space, and more immersive backgrounds
+- **Environment Presets**: Forest, Egypt, Dream, Volcano, Japan, and more
 - **Dimension Mapping**: Customize what metrics map to 3D dimensions and colors
-- **Performance Settings**: Adjust rendering quality for your hardware
 
 ## Installation & Setup
 
