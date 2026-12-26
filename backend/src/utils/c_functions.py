@@ -15,6 +15,7 @@ from project_texts import ProjectTexts
 _HEAD = re.compile(r"(?m)^([A-Za-z_][^\n(;={}\"#]*)\(")
 # In a header of C, which has no class with methods, also `  int add(int, int);`.
 _INDENTED_HEAD = re.compile(r"(?m)^([ \t]*[A-Za-z_][^\n(;={}\"#]*)\(")
+_NAMESPACE = re.compile(r"\bnamespace[ \t]+([\w:]+)\s*\{")
 _CLASS = re.compile(r"(?m)^[ \t]*(?:class|template|namespace)\b")
 _NAME = re.compile(r"(?<![\w:~])(\w+)[ \t]*$")
 # From the first parameter to the body or to the end of a declaration, which may have a macro: `... , ...) printf_format(2, 3);`.
@@ -34,11 +35,13 @@ class CFunctions:
         self._inline: dict[str, list[str]] = defaultdict(list)        # name -> the headers with its body
         self._declared: dict[str, set[str]] = defaultdict(set)        # name -> the files that declare it
         self._own: dict[str, set[str]] = defaultdict(set)             # file -> all the functions that it has, also static ones
+        self._namespaces: dict[str, set[str]] = {}
         for path in paths:
             try:
                 text = _ATTRIBUTE.sub(" ", without_comments(texts.read(path)))
             except OSError:
                 continue
+            self._namespaces[path] = {part for name in _NAMESPACE.findall(text) for part in name.split("::")}
             head = _INDENTED_HEAD if _is_header(path) and not _CLASS.search(text) else _HEAD
             for name, is_body, is_static in _functions(text, head):
                 if not is_body:
@@ -49,6 +52,9 @@ class CFunctions:
                     self._inline[name].append(path)
                 elif not is_static:
                     self._defined[name].append(path)
+
+    def has_namespace(self, path: str, name: str) -> bool:
+        return name in self._namespaces.get(path, ())
 
     def files_of(self, name: str, importer: str, included: set[str]) -> list[str]:
         """The files with the body of `name`, if `importer` has not one of its own and sees a declaration of it."""

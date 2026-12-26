@@ -61,7 +61,9 @@ RELATIONS = ("import", "include", "require", "inheritance", "implementation", "c
 # 15: `hash(1).ToString()` and `std::any_of(` of C++ are no functions of the project, nor `Handle(1).Retry(3)` of C# a type.
 # 16: a module of JavaScript that imports nothing says that it is one.
 # 17: `string.format(` and `grid:add(` of Lua, and `$self->get(` of Perl, are no calls of other files.
-CACHE_VERSION = 17
+# 18: `Global::get(` of C++ says that it is of Global, and `local core = require("core")` of Lua what core is.
+#     `log() {` of Shell is no call.
+CACHE_VERSION = 18
 
 CAPABILITIES = {
     language: {
@@ -188,6 +190,8 @@ _NO_CALLS = {
 }
 # Of Lua itself: `string.format(` is not of the tools/string.lua that a project has, whose `string.trim(` is.
 _OF_LUA = set(
+    # Of busted, which runs the tests.
+    "after_each before_each describe finally insulate it lazy_setup lazy_teardown pending setup teardown "
     "assert collectgarbage dofile error getfenv getmetatable ipairs load loadfile loadstring module next pairs pcall print rawequal rawget "
     "rawlen rawset select setfenv setmetatable tonumber tostring type unpack xpcall".split()
 ) | {f"{library}.{name}" for library, names in {
@@ -201,6 +205,20 @@ _OF_LUA = set(
     "debug": "debug gethook getinfo getlocal getmetatable getregistry getupvalue sethook setlocal setmetatable setupvalue traceback",
     "utf8": "char codepoint codes len offset",
 }.items() for name in names.split()}
+# Of JavaScript, the page, jQuery and what runs the tests. A script that imports nothing says `$.extend({}, a)` or `new Error(`,
+# which is of an extend.js or an error.js only if that one declares it.
+_OF_A_PAGE = set(
+    "Array ArrayBuffer Audio Boolean Buffer Date Error Event File FormData Function Image JSON Map Math Node Number Object Option Promise "
+    "Proxy Range ReferenceError RegExp Request Response Set String Symbol SyntaxError Text TypeError URL WeakMap Worker XMLHttpRequest "
+    "document window console navigator location history localStorage sessionStorage screen process event alert confirm prompt fetch "
+    "setTimeout setInterval clearTimeout clearInterval parseInt parseFloat isNaN import "
+    "describe it test expect before after beforeEach afterEach suite assert "
+    "add addClass ajax animate append apply attr bind blur call change children click clone close closest concat css data delay each empty "
+    "eq extend fadeIn fadeOut filter find first focus get has height hide hover html index indexOf insert is join keys last load map match "
+    "next not off offset on one open parent pop position post prepend prev prop push ready reduce remove removeClass render replace reset "
+    "resize reverse scroll select send set shift show size slice sort splice split stop submit text then toggle toggleClass toString trigger "
+    "trim unbind update val values width wrap write".split())
+_LUA_REQUIRED = re.compile(r"""(?m)^[ \t]*local[ \t]+(\w+)[ \t]*=[ \t]*require[ \t]*\(?[ \t]*['"]([^'"\s]+)['"][ \t]*\)?[ \t]*(?:;|--|\r?$)""")
 # `grid:add(`, `$self->get(`: a method of what a variable holds, which nothing says, and not the add.lua nor the get.pm.
 _METHOD_OF_A_VALUE = {"Lua": ":", "Perl": "->"}
 # `cowboy_req:reply(`: the module is the file of that name.
@@ -209,6 +227,7 @@ _ERLANG_REMOTE_CALL = re.compile(r"(?<![\w:?#@'])([a-z][\w@]*:)[a-z][\w@]*[ \t]*
 # Rails is not the config/initializers/i18n.rb, nor `view(` of Laravel the model View. But `owner.pets(` is of the
 # Owner.java, in a file that names the type `Owner`.
 _CALLS_WHAT_IS_DECLARED = {"Java", "Kotlin", "Scala", "C#", "PHP", "Swift", "Ruby", "C", "C++", "Objective-C"}
+_C_FAMILY = {"C", "C++", "Objective-C"}
 _TYPE_WORD = re.compile(r'(?<!\w)[A-Z]\w*')
 _SPACES = {"PHP": re.compile(r'(?:[\w\\]*\\)?$'), "Ruby": re.compile(r'(?:\w+::)*$')}
 # `::Shop::Cart.all`, and not the text "Cart.all": Ruby calls without parentheses.
@@ -220,6 +239,8 @@ _PHP_COMMENT_OR_TEXT = re.compile(
 # `perfModule { ... }`: a call whose last argument is its block.
 _BLOCK_CALL = re.compile(r"(?m)(?:^[ \t]*|[{(=][ \t]*|\b(?:return|try|await)[ \t]+)([A-Za-z]\w*)[ \t]*\{")
 _PHP_STATIC = re.compile(r"([\w\\]+)::$")
+# Of `Global::get(` and `Cart<int>::get(`, what is before: Global and nothing.
+_C_OWNER = re.compile(r"(?:(\w+)|>)[ \t]*::[ \t]*$")
 _OF_STD = re.compile(r"(?<![\w:])std::(?:\w+::)*$")
 # `def f(`, `function f(`, `fn f(`... are definitions, not calls.
 DEFINITION_PREFIX = re.compile(r'\b(?:def|function|func|fn|fun|sub|proc|method)\s+$')
@@ -240,12 +261,15 @@ def _node_id(kind: str, value: str) -> str:
     return f"{kind}:{digest}"
 
 
+_NOT_UTF8 = "invalid UTF-8 replaced"
+
+
 def _read_text(file_path: str) -> tuple[str, str | None]:
     try:
         return read_source_text(file_path, "strict"), None
     except UnicodeDecodeError:
         try:
-            return read_source_text(file_path, "replace"), "invalid UTF-8 replaced"
+            return read_source_text(file_path, "replace"), _NOT_UTF8
         except OSError as error:
             return "", str(error)
     except OSError as error:
@@ -420,7 +444,7 @@ def _iter_calls_of_others(text: str, language: str) -> Iterator[tuple[str, str, 
 
 def _is_of_a_value(text: str, start: int, name: str, language: str) -> bool:
     """`hash(1).ToString(`, whose value nothing says: a method in C and C#, where Kotlin may have a function. And `std::move(`."""
-    if language not in {"C", "C++", "Objective-C", "C#"}:
+    if language not in _C_FAMILY and language != "C#":
         return False
     return text[start - 1:start] == "." and "." not in name or bool(_OF_STD.search(text, max(0, start - 100), start))
 
@@ -453,6 +477,8 @@ def _iter_raw_targets(text: str, language: str = "", between_files: bool = False
         imports = _LANGUAGE_IMPORTS.get(language, []) + IMPORT_PATTERNS
         for match in _DART_PART_OF.finditer(text) if language == "Dart" else ():
             yield _TAKEN_NAMES, f"{match.group(1)}\t", "exact", match.start(1)
+        for match in _LUA_REQUIRED.finditer(text) if language == "Lua" else ():
+            yield _TAKEN_NAMES, f"{match.group(2)}\t{match.group(1)}", "exact", match.start(1)
         for value, offset in _iter_php_group_uses(text) if language == "PHP" else ():
             yield "import", value, "exact", offset
     named = _imported_types(text, language) if language == "PHP" else {}
@@ -485,6 +511,8 @@ def _iter_raw_targets(text: str, language: str = "", between_files: bool = False
     for match in _ERLANG_REMOTE_CALL.finditer(text) if language == "Erlang" else ():
         if not is_commented(match.start()):
             yield "call", match.group(1), "ambiguous", match.start()
+    if between_files and language == "Shell":
+        return     # `log() {` is a function that the file has itself: a call of one has no parentheses
     method_sign = _METHOD_OF_A_VALUE.get(language) if between_files else None
     of_the_language = _OF_LUA if between_files and language == "Lua" else ()
     between_files = between_files and language in _CALLS_WHAT_IS_DECLARED
@@ -515,6 +543,9 @@ def _iter_raw_targets(text: str, language: str = "", between_files: bool = False
             if not owner or owner.group(1) in {"self", "static", "parent"}:
                 continue
             value = f"{owner.group(1)}::{value}"
+        elif between_files and language in _C_FAMILY and text[start - 1:start] == ":":
+            owner = _C_OWNER.search(text, max(0, start - 100), start)
+            value = f"{owner.group(1) or ''}::{value}" if owner else value
         elif text[start - 1:start] in ("\\", ":") and language in _SPACES:     # `new Command\Show(`, `Pub::Tags.of(`
             value = _SPACES[language].search(text, max(0, start - 200), start).group() + value
         yield "call", value, "ambiguous", start
@@ -1126,6 +1157,8 @@ def _resolve_targets(
     packages = {go_package_name(reference): files for reference, (files, _certain) in imported.items()} if language == "Go" else {}
     names.update({name: files[0] for name, files in packages.items() if files and files[0] != source_id})
     taken = _names_taken(targets, imported, language)
+    # `core.log(` after `local core = require("core")` is not of another core.lua.
+    required = {name: imported.get(reference, ([], True))[0] for name, reference in _packages_of_bases(targets).items()} if language == "Lua" else {}
     reached_by = {reference: files for reference, (files, _certain) in imported.items()}
     if language == "Dart":
         reached_by[""] = list(reached)
@@ -1157,7 +1190,12 @@ def _resolve_targets(
                 target_id = _first_match(reference, automatic)
             behind = list(reached) if language == "Dart" else taken.get(name)
             if not target_id and behind:
-                target_id = project.passed_on(behind, source_id, _normalize_reference(reference))
+                target_id = project.passed_on(
+                    behind, source_id, _normalize_reference(reference), name if language == "Dart" and relation == "call" else "")
+            if target_id and not is_module and name in _OF_A_PAGE and not project.has_of_script(target_id, name, is_called=name == reference):
+                target_id = None
+            if name in required and target_id not in required[name]:
+                target_id = None
             if not target_id and relation != "call":
                 target_id = _file_of_base(reference, source_id, taken, project)
             resolved.append(([target_id] if target_id else [], True))
@@ -1273,6 +1311,20 @@ def _wait_for_texts(texts: ProjectTexts) -> None:
     until = time.monotonic() + AWAY_SECONDS
     while not texts.are_back() and time.monotonic() < until:
         time.sleep(0.1)
+
+
+# An antivirus of Windows holds a file that was just written for less than this.
+LOCKED_SECONDS = 0.5
+
+
+def _wait_for_locks(file_paths: list[str]) -> None:
+    """Waits a moment for the files that are there and cannot be read. Not for one of another user, which never can."""
+    waiting = [file_path for file_path in file_paths if os.access(file_path, os.R_OK)]
+    until = time.monotonic() + LOCKED_SECONDS
+    while waiting and time.monotonic() < until:
+        waiting = [file_path for file_path in waiting if _read_text(file_path)[1] not in (None, _NOT_UTF8)]
+        if waiting:
+            time.sleep(0.05)
 
 
 TargetTuple = Tuple[str, str, str]
@@ -1479,6 +1531,7 @@ def analyze_dependencies(
         file_nodes[node_id] = _file_node(node_id, relative, language, total_lines)
         relative_by_node[node_id] = relative
 
+    locked: list[tuple[str, str, str]] = []
     for relative, file_path, language in files:
         cached = cached_by_file[relative]
         if cached is None:
@@ -1486,9 +1539,20 @@ def analyze_dependencies(
             if warning and not os.path.exists(file_path):
                 missing.add(relative)
                 cached = _cached_targets(cached_files.get(relative), language) or cached
-            elif warning:
+            elif warning == _NOT_UTF8:
                 warnings.append(f"{relative}: {warning}")
+            elif warning:
+                locked.append((relative, file_path, language))
         add_file(relative, language, cached)
+    # One that the last run could not read either is not waited for in each save.
+    _wait_for_locks([file_path for relative, file_path, _language in locked if relative not in cache.get("unread", [])])
+    for relative, file_path, language in locked:
+        *extracted, warning = _extract_file_targets((file_path, language))
+        if warning:
+            warnings.append(f"{relative}: {warning}")
+        if warning and warning != _NOT_UTF8:
+            missing.add(relative)     # the next run reads it
+        add_file(relative, language, extracted)
 
     for is_last in (False, True):
         texts = ProjectTexts(root, {relative: str(entry["hash"]) for relative, entry in next_cached_files.items()})
@@ -1501,8 +1565,8 @@ def analyze_dependencies(
         _wait_for_texts(texts)
         for relative in sorted(texts.others):
             file_path, language = files_by_relative[relative], get_metric_language(relative)
-            *extracted, _warning = _extract_file_targets((file_path, language))
-            if os.path.exists(file_path):
+            *extracted, warning = _extract_file_targets((file_path, language))
+            if warning in (None, _NOT_UTF8):
                 add_file(relative, language, extracted)
             else:
                 missing.add(relative)

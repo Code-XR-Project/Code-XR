@@ -44,6 +44,13 @@ STEM_PROJECT = {
 }
 
 
+GO_EXAMPLE = {
+    "go.mod": "module example.com/hello\n",
+    "main.go": 'package main\n\nimport "example.com/hello/greet"\n\nfunc main() { greet.Hi() }\n',
+    "greet/greet.go": "package greet\n\nfunc Hi() {}\n",
+}
+
+
 class DependencyResolutionTests(unittest.TestCase):
     def analyze(self, files: dict[str, str]) -> dict:
         with tempfile.TemporaryDirectory() as temporary:
@@ -123,6 +130,13 @@ class DependencyResolutionTests(unittest.TestCase):
         local = {node.get("relativePath") for node in result["nodes"] if node.get("kind") == "file"}
         self.assertEqual({"c/util.ts"}, local)
 
+    def test_two_modules_of_go_with_one_name_see_their_own_packages(self):
+        """As the examples of APISIX, all of them `module example.com/hello`: which one was reached changed from run to run."""
+        result = self.analyze({f"{folder}/{name}": text for folder in ("one", "two", "three") for name, text in GO_EXAMPLE.items()})
+        paths = {node["id"]: node.get("relativePath") for node in result["nodes"]}
+        self.assertEqual({(paths[edge["source"]], paths[edge["target"]]) for edge in result["edges"] if edge["kind"] == "import"},
+                         {(f"{folder}/main.go", f"{folder}/greet/greet.go") for folder in ("one", "two", "three")})
+
     def test_the_result_does_not_depend_on_the_hash_seed(self):
         script = (
             "import json, sys\n"
@@ -132,7 +146,8 @@ class DependencyResolutionTests(unittest.TestCase):
             "print(json.dumps(sorted((e['source'], e['target'], e['kind'], e['confidence']) for e in result['edges'])))\n"
         )
         with tempfile.TemporaryDirectory() as temporary:
-            write_project(Path(temporary), {**STEM_PROJECT, "c/alias.ts": "import { y } from 'b/util';\n"})
+            write_project(Path(temporary), {**STEM_PROJECT, "c/alias.ts": "import { y } from 'b/util';\n", **{
+                f"{folder}/{name}": text for folder in ("one", "two", "three") for name, text in GO_EXAMPLE.items()}})
             outputs = set()
             for seed in ("0", "3", "5"):
                 completed = subprocess.run(

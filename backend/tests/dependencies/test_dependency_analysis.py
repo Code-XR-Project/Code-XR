@@ -230,6 +230,42 @@ class DependencyAnalysisTests(unittest.TestCase):
             self.assertEqual(1, sum(edge["kind"] == "inheritance" for edge in result["edges"]))
             wait.assert_not_called()
 
+    def test_a_file_locked_for_a_moment_is_read_again(self):
+        """An antivirus of Windows holds a file just written: its graph was empty until its next save."""
+        denied = {}
+
+        def read(file_path, errors="strict"):
+            name = Path(file_path).name
+            if denied.get(name, 0) > 0:
+                denied[name] -= 1
+                raise PermissionError("Permission denied")
+            return read_source_text(file_path, errors)
+
+        with tempfile.TemporaryDirectory() as folder, tempfile.TemporaryDirectory() as store, \
+                mock.patch.object(dependency_analysis_engine, "read_source_text", read), \
+                mock.patch.object(project_texts, "read_source_text", read):
+            for name, text in (("cart.py", "import prices\n"), ("prices.py", "A = 1\n"), ("shop.py", "import cart\n")):
+                Path(folder, name).write_text(text, encoding="utf-8")
+            cache, request = Path(store, "cache.json"), Path(store, "request.json")
+
+            def graph(*changed):
+                request.write_text(json.dumps({"changedFiles": [str(Path(folder, name)) for name in changed]}), encoding="utf-8")
+                result = analyze_dependencies(folder, recursive=True, cache_path=str(cache), refresh_request_path=str(request) if changed else None)
+                return result["edges"], [node["metrics"]["totalLines"] for node in result["nodes"]], result["warnings"]
+
+            whole = graph()
+            self.assertEqual(2, len(whole[0]))
+            cache.unlink()
+            denied["cart.py"] = 1
+            self.assertEqual(whole, graph())
+            denied["cart.py"] = 1
+            self.assertEqual(whole, graph("cart.py"))
+            # Held for longer than the graph waits: the next save of another file reads it.
+            denied["cart.py"] = 10_000
+            self.assertIn("cart.py: Permission denied", graph("cart.py")[2])
+            denied["cart.py"] = 0
+            self.assertEqual(whole, graph("shop.py"))
+
     def test_graph_metrics_count_a_self_edge_once_and_parallel_edges_each(self):
         # relationCount is "edges touching the node": a self-edge touches it once,
         # two edges of different kinds between the same pair count twice.

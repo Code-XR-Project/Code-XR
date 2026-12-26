@@ -675,7 +675,7 @@
         "generatedAt": ""
       },
       "cache": {
-        "version": 17,
+        "version": 18,
         "root": "<root>",
         "files": {
           "c_sample.c": {
@@ -759,7 +759,7 @@
             "hash": "471867e442e3ad356474b5e5156d7416594ecec5a0f157f1fce888552e16adb5",
             "language": "Lua",
             "parserAvailable": true,
-            "targets": [["import", "structured_lua", "exact"], ["require", "shared", "exact"]],
+            "targets": [["import", "structured_lua", "exact"], ["names", "shared\tshared", "exact"], ["require", "shared", "exact"]],
             "totalLines": 1
           },
           "objective_c_sample.m": {
@@ -848,20 +848,14 @@
           },
           "shared.php": {"hash": "8099298c03103d48345612a499e737692de5cabdb411529a5acad8b09b1a8a50", "language": "PHP", "parserAvailable": true, "targets": [["import", "structured_php", "exact"]], "totalLines": 2},
           "shared.py": {"hash": "e05162f4fa455e4f61d27fbfab1fa114d0013f132fcd2cb142ade4b4daa0010c", "language": "Python", "parserAvailable": true, "targets": [["import", "structured_python", "exact"]], "totalLines": 2},
-          "shared.sh": {
-            "hash": "a791c60dee28a9e7773abb677ce64c99302b5c677c61ef2d7727b2e7cbf7af5c",
-            "language": "Shell",
-            "parserAvailable": true,
-            "targets": [["call", "helper", "ambiguous"], ["import", "structured_bash", "exact"]],
-            "totalLines": 3
-          },
+          "shared.sh": {"hash": "a791c60dee28a9e7773abb677ce64c99302b5c677c61ef2d7727b2e7cbf7af5c", "language": "Shell", "parserAvailable": true, "targets": [["import", "structured_bash", "exact"]], "totalLines": 3},
           "shared.sol": {"hash": "b8be27f0a58e8fe5f1e63a2aa55e0323da9cd4f255827c7cdef20204f83368a6", "language": "Solidity", "parserAvailable": true, "targets": [["import", "structured_solidity", "exact"]], "totalLines": 2},
           "shared.zig": {"hash": "bd48733c067d18047717fc8584d7eb6f09c2b4c838c798a80f336879e1fe57ee", "language": "Zig", "parserAvailable": false, "targets": [], "totalLines": 1},
           "shell_sample.sh": {
             "hash": "9d3b6aa33959b45385ea044d0ccacf4117ea0055a4339a3e335aa116c13b9394",
             "language": "Shell",
             "parserAvailable": true,
-            "targets": [["call", "main", "ambiguous"], ["import", "structured_bash", "exact"], ["include", "./shared.sh", "exact"]],
+            "targets": [["import", "structured_bash", "exact"], ["include", "./shared.sh", "exact"]],
             "totalLines": 5
           },
           "solidity_sample.sol": {"hash": "c19c716ecaa514c74cc5d219dbe22ddf25331f935e89a3d34dad4c733f670c25", "language": "Solidity", "parserAvailable": false, "targets": [["import", "./shared.sol", "exact"]], "totalLines": 2},

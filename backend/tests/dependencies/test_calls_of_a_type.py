@@ -70,6 +70,21 @@ class CallsOfATypeTests(unittest.TestCase):
         }), {("src/Shop/Orders/Order.cs", "src/Shop/Utils/Guard.cs"), ("src/Shop/Orders/Order.cs", "src/Money/Price.cs"),
              ("src/Web/Page.cs", "src/Money/Price.cs")})
 
+    def test_a_type_of_csharp_inside_of_another_is_not_of_the_whole_namespace(self):
+        """`class Sdl {` of MonoGame, with a Rectangle and an Attribute inside, was the first of its Fan-In."""
+        files = {
+            "SDL2.cs": "internal static class Sdl\n{\n    public struct Rectangle { public int X; }\n    public enum Kind { A = '{' }\n"
+                       "    public class Attribute\n    {\n    }\n}\n",
+            "Shop.cs": "namespace Shop\n{\n    public record Line(int Id);\n    public partial class Cart\n    {\n        public class Item { }\n    }\n"
+                       "    public class Total { }\n}\n",
+            "Cart.cs": "namespace Shop;\npublic partial class Cart { object F() { return new Item(1); } }\n",
+            "Page.cs": "using System;\nusing System.Drawing;\nnamespace Shop;\nclass PageAttribute : Attribute { object F() { return new Rectangle(1, 2); } }\n",
+            "Text.cs": "namespace Shop;\nclass Text { object F() { return new Item(1); } }\n",
+            "Area.cs": "namespace Shop;\nclass Area { object F() { new Total(1); new Line(2); return new Sdl.Rectangle(1); } }\n",
+            "Fast.cs": "using static Sdl;\nclass Fast { object F() { return new Rectangle(1); } }\n",
+        }
+        self.assertEqual(self.calls(files), {("Cart.cs", "Shop.cs"), ("Area.cs", "Shop.cs"), ("Area.cs", "SDL2.cs"), ("Fast.cs", "SDL2.cs")})
+
     def test_a_partial_class_is_of_the_file_with_its_name(self):
         files = {
             "Shop/Policy.cs": "namespace Shop;\npublic abstract partial class Policy { }\n",
@@ -126,6 +141,18 @@ class CallsOfATypeTests(unittest.TestCase):
             "test/mock.c": "static int cart_total(struct cart *cart) { return 0; }\nint run(void) { return cart_total(0); }\n",
         }), {("src/main.c", "src/basket.c"), ("src/main.c", "src/messages.c")})
 
+    def test_a_method_of_a_class_of_cpp_is_no_function(self):
+        """`Global::get(` made the Version.h of Mumble its first file, with 118 instead of 31."""
+        self.assertEqual(self.calls({
+            "Version.h": "namespace Version {\nconstexpr int get() {\n  return 1;\n}\n}\n",
+            "text.h": "namespace shop::text {\nint trim(int a);\n}\n",
+            "text.cpp": '#include "text.h"\nnamespace shop::text {\nint trim(int a) {\n  return a;\n}\n}\n',
+            "Global.h": '#include "Version.h"\nclass Global {\n  static Global &get();\n};\n',
+            "Audio.cpp": '#include "Global.h"\n#include "text.h"\nint f() { return Global::get().a + Box<int>::get() + QFile::trim(1); }\n',
+            "Text.cpp": '#include "text.h"\nint g() { return shop::text::trim(1); }\n',
+            "Main.cpp": '#include "Global.h"\nint main() { return Version::get(); }\n',
+        }), {("Main.cpp", "Version.h"), ("Text.cpp", "text.cpp"), ("Audio.cpp", "Global.h")})
+
     def test_the_constant_of_ruby_is_the_one_that_the_modules_around_see(self):
         self.assertEqual(self.calls({
             "app/models/user.rb": "class User < ApplicationRecord\nend\n",
@@ -150,6 +177,38 @@ class CallsOfATypeTests(unittest.TestCase):
         }), {("app/models/user.rb", "lib/setup.rb"), ("app/models/user.rb", "lib/tools.rb"),
              ("app/models/user.rb", "config/initializers/console.rb")})
 
+    def test_the_rails_and_the_i18n_of_a_module_are_not_the_gems(self):
+        """Any `Rails.root` was a call of the Dotenv::Rails that Huginn has in vendor, and `I18n.t` one of Redmine::I18n."""
+        self.assertEqual(self.calls({
+            "lib/dotenv/rails.rb": "module Dotenv\n  class Rails < ::Rails::Railtie\n    def self.load(a) = a\n  end\nend\n",
+            "lib/redmine/i18n.rb": "module Redmine\n  module I18n\n    def l(a) = a\n  end\nend\n",
+            "lib/redmine/menu.rb": "module Redmine\n  class Menu\n    def self.map(a) = a\n  end\nend\n",
+            "app/models/user.rb": "class User\n  include Redmine::I18n\n  def f = I18n.t('a') + Rails.root.join('b') + Menu.map(1)\nend\n",
+            "spec/env_spec.rb": "Dotenv::Rails.load(1)\n::I18n.t('a')\nRails.logger.info('a')\n",
+        }), {("app/models/user.rb", "lib/redmine/menu.rb"), ("spec/env_spec.rb", "lib/dotenv/rails.rb")})
+
+    def test_an_initializer_that_adds_to_the_class_of_a_gem_is_not_its_file(self):
+        files = {
+            "config/initializers/delayed_job.rb": "class Delayed::Job\n  scope :pending, -> { all }\nend\n",
+            "config/initializers/tags.rb": "module ActsAsTaggableOn\n  class Tag\n    def self.clean(a) = a\n  end\nend\n",
+            "config/initializers/i18n.rb": "module I18n\n  class Raise < Handler\n  end\nend\n",
+            "config/initializers/shop.rb": "class Shop\n  def self.open(a) = a\nend\n",
+            "app/models/user.rb": "class User\n  def f\n    Delayed::Job.create(1)\n    ActsAsTaggableOn::Tag.find(1)\n    I18n.t('a')\n"
+                                  "    Shop.open(1)\n  end\nend\n",
+        }
+        for name, text in (("Gemfile.lock", "GEM\n  specs:\n    acts-as-taggable-on (9.0)\n    delayed_job (4.1)\n    i18n (1.14)\n"),
+                           ("Gemfile", "gem 'rails', '~> 7'\n  gem \"delayed_job_active_record\"\ngem('acts-as-taggable-on')\n")):
+            with self.subTest(name):
+                self.assertEqual(self.calls({**files, name: text}), {("app/models/user.rb", "config/initializers/shop.rb")})
+
+    def test_a_file_that_adds_to_a_class_of_ruby_is_not_its_file(self):
+        """`class BigDecimal` in a file for the specs of Spree had the calls to `BigDecimal.new` of 158 files."""
+        self.assertEqual(self.calls({
+            "spec/support/big_decimal.rb": "class BigDecimal\n  def inspect = to_s\nend\n", "lib/ext/pathname.rb": "class Pathname\n  def f = 1\nend\n",
+            "lib/money.rb": "class Money\nend\n",
+            "app/models/cart.rb": "class Cart\n  def f\n    BigDecimal.new('1')\n    Pathname.new('a')\n    Money.new(1)\n  end\nend\n",
+        }), {("app/models/cart.rb", "lib/money.rb")})
+
     def test_a_type_inside_of_another_of_swift_is_of_its_file(self):
         self.assertEqual(self.calls({
             "Tests/ObserverTests.swift": "final class Parent {\n  func start() {}\n}\nstruct Options {\n}\n",
@@ -158,6 +217,19 @@ class CallsOfATypeTests(unittest.TestCase):
             "Sources/Load.swift": "private struct Options {\n}\nfunc load() { Options(1) }\n",
             "Sources/Save.swift": "/// The struct Options of the tests.\nfunc save() { Options(1) }\n",
         }), {("Sources/Save.swift", "Tests/ObserverTests.swift")})
+
+    def test_the_list_of_swiftui_is_not_the_one_of_another_module(self):
+        """The views of Ice Cubes, `List { ... }`, were calls of the model List: 23 files."""
+        self.assertEqual(self.calls({
+            "Packages/Models/Sources/Models/List.swift": "public struct List: Codable {\n}\n",
+            "Packages/Models/Sources/Models/Status.swift": "public struct Status: Codable {\n}\n",
+            "Packages/Models/Sources/Models/Read.swift": "func read() { let list = List(1) }\n",
+            "Packages/Lists/Sources/Lists/ListsView.swift": "import Models\nimport SwiftUI\nstruct ListsView: View {\n  var body: some View {\n"
+                                                            "    List {\n      List(items) { a in Status(1) }\n    }\n  }\n}\n",
+            "Packages/Lists/Sources/Lists/Load.swift": "import Models\nfunc load() { List.fetch(1) }\n",
+        }), {("Packages/Models/Sources/Models/Read.swift", "Packages/Models/Sources/Models/List.swift"),
+             ("Packages/Lists/Sources/Lists/ListsView.swift", "Packages/Models/Sources/Models/Status.swift"),
+             ("Packages/Lists/Sources/Lists/Load.swift", "Packages/Models/Sources/Models/List.swift")})
 
     def test_a_function_of_kotlin_and_swift_that_no_type_holds(self):
         self.assertEqual(self.calls({

@@ -543,6 +543,30 @@ class NameTests(ImportFormsCase):
             "lib/App.pm": "package App;\nsub run { my $self = shift; $self->get('/'); slug(1); }\n1;\n",
         }), {("lib/App.pm", "lib/slug.pm", "call")})
 
+    def test_a_function_of_shell_is_no_call_of_the_file_called_so(self):
+        self.assertEqual(self.named({"lib/log.sh": "log() {\n  echo a\n}\n", "build.sh": "#!/bin/bash\n", "dev.sh": "log() {\n  echo b\n}\nbuild () {\n  log c\n}\nbuild\n"}),
+                         set())
+
+    def test_the_names_of_the_page_and_of_jquery_are_no_scripts_of_the_project(self):
+        """`$.extend({}, a)` made a test called extend.js the fourth file of jQuery UI."""
+        names = self.named({
+            "js/extend.js": "var extend = 1;\n", "js/error.js": "", "js/date.js": "", "js/event.js": "", "js/it.js": "", "js/css.js": "",
+            "js/map.js": "Map = Class.extend({});\n", "js/toggle.js": "$.fn.toggle = function () {};\n", "js/slug.js": "", "js/set.js": "var a = 1;\n",
+            "js/main.js": "$('#a').css('b', $.extend({}, c)).toggle(1); new Map(1); slug(1); new Error('a'); Date.now(); new Set(1);\n"
+                          "$('#a').on('click', function (event) { event.preventDefault(); });\n",
+            "spec/main.js": "describe('a', function () { it('b', function () {}); });\n",
+        })
+        self.assertEqual(names, {("js/main.js", f"js/{name}.js", "call") for name in ("map", "toggle", "slug")})
+
+    def test_what_a_file_of_lua_requires_says_what_a_name_is(self):
+        """In Lite XL commands/core.lua had the calls to `core.log(` of 30 files, which are of core/init.lua."""
+        self.assertEqual(self.named({
+            "core/init.lua": "", "core/commands/core.lua": "", "tools/json.lua": "", "tools/it.lua": "", "tools/log.lua": "",
+            "main.lua": 'local core = require "core"\nlocal json = require("cjson.safe") -- fast\nlocal log = app.log\n'
+                        "core.log(1)\njson.encode(1)\nlog.info(1)\n",
+            "spec/main_spec.lua": "describe('a', function() it('b', function() end) end)\n",
+        }), {("main.lua", "tools/log.lua", "call")})
+
     def test_a_module_of_javascript_without_imports_is_no_script_of_a_page(self):
         """The util.js that every file imports made a cycle of 174 files in pdf.js: `document.createElement(` was a call of document.js."""
         page = "function draw() { throw new Error(document.createElement('a')); }\n"
@@ -555,6 +579,24 @@ class NameTests(ImportFormsCase):
         # A library for both: it is a script of the page too.
         both = "(function () {\n  if (typeof module !== 'undefined') {\n    module.exports = draw;\n  }\n  slug(1);\n})();\n"
         self.assertEqual(self.named({"js/slug.js": "function slug(s) {}\n", "js/draw.js": both}), {("js/draw.js", "js/slug.js", "call")})
+
+    def test_a_variable_of_dart_is_no_file_that_a_library_exports(self):
+        """The editor.dart of AppFlowy Editor, which only exports others, had the calls of 93 tests to `editor.pressKey(`."""
+        self.assertEqual({edge for edge in self.named({
+            "lib/shop.dart": "export 'src/editor.dart';\nexport 'src/cart.dart';\nexport 'src/slug.dart';\nexport 'src/text.dart';\n",
+            "lib/src/editor.dart": "export 'cart.dart';\n", "lib/src/text.dart": "class Label {}\n",
+            "lib/src/cart.dart": "class Cart {}\n", "lib/src/slug.dart": "Slug<T> slug<T>(T a) => a;\n",
+            "test/cart_test.dart": "import '../lib/shop.dart';\nvoid main() { editor.pressKey(1); Text('a'); cart.add(1); slug('a'); }\n",
+        }) if edge[2] == "call"}, {("test/cart_test.dart", "lib/src/cart.dart", "call"), ("test/cart_test.dart", "lib/src/slug.dart", "call")})
+
+    def test_a_whole_package_of_scala_from_outside_is_no_file_called_so(self):
+        """A hundred files of Gatling imported its Java.scala."""
+        edges, outside = self.graph({
+            "util/Java.scala": "package shop.util\nobject Java { def f = 1 }\n", "util/Text.scala": "package shop.util\nobject Text\n",
+            "web/Main.scala": "package shop.web\nimport java.{ util => ju }\nimport java.lang.{ Long => JLong }\nimport scala._\n"
+                              "import shop.util.{ Text }\nclass Main { val a = Text }\n"})
+        self.assertEqual((edges, outside), ({("web/Main.scala", "util/Text.scala"), ("web/Main.scala", "java"), ("web/Main.scala", "scala")},
+                                            {"java", "scala"}))
 
     def test_one_import_is_counted_once_in_the_graph_of_a_file(self):
         """Two of the patterns read `import a.b.C`: each import of Kotlin, Java or Swift counted as two."""

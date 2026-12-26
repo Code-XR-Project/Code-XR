@@ -98,7 +98,7 @@ class ProjectImports:
             target, certain = self._scripts.resolve(reference, importer)
             return [target] if target else [], certain
         if importer.endswith(".go") and self.go_modules():
-            package = self.go_package(reference)
+            package = self.go_package(reference, importer)
             return [package] if package else [], True
         if importer.endswith(".rs"):
             if self._rust is None:
@@ -128,10 +128,11 @@ class ProjectImports:
         """The file with the type `Cart` of `Cart(1)` or `Cart.of(1)`, or in C with the body of the function."""
         if language_family(importer) != "C":
             return self._named_files().file_of_call(name, importer, imports)
+        owner, qualified, name = name.rpartition("::")
         head = name.partition(".")[0]
         included = self._includes_of(importer, imports)
         return (self._named_files().type_among(head, importer, included, True) or (self._named_files().c_function(
-            name, importer, {self.path_by_node[node] for node in included}) if head == name else None))
+            name, importer, {self.path_by_node[node] for node in included}, owner if qualified else None) if head == name else None))
 
     def _includes_of(self, importer: str, imports: dict[str, list[str]]) -> set[str]:
         """All that a file of C includes, itself or through others. Its base types are asked for one after another."""
@@ -156,9 +157,9 @@ class ProjectImports:
             return self._go_neighbours(posixpath.dirname(importer))
         return self._nuxt_files(importer) if language in _SCRIPTS else {}
 
-    def passed_on(self, imported: list[str], importer: str, names: list[str]) -> str | None:
+    def passed_on(self, imported: list[str], importer: str, names: list[str], declared: str = "") -> str | None:
         """The file with one of `names` that an imported one exports again: `import { Cart } from './shop'` takes it
-        from the cart.ts that shop/index.ts names in `export * from './cart'`."""
+        from the cart.ts that shop/index.ts names in `export * from './cart'`. With `declared`, only one that has it."""
         if self._by_name is None:
             self._by_name = defaultdict(list)
             # server/server.ts goes before server/index.ts, which has the name of its folder.
@@ -166,7 +167,19 @@ class ProjectImports:
                 for name in (*names_of_file(path), f"{spelled_together(path)}{SPELLED_TOGETHER}"):
                     self._by_name[name].append(node)
         return next((node for name in names for node in self._by_name.get(name, ()) if node != importer
-                     and any(node in self._behind_of(file) for file in imported)), None)
+                     and any(node in self._behind_of(file) for file in imported) and (not declared or self._declares(node, declared))), None)
+
+    def _declares(self, node: str, name: str) -> bool:
+        """Whether a file of Dart has the type of `Cart(1)` or `cart.add(1)`, or the function `cart`. An import of a whole
+        library says nothing of its names: `editor.pressKey(` is not of an editor.dart that only exports others."""
+        path = self.path_by_node[node]
+        type_name = name[0].upper() + name[1:]
+        if path in self._named_files().files_with_type(type_name, path):
+            return True
+        try:
+            return bool(re.search(rf"(?m)^[A-Za-z][^\n]*\b(?:{name}|{type_name})\b(?:<[^\n(]*>)?[ \t]*[(=;]", self._texts.read(path)))
+        except OSError:
+            return False
 
     def _behind_of(self, file: str) -> set[str]:
         """All that `file` exports again, itself or through others."""
@@ -179,6 +192,15 @@ class ProjectImports:
                 waiting.extend(found)
             self._behind[file] = seen
         return self._behind[file]
+
+    def has_of_script(self, node: str, name: str, is_called: bool) -> bool:
+        """Whether a script gives a page `name`: `function css(`, `$.fn.css = function`, `Map = Class.extend(`. Of `css(`, no
+        variable `css`."""
+        function = r"[ \t]*(?:async\b|function\b|\()" if is_called and name[0].islower() else "(?!=)"
+        try:
+            return bool(re.search(rf"\b(?:function|class)[ \t]+{name}\b|(?<![\w$]){name}[ \t]*=[ \t]*{function}", self._texts.read(self.path_by_node[node])))
+        except OSError:
+            return False
 
     def _reexports_of(self, node: str) -> list[str]:
         if node not in self._reexports:
@@ -231,12 +253,14 @@ class ProjectImports:
             self._go_packages = self._choose_package_files()
         return self._go_modules
 
-    def go_package(self, import_path: str) -> str | None:
-        """The file of the project's package `import_path` names; None for a package from outside."""
-        for name, folder in self.go_modules():
-            if import_path == name or import_path.startswith(name + "/"):
-                return self._go_packages.get(posixpath.join(folder, import_path[len(name) + 1:]).rstrip("/"))
-        return None
+    def go_package(self, import_path: str, importer: str) -> str | None:
+        """The file of the project's package `import_path` names; None for a package from outside. Two examples may have
+        a module of one name, and each one sees its own."""
+        found = [(name, folder) for name, folder in self.go_modules() if import_path == name or import_path.startswith(name + "/")]
+        if not found:
+            return None
+        name, folder = next((module for module in found if module[0] == found[0][0] and importer.startswith(f"{module[1]}/")), found[0])
+        return self._go_packages.get(posixpath.join(folder, import_path[len(name) + 1:]).rstrip("/"))
 
     def _read_go_modules(self) -> list[tuple[str, str]]:
         folders = set()
@@ -251,7 +275,7 @@ class ProjectImports:
         found = [(name, folder) for name, folder in named if name]
         if all(folder for _name, folder in found):
             found.extend(self._module_above())
-        return sorted(found, key=lambda item: (-len(item[0]), item[0]))
+        return sorted(found, key=lambda item: (-len(item[0]), item))     # two examples may have one name
 
     def _module_above(self) -> list[tuple[str, str]]:
         """The module that holds `root`, when a folder inside a module is the one analysed."""

@@ -482,7 +482,7 @@
         "generatedAt": ""
       },
       "cache": {
-        "version": 17,
+        "version": 18,
         "root": "<root>",
         "files": {
           "c_sample.c": {
@@ -520,7 +520,13 @@
             "totalLines": 3
           },
           "kotlin_sample.kt": {"hash": "8144e3e46b50708e32701932224bb352c4f594afc20a6cda9a9de84b644a131e", "language": "Kotlin", "parserAvailable": false, "targets": [["import", "shared", "exact"]], "totalLines": 3},
-          "lua_sample.lua": {"hash": "471867e442e3ad356474b5e5156d7416594ecec5a0f157f1fce888552e16adb5", "language": "Lua", "parserAvailable": false, "targets": [["require", "shared", "exact"]], "totalLines": 1},
+          "lua_sample.lua": {
+            "hash": "471867e442e3ad356474b5e5156d7416594ecec5a0f157f1fce888552e16adb5",
+            "language": "Lua",
+            "parserAvailable": false,
+            "targets": [["names", "shared\tshared", "exact"], ["require", "shared", "exact"]],
+            "totalLines": 1
+          },
           "objective_c_sample.m": {"hash": "19839b5a67be47a5e7b9113f473c1429ab878bb8ea893da5b2ea9b2273361206", "language": "Objective-C", "parserAvailable": false, "targets": [["include", "shared.h", "exact"]], "totalLines": 4},
           "perl_sample.pl": {"hash": "13139527f36313a7be4be6d93c29f7d7e9e32540a430a964cea2e5ebceccb0a7", "language": "Perl", "parserAvailable": false, "targets": [["import", "shared", "exact"]], "totalLines": 1},
           "php_sample.php": {"hash": "8edab718953e05beafcbd09f2e980fad9412bd250523e2deaf363ade06d40b71", "language": "PHP", "parserAvailable": false, "targets": [["require", "shared.php", "exact"]], "totalLines": 2},
@@ -559,16 +565,10 @@
           "shared.hrl": {"hash": "c6a50ebd2e60aa7d4ddffa4a11b067f791e0a4b4fe45a4fdc89375a1a87c9287", "language": "Erlang", "parserAvailable": false, "targets": [["call", "define", "ambiguous"]], "totalLines": 1},
           "shared.php": {"hash": "8099298c03103d48345612a499e737692de5cabdb411529a5acad8b09b1a8a50", "language": "PHP", "parserAvailable": false, "targets": [], "totalLines": 2},
           "shared.py": {"hash": "e05162f4fa455e4f61d27fbfab1fa114d0013f132fcd2cb142ade4b4daa0010c", "language": "Python", "parserAvailable": false, "targets": [], "totalLines": 2},
-          "shared.sh": {"hash": "a791c60dee28a9e7773abb677ce64c99302b5c677c61ef2d7727b2e7cbf7af5c", "language": "Shell", "parserAvailable": false, "targets": [["call", "helper", "ambiguous"]], "totalLines": 3},
+          "shared.sh": {"hash": "a791c60dee28a9e7773abb677ce64c99302b5c677c61ef2d7727b2e7cbf7af5c", "language": "Shell", "parserAvailable": false, "targets": [], "totalLines": 3},
           "shared.sol": {"hash": "b8be27f0a58e8fe5f1e63a2aa55e0323da9cd4f255827c7cdef20204f83368a6", "language": "Solidity", "parserAvailable": false, "targets": [], "totalLines": 2},
           "shared.zig": {"hash": "bd48733c067d18047717fc8584d7eb6f09c2b4c838c798a80f336879e1fe57ee", "language": "Zig", "parserAvailable": false, "targets": [], "totalLines": 1},
-          "shell_sample.sh": {
-            "hash": "9d3b6aa33959b45385ea044d0ccacf4117ea0055a4339a3e335aa116c13b9394",
-            "language": "Shell",
-            "parserAvailable": false,
-            "targets": [["call", "main", "ambiguous"], ["include", "./shared.sh", "exact"]],
-            "totalLines": 5
-          },
+          "shell_sample.sh": {"hash": "9d3b6aa33959b45385ea044d0ccacf4117ea0055a4339a3e335aa116c13b9394", "language": "Shell", "parserAvailable": false, "targets": [["include", "./shared.sh", "exact"]], "totalLines": 5},
           "solidity_sample.sol": {"hash": "c19c716ecaa514c74cc5d219dbe22ddf25331f935e89a3d34dad4c733f670c25", "language": "Solidity", "parserAvailable": false, "targets": [["import", "./shared.sol", "exact"]], "totalLines": 2},
           "swift_sample.swift": {"hash": "e581d7fa74d6ef06816a88f3c8b05099ad348ae6e85499499a572e7cc8190152", "language": "Swift", "parserAvailable": false, "targets": [["import", "shared", "exact"]], "totalLines": 3},
           "ttcn_sample.ttcn3": {
@@ -758,7 +758,7 @@
         "generatedAt": ""
       },
       "cache": {
-        "version": 17,
+        "version": 18,
         "root": "<root>",
         "files": {
           "geometry.ts": {"hash": "50a2e5c5928bf1c51b78511c0301639cc2cf682691c2a15d5d536ac61dcff343", "language": "TypeScript", "parserAvailable": false, "targets": [], "totalLines": 3},
@@ -981,7 +981,7 @@
         "generatedAt": ""
       },
       "cache": {
-        "version": 17,
+        "version": 18,
         "root": "<root>",
         "files": {
           "geometry.ts": {"hash": "50a2e5c5928bf1c51b78511c0301639cc2cf682691c2a15d5d536ac61dcff343", "language": "TypeScript", "parserAvailable": false, "targets": [], "totalLines": 3},

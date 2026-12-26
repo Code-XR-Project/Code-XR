@@ -33,6 +33,20 @@ _C_LIBRARY = {f"{name}.h" for name in (
     "stdint stdio stdlib string strings time unistd wchar").split()}
 
 
+# `List {` is of SwiftUI also in a file that sees the `struct List` that another module of the project has: only a call that
+# the module of the file itself can answer is not.
+_OF_SWIFTUI = set(
+    "Alert Animation Button Canvas Capsule Chart Circle Color Divider Font Form Gauge Grid Group Image Label Link List Map Menu Path Picker "
+    "Rectangle Section Slider Spacer Stepper Tab Table Text Toggle View".split())
+_SWIFT_MODULE = re.compile(r"(?:^|/)(?:Sources|Tests)/[^/]+/")
+
+
+def _swift_module(path: str) -> str:
+    """`Packages/Models/Sources/Models/` of a file there; '' out of a package."""
+    found = _SWIFT_MODULE.search(path)
+    return path[:found.end()] if found else ""
+
+
 def language_family(file_path: str) -> str:
     language = get_metric_language(file_path)
     return _FAMILIES.get(language, language)
@@ -95,6 +109,8 @@ class NamedFiles:
             paths, certain = self._declarations(reference.strip(), importer)
             if paths:
                 return [self._node_by_path[path] for path in paths], certain
+            if re.fullmatch(r"\w+\.[_*]?", reference.strip()):
+                return [], True     # `import java.{util => ju}` of Scala is a package from outside, not a Java.scala
         shared = self.shared(reference, importer)
         if shared:
             return [shared], True
@@ -125,6 +141,8 @@ class NamedFiles:
             paths = self._shared.types_called(name.split(".", 1)[0], importer)
         if importer in paths:
             return self._node_by_path[importer]
+        if language == "Swift" and functions and name.split(".", 1)[0] in _OF_SWIFTUI:
+            paths = [path for path in paths if _swift_module(path) == _swift_module(importer)]
         last = re.split(r"[.:\\]", name)[-1]
         if language == "C#" and len(paths) > 1 and self._read_declared().is_partial(_nearest(paths, importer, last), last):
             # One class in several files, and not one of each project: it is of the Policy.cs above a CacheSyntax.cs beside.
@@ -154,11 +172,20 @@ class NamedFiles:
                 self._called[importer, name] = self.file_of_type(head, importer, imports, functions=head == name)
         return self._called[importer, name]
 
-    def c_function(self, name: str, importer: str, included: set[str]) -> str | None:
-        """The node id of the file with the body of the function `name`, which one of the files `included` declares."""
+    def files_with_type(self, name: str, importer: str) -> list[str]:
+        return self._shared.types_called(name, importer)
+
+    def c_function(self, name: str, importer: str, included: set[str], owner: str | None = None) -> str | None:
+        """The node id of the file with the body of the function `name`, which one of the files `included` declares. The
+        `Global::get(` of C++ is a method, and not a function `get`, unless Global is a namespace of that file."""
         if self._c_functions is None:
             self._c_functions = CFunctions(self._texts, [path for path in sorted(self._node_by_path) if language_family(path) == "C"])
         paths = self._c_functions.files_of(name, importer, included)
+        if owner is not None and (not owner or owner[0].isupper() or self._shared.types_called(owner, importer)):
+            inside = [path for path in paths if self._c_functions.has_namespace(path, owner)]
+            if paths and owner and not inside:
+                return self.type_among(owner, importer, {self._node_by_path[path] for path in included}, True)
+            paths = inside
         return self._node_by_path[_nearest(paths, importer, name)] if paths else None
 
     def _function_called(self, name: str, importer: str, imports: dict[str, list[str]]) -> str | None:
