@@ -209,6 +209,19 @@ The same question for what stays open: pages left in the browser, analyses that 
 - An export waits for the saves of the last moment and for the dependency graph.
 - Agent Flow with an agent that writes without a pause stops Django for up to 1.5 s at a time (1.2 s before). The whole dataset is made again for each batch.
 
+## Round 18
+
+A review of round 17, VS Code with several windows and Reload Window with the tabs open, 276 reopenings of pages on a busy computer, and every file that one part writes and another reads.
+
+| Issue | Area | Fixes |
+|---|---|---|
+| #1501 | Export, windows, whole files | 4 |
+
+- No important bug. An export no longer waits for good for a dependency graph that hangs: 10 minutes, 5 in `/code-xr`, and in VS Code it can be cancelled.
+- With two windows of VS Code on one folder, switching auto-analysis on again in one of them reaches the other.
+- An open page loads again only when its address serves another analysis, never after a cut. In a headset too, by test.
+- A guest over the internet whose host opens another analysis stays on the old scene, "reconnecting", and needs the new link. There is no loop.
+
 ## Numbers of round 1
 
 4 shared cores, Linux. Repositories: Django (3,037 source files), Kubernetes (18,487), TypeScript (70,138 files on disk).
