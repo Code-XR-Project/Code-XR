@@ -323,6 +323,8 @@ class BraceParser:
     def _control_keyword(self, index: int) -> None:
         lang = self.lang
         text = self.text(index)
+        if text == 'try' and lang.name == 'C++' and self.current_function() is None:
+            return                         # `A::A() noexcept try {`: the body of the function
         if self.text(index - 1) == '$' or is_member_access(lang, self.text(index - 1)):
             return
         if self.text(index - 1) in lang.function_keywords or (
@@ -581,7 +583,8 @@ class BraceParser:
             result = len(header) > 2 and isinstance(header[-2], Group) and self.text(self._first(header[0])) == 'func'
             return 'type' if prev in ('struct', 'interface') and (result or self.text(index + 1) == '}') else ''
         if name in ('C++', 'Dart') and self.level == 0 and any(
-                isinstance(item, Group) and not isinstance(after, Group) and self.text(after) == ':'
+                isinstance(item, Group) and not isinstance(after, Group) and (
+                    self.text(after) == ':' or self.text(after) == 'noexcept' and self.text(after + 1) == ':')
                 for item, after in zip(header, header[1:])):
             # constructor initializers: `A() : v_{1} {`, `A() : _m = {} {`
             if name == 'C++':
@@ -644,7 +647,8 @@ class BraceParser:
 
     def _statement_items(self) -> list:
         items = self.header[-_HEADER_LENGTH:]
-        if self.level > 0 or len(items) > _TYPE_LENGTH \
+        initializers = self.lang.name == 'C++' and self.block.kind in ('root', 'scope')
+        if self.level > 0 or len(items) > _TYPE_LENGTH and not initializers \
                 or (self.lang.name == 'Dart' and self.block.kind == 'block'):      # `{'a': (x) => x, ...}`
             tokens = self.t
             for pos in range(len(items) - 1, -1, -1):
@@ -943,6 +947,8 @@ class BraceParser:
         lang = self.lang
         for pos, item in enumerate(items):
             if isinstance(item, Group):
+                if pos == 1 and self._is_macro(items, 0):
+                    continue                   # `UCLASS(Blueprintable) class API A {`
                 break
             word = self.text(item)
             if word not in lang.scope_keywords or self.text(item - 1) in ('.', '::'):
@@ -962,6 +968,8 @@ class BraceParser:
                 if isinstance(later, Group):
                     if self.text(later) == '()' and self._is_macro(items, later_pos - 1, _C_ATTRIBUTES):
                         continue               # `class __declspec(dllexport) Status {`
+                    if lang.name == 'C++' and self.text(later) == '[]' and not name:
+                        continue               # `struct [[nodiscard]] Status {`
                     break
                 if self.t[later].kind == 'id':
                     if name and self.text(later) in ('final', 'sealed', 'abstract'):
@@ -972,7 +980,12 @@ class BraceParser:
                 elif name:
                     break
             if lang.name in _C_FAMILY and name:
+                angle = 0
                 for later_pos in range(pos + 1, len(items)):       # `struct Pair *A::f() {`, `struct V operator+() {`
+                    if not isinstance(items[later_pos], Group):
+                        angle += {'<': 1, '>': -1, '>>': -2}.get(self.text(items[later_pos]), 0)
+                    if angle > 0:
+                        continue               # `struct Function<int(int)> {`
                     if self.text(items[later_pos]) in (':', '='):
                         break                  # the base classes
                     if self.text(items[later_pos]) == 'operator' or self.text(items[later_pos]) == '()' \

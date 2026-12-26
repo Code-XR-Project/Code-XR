@@ -56,6 +56,25 @@ class CFamilyTest(unittest.TestCase):
             f = measure('.cpp', 'void f() {\n  ' + line + '\n}\n')[0]
             self.assertEqual(f.complexity, 2 + line.startswith('if'), line)
 
+    def test_initializers_with_braces_after_noexcept(self):
+        self.assertEqual([(f.name, f.start_line, f.end_line, f.complexity) for f in measure(
+            '.cpp', 'class A {\n  A(int a) noexcept : m {a}, n {}\n  {\n    if (a) go();\n  }\n  void f() { }\n};\n')],
+                         [('A::A', 2, 5, 2), ('A::f', 6, 6, 1)])
+
+    def test_a_constructor_with_a_hundred_initializers(self):
+        members = ', '.join(f'm{i}(a)' for i in range(100))
+        self.assertEqual(found('.cpp', f'A::A(int a)\n  : {members}\n{{\n  go();\n}}\nvoid f() {{ }}\n'),
+                         [('A', 1, 5, 1), ('f', 6, 6, 0)])
+
+    def test_a_function_that_is_one_try_block(self):
+        self.assertEqual(found('.cpp', 'void A::f(int a) noexcept\ntry\n{\n  go();\n}\ncatch (...)\n{\n}\nvoid g() { }\n')[0][:2],
+                         ('f', 1))
+
+    def test_an_attribute_before_the_name_of_a_class(self):
+        for before in ('UCLASS(Blueprintable)\nclass GAME_API A : public B', 'struct [[nodiscard]] A', 'struct alignas(8) A',
+                       'template <> struct A<int(int)>'):
+            self.assertEqual([f.name for f in measure('.cpp', before + ' {\n  void f() { }\n};\n')], ['A::f'], before)
+
     def test_members_defined_outside_a_template_or_class(self):
         self.assertEqual([(f.name, f.start_line, f.end_line, parameter_count(f)) for f in measure(
             '.cpp', 'A::~A() {\n}\ntemplate <class K, class C>\nSkip<K, C>::Skip(C c) : c_{c} {\n}\n'
