@@ -765,3 +765,54 @@ test('the drilled target is watched itself: a save refreshes a drilled file with
         project.cleanup();
     }
 });
+
+test('what changed in an opened folder while auto-analysis was off shows when it is on again', async () => {
+    const { wireDrillDown, releaseDrillDown } = out('server', 'analysis', 'drillDownHostWiring.js');
+    const { analysisRefreshCoordinator } = out('analysis', 'refresh', 'analysisRefreshCoordinator.js');
+    const { AnalysisConfigurationStorage } = out('analysis', 'configuration', 'analysisConfigurationStorage.js');
+    const getInstance = AnalysisConfigurationStorage.getInstance;
+    let enabled = false;
+    AnalysisConfigurationStorage.getInstance = () => ({
+        getAutoAnalysisEnabled: async () => enabled,
+        loadConfiguration: async () => ({ autoAnalysisDelay: { type: 'RealTime' } }),
+    });
+    const project = makeProject();
+    const sessionId = `drill-paused-${Date.now()}`;
+    const disposables = [];
+    const published = [];
+    let changedOnDisk;
+    try {
+        const slot = wireDrillDown({
+            enabled: true,
+            session: { targetType: 'directory', targetPath: project.root, isDeep: true, savedFilesPath: project.root, filesToHash: [] },
+            sessionId,
+            staticRoot: path.join(project.root, '.static'),
+            context: {},
+            publish: (entity) => published.push(entity),
+            activate: (mode) => { analysisRefreshCoordinator.changeActiveMode(sessionId, mode); },
+            disposables,
+            analyzer: sizeAnalyzer(),
+            watchTarget: (_path, _kind, onChange) => { changedOnDisk = onChange; return () => undefined; },
+            readSessionSeed: () => null,
+            resolveChart: async () => ({ chartId: 'boats', mapping: {} }),
+            workspaceFolders: [project.root],
+        });
+        await slot.service.open('src', 'directory');
+        const before = published.length;
+        project.write('src/a.ts', 'export const a = 1;\nexport const more = 2;\n');
+        changedOnDisk();
+        await new Promise((resolve) => setTimeout(resolve, 600));
+        assert.equal(published.length, before, 'off: the table does not follow');
+        enabled = true;
+        for (const end = Date.now() + 8000; published.length === before && Date.now() < end;) {
+            await new Promise((resolve) => setTimeout(resolve, 50));
+        }
+        assert.ok(published.length > before, 'on again: it catches up');
+        releaseDrillDown(slot);
+    } finally {
+        AnalysisConfigurationStorage.getInstance = getInstance;
+        disposables.forEach((dispose) => dispose());
+        analysisRefreshCoordinator.disposeSession(sessionId);
+        project.cleanup();
+    }
+});
