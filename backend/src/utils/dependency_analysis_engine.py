@@ -26,6 +26,7 @@ if str(TOOLS_DIR) not in sys.path:
     sys.path.insert(0, str(TOOLS_DIR))
 
 from base_types import base_types, reads_bases
+from declared_names import without_comments
 from directory_scan_utils import MAX_ANALYZED_FILES, is_analyzable_file_path, scan_directory_files_for_analysis
 from import_resolution import SPELLED_TOGETHER, ProjectImports, go_package_name, names_of_file, names_of_path, spelled_together
 from metric_language_contract import get_metric_language, get_metric_language_names
@@ -54,7 +55,9 @@ RELATIONS = ("import", "include", "require", "inheritance", "implementation", "c
 # 12: `import (` and `string(b)` of Go are no calls.
 # 13: `owner.pets(` is `Owner.pets(` in a file that names that type. And
 #     every base of a type and not the first one, also below its line, with the package it is imported from.
-CACHE_VERSION = 13
+# 14: `Cart::of(` of PHP and `Cart.all` of Ruby are calls, and so is `render {` of Kotlin and Swift; what a comment
+#     mentions is none.
+CACHE_VERSION = 14
 
 CAPABILITIES = {
     language: {
@@ -187,7 +190,15 @@ _ERLANG_REMOTE_CALL = re.compile(r"(?<![\w:?#@'])([a-z][\w@]*:)[a-z][\w@]*[ \t]*
 _CALLS_WHAT_IS_DECLARED = {"Java", "Kotlin", "Scala", "C#", "PHP", "Swift", "Ruby", "C", "C++", "Objective-C"}
 _TYPE_WORD = re.compile(r'(?<!\w)[A-Z]\w*')
 _SPACES = {"PHP": re.compile(r'(?:[\w\\]*\\)?$'), "Ruby": re.compile(r'(?:\w+::)*$')}
-_SNAKE = re.compile(r'_([a-z0-9])')
+# `::Shop::Cart.all`, and not the text "Cart.all": Ruby calls without parentheses.
+_RUBY_CONSTANT_CALL = re.compile(r"""(?<![\w:.'"])((?:::)?[A-Z]\w*(?:::[A-Z]\w*)*\.[a-z_]\w*)""")
+_RUBY_COMMENT = re.compile(r"""(?m)^[ \t]*\#[^\n]*$|[ \t]\#(?!\{)[^\n"'}]*$""")
+# A comment of PHP, or a text, which stays: `'http://shop'`.
+_PHP_COMMENT_OR_TEXT = re.compile(
+    r"""/\*.*?(?:\*/|\Z)|(?m:^[ \t]*(?://|\#(?!\[)))[^\n]*|('(?:[^'\\]|\\.)*'|"(?:[^"\\]|\\.)*")""", re.S)
+# `perfModule { ... }`: a call whose last argument is its block.
+_BLOCK_CALL = re.compile(r"(?m)(?:^[ \t]*|[{(=][ \t]*|\b(?:return|try|await)[ \t]+)([A-Za-z]\w*)[ \t]*\{")
+_PHP_STATIC = re.compile(r"([\w\\]+)::$")
 # `def f(`, `function f(`, `fn f(`... are definitions, not calls.
 DEFINITION_PREFIX = re.compile(r'\b(?:def|function|func|fn|fun|sub|proc|method)\s+$')
 
@@ -376,8 +387,18 @@ def _declared_types(text: str) -> set[str]:
     return {match.group(1) for match in _DECLARED_TYPE.finditer(text) if not is_commented(match.start())}
 
 
-def _iter_raw_targets(text: str, language: str = "") -> Iterator[tuple[str, str, str, int]]:
-    """Yield (kind, value, confidence, match offset) in source-pattern order."""
+def _iter_calls_of_others(text: str, language: str) -> Iterator[tuple[str, str, str, int]]:
+    """The calls that only matter between files, as the file itself does not say more of them."""
+    for match in _RUBY_CONSTANT_CALL.finditer(text) if language == "Ruby" else ():
+        yield "call", match.group(1), "ambiguous", match.start(1)
+    for match in _BLOCK_CALL.finditer(text) if language in {"Kotlin", "Swift"} else ():
+        if match.group(1) not in CALL_KEYWORDS:
+            yield "call", match.group(1), "ambiguous", match.start(1)
+
+
+def _iter_raw_targets(text: str, language: str = "", between_files: bool = False) -> Iterator[tuple[str, str, str, int]]:
+    """Yield (kind, value, confidence, match offset) in source-pattern order. A call `between_files` is one that can be
+    of another file: not `item->close(`, nor what a comment mentions."""
     if language == "Go":
         for value, offset in _iter_go_block_imports(text):
             yield "import", value, "exact", offset
@@ -433,6 +454,12 @@ def _iter_raw_targets(text: str, language: str = "") -> Iterator[tuple[str, str,
     for match in _ERLANG_REMOTE_CALL.finditer(text) if language == "Erlang" else ():
         if not is_commented(match.start()):
             yield "call", match.group(1), "ambiguous", match.start()
+    between_files = between_files and language in _CALLS_WHAT_IS_DECLARED
+    if between_files:
+        text = (_RUBY_COMMENT.sub("", text) if language == "Ruby"
+                else _PHP_COMMENT_OR_TEXT.sub(lambda match: match.group(1) or " ", text) if language == "PHP"
+                else without_comments(text))
+        yield from _iter_calls_of_others(text, language)
     types = set(_TYPE_WORD.findall(text)) if language in _CALLS_WHAT_IS_DECLARED else set()
     for match in CALL_PATTERN.finditer(text):
         value = match.group(1)
@@ -441,19 +468,25 @@ def _iter_raw_targets(text: str, language: str = "") -> Iterator[tuple[str, str,
         if leaf.lower() in CALL_KEYWORDS and not made or value in _NO_CALLS.get(language, ()) or (head != value and head.lower() in {"this", "self", "super"}):
             continue
         start = match.start(1)
+        if between_files and text[max(0, start - 2):start] == "->":
+            continue
         if DEFINITION_PREFIX.search(text, max(0, start - 16), start):
             continue
         if language in _CALLS_WHAT_IS_DECLARED and head != value and head[0].islower():
-            named = head[0].upper() + (_SNAKE.sub(lambda found: found.group(1).upper(), head[1:]) if language == "Ruby" else head[1:])
-            # Ruby names no type: `site.pages(` is of the Site of the project, if it has one.
-            value = named + value[len(head):] if language == "Ruby" or named in types else value
+            named = head[0].upper() + head[1:]
+            value = named + value[len(head):] if named in types and language != "Ruby" else value
+        elif between_files and language == "PHP" and text[max(0, start - 2):start] == "::":
+            owner = _PHP_STATIC.search(text, max(0, start - 200), start)
+            if not owner or owner.group(1) in {"self", "static", "parent"}:
+                continue
+            value = f"{owner.group(1)}::{value}"
         elif text[start - 1:start] in ("\\", ":") and language in _SPACES:     # `new Command\Show(`, `Pub::Tags.of(`
             value = _SPACES[language].search(text, max(0, start - 200), start).group() + value
         yield "call", value, "ambiguous", start
 
 
-def _extract_targets(text: str, language: str = "") -> list[tuple[str, str, str]]:
-    return [(kind, value, confidence) for kind, value, confidence, _offset in _iter_raw_targets(text, language)]
+def _extract_targets(text: str, language: str = "", between_files: bool = False) -> list[tuple[str, str, str]]:
+    return [(kind, value, confidence) for kind, value, confidence, _offset in _iter_raw_targets(text, language, between_files)]
 
 
 def _extract_targets_with_lines(text: str, language: str = "") -> list[tuple[str, str, str, int]]:
@@ -1278,7 +1311,7 @@ def _extract_file_targets(source: tuple[str, str]) -> tuple[list[TargetTuple], b
     parser_available, structured_targets = _extract_structured_targets(language, text)
     targets = sorted({
         target
-        for target in [*structured_targets, *_extract_targets(text, language)]
+        for target in [*structured_targets, *_extract_targets(text, language, between_files=True)]
     })
     total_lines = len(split_lines(text))
     return targets, parser_available, content_hash, total_lines, warning

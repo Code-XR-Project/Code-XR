@@ -26,9 +26,11 @@ _TYPES = {
     "Swift": re.compile(rf"(?m)^(?!(?:file)?private\b){_WORDS}(?:class|struct|enum|protocol|actor|typealias)[ \t]+(\w+)"),
     "Dart": re.compile(r"(?m)^(?:(?:abstract|base|final|sealed|interface|mixin)[ \t]+)*(?:class|mixin|enum)[ \t]+([\w$]+)"),
     "PHP": re.compile(r"(?m)^[ \t]*(?:<\?php[ \t]+)?(?:(?:abstract|final|readonly)[ \t]+)*(?:class|interface|trait|enum)[ \t]+(\w+)"),
-    "Ruby": re.compile(r"(?m)^[ \t]*(?:class|module)[ \t]+(?:\w+::)*([A-Z]\w*)"),
     **dict.fromkeys(("C", "C++", "Objective-C"), _C_TYPES),
 }
+# Not indented, and so of no type.
+_SWIFT_FUNCTIONS = re.compile(rf"(?m)^(?!(?:file)?private\b){_WORDS}func[ \t]+(\w+)")
+_SWIFT_FUNCTION = re.compile(r"\bfunc[ \t]+(\w+)")
 _ONE_LANGUAGE = {"C": "C++", "Objective-C": "C++"}
 
 
@@ -38,6 +40,8 @@ class SharedNames:
         self._paths = paths
         self._files: dict[str, dict[str, list[str]]] = {}     # language -> name -> the files that declare it
         self._types: dict[str, dict[str, list[str]]] = {}
+        self._swift: dict[str, list[str]] | None = None     # name -> the files with a function so called that no type holds
+        self._own: tuple[str, set[str]] = ("", set())       # of the last importer, all its functions
 
     def declared_in(self, name: str, importer: str) -> list[str]:
         """The files that declare `name`, in the language of `importer`. Fortran does not tell capitals apart."""
@@ -49,12 +53,25 @@ class SharedNames:
         return self._files[language].get(name.lower() if language == "Fortran" else name, [])
 
     def types_called(self, name: str, importer: str) -> list[str]:
-        """The files that declare a type `name` in Swift, Dart, PHP, Ruby, or C and its family."""
+        """The files that declare a type `name` in Swift, Dart, PHP, or C and its family."""
         language = get_metric_language(importer)
         language = _ONE_LANGUAGE.get(language, language)
         if language not in self._types:
             self._types[language] = self._read(language, _TYPES[language])
         return self._types[language].get(name, [])
+
+    def functions_called(self, name: str, importer: str) -> list[str]:
+        """The files of Swift with the function `name`; none if `importer` has one, which may be of a type."""
+        if self._swift is None:
+            self._swift = self._read("Swift", _SWIFT_FUNCTIONS)
+        if name not in self._swift:
+            return []
+        if self._own[0] != importer:
+            try:
+                self._own = (importer, set(_SWIFT_FUNCTION.findall(read_source_text(os.path.join(self._root, importer), "replace"))))
+            except OSError:
+                self._own = (importer, set())
+        return [] if name in self._own[1] else self._swift[name]
 
     def _read(self, language: str, declares: re.Pattern[str]) -> dict[str, list[str]]:
         found: dict[str, list[str]] = defaultdict(list)

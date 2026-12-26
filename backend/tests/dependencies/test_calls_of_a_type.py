@@ -77,6 +77,53 @@ class CallsOfATypeTests(unittest.TestCase):
             "b/Label.cpp": '#include "a/Text.hpp"\nvoid f() { Text text(1); text.draw(2); }\n',
         }), {("b/Label.cpp", "a/Text.hpp")})
 
+    def test_a_function_of_c_is_of_the_file_with_its_body(self):
+        self.assertEqual(self.calls({
+            "include/shop/cart.h": "/* total() */\n#ifdef __cplusplus\nextern \"C\" {\n#endif\nstruct cart;\nint cart_total(struct cart *);\n"
+                                   "  void cart_log(const char *format, ...) printf_like(1, 2);\nint cart_open(void);\n",
+            "src/basket.c": '#include "shop/cart.h"\n\nint\ncart_total(struct cart *cart)\n{\n  return size(cart);\n}\n'
+                            "static int size(struct cart *cart) { return 1; }\n",
+            "src/messages.c": '#include "shop/cart.h"\nvoid cart_log(const char *format, ...) {\n}\n',
+            "src/other.c": "int size(void) {\n  return 2;\n}\nint cart_open(void) {\n  return 3;\n}\n",
+            "src/main.c": '#include "shop/cart.h"\n/* see cart_open() */\nint main(void) {\n  cart_log("size(1)");\n  item->cart_open(1);\n'
+                          "  return cart_total(0) + size(1);\n}\n",
+            "test/mock.c": "static int cart_total(struct cart *cart) { return 0; }\nint run(void) { return cart_total(0); }\n",
+        }), {("src/main.c", "src/basket.c"), ("src/main.c", "src/messages.c")})
+
+    def test_the_constant_of_ruby_is_the_one_that_the_modules_around_see(self):
+        self.assertEqual(self.calls({
+            "app/models/user.rb": "class User < ApplicationRecord\nend\n",
+            "app/services/search/user.rb": "module Search\n  class User\n  end\nend\n",
+            "app/services/ai/result.rb": "module Ai\n  class Result\n  end\nend\n",
+            "app/services/orders/send.rb": "module Orders\n  class Send\n    def call\n      user.save(1)\n"
+                                           "      result.keep(1)\n    end\n  end\nend\n",
+            "app/services/search/all.rb": "module Search\n  class All\n    def call = User.first\n  end\nend\n",
+            "app/services/people.rb": "class People\n  def call = User.active.first\n  # Ai::Result.new\n  TEXT = 'Ai::Result.new'\nend\n",
+        }), {("app/services/orders/send.rb", "app/models/user.rb"), ("app/services/people.rb", "app/models/user.rb"),
+             ("app/services/search/all.rb", "app/services/search/user.rb")})
+
+    def test_a_function_of_kotlin_and_swift_that_no_type_holds(self):
+        self.assertEqual(self.calls({
+            "shop/Prices.kt": "package shop\ninternal fun <T> priceOf(item: T) = 1\nfun close() {}\nprivate fun hide() {}\n",
+            "shop/Dsl.kt": "package shop\nfun cart(block: () -> Unit) {}\n@Composable\nfun ShopTheme(content: () -> Unit) {}\n",
+            "other/Names.kt": "package other\nfun nameOf(a: Int) = 1\n",
+            "shop/Main.kt": "package shop\nclass Main {\n  fun close() {}\n  fun run() {\n    priceOf(1)\n    hide(2)\n    close()\n    nameOf(1)\n  }\n}\n",
+            "shop/Screen.kt": "package shop\nfun screen() {\n  ShopTheme {\n    cart {\n    }\n  }\n}\n",
+        }), {("shop/Main.kt", "shop/Prices.kt"), ("shop/Screen.kt", "shop/Dsl.kt")})
+        self.assertEqual(self.calls({
+            "Support/withApp.swift": "public func withApp(_ run: () -> Void) {}\nprivate func hide() {}\n",
+            "Fixtures.swift": "func fixturesPath() -> String { \"\" }\nextension App {\n  func start() {}\n}\n",
+            "CartTests.swift": "class CartTests {\n  func open() {\n    withApp { app in\n      app.fixturesPath()\n    }\n    start()\n    hide()\n  }\n}\n",
+            "ShopTests.swift": "class ShopTests {\n  func open() { let path = fixturesPath() }\n}\n",
+        }), {("CartTests.swift", "Support/withApp.swift"), ("ShopTests.swift", "Fixtures.swift")})
+
+    def test_a_static_method_of_php_is_of_its_class(self):
+        self.assertEqual(self.calls({
+            "app/Models/Cart.php": "<?php\nnamespace App\\Models;\nclass Cart { static function make() { return self::make(1) ?: parent::Find(1); } }\n",
+            "app/Models/Find.php": "<?php\nnamespace App\\Models;\nclass Find {}\n",
+            "app/Models/Order.php": "<?php\nnamespace App\\Models;\n/** @see Find::all() */\nclass Order { function cart() { $this->Find(1); return Cart::make(1); } }\n",
+        }), {("app/Models/Order.php", "app/Models/Cart.php")})
+
 
 if __name__ == "__main__":
     unittest.main()
