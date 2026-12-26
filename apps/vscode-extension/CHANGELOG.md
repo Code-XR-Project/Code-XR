@@ -616,6 +616,10 @@
 - Code-XR tells you when a folder could not be analyzed again after a save, as it does for a file.
 - In Code-XR, bars and cylinders of a file or a comparison show only the biggest ones, as their list says. Picked right after the city, they kept all the others and squeezed the chart.
 - Bars, cylinders and bubbles of a JavaScript or TypeScript file with a class draw all its functions in Code-XR. Before, they stopped at the `constructor`, or left the table empty.
+- Picking bars, cylinders or a pie in a comparison of a project with thousands of files no longer stops the browser for half a minute in Code-XR.
+- In a movie of Code-XR, the X axis of bars and cylinders has the name of the field you chose. Before, it kept the first one.
+- In a project of one language, the cylinder map of Code-XR writes the language beside its cylinders, not far off the table.
+- Folders and files opened from a Code-XR scene keep the note that says only the largest rows are drawn when you change a field.
 
 #### Removed
 
