@@ -972,6 +972,8 @@ class BraceParser:
                 continue
             if lang.name == 'Kotlin' and word == 'enum':
                 continue
+            if word == 'record' and pos + 1 < len(items) and isinstance(items[pos + 1], Group):
+                return None                    # `void record(long amount) {`: a method, only a name makes a type
             if self.text(item - 1) in lang.function_keywords:
                 return None                    # `function enum($x) {`: a name
             if lang.name == 'Swift' and self.text(item + 1) in ('func', 'var', 'let', 'subscript'):

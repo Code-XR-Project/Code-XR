@@ -25,6 +25,11 @@ class JavaTest(unittest.TestCase):
                                         '  default void with(String a) { a.trim(); }\n  void match(int a, int b) {\n  }\n}\n'),
                          [('of', 2, 2, 1), ('with', 3, 3, 1), ('match', 4, 5, 2)])
 
+    def test_a_method_called_record(self):
+        self.assertEqual(found('.java', 'class Timer {\n  void record(long a, Unit b) {\n    if (a > 0) add(a);\n  }\n'
+                                        '  public <T> T record(Supplier<T> f) { return f.get(); }\n  void add(long a) { }\n}\n'),
+                         [('record', 2, 4, 2), ('record', 5, 5, 1), ('add', 6, 6, 1)])
+
     def test_the_compact_constructor_of_a_record(self):
         self.assertEqual(found('.java', 'record Range(int lo, int hi) {\n  Range {\n    if (lo > hi) throw new E();\n  }\n'
                                         '  int size() { return hi - lo; }\n}\n'),
