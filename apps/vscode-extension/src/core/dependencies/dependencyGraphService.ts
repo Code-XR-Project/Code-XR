@@ -7,6 +7,7 @@ import { UnifiedSessionRegistry } from '../analysis/session/sessionRegistry';
 import { ExecutePython } from '../analysis/python/executePython';
 import { DependencyGraphDataset, DependencyRefreshRequest } from './dependencyGraphModels';
 import { computeArchitectureSmells } from './architectureSmells';
+import { analysisRefreshCoordinator } from '../analysis/refresh/analysisRefreshCoordinator';
 import { JobRunner } from '../analysis/launch/jobRunner';
 import { runWithLaunchSignal } from '../analysis/launch/launchControl';
 import { DEPENDENCY_GRAPH_STORAGE_FOLDER } from '../analysis/launch/storageFolders';
@@ -250,6 +251,11 @@ export class DependencyGraphService {
         // Agents and the LivePanel read this one while it is written.
         await replaceFile(path.join(this.staticRoot, 'dependency-graph.json'), serialized);
         await pruneDatasetRevisions(outputDirectory, 'dependency-graph-');
+        if (refreshRequest.forceFullScan && session.targetType === 'directory') {
+            analysisRefreshCoordinator.noteFullRead(session.id, dataset.nodes
+                .filter((node) => node.kind === 'file' && !node.external && node.relativePath)
+                .map((node) => path.join(session.targetPath, String(node.relativePath))));
+        }
         onProgress?.('Dependency graph ready.');
         return dataset;
     }

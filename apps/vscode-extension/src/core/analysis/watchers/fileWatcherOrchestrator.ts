@@ -38,6 +38,8 @@ export class FileWatcherOrchestrator {
     /** Auto-analysis was switched off: what is saved until it is on again has nobody to look at it. */
     private paused = false;
     private pauseTimer: NodeJS.Timeout | undefined;
+    /** The folder of the file was moved, or went away: the file is the same when it is back, and a run may have missed it. */
+    private folderMoved = false;
     private parentTimer: NodeJS.Timeout | undefined;
     /** Refreshes of the views that share data.json, one after another. */
     private readonly refreshes = new SerialQueue();
@@ -113,6 +115,7 @@ export class FileWatcherOrchestrator {
      * another on the path, now or once there is a folder there again.
      */
     private followParentFolder(): void {
+        this.folderMoved = true;
         this.watcher?.close();
         this.watcher = null;
         clearTimeout(this.parentTimer);
@@ -209,7 +212,7 @@ export class FileWatcherOrchestrator {
             return false;
         }
 
-        if (isUntouched(this.lastKnown, statSnapshot)) {
+        if (isUntouched(this.lastKnown, statSnapshot) && !this.folderMoved) {
             logger.debug(() => `Ignoring duplicate event for ${this.session.targetPath}`);
             return false;
         }
@@ -226,6 +229,7 @@ export class FileWatcherOrchestrator {
         const mayHaveMisread = await analysisRefreshCoordinator.filesReadSince(this.session.id, this.lookedAt);
         const misread = mayHaveMisread(this.session.targetPath, this.lastKnown);
         this.lookedAt = startedAt;
+        this.folderMoved = false;
         this.lastKnown = statSnapshot;
         if (currentHash === this.lastDetectedHash && !misread) {
             this.session.metadata.lastModified = new Date(statSnapshot.mtimeMs);

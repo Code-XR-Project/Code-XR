@@ -16,7 +16,7 @@ import type { DrillDownEntity, DrillTargetKind } from '../../drilldown/drillDown
 import { analysisUpdateEvents } from '../../analysis/refresh/analysisUpdateEvents';
 import { analysisRefreshCoordinator } from '../../analysis/refresh/analysisRefreshCoordinator';
 import { ExecutePython } from '../../analysis/python/executePython';
-import { getFileStatSnapshot, scanDirectoryScope } from '../../analysis/watchers/directorySnapshot';
+import { getFileStatSnapshot, scanDirectoryScope, PAUSED_RETRY_MS } from '../../analysis/watchers/directorySnapshot';
 import { shouldIgnoreDirectoryName } from '../../analysis/watchers/analysisFilePolicy';
 import { watchFolder } from '../../analysis/watchers/folderWatch';
 import { ConfigurationConverter } from '../../analysis/watchers/configurationConverter';
@@ -241,13 +241,24 @@ function followDrillTarget(
         if (!nextKey) {
             return;
         }
-        stopWatching = watchTarget(absolute, target.kind, () => {
+        let paused: NodeJS.Timeout | undefined;
+        const changed = (): void => {
+            clearTimeout(paused);
             void autoRefreshDelay(input.context).then((delay) => {
-                if (delay !== null && watchedKey === nextKey) {
-                    scheduleRefresh(delay, 'the drilled target changed on disk');
+                if (watchedKey !== nextKey) {
+                    return;
                 }
+                if (delay !== null) {
+                    scheduleRefresh(delay, 'the drilled target changed on disk');
+                    return;
+                }
+                // Auto-analysis is off: what changed meanwhile shows when it is on again, as in the analysis.
+                clearTimeout(paused);
+                paused = setTimeout(changed, PAUSED_RETRY_MS);
+                paused.unref();
             });
-        }, ignored());
+        };
+        stopWatching = watchTarget(absolute, target.kind, changed, ignored());
     };
     return { follow, stop };
 }

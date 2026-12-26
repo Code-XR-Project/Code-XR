@@ -121,3 +121,16 @@ export async function scanDirectoryScope(rootPath: string, isDeep: boolean): Pro
         watchedDirectories,
     };
 }
+
+/** Whether `filePath`, or a folder over it, is one of `names`. */
+export function isUnderAny(names: ReadonlySet<string>, filePath: string): boolean {
+    for (let name = filePath, parent = path.dirname(name); names.size > 0; name = parent, parent = path.dirname(name)) {
+        if (names.has(name)) {
+            return true;
+        }
+        if (parent === name) {
+            break;
+        }
+    }
+    return false;
+}

@@ -85,3 +85,18 @@ test('a LivePanel of a file without functions has the lines of the file, at laun
         assert.deepEqual([data(), lines(summary)], [[], 3]);
     });
 });
+
+test('a save that is read while the folder of the file is moved away counts when the folder is back', { skip: skipFolderReplacedAtOnce }, async () => {
+    await withLiveSession(only, async ({ write, at, session, coordinator, data, until }) => {
+        coordinator.changeActiveMode(session.id, 'selection');
+        write('pkg/a.py', LINE.repeat(2));
+        const waiting = () => coordinator.getUnappliedFiles(session.id, 'single').length;
+        await until(() => waiting() > 0);
+        fs.renameSync(at('pkg'), at('away'));
+        coordinator.changeActiveMode(session.id, 'single');
+        await until(() => waiting() === 0);
+        fs.renameSync(at('away'), at('pkg'));
+        await until(() => lines(data) === 2);
+        assert.equal(lines(data), 2);
+    });
+});

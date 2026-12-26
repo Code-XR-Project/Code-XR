@@ -658,6 +658,9 @@
 - **Warnings and lenses** of Code-XR: files that a checkout brings and takes away again within a second or two leave none behind.
 - **Warnings and lenses** of Code-XR: saving a file in a folder that no analysis reads, such as `bin` or one that you excluded, adds none. They showed until the next analysis.
 - **Historical comparison and classic view**: files that a checkout brought, and that went away while the dependency graph or another view of Code-XR was open, no longer stay in the scene and in the comparison with the working copy.
+- **Dependency graph**: a file that was there only for the seconds in which Code-XR read the folder, as with a checkout there and back right after opening, no longer stays in the graph.
+- **Auto-analysis**: a folder that is moved and moved back while Code-XR reads it gets its new numbers. It could keep the old ones, or its files were missing from the graph, until the next save.
+- **Drill-down**: a folder that you opened shows what changed while auto-analysis of Code-XR was off, once it is on again.
 - **Big projects**: after a save, a Code-XR chart of thousands of files settles in less than half the time.
 - **Java**: Code-XR counts the methods with the name `record`.
 - The README no longer promises what Code-XR does not do, such as zoom with the wheel or filters by file type.
