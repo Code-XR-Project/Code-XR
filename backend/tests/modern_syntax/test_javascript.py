@@ -35,6 +35,12 @@ class ArrowTest(unittest.TestCase):
                 self.assertEqual(found(extension, source)[-1], ('g', 2 + last, 4 + last, 0), hole)
         self.assertEqual(found('.ts', 'const a = `${b[0] / c}` + d / e;\nfunction g() {}\n'), [('g', 2, 2, 0)])
 
+    def test_a_tag_that_closes_itself_inside_a_template(self):
+        for hole in ('render(<App {...props} />)', 'render(<App a={1}/>)', 'render(<p>{a}/{b}</p>)'):
+            source = 'function f(props) {\n  return `<!doctype html>${' + hole + '}</html>`;\n}\nfunction g() {}\n'
+            for extension in ('.js', '.tsx'):
+                self.assertEqual(found(extension, source), [('f', 1, 3, 1), ('g', 4, 4, 0)], hole)
+
     def test_an_arrow_ends_before_the_parenthesis_around_it(self):
         self.assertEqual(found('.tsx', 'const a = items.map((i) => (\n  i\n)\n)\n'), [('(anonymous)', 1, 3, 1)])
         self.assertEqual(found('.ts', 'a.then((r) =>\n  r\n)\n'), [('(anonymous)', 1, 2, 1)])

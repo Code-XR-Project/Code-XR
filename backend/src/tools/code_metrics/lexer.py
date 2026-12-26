@@ -131,7 +131,7 @@ _PARAMETER_LABEL = re.compile(r'[ \t]+\w+[ \t]*:')
 _LUA_LONG_COMMENT = re.compile(r'--\[(=*)\[')
 _FORTRAN_DOT_OPERATOR = re.compile(r'\.(and|or|not|eqv|neqv|eq|ne|lt|le|gt|ge|true|false)\.', re.IGNORECASE)
 _DASH_OPERATOR = re.compile(r'-([a-zA-Z]+)')
-_BEFORE_A_PATTERN = re.compile(r'(?:[(,=:\[!&|?{};*%~]|=>|(?<!\+)\+|(?<!-)-|\b(?:return|typeof|case|in|of))\s*\Z')
+_BEFORE_A_PATTERN = re.compile(r'(?:[(,=:\[!&|?{;*%~]|=>|(?<!\+)\+|(?<!-)-|\b(?:return|typeof|case|in|of))\s*\Z')
 _R_RAW_OPENER = re.compile(r'(-*)([(\[{])')
 
 
