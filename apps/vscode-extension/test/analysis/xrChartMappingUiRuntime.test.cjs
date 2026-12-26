@@ -853,6 +853,29 @@ test('the panel says that a chart draws only its largest rows', () => {
     assert.equal(noteOf(20), '');
 });
 
+test('a chart that reaches its list a moment later says so too, as an opened folder does', () => {
+    const bars = [
+        { id: 'x_axis', fields: ['fileName'], currentField: 'fileName' },
+        { id: 'height', fields: ['totalLines'], currentField: 'totalLines', valueRule: 'numeric-finite' },
+    ];
+    const chart = createChartEntityForSwitchTest({ id: 'chart', 'babia-bars': { from: 'folder', x_axis: 'fileName', height: 'totalLines' } });
+    const { runtime, document } = loadRuntimeWithFakeDom({ chartId: 'bars', availableCharts: [{ id: 'bars', dimensions: bars }], dimensionsByChart: { bars }, dimensions: bars });
+    const folder = document.createElement('a-entity');
+    folder.sceneEl = document.createElement('a-scene');
+    const rows = Array.from({ length: 35 }, (_, index) => ({ fileName: `f${index}.py`, totalLines: index + 1 }));
+    folder.components = { 'babia-queryjson': { notiBuffer: { register(callback) { callback(rows); return 1; } } } };
+    const slice = document.createElement('a-entity');
+    slice.components = { 'babia-queryjson': { notiBuffer: {} } };
+    const find = document.getElementById;
+    document.getElementById = (id) => ({ chart, folder, [runtime.__testing.getSliceEntityId('folder')]: slice })[id] || find(id);
+
+    runtime.__testing.syncActiveChartDataSlice();
+
+    assert.match(JSON.stringify(chart.getAttribute('babia-bars')), /codexrChartDataSlice__folder/);
+    const values = (node) => [node.getAttribute('value'), ...node.children.flatMap(values)];
+    assert.ok(values(document.querySelector('#scene')).includes('Only the 20 largest of 35 are drawn.'));
+});
+
 test('a constructor or a toString is a row of the list like any other function', () => {
     const compute = loadRuntime().__testing.computeChartDataSlice;
     const rows = ['constructor', 'save', 'toString'].map((functionName, i) => ({ functionName, lineCount: 9 - i }));

@@ -399,6 +399,8 @@
         // one of each when the rows change: with a new 'from' alone, the other
         // functions called __init__ stayed on the table, far from the rest.
         applyChartTypeToEntity(chartEntity, chartId, mapping);
+        // Only now it reads the list, and the panel can say what it leaves out.
+        updateStatusText();
       } else if (!getSourceIdFromSliceId(currentSource)) {
         synced = false;
       }
