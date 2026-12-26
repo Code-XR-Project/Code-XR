@@ -5,6 +5,7 @@
  */
 import type { AgentStepKind, AgentTraceEvent, AgentTraceLineTouch, AgentTraceLocation } from './agentFlowModels';
 import { grepLinePaths, searchHitsFromOutput } from './shellCommandClassifier';
+import { CREATED } from './fileTexts';
 import { statusInBackground } from './backgroundCommands';
 import { printedResult } from './testOutput';
 import { patchLineCounts, touchFromCreatedContent, touchFromPatch, touchFromReadWindow } from './lineTouches';
@@ -79,7 +80,7 @@ export function applyResultText(update: StepEvent, tool: ToolUse, text: string, 
         if (code !== undefined) { update.exitCode = Number(code); }
     }
     // The transcript of a sub-agent keeps this sentence and no `toolUseResult`.
-    if (tool.name === 'Write' && tool.path && update.status !== 'failed' && text.startsWith('File created successfully')) {
+    if (tool.name === 'Write' && tool.path && update.status !== 'failed' && text.startsWith(CREATED)) {
         update.created = [tool.path];
     }
     // A long output is cut in the text and whole in the record.

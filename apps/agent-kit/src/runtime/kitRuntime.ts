@@ -83,6 +83,8 @@ export interface KitRuntimeOptions {
     readonly chatPollMs?: number;
     /** The person's settings (#1154); null leaves the core's own as they are. */
     readonly settings?: KitSettings | null;
+    /** A scene only to save it (`codexr export`): the one that the project has open stays the one that the others know. */
+    readonly unlisted?: boolean;
 }
 
 interface RunningScene extends SceneRecord {
@@ -349,7 +351,9 @@ export class KitRuntime implements AgentActions {
         void this.leftovers.sweep();
         try {
             // The project's other chats wait for this one instead of starting theirs (#1262).
-            await this.project.begin();
+            if (!this.options.unlisted) {
+                await this.project.begin();
+            }
             return await this.makeScene(request, askedAt);
         } finally {
             if (this.project.isMaking) {
@@ -787,7 +791,7 @@ export class KitRuntime implements AgentActions {
     private async publish(): Promise<void> {
         this.revision++;
         const scene = this.scene;
-        if (scene && !await this.project.holdsPlace()) {
+        if (this.options.unlisted || (scene && !await this.project.holdsPlace())) {
             return;
         }
         if (scene) {

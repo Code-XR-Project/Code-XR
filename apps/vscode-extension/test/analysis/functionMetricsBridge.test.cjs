@@ -215,6 +215,13 @@ test('in VS Code: a folder that is moved, and a new file, have their warnings an
             await settle();
             assert.deepEqual(problemFiles(), ['core/a.py']);
 
+            // A checkout there and back: VS Code tells that the folder of the file went, and that the one over it changed.
+            listeners.disk(fake.vscode.Uri.file(root));
+            listeners.deleted(fake.vscode.Uri.file(path.join(root, 'core')));
+            assert.deepEqual(await new Promise((done) => setTimeout(() => done(problemFiles()), 20)), []);
+            await settle();
+            assert.deepEqual(problemFiles(), ['core/a.py']);
+
             // A new file, as after `git pull`; not the scripts of a scene exported into the project.
             write('new.py');
             write('scene/main.js');

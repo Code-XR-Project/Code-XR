@@ -8,6 +8,7 @@ import * as path from 'path';
 import { UnifiedAnalysisSession } from '../session/analysisSession';
 import { ExecutePython } from '../python/executePython';
 import { SHA256Generator } from '../utils/sha256Generator';
+import { awayOrChangedSince } from './directorySnapshot';
 import { FileHashTracker } from './fileHashTracker';
 import {
     AnalysisFileEntry,
@@ -64,6 +65,39 @@ export class DirectoryReAnalyzer {
             logger.error('Error during re-analysis:', error);
             return null;
         }
+    }
+
+    /**
+     * The new numbers of these files. `missed` are those that were away when
+     * they were read, as during a rebase: they keep the numbers they had until
+     * the next listing. When they come back as they were, it sees no change.
+     */
+    async analyseAgain(files: string[], rootPath: string): Promise<{ results: AnalysisFileEntry[]; missed: string[] }> {
+        const startedAt = Date.now();
+        const present: string[] = [];
+        const missed: string[] = [];
+        for (const filePath of files) {
+            (fs.existsSync(filePath) ? present : missed).push(filePath);
+        }
+        const entries = present.length > 0
+            ? await this.reAnalyzeFiles(present, rootPath)
+            : [];
+        if (entries === null) {
+            const away = await Promise.all(present.map((filePath) => awayOrChangedSince(filePath, startedAt)));
+            if (!away.includes(true)) {
+                throw new Error('Normal incremental analysis failed.');
+            }
+            return { results: [], missed: files };
+        }
+        const results: AnalysisFileEntry[] = [];
+        for (const [index, entry] of entries.entries()) {
+            if (entry.status === 'error' && await awayOrChangedSince(present[index], startedAt)) {
+                missed.push(present[index]);
+            } else {
+                results.push(entry);
+            }
+        }
+        return { results, missed };
     }
 
     async applyIncrementalChanges(

@@ -5,7 +5,7 @@
  * files, watchers and refresh coordinator from out/, on a temporary project.
  * The backend is a real child process. By default it is a node script with the
  * parts of the Python one the watchers depend on (which files a folder
- * analysis takes, one entry per file, exit 1 when a file is gone);
+ * analysis takes, one entry per file, an entry in error for one that is gone, exit 1 when all are);
  * `python` runs the real backend with that interpreter.
  *
  *   await withLiveSession({ files: { 'a.py': 'x = 1\n' } }, async ({ write, settle, rows }) => {
@@ -49,13 +49,15 @@ if (args.includes('--target') && args[args.indexOf('--type') + 1] === 'directory
     result = files.sort().slice(0, control.limit || Infinity).map((file) => entry(file, path.relative(root, file)));
     wait(control.fullMs);
 } else if (args.includes('--target')) {
-    result = control.noFunctions ? [] : [entry(args[args.indexOf('--target') + 1], 'x')];
+    wait(control.beforeReadMs);
+    result = control.noFunctions || !fs.existsSync(args[args.indexOf('--target') + 1]) ? [] : [entry(args[args.indexOf('--target') + 1], 'x')];
     wait(control.fullMs);
 } else {
     const files = args[0] === '--files-from-stdin' ? JSON.parse(fs.readFileSync(0, 'utf8')) : args;
     wait(control.beforeReadMs);
-    if (control.fail || files.some((file) => !fs.existsSync(file))) process.exit(1);
-    result = files.map((file) => entry(file, path.basename(file)));
+    if (control.fail || !files.some((file) => fs.existsSync(file))) process.exit(1);
+    result = files.map((file) => fs.existsSync(file) ? entry(file, path.basename(file))
+        : { fileName: path.basename(file), filePath: file, relativePath: path.basename(file), status: 'error', totalLines: 0 });
     wait(control.partialMs);
 }
 process.stdout.write('=== JSON_START ===\\n' + JSON.stringify(result) + '\\n=== JSON_END ===\\n');

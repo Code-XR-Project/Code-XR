@@ -390,22 +390,21 @@ export class DirectoryWatcherOrchestrator {
         }
         // Changed and new files in one run. When it fails nothing is written and
         // the batch waits for the next refresh, instead of new files staying at zero.
-        const filesToAnalyze = [...batch.changedFiles, ...batch.addedFiles].filter((filePath) => fs.existsSync(filePath));
-        const reanalysisResult = filesToAnalyze.length > 0
-            ? await this.reAnalyzer.reAnalyzeFiles(filesToAnalyze, this.session.targetPath)
-            : [];
-        if (reanalysisResult === null) {
-            throw new Error('Normal incremental analysis failed.');
-        }
+        const { results, missed } = await this.reAnalyzer.analyseAgain([...batch.changedFiles, ...batch.addedFiles], this.session.targetPath);
         if (this.stopped) {
             return;
         }
         await this.reAnalyzer.mergeIncrementalChanges(
             this.session,
-            { removedFiles: batch.removedFiles, updatedResults: reanalysisResult },
+            { removedFiles: batch.removedFiles, updatedResults: results },
             this.normalHashTracker,
             { notifyClients: this.session.analysisMode !== 'XR' },
         );
+        if (missed.length > 0) {
+            await this.reconciling; // it would track them again as they are
+            missed.forEach((filePath) => this.sourceHashTracker.forgetContent(filePath));
+            this.scheduleDebouncedReanalysis('files-away');
+        }
         this.normalHashTracker.replaceAll(this.sourceHashTracker.getTrackedFiles());
     }
 

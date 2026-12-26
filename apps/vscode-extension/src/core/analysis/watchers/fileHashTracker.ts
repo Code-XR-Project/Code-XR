@@ -128,6 +128,13 @@ export class FileHashTracker {
         this.trackedFiles.delete(filePath);
     }
 
+    /** The next listing takes this file for changed, also when it has the content it had. */
+    forgetContent(filePath: string): void {
+        if (this.trackedFiles.has(filePath)) {
+            this.trackedFiles.set(filePath, { filePath, hash: '', size: -1 });
+        }
+    }
+
     replaceAll(snapshot: FileHash[]): void {
         this.trackedFiles.clear();
         for (const entry of snapshot) {

@@ -229,20 +229,25 @@ class MetricsInEditor implements vscode.CodeLensProvider, vscode.CodeActionProvi
         }
     }
 
-    /** A file or a folder is gone, and with it its warnings. */
+    /**
+     * A file or a folder is gone, and with it its warnings. After a checkout
+     * there and back it is on the disk again and VS Code only says that the
+     * folder over it changed: the disk is asked a moment later.
+     */
     private deleted(uri: vscode.Uri): void {
+        const place = this.placeOf(uri);
+        if (place) {
+            this.tracker.pathChanged(place.root, place.relative);
+        }
         const gone = this.relativePath(uri);
         const { root, files } = this.snapshot ?? {};
         const measured = files?.filter(({ path: file }) => file === gone || file.startsWith(`${gone}/`)) ?? [];
         if (root !== undefined && gone && measured.length > 0) {
             measured.forEach((file) => this.gone.add(file.path));
             void this.tracker.remeasure(root, measured.map((file) => ({ relativePath: file.path, absolutePath: uri.fsPath, deleted: true })));
-        } else if (this.tracker.measuringFolder) {
+        } else if (this.tracker.measuringFolder && place) {
             // The run over the folder may have read it already.
-            const place = this.placeOf(uri);
-            if (place) {
-                void this.tracker.remeasure(place.root, [{ relativePath: place.relative, absolutePath: uri.fsPath, deleted: true }]);
-            }
+            void this.tracker.remeasure(place.root, [{ relativePath: place.relative, absolutePath: uri.fsPath, deleted: true }]);
         }
     }
 

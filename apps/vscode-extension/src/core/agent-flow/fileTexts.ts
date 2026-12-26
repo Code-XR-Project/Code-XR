@@ -16,6 +16,9 @@ const MAX_FILES = 100;
 /** A Read of Claude Code could stop here without a word: so many lines may be only a part. */
 const READ_LINES_CUT = 2000;
 
+/** How the answer to a Write that made a new file starts. */
+export const CREATED = 'File created successfully';
+
 const text = (value: unknown): string => (typeof value === 'string' ? value : '');
 
 interface TextEdit { before: string; after: string; everywhere: boolean }
@@ -45,10 +48,17 @@ function printedFile(input: Json, printed: string): string | null {
     return lines.map((line) => line?.[2] ?? '').join('\n');
 }
 
+/** What an edit takes out: with nothing put in its place, Claude Code takes the end of the last line as well. */
+function takenOut(file: string, { before, after }: TextEdit): string {
+    return after === '' && !before.endsWith('\n') && file.includes(`${before}\n`) ? `${before}\n` : before;
+}
+
 /** `file` after the edits; null when one of them names a text that is not there. */
 function edited(file: string, edits: readonly TextEdit[]): string | null {
     let now = file;
-    for (const { before, after, everywhere } of edits) {
+    for (const edit of edits) {
+        const { after, everywhere } = edit;
+        const before = takenOut(now, edit);
         const at = before ? now.indexOf(before) : -1;
         if (at < 0) { return null; }
         now = everywhere ? now.split(before).join(after) : now.slice(0, at) + after + now.slice(at + before.length);
@@ -68,7 +78,8 @@ export class FileTexts {
 
     /** A call on `path` ended well and answered `answer`: what it changed, when it changed something and that can be told. */
     public done(name: string, path: string, input: Json, answer: string): LineCounts | null {
-        const before = this.files.get(path);
+        // A file that the call creates was removed since the agent last saw it: nothing of the old one is left.
+        const before = answer.startsWith(CREATED) ? undefined : this.files.get(path);
         if (name === 'Read') {
             const whole = printedFile(input, answer);
             if (whole !== null) { this.keep(path, whole); }

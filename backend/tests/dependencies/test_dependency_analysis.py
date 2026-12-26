@@ -1,6 +1,7 @@
 import sys
 import json
 import tempfile
+import threading
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -143,6 +144,42 @@ class DependencyAnalysisTests(unittest.TestCase):
                 if node.get("kind") == "file"
             }
             self.assertEqual({"changed.py", "unchanged.py", "added.py"}, relative_paths)
+
+    def test_a_file_that_is_away_for_a_moment_stays_in_the_graph(self):
+        # A rebase takes the files of the branch away and brings them back the
+        # same: nobody says that they changed, so no later refresh found them.
+        with tempfile.TemporaryDirectory() as temporary:
+            project = Path(temporary) / "project"
+            project.mkdir()
+            texts = {"main.py": "import mine\nimport other\n", "mine.py": "import other\n", "other.py": "VALUE = 1\n"}
+            for name, text in texts.items():
+                (project / name).write_text(text, encoding="utf-8")
+            cache_path, request_path = Path(temporary) / "cache.json", Path(temporary) / "refresh.json"
+
+            def refresh(**changes):
+                request_path.write_text(json.dumps({"sourceRevision": 1, "forceFullScan": False, **changes}), encoding="utf-8")
+                result = analyze_dependencies(
+                    str(project), recursive=True, cache_path=str(cache_path), refresh_request_path=str(request_path))
+                return [node["relativePath"] for node in result["nodes"] if node["kind"] == "file"], len(result["edges"])
+
+            analyze_dependencies(str(project), recursive=True, cache_path=str(cache_path))
+            (project / "mine.py").unlink()
+            self.assertEqual((["main.py", "mine.py", "other.py"], 3), refresh(changedFiles=[str(project / "main.py")]))
+            # One that changed, or is new, and was away when its turn came is read by the next run.
+            with mock.patch.object(dependency_analysis_engine, "AWAY_SECONDS", 0.0):
+                refresh(changedFiles=[str(project / "mine.py")], addedFiles=[str(project / "new.py")])
+            (project / "mine.py").write_text("VALUE = 2\n", encoding="utf-8")
+            (project / "new.py").write_text("import mine\n", encoding="utf-8")
+            self.assertEqual((["main.py", "mine.py", "new.py", "other.py"], 3), refresh())
+            # One that comes back during the run is in that one.
+            (project / "new.py").unlink()
+            back = threading.Timer(0.3, (project / "new.py").write_text, ["import mine\nimport other\n"])
+            back.start()
+            self.assertEqual((["main.py", "mine.py", "new.py", "other.py"], 4), refresh(changedFiles=[str(project / "new.py")]))
+            back.join()
+            # And one that is said to be gone is gone.
+            (project / "mine.py").unlink()
+            self.assertNotIn("mine.py", refresh(removedFiles=[str(project / "mine.py")])[0])
 
     def test_graph_metrics_count_a_self_edge_once_and_parallel_edges_each(self):
         # relationCount is "edges touching the node": a self-edge touches it once,

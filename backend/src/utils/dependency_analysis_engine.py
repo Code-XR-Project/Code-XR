@@ -14,6 +14,7 @@ import json
 import os
 import re
 import sys
+import time
 from bisect import bisect_left
 from collections import defaultdict
 from itertools import accumulate
@@ -1074,6 +1075,17 @@ def _load_refresh_request(root: str, request_path: str | None) -> dict[str, obje
     return normalized
 
 
+# A rebase or a checkout there and back leaves a file away for less than this.
+AWAY_SECONDS = 2.0
+
+
+def _wait_for_files(file_paths: list[str]) -> None:
+    """Waits a moment for the files that are not there: they came back the same, and nobody would ask again."""
+    until = time.monotonic() + AWAY_SECONDS
+    while not all(os.path.exists(file_path) for file_path in file_paths) and time.monotonic() < until:
+        time.sleep(0.1)
+
+
 TargetTuple = Tuple[str, str, str]
 
 
@@ -1082,14 +1094,19 @@ def _resolve_scan_set(
     recursive: bool,
     refresh: dict[str, object] | None,
     cached_files: dict[str, object],
-) -> tuple[dict[str, str], set[str]]:
-    """Files to put in the graph (relative -> absolute) and the ones that must be re-read.
+    unread: list[str],
+) -> tuple[dict[str, str], set[str], set[str]]:
+    """Files to put in the graph (relative -> absolute), the ones that must be re-read, and the ones to read later.
 
     A full scan re-reads everything; an incremental refresh starts from the cached
-    files still on disk, drops the removed ones and re-reads the changed and added ones.
+    files, drops the removed ones and re-reads the changed and added ones, and those
+    the last run could not (``unread``). Only the request says that a file is gone:
+    a rebase takes files away and brings them back the same, which is no change for
+    anybody, so one that is not there now keeps what is known of it.
     """
     files_by_relative: dict[str, str] = {}
     refresh_relative: set[str] = set()
+    missing: set[str] = set()
     full_scan = refresh is None or bool(refresh.get("forceFullScan")) or not cached_files
 
     if full_scan:
@@ -1103,21 +1120,22 @@ def _resolve_scan_set(
         refresh_relative = set(files_by_relative)
     else:
         for relative in cached_files:
-            file_path = os.path.realpath(os.path.join(root, relative))
-            if os.path.isfile(file_path):
-                files_by_relative[relative] = file_path
-        for removed_path in refresh.get("removedFiles", []):
-            files_by_relative.pop(_portable_relative(root, str(removed_path)), None)
-        for key in ("changedFiles", "addedFiles"):
-            for file_path in refresh.get(key, []):
-                file_path = str(file_path)
-                if not is_analyzable_file_path(file_path):
-                    continue
-                relative = _portable_relative(root, file_path)
+            files_by_relative[relative] = os.path.realpath(os.path.join(root, relative))
+        removed = {_portable_relative(root, str(file_path)) for file_path in refresh.get("removedFiles", [])}
+        for relative in removed:
+            files_by_relative.pop(relative, None)
+        still_unread = [os.path.join(root, relative) for relative in unread if relative not in removed]
+        to_read = [str(file_path) for key in ("changedFiles", "addedFiles") for file_path in refresh.get(key, [])]
+        _wait_for_files(to_read)
+        for file_path in [*to_read, *still_unread]:
+            relative = _portable_relative(root, file_path)
+            if is_analyzable_file_path(file_path):
                 files_by_relative[relative] = file_path
                 refresh_relative.add(relative)
+            elif not os.path.exists(file_path):
+                missing.add(relative)
 
-    return files_by_relative, refresh_relative
+    return files_by_relative, refresh_relative, missing
 
 
 def _cached_targets(cached_entry: object, language: str) -> tuple[list[TargetTuple], bool, str, int] | None:
@@ -1241,7 +1259,8 @@ def analyze_dependencies(
     next_cached_files: dict[str, object] = {}
     extracted_by_node: dict[str, list[TargetTuple]] = {}
     relative_by_node: dict[str, str] = {}
-    files_by_relative, refresh_relative = _resolve_scan_set(root, recursive, refresh, cached_files)
+    files_by_relative, refresh_relative, missing = _resolve_scan_set(
+        root, recursive, refresh, cached_files, cache.get("unread", []))
 
     files = [
         (relative, file_path, get_metric_language(file_path))
@@ -1255,13 +1274,16 @@ def analyze_dependencies(
         (file_path, language) for relative, file_path, language in files if cached_by_file[relative] is None
     ])
 
-    for relative, _file_path, language in files:
+    for relative, file_path, language in files:
         # The exact path: `Util.ts` and `util.ts` are two files (DEPGRAPH-10).
         node_id = _node_id("file", relative)
         cached = cached_by_file[relative]
         if cached is None:
             *cached, warning = next(read_now)
-            if warning:
+            if warning and not os.path.exists(file_path):
+                missing.add(relative)
+                cached = _cached_targets(cached_files.get(relative), language) or cached
+            elif warning:
                 warnings.append(f"{relative}: {warning}")
         targets, parser_available, content_hash, total_lines = cached
         parser_availability.setdefault(language, parser_available)
@@ -1290,6 +1312,7 @@ def analyze_dependencies(
         "version": CACHE_VERSION,
         "root": root,
         "files": next_cached_files,
+        **({"unread": sorted(missing)} if missing else {}),
     })
 
     return {
