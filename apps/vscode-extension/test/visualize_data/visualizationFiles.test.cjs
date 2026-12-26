@@ -132,13 +132,18 @@ test('the numbers that a spreadsheet wrote as people read them are drawn whole',
     assert.deepEqual(await drawn(['3,332,035', '190,633', '78', '-1,204.5', 'N/A', 12]), [3332035, 190633, 78, -1204.5, null, 12]);
     assert.deepEqual(await drawn(['3.332.035', '190.633', '78', '18,5', '']), [3332035, 190633, 78, 18.5, '']);
     assert.deepEqual(await drawn(['604,3', '18', '0,125']), [604.3, 18, 0.125]);
+    // France, Poland and Sweden group with a space (Excel writes the narrow one), Switzerland with an apostrophe, India by two.
+    assert.deepEqual(await drawn(['3 332 035', '190\u202f633,5', '78', 'N/A']), [3332035, 190633.5, 78, null]);
+    assert.deepEqual(await drawn(['32 500', '9 250', '1 041 200']), [32500, 9250, 1041200]);
+    assert.deepEqual(await drawn(["3'332'035", '190’633', '78.5']), [3332035, 190633, 78.5]);
+    assert.deepEqual(await drawn(['12,34,567', '1,20,300', '78']), [1234567, 120300, 78]);
 });
 
 test('a text with commas or dots that is no number stays as it is written', async () => {
-    const lists = [{ version: '1.20.3', code: '007', people: '9.250' }, { version: '1.2.0', code: '010', people: '3' }];
+    const lists = [{ version: '1.20.3', code: '007', people: '9.250', phone: '612 345 678' }, { version: '1.2.0', code: '010', people: '3', phone: '+34 600 111 222' }];
     await launchBars(lists, (target) => {
         const rows = JSON.parse(fs.readFileSync(path.join(target, 'data.json'), 'utf8'));
-        assert.deepEqual(rows.map(({ version, code, people }) => [version, code, people]), [['1.20.3', '007', '9.250'], ['1.2.0', '010', '3']]);
+        assert.deepEqual(rows.map(({ version, code, people, phone }) => [version, code, people, phone]), [['1.20.3', '007', '9.250', '612 345 678'], ['1.2.0', '010', '3', '+34 600 111 222']]);
     }, 'version');
 });
 

@@ -86,7 +86,8 @@ test('the paused commands are hidden from the Command Palette and still register
     const pkg = JSON.parse(read('package.json'));
     const hidden = new Map(pkg.contributes.menus.commandPalette.map((entry) => [entry.command, entry.when]));
     for (const command of ['codeXR.futures.explore', 'codeXR.forecast.trainFailurePredictor', 'codeXR.editor.riskLens.showInXR',
-        'codeXR.agents.showProjectBriefing', 'codeXR.editor.riskLens.show', 'codeXR.agents.askAboutFileRisk', 'codeXR.editor.askFile']) {
+        'codeXR.agents.showProjectBriefing', 'codeXR.editor.riskLens.show', 'codeXR.agents.askAboutFileRisk', 'codeXR.editor.askFile',
+        'codeXR.analysis.showTeamGhosts', 'codeXR.analysis.replayTeamHistory', 'codeXR.analysis.newcomerTour']) {
         assert.equal(hidden.get(command), 'false', command);
         assert.ok(pkg.contributes.commands.some((entry) => entry.command === command), `${command} keeps its contribution`);
     }

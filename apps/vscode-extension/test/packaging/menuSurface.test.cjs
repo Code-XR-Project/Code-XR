@@ -83,6 +83,10 @@ const MENU_SURFACE = {
         'codeXR.editor.riskLens.show',
         'codeXR.agents.askAboutFileRisk',
         'codeXR.editor.askFile',
+        // The team tour is of the paused Code Forecast (#1113).
+        'codeXR.analysis.showTeamGhosts',
+        'codeXR.analysis.replayTeamHistory',
+        'codeXR.analysis.newcomerTour',
     ],
 };
 

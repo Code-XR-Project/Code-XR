@@ -6,6 +6,7 @@
  * #1013: the team ghosts' three commands ride the same message.
  */
 import * as vscode from 'vscode';
+import { isFeaturePaused, pausedFeatureMessage } from '../../../core/analysis/launch/pausedFeatures';
 import { revealInScene, revealOptionsOf, showTeamInScenes, type TeamSceneAction } from '../../../core/server/analysis/sceneReveal';
 import { getActiveServerRegistry } from '../../../core/server/registry/activeServerRegistry';
 import { ExtensionCommandRegistration } from '../../../platform/commands/commandRegistry';
@@ -59,7 +60,9 @@ function teamCommand(id: string, action: TeamSceneAction, description: string): 
         module: 'ANALYSIS',
         description,
         handler: async () => {
-            if (showTeamInScenes(action) === 0) {
+            if (isFeaturePaused('forecast')) {
+                void vscode.window.showInformationMessage(pausedFeatureMessage('forecast'));
+            } else if (showTeamInScenes(action) === 0) {
                 void vscode.window.showInformationMessage(NO_TEAM_SCENE_MESSAGE);
             }
         },

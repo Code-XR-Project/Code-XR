@@ -314,18 +314,36 @@
     return isFinite(number) && !(isSize && number < 0) ? number : null;
   }
 
+  // A row that has something in this field is a district for BabiaXR. In the
+  // data of a person it can be a number: the children of each family.
+  var BOATS_BRANCH_FIELD = 'children';
+  var BOATS_COUNT_FIELD = 'children ';
+  var BOATS_FIELD_SETTINGS = ['height', 'area', 'width', 'depth', 'color', 'windows', 'glow'];
+
+  function withCountedChildren(data) {
+    var counted = BOATS_FIELD_SETTINGS.filter(function (setting) { return data[setting] === BOATS_BRANCH_FIELD; });
+    return counted.length === 0 ? data : counted.reduce(function (copy, setting) {
+      copy[setting] = BOATS_COUNT_FIELD;
+      return copy;
+    }, Object.assign({}, data));
+  }
+
   function withDrawableBoats(tree, data, originals) {
     var sizes = data.area ? [data.area] : [data.width, data.depth];
     var fields = [data.height, data.windows, data.glow].concat(sizes);
     return tree.map(function (node) {
-      if (node?.children) {
+      if (Array.isArray(node?.children)) {
         var children = withDrawableBoats(node.children, data, originals);
         return children.every(function (child, index) { return child === node.children[index]; })
           ? node : Object.assign({}, node, { children: children });
       }
       var copy = node;
+      if (node?.children !== undefined) {
+        copy = Object.assign({}, node, { children: null });
+        copy[BOATS_COUNT_FIELD] = node.children;
+      }
       fields.forEach(function (field) {
-        var value = node && field ? node[field] : undefined;
+        var value = copy && field ? copy[field] : undefined;
         var drawn = drawableBoatValue(value, sizes.indexOf(field) >= 0);
         if (drawn === value) { return; }
         if (copy === node) { copy = Object.assign({}, node); }
@@ -343,9 +361,15 @@
     var patchedProcessData = function (tree) {
       if (!Array.isArray(tree)) { return originalProcessData.apply(this, arguments); }
       var originals = new Map();
-      var drawn = withDrawableBoats(tree, this.data || {}, originals);
-      var result = originalProcessData.call(this, drawn);
-      this.newData = tree;
+      var settings = this.data;
+      var result;
+      this.data = withCountedChildren(settings || {});
+      try {
+        result = originalProcessData.call(this, withDrawableBoats(tree, this.data, originals));
+      } finally {
+        this.data = settings;
+        this.newData = tree;
+      }
       // The label of a building says what its file has.
       if (originals.size) {
         this.boxes?.forEach?.(function (box) {

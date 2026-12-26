@@ -1319,6 +1319,18 @@
         {
           "command": "codeXR.editor.askFile",
           "when": "false"
+        },
+        {
+          "command": "codeXR.analysis.showTeamGhosts",
+          "when": "false"
+        },
+        {
+          "command": "codeXR.analysis.replayTeamHistory",
+          "when": "false"
+        },
+        {
+          "command": "codeXR.analysis.newcomerTour",
+          "when": "false"
         }
       ]
     },

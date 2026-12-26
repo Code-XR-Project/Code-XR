@@ -1,15 +1,31 @@
 type Row = Record<string, unknown>;
 
 /** 3,332,035.5 and 3.332.035,5: a spreadsheet exports the cell as it shows it. */
-const COMMA_GROUPS = /^[-+]?(?:[1-9]\d{0,2}(?:,\d{3})+|\d+)(?:\.\d+)?$/;
+const COMMA_GROUPS = /^[-+]?(?:[1-9]\d{0,2}(?:,\d{3})+|[1-9]\d?(?:,\d{2})+,\d{3}|\d+)(?:\.\d+)?$/;
 const DOT_GROUPS = /^[-+]?(?:[1-9]\d{0,2}(?:\.\d{3})+|\d+)(?:,\d+)?$/;
 const FORMATTED = /,|\..*\./;
+/** 3 332 035,5 and 3'332'035.5, with any of the spaces that a spreadsheet writes. */
+const SPACE_GROUPS = /^-?[1-9]\d{0,2}(?:[ \u00a0\u2009\u202f'\u2019]\d{3})+(?:[.,]\d+)?$/;
+const SPACES = /[ \u00a0\u2009\u202f'\u2019]/g;
+const UNDER_A_THOUSAND = /^-?\d{1,3}(?:[.,]\d+)?$/;
 
 const isRow = (value: unknown): value is Row => typeof value === 'object' && value !== null && !Array.isArray(value);
+
+/** A telephone or a postcode is written in the same way, but all of a column have the same digits. */
+function hasSpaceGroups(numbers: readonly string[]): boolean {
+    const digits = new Set(numbers.map((text) => text.replace(/[.,]\d+$/, '').replaceAll(/\D/g, '').length));
+    return digits.size > 1 && numbers.some((text) => SPACE_GROUPS.test(text))
+        && numbers.every((text) => SPACE_GROUPS.test(text) || UNDER_A_THOUSAND.test(text));
+}
 
 /** How the numbers of a column are written, seen in all its texts: "9.250" alone says nothing. */
 function readerOf(texts: readonly string[]): ((text: string) => number) | undefined {
     const numbers = texts.filter((text) => /\d/.test(text));
+    if (hasSpaceGroups(numbers)) {
+        const joined = numbers.map((text) => text.replaceAll(SPACES, ''));
+        const read = readerOf(joined) ?? Number;
+        return joined.some((text) => Number.isNaN(read(text))) ? undefined : (text) => read(text.replaceAll(SPACES, ''));
+    }
     if (!numbers.some((text) => FORMATTED.test(text))) {
         return undefined;
     }

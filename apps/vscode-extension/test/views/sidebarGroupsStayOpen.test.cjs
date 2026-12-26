@@ -46,6 +46,31 @@ test('the groups that count analyses and servers keep their id when the count ch
     });
 });
 
+test('the title of the servers counts again when only its section is drawn', async () => {
+    await withFakeVscode(createFakeVscode(), async ({ requireOut }) => {
+        const { getActiveServerRegistry } = requireOut('core/server/registry/activeServerRegistry.js');
+        const { ModularTreeDataProvider } = requireOut('app/sidebar/ModularTreeDataProvider.js');
+        const tree = new ModularTreeDataProvider(fakeExtensionContext());
+        const servers = [{ id: 'a', status: 'running' }];
+        getActiveServerRegistry().getAllServers = () => servers;
+        try {
+            const title = (items) => items.find((item) => /^ACTIVE SERVERS/.test(item.label));
+            assert.equal(title(await tree.getChildren()).label, 'ACTIVE SERVERS (1 running)');
+            const drawn = async () => {
+                const item = new Promise((resolve) => { tree.onDidChangeTreeData(resolve); });
+                tree.refreshSection('activeServers');
+                return tree.getTreeItem(await item).label;
+            };
+            servers.push({ id: 'b', status: 'running' });
+            assert.equal(await drawn(), 'ACTIVE SERVERS (2 running)');
+            servers.length = 0;
+            assert.equal(await drawn(), 'ACTIVE SERVERS');
+        } finally {
+            tree.dispose();
+        }
+    });
+});
+
 test('a project with one language and one file says so without a plural', async () => {
     await withFakeVscode(createFakeVscode(), async ({ requireOut }) => {
         const { FilesByLanguageSubsectionProvider } = requireOut('features/analysis/sections/files-by-language/filesByLanguageSubsectionProvider.js');
