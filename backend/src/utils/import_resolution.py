@@ -47,6 +47,15 @@ def names_of_path(relative_path: str) -> set[str]:
     }
 
 
+# After the name of a file without its `_` and `-`, which is another key than its name.
+SPELLED_TOGETHER = "_-"
+
+
+def spelled_together(relative_path: str) -> str:
+    """basepage of base_page.dart or base-page.ts, as the class BasePage is written."""
+    return re.sub(r"[_-]", "", Path(relative_path).stem.lower())
+
+
 def names_of_file(relative_path: str) -> set[str]:
     """What a script or a module that imports the file may call it: the last names of its path, or its folder."""
     names = names_of_path(relative_path)
@@ -116,7 +125,7 @@ class ProjectImports:
             self._by_name = defaultdict(list)
             # server/server.ts goes before server/index.ts, which has the name of its folder.
             for node, path in sorted(self.path_by_node.items(), key=lambda item: (Path(item[1]).stem in _FOLDER_FILES, item[1])):
-                for name in names_of_file(path):
+                for name in (*names_of_file(path), f"{spelled_together(path)}{SPELLED_TOGETHER}"):
                     self._by_name[name].append(node)
         return next((node for name in names for node in self._by_name.get(name, ()) if node != importer
                      and any(node in self._behind_of(file) for file in imported)), None)

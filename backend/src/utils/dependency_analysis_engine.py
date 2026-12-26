@@ -26,7 +26,7 @@ if str(TOOLS_DIR) not in sys.path:
     sys.path.insert(0, str(TOOLS_DIR))
 
 from directory_scan_utils import MAX_ANALYZED_FILES, is_analyzable_file_path, scan_directory_files_for_analysis
-from import_resolution import ProjectImports, go_package_name, names_of_file, names_of_path
+from import_resolution import SPELLED_TOGETHER, ProjectImports, go_package_name, names_of_file, names_of_path, spelled_together
 from metric_language_contract import get_metric_language, get_metric_language_names
 from named_files import is_file_name, language_family
 from parallel_analysis import map_in_order
@@ -50,7 +50,8 @@ RELATIONS = ("import", "include", "require", "inheritance", "implementation", "c
 # 9: `#import` of Objective-C, `mod:f()` of Erlang, `USE` of Fortran, and what a script of Godot loads.
 # 10: `# import "x"` is only an import in Objective-C, and a commented `preload(` in Godot is none.
 # 11: the `//` of "res://a.gd" comments nothing in Godot.
-CACHE_VERSION = 11
+# 12: `import (` and `string(b)` of Go are no calls.
+CACHE_VERSION = 12
 
 CAPABILITIES = {
     language: {
@@ -165,8 +166,17 @@ CALL_KEYWORDS = {
     "library", "source", "requireNamespace",
 }
 # `address(token)` of Solidity is a conversion and not the Address.sol that many projects have, and `require(` of Lua
-# is no require.lua.
-_NO_CALLS = {"Solidity": {"address", "bytes", "string", "payable"}, "Lua": {"require"}}
+# is no require.lua. In Go every file has `import (`, `const (` or `string(b)`, and a package may have an import.go.
+_NO_CALLS = {
+    "Solidity": {"address", "bytes", "string", "payable"},
+    "Lua": {"require"},
+    "Go": {
+        "import", "const", "var", "type", "case", "range", "defer", "go", "interface", "struct", "chan", "map",
+        "append", "cap", "clear", "close", "complex", "copy", "imag", "len", "make", "max", "min", "panic", "println", "real", "recover",
+        "any", "bool", "byte", "error", "rune", "string", "uintptr",
+        *(f"{kind}{bits}" for kind in ("int", "uint") for bits in ("", 8, 16, 32, 64)), "float32", "float64", "complex64", "complex128",
+    },
+}
 # `cowboy_req:reply(`: the module is the file of that name.
 _ERLANG_REMOTE_CALL = re.compile(r"(?<![\w:?#@'])([a-z][\w@]*:)[a-z][\w@]*[ \t]*\(")
 # `def f(`, `function f(`, `fn f(`... are definitions, not calls.
@@ -779,6 +789,7 @@ def _resolve_file_edge_counts(
             enclosing.setdefault(line, symbol_id)
     found = _extract_targets_with_lines(text, language)
     resolved = _resolve_targets(found, module_id, importer_relative, project, _names_by_family(local_paths))
+    packages = _packages_of_bases(found)
     for (relation, reference, confidence, line), (targets, beside_importer) in zip(found, resolved):
         if relation == _TAKEN_NAMES:
             continue
@@ -790,7 +801,8 @@ def _resolve_file_edge_counts(
             continue
         if targets and not beside_importer and confidence == "exact":
             confidence = "probable"
-        for target_id in targets or [_ensure_external_node(reference, external_nodes, nodes)]:
+        outside = [] if targets else [_ensure_external_node(_external_reference(relation, reference, packages), external_nodes, nodes)]
+        for target_id in targets or outside:
             if targets and target_id != module_id and target_id not in local_nodes:
                 local_relative = local_paths.get(target_id, reference)
                 local_nodes[target_id] = {
@@ -923,6 +935,34 @@ def _names_taken(targets: Sequence[tuple], imported: dict[str, tuple[list[str], 
             for name in names}
 
 
+def _packages_of_bases(targets: Sequence[tuple]) -> dict[str, str]:
+    """Each name that a script imports -> the module: `implements OnInit` is of @angular/core, not of a package OnInit."""
+    pairs = [value.split("\t", 1) for relation, value, *_rest in targets if relation == _TAKEN_NAMES]
+    return {name: reference for reference, names in pairs for name in names.split(" ") if name}
+
+
+def _external_reference(relation: str, reference: str, packages: dict[str, str]) -> str:
+    return reference if relation in _IMPORT_RELATIONS else packages.get(reference.split(".", 1)[0], reference)
+
+
+def _file_of_base(
+    reference: str,
+    source_id: str,
+    imported: dict[str, tuple[list[str], bool]],
+    taken: dict[str, list[str]],
+    project: ProjectImports,
+) -> str | None:
+    """The file of a base type that no file is called like: `BasePage` of an imported base_page.dart, or
+    `PageComponent` taken from './page.component'."""
+    given = taken.get(reference.split(".", 1)[0], ())
+    files = [node_id for node_id in given or dict.fromkeys(file for found, _certain in imported.values() for file in found)
+             if node_id != source_id]
+    spelled = re.split(r"[.:\\/]", reference)[-1].lower()
+    direct = next((node_id for node_id in files if spelled_together(project.path_by_node.get(node_id, "")) == spelled), None)
+    return (direct or project.passed_on(files, source_id, [f"{spelled}{SPELLED_TOGETHER}"])
+            or (files[0] if given and files else None))
+
+
 def _resolve_targets(
     targets: Sequence[tuple],
     source_id: str,
@@ -977,6 +1017,8 @@ def _resolve_targets(
             behind = list(reached) if language == "Dart" else taken.get(name)
             if not target_id and behind:
                 target_id = project.passed_on(behind, source_id, _normalize_reference(reference))
+            if not target_id and relation != "call":
+                target_id = _file_of_base(reference, source_id, imported, taken, project)
             resolved.append(([target_id] if target_id else [], True))
     return resolved
 
@@ -1203,11 +1245,12 @@ def _resolve_edge_counts(
         targets_of_file = extracted_by_node[source_id]
         resolved = _resolve_targets(
             targets_of_file, source_id, project.path_by_node[source_id], project, names_by_family)
+        packages = _packages_of_bases(targets_of_file)
         for (relation, reference, confidence), (targets, beside_importer) in zip(targets_of_file, resolved):
             if relation == _TAKEN_NAMES:
                 continue
             if not targets and relation != "call":
-                targets = [_ensure_external_node(reference, external_nodes, nodes)]
+                targets = [_ensure_external_node(_external_reference(relation, reference, packages), external_nodes, nodes)]
             elif not beside_importer and confidence == "exact":
                 confidence = "probable"
             for target_id in targets:

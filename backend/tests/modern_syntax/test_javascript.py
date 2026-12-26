@@ -41,6 +41,15 @@ class ArrowTest(unittest.TestCase):
             for extension in ('.js', '.tsx'):
                 self.assertEqual(found(extension, source), [('f', 1, 3, 1), ('g', 4, 4, 0)], hole)
 
+    def test_a_pattern_that_begins_with_a_blank_or_an_equals_sign(self):
+        for pattern in ('/ {/', '/ `/g', "/ '/", '/ [[]/', '/="/', '/ \\/*/'):
+            for extension in ('.js', '.ts', '.tsx'):
+                source = 'function f(v) {\n  return v.split(' + pattern + ')[0];\n}\nfunction g() {}\n'
+                self.assertEqual(found(extension, source), [('f', 1, 3, 1), ('g', 4, 4, 0)], pattern)
+        self.assertEqual([f.complexity for f in measure('.js', "const f = (v) => v.replace(/ ?- ?/g, '-');\n")], [1])
+        self.assertEqual(found('.js', 'const f = (split, b) => (split / 2 + b / 3) / (b) / 4;\nconst g = (o) => o / b /= 2;\n'),
+                         [('f', 1, 1, 2), ('g', 2, 2, 1)])
+
     def test_an_arrow_ends_before_the_parenthesis_around_it(self):
         self.assertEqual(found('.tsx', 'const a = items.map((i) => (\n  i\n)\n)\n'), [('(anonymous)', 1, 3, 1)])
         self.assertEqual(found('.ts', 'a.then((r) =>\n  r\n)\n'), [('(anonymous)', 1, 2, 1)])

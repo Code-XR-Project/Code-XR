@@ -445,6 +445,37 @@ class NameTests(ImportFormsCase):
             "lib/main.dart": "import 'package:shop/shop.dart';\nclass A extends Base {}\n",
         }), {("lib/main.dart", "lib/src/base.dart", "inheritance")})
 
+    def test_a_base_class_is_of_the_file_it_is_imported_from_whatever_its_name(self):
+        """As in Angular and NestJS: PageComponent is in page.component.ts, and OnInit is no package."""
+        files = {
+            "shared/page.component.ts": "export abstract class PageComponent {}\n", "shared/index.ts": "export class Rows {}\n",
+            "app.ts": ("import { OnInit } from '@angular/core'\nimport { PageComponent } from './shared/page.component'\n"
+                       "import { Rows as Base } from './shared'\nimport * as events from 'events'\n"
+                       "export class A extends PageComponent implements OnInit {}\nclass B extends Base {}\n"
+                       "class C extends events.EventEmitter {}\nclass D extends Error {}\n"),
+        }
+        self.assertEqual(self.named(files), {
+            ("app.ts", "shared/page.component.ts", "inheritance"), ("app.ts", "shared/index.ts", "inheritance"),
+            ("app.ts", "events", "inheritance"), ("app.ts", "Error", "inheritance")})
+        for name in ("", "app.ts"):
+            edges, externals = self.graph(files, *filter(None, [name]))
+            self.assertEqual(externals, {"@angular", "events", "Error"})
+            self.assertEqual({target for source, target in edges if source == "app.ts"},
+                             {"shared/page.component.ts", "shared/index.ts", *externals})
+
+    def test_a_base_class_of_a_file_named_with_underscores(self):
+        """Dart always names them so, and most of C++: BasePage is in base_page.dart."""
+        self.assertEqual(self.named({
+            "pubspec.yaml": "name: shop\n", "lib/base_page.dart": "class BasePage {}\n", "lib/src/rows_view.dart": "class RowsView {}\n",
+            "lib/widgets.dart": "export 'src/rows_view.dart';\n",
+            "lib/home.dart": ("import 'package:shop/base_page.dart';\nimport 'widgets.dart';\n"
+                              "class Home extends BasePage {}\nclass List extends RowsView {}\n"),
+        }), {("lib/home.dart", "lib/base_page.dart", "inheritance"), ("lib/home.dart", "lib/src/rows_view.dart", "inheritance")})
+        self.assertEqual(self.named({
+            "util/base_thing.h": "class BaseThing {};\n", "other/far_thing.h": "class FarThing {};\n",
+            "a.cc": '#include "util/base_thing.h"\nclass A : public BaseThing {};\nclass B : public FarThing {};\n',
+        }), {("a.cc", "util/base_thing.h", "inheritance"), ("a.cc", "FarThing", "inheritance")})
+
     def test_a_name_behind_a_package_is_the_file_and_of_that_package(self):
         """As in NestJS: server/index.ts beside server/server.ts, and two packages that both have a `module`."""
         self.assertEqual(self.named({
@@ -474,6 +505,15 @@ class NameTests(ImportFormsCase):
             "web/app/pages/index.vue": "<script setup>\nimport { ref } from 'vue'\nconst cart = useCart()\nprice(cart)\n</script>\n",
         }), {("web/app/pages/index.vue", "web/app/composables/useCart.ts", "call"),
              ("web/app/pages/index.vue", "web/utils/price.ts", "call")})
+
+    def test_the_words_of_go_are_no_calls_of_the_files_beside(self):
+        """`import (`, `const (` and `string(b)` are in every file of a package that has an import.go or a const.go."""
+        self.assertEqual(self.named({
+            "go.mod": "module example.com/shop\n", "import.go": "package main\n", "const.go": "package main\n", "string.go": "package main\n",
+            "close.go": "package main\n", "slug.go": "package main\n",
+            "main.go": ('package main\n\nimport (\n\t"os"\n)\n\nconst (\n\ta = 1\n)\n\n'
+                        'func main() {\n\tdefer close(ch)\n\tslug(string(b))\n}\n'),
+        }), {("main.go", "slug.go", "call")})
 
     def test_the_package_in_the_first_folder_of_a_go_module(self):
         """A library has its main package beside go.mod: it is the shop.go there, and `shop.Open()` is a call of it."""

@@ -580,6 +580,17 @@ test('groupDependencyCycles groups mutually-recursive nodes and ignores acyclic 
     assert.deepEqual([...groups[0].map((node) => node.relativePath).sort()], ['src/a.ts', 'src/b.ts']);
 });
 
+test('the dependency tables of one file name its functions, and not the file in each row', () => {
+    const { api } = loadDirectoryBundle();
+    const symbol = (id, label, lineStart, fanIn) => ({ id, kind: 'symbol', label, relativePath: 'cmd/settings.go', lineStart, external: false,
+        metrics: { fanIn, fanOut: 0 } });
+    const rows = api.dependencyPanel.nodeRows({ nodes: [
+        symbol('a', 'settings.go', 1, 0), symbol('b', 'saveSettings', 414, 3), symbol('c', '(anonymous)', 458, 1),
+        { id: 'd', kind: 'file', label: 'auth.go', relativePath: 'internal/auth/auth.go', external: false, metrics: { fanIn: 1 } },
+    ] });
+    assert.deepEqual([...rows].map((row) => row.label), ['settings.go', 'saveSettings', '(anonymous), line 458', 'internal/auth/auth.go']);
+});
+
 test('two cycles joined by a dependency in one direction are two cycles', () => {
     const { api } = loadDirectoryBundle();
     const node = (id) => ({ id, metrics: { cycleSize: 2 } });

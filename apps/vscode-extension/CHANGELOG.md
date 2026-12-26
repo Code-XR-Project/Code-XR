@@ -661,6 +661,12 @@
 - **Dependency graph**: a file that was there only for the seconds in which Code-XR read the folder, as with a checkout there and back right after opening, no longer stays in the graph.
 - **Auto-analysis**: a folder that is moved and moved back while Code-XR reads it gets its new numbers. It could keep the old ones, or its files were missing from the graph, until the next save.
 - **Drill-down**: a folder that you opened shows what changed while auto-analysis of Code-XR was off, once it is on again.
+- **Dependency graph**: Code-XR finds the base classes and interfaces of a TypeScript class in the file it imports them from, also when the file is not named after the class (Angular and NestJS). It showed them as external packages that do not exist.
+- **Dependency graph**: the same for the base classes of Dart and C++ in files named with underscores.
+- **LivePanel of a file**: Code-XR names each function in the dependency tables, which repeated the path of the file in every row.
+- **JavaScript**: a pattern that begins with a blank or an equals sign no longer joins half of a minified file into one function of enormous complexity.
+- **Go**: in a project with a file called `import.go`, `const.go` or the like, the words of the language no longer count as calls to it in Code-XR's dependency graph.
+- **Settings**: the delay "Real Time" of Code-XR says that the analysis comes on save, not as you type.
 - **Big projects**: after a save, a Code-XR chart of thousands of files settles in less than half the time.
 - **Java**: Code-XR counts the methods with the name `record`.
 - The README no longer promises what Code-XR does not do, such as zoom with the wheel or filters by file type.
