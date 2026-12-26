@@ -454,6 +454,9 @@ class BraceParser:
         if (self.lang.name in NEWLINE_TERMINATED and self.level == 0 and nxt.text != '{'
                 and not self._continues(prev, nxt) and not self._pending_here()):
             self.header.clear()            # a line break ends the statement: `case class A(x)` / `def f`
+        if self.lang.name == 'Go' and self.level == 1 and self.text(self.block.opens[0] - 1) in ('var', 'const') \
+                and self.text(self.block.opens[0]) == '(' and not self._continues(prev, nxt):
+            self.header.clear()            # the next line of `var ( ... )`
         if prev.text == ':' and self.lang.name == 'Scala' and self.level == 0 and not any(
                 self.text(item) in _SCALA_TYPED for item in self.header if not isinstance(item, Group)):
             self.header.clear()            # `class A:` opens its body, `def f(a: Int):` goes on with the type

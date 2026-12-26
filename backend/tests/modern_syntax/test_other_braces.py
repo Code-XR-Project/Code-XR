@@ -160,6 +160,11 @@ class CFamilyTest(unittest.TestCase):
 
 class GoRustPhpTest(unittest.TestCase):
 
+    def test_functions_of_one_var_block_have_their_own_lines(self):
+        self.assertEqual(found('.go', 'package a\nvar (\n\tone = func(a int) int {\n\t\treturn a\n\t}\n\tb = 1\n'
+                                      '\ttwo = func() {\n\t\tgo1()\n\t}\n)\n'),
+                         [('one', 3, 5, 1), ('two', 7, 9, 0)])
+
     def test_go_types_with_braces(self):
         self.assertEqual(found('.go', 'package a\nfunc iface(a, b int, c string) interface{} {\n\treturn nil\n}\n'
                                       'func st() struct{ a int } {\n\treturn x\n}\n'
