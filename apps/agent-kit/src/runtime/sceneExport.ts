@@ -50,6 +50,9 @@ export async function exportSession(session: UnifiedAnalysisSession, destination
     }
     if (!hasDependencyDataset(source)) {
         await analysisRefreshCoordinator.forceRefreshModeAndWait(session.id, 'dependency-graph', DEPENDENCIES_TIMEOUT_MS);
+    } else {
+        // The graph follows each save on its own, and may still be reading the last one.
+        await analysisRefreshCoordinator.refreshMode(session.id, 'dependency-graph');
     }
     await fs.promises.mkdir(path.dirname(destination), { recursive: true });
     let transaction: ExportPackageTransaction | undefined;

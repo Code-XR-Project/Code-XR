@@ -484,7 +484,8 @@ async function runExportWrite({ answers, prepare, ...rest }) {
         const entries = fs.readdirSync(parent);
         const files = fs.existsSync(exported) ? Object.fromEntries(fs.readdirSync(exported, { withFileTypes: true })
             .filter((entry) => entry.isFile()).map(({ name }) => [name, fs.readFileSync(path.join(exported, name), 'utf8')])) : null;
-        return { last: log.at(-1), entries, exported, files };
+        const graph = path.join(exported, 'dependencies', 'dependency-graph-1.json');
+        return { last: log.at(-1), entries, exported, files, graph: fs.existsSync(graph) ? JSON.parse(fs.readFileSync(graph, 'utf8')) : null };
     } finally {
         fs.rmSync(parent, { recursive: true, force: true });
         context.cleanup();
@@ -519,6 +520,30 @@ test('export: what was saved while the scene showed another analysis is measured
         analysisRefreshCoordinator.publishChanges('sess', { changedFiles: ['/somewhere/proj/a.ts'], addedFiles: [], removedFiles: [] });
     } });
     assert.deepEqual(JSON.parse(files['data.json']), ['as saved']);
+});
+
+test('export: a save that the watcher has not looked at yet, or that the dependency graph is still reading, is in the copy', async () => {
+    const { files, graph: exportedGraph } = await runExportWrite({ answers: [(items) => items.filter((item) => ['normal', 'dependency-graph'].includes(item.modeId))], prepare: ({ folder, requireOut }) => {
+        const { analysisRefreshCoordinator } = requireOut(COORDINATOR_MODULE);
+        const { SessionWatcherManager } = requireOut('core/analysis/watchers/sessionWatcherManager.js');
+        fs.mkdirSync(path.join(folder, 'dependencies'), { recursive: true });
+        const graph = (name) => fs.writeFileSync(path.join(folder, 'dependencies', 'dependency-graph-1.json'), JSON.stringify({ nodes: [name], edges: [] }));
+        graph('before');
+        analysisRefreshCoordinator.registerHandler('sess', 'single', async () => fs.writeFileSync(path.join(folder, 'data.json'), '["as saved"]'));
+        analysisRefreshCoordinator.registerHandler('sess', 'dependency-graph', async () => {
+            await new Promise((resolve) => setTimeout(resolve, 80));
+            graph('as saved');
+        });
+        analysisRefreshCoordinator.setBackgroundRefresh('sess', 'dependency-graph', true);
+        SessionWatcherManager.activeWatchers.set('sess', {
+            async reconcileNow() {
+                analysisRefreshCoordinator.publishChanges('sess', { changedFiles: ['/somewhere/proj/a.ts'], addedFiles: [], removedFiles: [] });
+                return true;
+            },
+        });
+    } });
+    assert.deepEqual(JSON.parse(files['data.json']), ['as saved']);
+    assert.deepEqual(exportedGraph.nodes, ['as saved']);
 });
 
 test('export: a dependency graph that is missing is generated first; if it cannot be, nothing is published', async () => {
