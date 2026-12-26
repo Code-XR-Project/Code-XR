@@ -32,7 +32,9 @@
 
     var nextMapping = cloneMapping(state.selectedByDimension);
     nextMapping[dimensionId] = fieldName;
-    clearStatusTimer();
+    // The message goes with its timer: 'Chart changed to X' stayed for good, over
+    // the note of what the chart leaves out.
+    setStatusMessage('', 'info', 0);
     if (isDelegatedEntityApply()) {
       state.selectedByDimension = nextMapping;
       confirmMapping();

@@ -78,7 +78,10 @@ function createFakeElement(tagName, notifyMutation) {
         removeAttribute(name) {
             delete this.attributes[name];
         },
-        addEventListener() {},
+        listeners: {},
+        addEventListener(type, listener) {
+            this.listeners[type] = listener;
+        },
         querySelectorAll(selector) {
             const results = [];
             function visit(node) {
@@ -874,6 +877,32 @@ test('a chart that reaches its list a moment later says so too, as an opened fol
     assert.match(JSON.stringify(chart.getAttribute('babia-bars')), /codexrChartDataSlice__folder/);
     const values = (node) => [node.getAttribute('value'), ...node.children.flatMap(values)];
     assert.ok(values(document.querySelector('#scene')).includes('Only the 20 largest of 35 are drawn.'));
+});
+
+test('a message about the chart leaves the panel when a field is picked before its time is over', () => {
+    const bars = [
+        { id: 'x_axis', fields: ['fileName'], currentField: 'fileName' },
+        { id: 'height', fields: ['totalLines', 'functionCount'], currentField: 'totalLines', valueRule: 'numeric-finite' },
+    ];
+    const boats = [{ id: 'area', fields: ['totalLines'], currentField: 'totalLines' }];
+    const chart = createChartEntityForSwitchTest({ id: 'chart', 'babia-boats': 'from: tree; area: totalLines' });
+    const { runtime, document } = loadRuntimeWithFakeDom({
+        availableCharts: [{ id: 'boats', dimensions: boats }, { id: 'bars', name: 'Bar Chart', dimensions: bars }],
+        dimensionsByChart: { boats, bars }, dimensions: boats,
+    });
+    const find = document.getElementById;
+    document.getElementById = (id) => (id === 'chart' ? chart : find(id));
+    const all = (node) => [node, ...node.children.flatMap(all)];
+    const panel = () => all(document.querySelector('#scene'));
+    const says = () => panel().some((node) => node.getAttribute('value') === 'Chart changed to Bar Chart.');
+    assert.equal(runtime.selectChart('bars'), true);
+    assert.equal(says(), true);
+
+    const options = panel().filter((node) => node.classList.contains('codexr-mapping-ui-option'));
+    options.find((node) => node.children[0].getAttribute('value') === 'function Cnt').listeners.click();
+
+    assert.equal(runtime.getState().selectedByDimension.height, 'functionCount');
+    assert.equal(says(), false, 'its timer is gone, so nothing else would take it off');
 });
 
 test('a constructor or a toString is a row of the list like any other function', () => {
