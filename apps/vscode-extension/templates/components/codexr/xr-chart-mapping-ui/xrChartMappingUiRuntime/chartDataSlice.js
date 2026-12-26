@@ -286,6 +286,16 @@
     return record;
   }
 
+  // A comparison opened with boats has no lists yet, and a list made in the same
+  // moment as its chart comes too late: bars drew every file of both sides first
+  // (a browser stopped for half a minute with 3,000 files). Ready before that.
+  function warmOwnedChartDataSlices(chartEntityIds) {
+    (chartEntityIds || []).forEach(function (id) {
+      var owned = resolveEntityOwnedChartSource(getDoc()?.getElementById?.(id), 'bars');
+      if (owned?.from) { ensureChartDataSlice(owned.from); }
+    });
+  }
+
   function updateChartDataSlice(sourceId, chartId, mappingSnapshot) {
     var record = ensureChartDataSlice(sourceId);
     if (!record) {

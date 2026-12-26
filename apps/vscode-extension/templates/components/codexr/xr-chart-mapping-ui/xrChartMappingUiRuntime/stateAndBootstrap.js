@@ -223,6 +223,7 @@
       state.chartEntityIdsOverride = Array.isArray(chartEntityIds)
         ? chartEntityIds.filter(Boolean).map(String)
         : null;
+      warmOwnedChartDataSlices(state.chartEntityIdsOverride);
       if (!options || options.renormalize !== false) {
         requestChartContainmentRenormalize('mapping-ui-targets-changed');
       }

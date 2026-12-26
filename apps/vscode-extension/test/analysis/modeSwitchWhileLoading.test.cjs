@@ -224,6 +224,29 @@ test('the thirtieth folder opened as bars still gets its list of the biggest row
     }
 });
 
+test('a comparison opened with boats has the lists of both sides ready for bars', () => {
+    const mapping = { height: 'totalLines', x_axis: 'fileName' };
+    const { runtime, mount } = slicedScene({ chartId: 'boats' });
+    const sides = ['left', 'right'].map((side) => {
+        const source = mount(`${side}Data`);
+        source.initialise([{ fileName: side, totalLines: 1 }]);
+        const chart = fakeElement('a-entity');
+        chart.id = `${side}Chart`;
+        chart.__codexrChartSource = (chartId) => ({ from: chartId === 'boats' ? `${side}Tree` : `${side}Data` });
+        source.data.parentNode.appendChild(chart);
+        return source.data.parentNode;
+    });
+    runtime.setChartEntityIds(['leftChart', 'rightChart'], { renormalize: false });
+
+    for (const [index, side] of ['left', 'right'].entries()) {
+        const list = sides[index].children.find((child) => /^codexrChartDataSlice__/.test(child.id));
+        assert.ok(list, `the list of the ${side} side is in the page before bars is chosen`);
+        // Live a moment later, long before a person opens the menu of charts.
+        list.components = { 'babia-queryjson': { notiBuffer: {} } };
+        assert.equal(runtime.__testing.resolveChartDataSourceId('bars', `${side}Data`, mapping), list.id);
+    }
+});
+
 test('a chart that started on every row is built again for its list of the biggest ones', () => {
     const mapping = { height: 'lineCount', x_axis: 'functionName' };
     const { runtime, mount, timers } = slicedScene({ chartId: 'bars', defaultMappingsByChart: { bars: mapping } });
