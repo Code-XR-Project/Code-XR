@@ -316,7 +316,7 @@ The hiding of folders (#1492) with projects in odd places, the live channel of t
 
 | Issue | What the person saw | Test |
 |---|---|---|
-| #1496 | Small: with a project in the first folder of a Windows drive, a guest of the LivePanel read `\\srv/lib/math.py` for `/srv/lib/math.py`. Seen with a Windows root simulated on Linux | `servers/remoteGuestView` |
+| #1496 | Small: with a project in the first folder of a Windows drive, a guest of the LivePanel read `\srv/lib/math.py` for `/srv/lib/math.py`. Seen with a Windows root simulated on Linux | `servers/remoteGuestView` |
 
 Left: a path that the person wrote in their own HTML reads without names in a live update of the DOM visualization and whole after a reload; the question before sharing says that guests get that HTML. Clicks on cards leave about one small geometry each in the page (seen once).
 
