@@ -7,10 +7,11 @@ const test = require('node:test');
 const { skipFolderReplacedAtOnce, sleep } = require('../helpers/liveSession.cjs');
 
 const out = process.env.CODEXR_OUT ?? path.resolve(__dirname, '..', '..', 'out');
-const { watchDrillTarget } = require(path.join(out, 'core', 'server', 'analysis', 'drillDownHostWiring.js'));
 
 /** Watches a target of a small project; `seen` says whether something was told of `change`. */
 async function watching(target, kind, body) {
+    // Not while the suites load: others give the refresh coordinator a new copy, and drillDownCore needs both to share one.
+    const { watchDrillTarget } = require(path.join(out, 'core', 'server', 'analysis', 'drillDownHostWiring.js'));
     const root = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'codexr-drill-watch-')));
     const at = (name) => path.join(root, ...name.split('/'));
     const write = (name, text) => {
