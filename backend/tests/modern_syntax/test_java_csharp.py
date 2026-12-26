@@ -42,6 +42,11 @@ class JavaTest(unittest.TestCase):
 
 class CSharpTest(unittest.TestCase):
 
+    def test_a_property_whose_type_has_a_tuple_in_it(self):
+        self.assertEqual([(name, start, end) for name, start, end in spans(
+            '.cs', 'class A {\n  Dictionary<(A, B), C> P => x;\n  Dictionary<(A, B), C> Q { get { return 1; } }\n}\n')],
+                         [('get_P', 2, 2), ('get_Q', 3, 3)])
+
     def check(self, members, expected):
         self.assertEqual(sorted(found('.cs', f'public class A\n{{\n{members}\n}}\n')), sorted(expected))
 

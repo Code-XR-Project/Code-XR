@@ -1622,8 +1622,11 @@ class BraceParser:
 
     def _is_property(self, items: list) -> bool:
         """Only `string[] Names` and `(int A, int B) Pair` have brackets before the name."""
+        angle = 0
         for pos, item in enumerate(items):
-            if isinstance(item, Group) and self.text(item) == '()' and not all(
+            if not isinstance(item, Group):
+                angle += {'<': 1, '>': -1, '>>': -2}.get(self.text(item), 0)
+            elif self.text(item) == '()' and angle <= 0 and not all(
                     not isinstance(i, Group) and self.text(i) in _CSHARP_MODIFIERS for i in items[:pos]):
                 return False
         return True
