@@ -66,6 +66,16 @@ class CFamilyTest(unittest.TestCase):
         self.assertEqual(found('.c', 'TEST(a, b) {\n}\n'), [('TEST', 1, 2, 2)])
         self.assertEqual(found('.c', 'static MARK(1) MARK(2)\nconst char *g(int a) {\n}\n'), [('g', 2, 3, 1)])
 
+    def test_functions_that_return_a_struct_or_an_enum(self):
+        for returned in ('struct pair', 'static enum state', 'static inline union u', 'const struct pair', 'struct pair *'):
+            for extension in ('.c', '.cpp', '.m'):
+                self.assertEqual(found(extension, returned + ' f(int a)\n{\n}\n'), [('f', 1, 3, 1)], returned)
+        self.assertEqual(found('.c', 'struct page *__alloc(int a)\n{\n}\n'), [('__alloc', 1, 3, 1)])
+        self.assertEqual([f.name for f in measure('.cpp', 'struct A {\n  struct B g() { }\n  enum C h() { }\n};\n'
+                                                          'class __declspec(dllexport) D : public E<int(int)> {\n  void f() { }\n};\n'
+                                                          'struct V operator+(struct V a, struct V b) { }\n')],
+                         ['A::g', 'A::h', 'D::f', 'operator +'])
+
     def test_objective_c_blocks_and_ivars_are_not_functions(self):
         self.assertEqual(found('.m', '@interface Cache () {\n  int size;\n}\n@end\n@implementation Cache\n- (void)go:(int)a {\n'
                                      '  run(^BOOL(id x) {\n    return YES;\n  });\n}\n@end\n'),

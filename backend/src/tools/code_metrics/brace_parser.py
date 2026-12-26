@@ -96,6 +96,7 @@ TRAILER_STARTS = frozenset({
 _C_FAMILY = frozenset({'C', 'C++', 'Objective-C'})
 _C_STORAGE = frozenset({'static', 'extern', 'inline', '__inline', '__inline__', 'virtual', 'constexpr', 'friend'})
 _C_TYPE_CALLS = frozenset({'decltype', 'typeof', 'alignas'})
+_C_ATTRIBUTES = frozenset({'__attribute__', '__attribute', '__declspec', 'alignas'})
 DECLARATION_BLOCKERS = frozenset({'=', '.', 'return', 'new', ',', '->', '?', ':', '!', '+', '-', '==',
                                   'throw', 'await', 'yield', 'else', 'case', '(', '&&', '||', '?.'})
 NEWLINE_TERMINATED = frozenset({'Go', 'Kotlin', 'Scala', 'Swift', 'PowerShell', 'R'})
@@ -918,27 +919,28 @@ class BraceParser:
             if lang.name == 'Rust' and word == 'impl':
                 return ('scope', self._rust_impl_name(items[pos + 1:]))
             name = ''
-            name_pos = None
             for later_pos in range(pos + 1, len(items)):
                 later = items[later_pos]
                 if isinstance(later, Group):
+                    if self.text(later) == '()' and self._is_macro(items, later_pos - 1, _C_ATTRIBUTES):
+                        continue               # `class __declspec(dllexport) Status {`
                     break
                 if self.t[later].kind == 'id':
                     if name and self.text(later) in ('final', 'sealed', 'abstract'):
                         break
                     name = self.source(later)
-                    name_pos = later_pos
                     if lang.name not in ('C', 'C++', 'Objective-C') or self.text(item + 1) == ':':
                         break                  # else `class API_EXPORT Status {`: the last word names it
                 elif name:
                     break
-            if lang.name in ('C', 'C++', 'Objective-C') and name_pos is not None:
-                # `struct Pair helper(int a) {` is a function returning a struct
-                for later_pos in range(name_pos + 1, len(items)):
-                    if isinstance(items[later_pos], Group) and self.text(items[later_pos]) == '()':
-                        prev = items[later_pos - 1]
-                        if not isinstance(prev, Group) and self.t[prev].kind == 'id' and later_pos - 1 != name_pos:
-                            return None
+            if lang.name in _C_FAMILY and name:
+                for later_pos in range(pos + 1, len(items)):       # `struct Pair *A::f() {`, `struct V operator+() {`
+                    if self.text(items[later_pos]) in (':', '='):
+                        break                  # the base classes
+                    if self.text(items[later_pos]) == 'operator' or self.text(items[later_pos]) == '()' \
+                            and self.t[self._first(items[later_pos]) - 1].kind == 'id' \
+                            and not self._is_macro(items, later_pos - 1, _C_ATTRIBUTES):
+                        return None
             if lang.name == 'C#' and word == 'namespace':
                 return ('scope', '#ns:' + name)    # Lizard qualifies C# members by class only
             return ('scope', name)
@@ -1471,13 +1473,15 @@ class BraceParser:
             return self._make(name, name_index, item, name_index, keep)
         return None
 
-    def _is_macro(self, items: list, pos: int) -> bool:
+    def _is_macro(self, items: list, pos: int, attributes: frozenset | None = None) -> bool:
         """Whether a word of a C declaration, out of any function, is a macro or an attribute and not a name."""
         if self.lang.name not in _C_FAMILY or not -len(items) <= pos < len(items) or isinstance(items[pos], Group) \
                 or self.t[items[pos]].kind != 'id' or self.current_function() is not None and self.block.kind != 'scope':
             return False
         word = self.text(items[pos])
-        return word.startswith('__') or word in _C_TYPE_CALLS or word == word.upper() and len(word) > 1
+        if word == word.upper() and len(word) > 1:
+            return True
+        return word in attributes if attributes else word.startswith('__') or word in _C_TYPE_CALLS
 
     def _without_generics(self, items: list) -> list:
         kept, angle = [], 0
