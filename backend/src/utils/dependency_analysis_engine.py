@@ -60,7 +60,8 @@ RELATIONS = ("import", "include", "require", "inheritance", "implementation", "c
 #     mentions is none.
 # 15: `hash(1).ToString()` and `std::any_of(` of C++ are no functions of the project, nor `Handle(1).Retry(3)` of C# a type.
 # 16: a module of JavaScript that imports nothing says that it is one.
-CACHE_VERSION = 16
+# 17: `string.format(` and `grid:add(` of Lua, and `$self->get(` of Perl, are no calls of other files.
+CACHE_VERSION = 17
 
 CAPABILITIES = {
     language: {
@@ -185,6 +186,23 @@ _NO_CALLS = {
         *(f"{kind}{bits}" for kind in ("int", "uint") for bits in ("", 8, 16, 32, 64)), "float32", "float64", "complex64", "complex128",
     },
 }
+# Of Lua itself: `string.format(` is not of the tools/string.lua that a project has, whose `string.trim(` is.
+_OF_LUA = set(
+    "assert collectgarbage dofile error getfenv getmetatable ipairs load loadfile loadstring module next pairs pcall print rawequal rawget "
+    "rawlen rawset select setfenv setmetatable tonumber tostring type unpack xpcall".split()
+) | {f"{library}.{name}" for library, names in {
+    "string": "byte char dump find format gmatch gsub len lower match pack packsize rep reverse sub unpack upper",
+    "table": "concat getn insert maxn move pack remove sort unpack",
+    "math": "abs acos asin atan atan2 ceil cos cosh deg exp floor fmod frexp ldexp log log10 max min modf pow rad random randomseed sin "
+            "sinh sqrt tan tanh tointeger type ult",
+    "io": "close flush input lines open output popen read tmpfile type write",
+    "os": "clock date difftime execute exit getenv remove rename setlocale time tmpname",
+    "coroutine": "close create isyieldable resume running status wrap yield",
+    "debug": "debug gethook getinfo getlocal getmetatable getregistry getupvalue sethook setlocal setmetatable setupvalue traceback",
+    "utf8": "char codepoint codes len offset",
+}.items() for name in names.split()}
+# `grid:add(`, `$self->get(`: a method of what a variable holds, which nothing says, and not the add.lua nor the get.pm.
+_METHOD_OF_A_VALUE = {"Lua": ":", "Perl": "->"}
 # `cowboy_req:reply(`: the module is the file of that name.
 _ERLANG_REMOTE_CALL = re.compile(r"(?<![\w:?#@'])([a-z][\w@]*:)[a-z][\w@]*[ \t]*\(")
 # Languages where a file uses others without a word about it, so a call has to name what the other declares: `I18n.t(` of
@@ -467,6 +485,8 @@ def _iter_raw_targets(text: str, language: str = "", between_files: bool = False
     for match in _ERLANG_REMOTE_CALL.finditer(text) if language == "Erlang" else ():
         if not is_commented(match.start()):
             yield "call", match.group(1), "ambiguous", match.start()
+    method_sign = _METHOD_OF_A_VALUE.get(language) if between_files else None
+    of_the_language = _OF_LUA if between_files and language == "Lua" else ()
     between_files = between_files and language in _CALLS_WHAT_IS_DECLARED
     if between_files:
         text = (_RUBY_COMMENT.sub("", text) if language == "Ruby"
@@ -481,6 +501,8 @@ def _iter_raw_targets(text: str, language: str = "", between_files: bool = False
         if leaf.lower() in CALL_KEYWORDS and not made or value in _NO_CALLS.get(language, ()) or (head != value and head.lower() in {"this", "self", "super"}):
             continue
         start = match.start(1)
+        if value in of_the_language or method_sign and text.endswith(method_sign, 0, start):
+            continue
         if between_files and (text[max(0, start - 2):start] == "->" or _is_of_a_value(text, start, value, language)):
             continue
         if DEFINITION_PREFIX.search(text, max(0, start - 16), start):

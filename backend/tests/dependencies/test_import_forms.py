@@ -532,6 +532,17 @@ class NameTests(ImportFormsCase):
         self.assertEqual(self.named({"base/actor.gd": "extends Node\n", "hero.gd": 'extends "res://base/actor.gd"\n'}),
                          {("hero.gd", "base/actor.gd", "inheritance"), ("base/actor.gd", "Node", "inheritance")})
 
+    def test_the_library_of_lua_and_the_methods_of_a_value_are_no_files_of_the_project(self):
+        self.assertEqual(self.named({
+            "tools/string.lua": "function string.trim(text) end\n", "tools/table.lua": "", "tools/type.lua": "", "grid/add.lua": "", "slug.lua": "",
+            "main.lua": "print(string.format('%s', type(1)))\ntable.insert(items, 1)\ngrid:add(1)\nslug(1)\n",
+            "page.lua": "string.trim('a')\n",
+        }), {("main.lua", "slug.lua", "call"), ("page.lua", "tools/string.lua", "call")})
+        self.assertEqual(self.named({
+            "lib/Command/get.pm": "package Command::get;\n1;\n", "lib/slug.pm": "package slug;\n1;\n",
+            "lib/App.pm": "package App;\nsub run { my $self = shift; $self->get('/'); slug(1); }\n1;\n",
+        }), {("lib/App.pm", "lib/slug.pm", "call")})
+
     def test_a_module_of_javascript_without_imports_is_no_script_of_a_page(self):
         """The util.js that every file imports made a cycle of 174 files in pdf.js: `document.createElement(` was a call of document.js."""
         page = "function draw() { throw new Error(document.createElement('a')); }\n"
