@@ -3,6 +3,7 @@ there is one, and everywhere else the User of the models."""
 
 from __future__ import annotations
 
+import os
 import posixpath
 import re
 from collections import defaultdict
@@ -22,6 +23,8 @@ _OF_GEMS = set(
     "HTTParty Haml I18n Liquid Mail Marshal Minitest Money Monitor Mutex Net Nokogiri ObjectSpace OmniAuth Open3 OpenSSL OpenStruct "
     "Pathname Puma RSpec Rack Rails Rake Redis RestClient SecureRandom Sentry Sequel Shellwords Sidekiq Sinatra Slim Socket Stripe "
     "TCPSocket Thor Timeout Warden WebMock Zeitwerk".split()) | _OF_RUBY
+_INITIALIZERS = "config/initializers/"
+_GEM = re.compile(r"""(?m)^(?:    ([\w.-]+) \(|[ \t]*gem[ \t(]+['"]([\w.-]+)['"])""")     # of a Gemfile.lock, and of a Gemfile
 _OPENS = re.compile(r"(?m)^([ \t]*)(class|module)[ \t]+((?:::)?[A-Z]\w*(?:::[A-Z]\w*)*)([^\n]*)")
 _CONSTANT = re.compile(r"\b[A-Z]\w*")
 _CLOSED = re.compile(r";[ \t]*end\b")
@@ -67,6 +70,19 @@ def _is_called(path: str, whole: tuple[str, ...]) -> int:
     return count
 
 
+def _gems(folder: str) -> set[str]:
+    """The names of the gems of an application, together and in small letters; none if it does not say them."""
+    for name in ("Gemfile.lock", "Gemfile"):
+        try:
+            with open(os.path.join(folder, name), encoding="utf-8", errors="ignore") as file:
+                found = {locked or asked for locked, asked in _GEM.findall(file.read(1_000_000))}
+        except OSError:
+            continue
+        found.update(("i18n", "activerecord", "activesupport", "actionpack") if "rails" in found else ())
+        return {re.sub(r"[_-]", "", part).lower() for gem in found for part in (gem, re.split(r"[_-]", gem)[0])}
+    return set()
+
+
 class RubyConstants:
     def __init__(self, texts: ProjectTexts, paths: list[str]):
         self._files: dict[tuple[str, ...], list[str]] = defaultdict(list)
@@ -74,6 +90,8 @@ class RubyConstants:
         self._by_last: dict[str, list[tuple[str, ...]]] = defaultdict(list)
         self._words: dict[str, set[str]] = {}
         self._defined: set[tuple[str, ...]] = set()
+        self._root = texts.root
+        self._gems: dict[str, set[str]] = {}     # folder of an application -> its gems
         for path in paths:
             try:
                 text = texts.read(path)
@@ -108,6 +126,17 @@ class RubyConstants:
     def _files_with(self, whole: tuple[str, ...]) -> list[str]:
         """A module is opened again in each file that puts something in it: it is of the file with its name, or of the
         only one that has it, if that one defines it."""
-        files = self._files[whole]
+        files = [path for path in self._files[whole] if not self._is_patch(path, whole)]
+        if not files:
+            return []
         most = max(_is_called(path, whole) for path in files)
         return [path for path in files if _is_called(path, whole) == most] if most or len(files) == 1 and whole in self._defined else []
+
+    def _is_patch(self, path: str, whole: tuple[str, ...]) -> bool:
+        """`class Delayed::Job` in config/initializers/delayed_job.rb adds something to the one of a gem."""
+        folder, is_initializer, _name = path.rpartition(_INITIALIZERS)
+        if not is_initializer:
+            return False
+        if folder not in self._gems:
+            self._gems[folder] = _gems(os.path.join(self._root, folder))
+        return whole[0].lower() in self._gems[folder]

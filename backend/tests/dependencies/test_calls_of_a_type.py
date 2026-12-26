@@ -172,6 +172,20 @@ class CallsOfATypeTests(unittest.TestCase):
             "spec/env_spec.rb": "Dotenv::Rails.load(1)\n::I18n.t('a')\nRails.logger.info('a')\n",
         }), {("app/models/user.rb", "lib/redmine/menu.rb"), ("spec/env_spec.rb", "lib/dotenv/rails.rb")})
 
+    def test_an_initializer_that_adds_to_the_class_of_a_gem_is_not_its_file(self):
+        files = {
+            "config/initializers/delayed_job.rb": "class Delayed::Job\n  scope :pending, -> { all }\nend\n",
+            "config/initializers/tags.rb": "module ActsAsTaggableOn\n  class Tag\n    def self.clean(a) = a\n  end\nend\n",
+            "config/initializers/i18n.rb": "module I18n\n  class Raise < Handler\n  end\nend\n",
+            "config/initializers/shop.rb": "class Shop\n  def self.open(a) = a\nend\n",
+            "app/models/user.rb": "class User\n  def f\n    Delayed::Job.create(1)\n    ActsAsTaggableOn::Tag.find(1)\n    I18n.t('a')\n"
+                                  "    Shop.open(1)\n  end\nend\n",
+        }
+        for name, text in (("Gemfile.lock", "GEM\n  specs:\n    acts-as-taggable-on (9.0)\n    delayed_job (4.1)\n    i18n (1.14)\n"),
+                           ("Gemfile", "gem 'rails', '~> 7'\n  gem \"delayed_job_active_record\"\ngem('acts-as-taggable-on')\n")):
+            with self.subTest(name):
+                self.assertEqual(self.calls({**files, name: text}), {("app/models/user.rb", "config/initializers/shop.rb")})
+
     def test_a_type_inside_of_another_of_swift_is_of_its_file(self):
         self.assertEqual(self.calls({
             "Tests/ObserverTests.swift": "final class Parent {\n  func start() {}\n}\nstruct Options {\n}\n",
