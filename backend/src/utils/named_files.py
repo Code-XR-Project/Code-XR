@@ -154,11 +154,17 @@ class NamedFiles:
                 self._called[importer, name] = self.file_of_type(head, importer, imports, functions=head == name)
         return self._called[importer, name]
 
-    def c_function(self, name: str, importer: str, included: set[str]) -> str | None:
-        """The node id of the file with the body of the function `name`, which one of the files `included` declares."""
+    def c_function(self, name: str, importer: str, included: set[str], owner: str | None = None) -> str | None:
+        """The node id of the file with the body of the function `name`, which one of the files `included` declares. The
+        `Global::get(` of C++ is a method, and not a function `get`, unless Global is a namespace of that file."""
         if self._c_functions is None:
             self._c_functions = CFunctions(self._texts, [path for path in sorted(self._node_by_path) if language_family(path) == "C"])
         paths = self._c_functions.files_of(name, importer, included)
+        if owner is not None and (not owner or owner[0].isupper() or self._shared.types_called(owner, importer)):
+            inside = [path for path in paths if self._c_functions.has_namespace(path, owner)]
+            if paths and owner and not inside:
+                return self.type_among(owner, importer, {self._node_by_path[path] for path in included}, True)
+            paths = inside
         return self._node_by_path[_nearest(paths, importer, name)] if paths else None
 
     def _function_called(self, name: str, importer: str, imports: dict[str, list[str]]) -> str | None:

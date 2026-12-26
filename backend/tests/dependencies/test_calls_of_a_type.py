@@ -126,6 +126,18 @@ class CallsOfATypeTests(unittest.TestCase):
             "test/mock.c": "static int cart_total(struct cart *cart) { return 0; }\nint run(void) { return cart_total(0); }\n",
         }), {("src/main.c", "src/basket.c"), ("src/main.c", "src/messages.c")})
 
+    def test_a_method_of_a_class_of_cpp_is_no_function(self):
+        """`Global::get(` made the Version.h of Mumble its first file, with 118 instead of 31."""
+        self.assertEqual(self.calls({
+            "Version.h": "namespace Version {\nconstexpr int get() {\n  return 1;\n}\n}\n",
+            "text.h": "namespace shop::text {\nint trim(int a);\n}\n",
+            "text.cpp": '#include "text.h"\nnamespace shop::text {\nint trim(int a) {\n  return a;\n}\n}\n',
+            "Global.h": '#include "Version.h"\nclass Global {\n  static Global &get();\n};\n',
+            "Audio.cpp": '#include "Global.h"\n#include "text.h"\nint f() { return Global::get().a + Box<int>::get() + QFile::trim(1); }\n',
+            "Text.cpp": '#include "text.h"\nint g() { return shop::text::trim(1); }\n',
+            "Main.cpp": '#include "Global.h"\nint main() { return Version::get(); }\n',
+        }), {("Main.cpp", "Version.h"), ("Text.cpp", "text.cpp"), ("Audio.cpp", "Global.h")})
+
     def test_the_constant_of_ruby_is_the_one_that_the_modules_around_see(self):
         self.assertEqual(self.calls({
             "app/models/user.rb": "class User < ApplicationRecord\nend\n",

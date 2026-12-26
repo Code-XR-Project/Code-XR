@@ -61,7 +61,8 @@ RELATIONS = ("import", "include", "require", "inheritance", "implementation", "c
 # 15: `hash(1).ToString()` and `std::any_of(` of C++ are no functions of the project, nor `Handle(1).Retry(3)` of C# a type.
 # 16: a module of JavaScript that imports nothing says that it is one.
 # 17: `string.format(` and `grid:add(` of Lua, and `$self->get(` of Perl, are no calls of other files.
-CACHE_VERSION = 17
+# 18: `Global::get(` of C++ says that it is of Global.
+CACHE_VERSION = 18
 
 CAPABILITIES = {
     language: {
@@ -209,6 +210,7 @@ _ERLANG_REMOTE_CALL = re.compile(r"(?<![\w:?#@'])([a-z][\w@]*:)[a-z][\w@]*[ \t]*
 # Rails is not the config/initializers/i18n.rb, nor `view(` of Laravel the model View. But `owner.pets(` is of the
 # Owner.java, in a file that names the type `Owner`.
 _CALLS_WHAT_IS_DECLARED = {"Java", "Kotlin", "Scala", "C#", "PHP", "Swift", "Ruby", "C", "C++", "Objective-C"}
+_C_FAMILY = {"C", "C++", "Objective-C"}
 _TYPE_WORD = re.compile(r'(?<!\w)[A-Z]\w*')
 _SPACES = {"PHP": re.compile(r'(?:[\w\\]*\\)?$'), "Ruby": re.compile(r'(?:\w+::)*$')}
 # `::Shop::Cart.all`, and not the text "Cart.all": Ruby calls without parentheses.
@@ -220,6 +222,8 @@ _PHP_COMMENT_OR_TEXT = re.compile(
 # `perfModule { ... }`: a call whose last argument is its block.
 _BLOCK_CALL = re.compile(r"(?m)(?:^[ \t]*|[{(=][ \t]*|\b(?:return|try|await)[ \t]+)([A-Za-z]\w*)[ \t]*\{")
 _PHP_STATIC = re.compile(r"([\w\\]+)::$")
+# Of `Global::get(` and `Cart<int>::get(`, what is before: Global and nothing.
+_C_OWNER = re.compile(r"(?:(\w+)|>)[ \t]*::[ \t]*$")
 _OF_STD = re.compile(r"(?<![\w:])std::(?:\w+::)*$")
 # `def f(`, `function f(`, `fn f(`... are definitions, not calls.
 DEFINITION_PREFIX = re.compile(r'\b(?:def|function|func|fn|fun|sub|proc|method)\s+$')
@@ -423,7 +427,7 @@ def _iter_calls_of_others(text: str, language: str) -> Iterator[tuple[str, str, 
 
 def _is_of_a_value(text: str, start: int, name: str, language: str) -> bool:
     """`hash(1).ToString(`, whose value nothing says: a method in C and C#, where Kotlin may have a function. And `std::move(`."""
-    if language not in {"C", "C++", "Objective-C", "C#"}:
+    if language not in _C_FAMILY and language != "C#":
         return False
     return text[start - 1:start] == "." and "." not in name or bool(_OF_STD.search(text, max(0, start - 100), start))
 
@@ -518,6 +522,9 @@ def _iter_raw_targets(text: str, language: str = "", between_files: bool = False
             if not owner or owner.group(1) in {"self", "static", "parent"}:
                 continue
             value = f"{owner.group(1)}::{value}"
+        elif between_files and language in _C_FAMILY and text[start - 1:start] == ":":
+            owner = _C_OWNER.search(text, max(0, start - 100), start)
+            value = f"{owner.group(1) or ''}::{value}" if owner else value
         elif text[start - 1:start] in ("\\", ":") and language in _SPACES:     # `new Command\Show(`, `Pub::Tags.of(`
             value = _SPACES[language].search(text, max(0, start - 200), start).group() + value
         yield "call", value, "ambiguous", start
