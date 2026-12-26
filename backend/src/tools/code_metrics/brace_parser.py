@@ -1397,6 +1397,8 @@ class BraceParser:
         if self.lang.name == 'Objective-C' and any(
                 self.text(i) == '^' for i in items if not isinstance(i, Group)) and self.current_function():
             return None                        # `^BOOL(id x) {`: a block, part of the method
+        if self.lang.name in _C_FAMILY and len(items) == 2 and self.block.kind != 'scope' and self.current_function():
+            return None                        # `list_for_each_entry(p, head, list) {`: a loop, not a function
         for pos, item in enumerate(items):
             if not isinstance(item, Group) or self.text(item) != '()' or pos == 0:
                 continue

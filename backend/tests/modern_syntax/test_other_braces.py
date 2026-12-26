@@ -76,6 +76,15 @@ class CFamilyTest(unittest.TestCase):
                                                           'struct V operator+(struct V a, struct V b) { }\n')],
                          ['A::g', 'A::h', 'D::f', 'operator +'])
 
+    def test_a_loop_made_with_a_macro_is_part_of_its_function(self):
+        source = ('int f(int a)\n{\n  list_for_each_entry(p, head, list) {\n    if (p) a++;\n  }\n'
+                  '  for (;;) {\n    TAILQ_FOREACH(q, a, b) {\n      if (q) a++;\n    }\n  }\n  return a;\n}\n')
+        for extension in ('.c', '.cpp', '.m'):
+            self.assertEqual([(f.name, f.start_line, f.end_line, f.complexity) for f in measure(extension, source)],
+                             [('f', 1, 12, 4)], extension)
+        source = 'void f() {\n  struct Local {\n    Local() { }\n    void g() { }\n  };\n}\nBOOST_AUTO_TEST_CASE(x) {\n}\n'
+        self.assertEqual([f.name.split('::')[-1] for f in measure('.cpp', source)], ['f', 'Local', 'g', 'BOOST_AUTO_TEST_CASE'])
+
     def test_objective_c_blocks_and_ivars_are_not_functions(self):
         self.assertEqual(found('.m', '@interface Cache () {\n  int size;\n}\n@end\n@implementation Cache\n- (void)go:(int)a {\n'
                                      '  run(^BOOL(id x) {\n    return YES;\n  });\n}\n@end\n'),
