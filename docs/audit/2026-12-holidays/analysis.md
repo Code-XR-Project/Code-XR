@@ -196,6 +196,19 @@ Start of the audit against now, 4 cores:
 - Python uses several processes for some seconds, hence the memory. The 909 MB come from one file of 4 MB.
 - Later saves in Django take 0.67 s instead of 0.55 s: the saved file asks Git for its heat again, which it lost before.
 
+## Round 17
+
+The same question for what stays open: pages left in the browser, analyses that are paused, several analyses of the same files, and settings changed in the middle. 61 random series with 9 pages of 4 kinds.
+
+| Issue | Area | Fixes |
+|---|---|---|
+| #1499 | What was left open catches up | 5 |
+
+- **A tab left open from an earlier analysis** joined the next one that took its address: it showed the name of one folder over the numbers of another, and said "open" without following the saves. It now loads the analysis that its address serves.
+- **Auto-analysis off, work, and on again** left every open analysis with the old numbers until the next save.
+- An export waits for the saves of the last moment and for the dependency graph.
+- Agent Flow with an agent that writes without a pause stops Django for up to 1.5 s at a time (1.2 s before). The whole dataset is made again for each batch.
+
 ## Numbers of round 1
 
 4 shared cores, Linux. Repositories: Django (3,037 source files), Kubernetes (18,487), TypeScript (70,138 files on disk).
