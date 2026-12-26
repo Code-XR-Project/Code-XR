@@ -229,6 +229,10 @@ class PowerShellRulesTests(unittest.TestCase):
 
 
 class RTests(unittest.TestCase):
+    def test_a_body_on_the_line_after_the_parameters(self):
+        functions, _ = analyze_source('f <- function(a, b)\n  if (a) b else 1\ng <- function(a)\n{\n  a\n}\nx <- 1\n', LANGUAGES['R'])
+        self.assertEqual([(f.name, f.start_line, f.end_line, f.complexity) for f in functions], [('f', 1, 2, 2), ('g', 3, 6, 1)])
+
     def test_assignment_arrows_name_functions_and_anonymous_ones_are_separate(self):
         source = 'f <- function(x) {\n  lapply(x, function(v) v + 1)\n}\ng <<- \\(y) y\n'
         self.assertEqual(sorted(functions('R', source)), ['(anonymous)', 'f', 'g'])

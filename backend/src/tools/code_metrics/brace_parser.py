@@ -448,6 +448,10 @@ class BraceParser:
             if self.block.kind == 'exprfunc':
                 self._close_expression_function()
             self.header.clear()            # no `;` at the end of the line before
+        if self.lang.name == 'R' and self.block.kind == 'exprfunc' and self.level == 0 and not self.header \
+                and prev.text == ')' and self.block.expr_line == prev.line \
+                and self.block.func.tokens[-1][0] is prev:
+            return                             # `f <- function(x)`, and its body on the next line
         while self.block.kind == 'exprfunc' and self.lang.name not in ('C#', 'Dart') and self.level == 0 and len(self.blocks) > 1 \
                 and not self._continues(prev, nxt) and not nxt.col > self.block.indent >= 0:
             self._close_expression_function()
