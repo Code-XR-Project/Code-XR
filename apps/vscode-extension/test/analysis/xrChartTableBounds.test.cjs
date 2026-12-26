@@ -95,6 +95,16 @@ function loadSandbox() {
             return { label, posX: places[label].posX };
         });
     };
+    // As BabiaXR 1.5.0 has it: the places of the labels, moved, for each axis.
+    function CylinderMap() {}
+    CylinderMap.prototype.updateAxis = function (xLabels, xTicks, xLength, maxValue, zLabels, zTicks) {
+        this.ticks = { x: xTicks, z: zTicks };
+    };
+    CylinderMap.prototype.updateChart = function (xTicks, zTicks) {
+        xTicks += 0.25;
+        zTicks += 0.25;
+        this.updateAxis([], xTicks, 1, 1, [], zTicks, 1);
+    };
     const sandbox = {
         console: { log() {}, warn() {}, error() {}, table() {} },
         setTimeout(callback, delay) {
@@ -115,6 +125,7 @@ function loadSandbox() {
                 'babia-treebuilder': { Component: TreeBuilder },
                 'babia-cyls': { Component: Cylinders },
                 'babia-bubbles': { Component: Bubbles },
+                'babia-cylsmap': { Component: CylinderMap },
             },
             registerComponent(name, definition) {
                 this.components[name] = definition;
@@ -132,6 +143,7 @@ function loadSandbox() {
         QueryJson,
         Cylinders,
         Bubbles,
+        CylinderMap,
         testing: sandbox.CodeXRAnalysisTableRuntime.__testing,
     };
 }
@@ -268,6 +280,13 @@ test('a chart whose source has no row left asks to be looked at again instead of
     cylinders.newData = [{ radius: 3 }];
     cylinders.updateChart();
     assert.deepEqual(cylinders.drawn, [3]);
+});
+
+test('the only label of the second axis of a cylinder map is beside its row', () => {
+    const { CylinderMap } = loadSandbox();
+    const map = new CylinderMap();
+    map.updateChart([0, 1.5, 3], [1]);
+    assert.deepEqual(JSON.parse(JSON.stringify(map.ticks)), { x: [0.25, 1.75, 3.25], z: [1.25] });
 });
 
 test('a function called constructor or toString has its place in the chart', () => {

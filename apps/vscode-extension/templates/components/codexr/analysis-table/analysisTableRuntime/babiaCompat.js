@@ -241,6 +241,26 @@
     });
   }
 
+  // babia-cylsmap adds 0.25 to its lists of label places, which makes texts of
+  // them: '1' and '0.25' are read as 10.25, and the only label of the Z axis (a
+  // project of one language) was drawn ten times too far. The numbers, again.
+  function readShiftedTicks(ticks) {
+    var shifted = typeof ticks === 'string' && /^(.+)0\.25$/.exec(ticks);
+    return shifted ? shifted[1].split(',').map(function (tick) { return Number(tick) + 0.25; }) : ticks;
+  }
+
+  function installBabiaCylsmapAxisCompat(aframe) {
+    var proto = aframe?.components?.['babia-cylsmap']?.Component?.prototype;
+    if (typeof proto?.updateAxis !== 'function' || proto.updateAxis[BABIA_COMPAT_PATCH_FLAG]) { return; }
+    var originalUpdateAxis = proto.updateAxis;
+    var patchedUpdateAxis = function (xLabels, xTicks, xLength, maxValue, zLabels, zTicks, zLength) {
+      return originalUpdateAxis.call(this, xLabels, readShiftedTicks(xTicks), xLength, maxValue,
+        zLabels, readShiftedTicks(zTicks), zLength);
+    };
+    patchedUpdateAxis[BABIA_COMPAT_PATCH_FLAG] = true;
+    proto.updateAxis = patchedUpdateAxis;
+  }
+
   // babia-treebuilder splits the full path of every row, so a folder analysis
   // of /home/ana/proj grew a district for home, ana and every folder above
   // the project: empty terraces stacked under the city. The tree it hands its
@@ -328,4 +348,5 @@
   installBabiaLegendCompat(AFRAME);
   installBabiaTreeBuilderCompat(AFRAME);
   installBabiaAxisChartCompat(AFRAME);
+  installBabiaCylsmapAxisCompat(AFRAME);
 
