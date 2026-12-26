@@ -28,9 +28,9 @@ if str(TOOLS_DIR) not in sys.path:
 from base_types import base_types, reads_bases
 from declared_names import without_comments
 from directory_scan_utils import MAX_ANALYZED_FILES, is_analyzable_file_path, scan_directory_files_for_analysis
-from import_resolution import SPELLED_TOGETHER, ProjectImports, go_package_name, names_of_file, names_of_path, spelled_together
+from import_resolution import SPELLED_TOGETHER, ProjectImports, go_package_name, names_of_file, spelled_together
 from metric_language_contract import get_metric_language, get_metric_language_names
-from named_files import is_file_name, language_family
+from named_files import is_file_name
 from parallel_analysis import map_in_order
 from progress_logger import emit_file_limit
 from project_texts import ProjectTexts, text_hash
@@ -63,7 +63,8 @@ RELATIONS = ("import", "include", "require", "inheritance", "implementation", "c
 # 17: `string.format(` and `grid:add(` of Lua, and `$self->get(` of Perl, are no calls of other files.
 # 18: `Global::get(` of C++ says that it is of Global, and `local core = require("core")` of Lua what core is.
 #     `log() {` of Shell is no call.
-# 19: `define(["./cart"], ` of a script is an import.
+# 19: a comment calls nothing in any language, `func (a App) Run(` of Go is no call either, and nothing with parentheses is one
+#     in PowerShell. `define(["./cart"], ` of a script is an import.
 CACHE_VERSION = 19
 
 CAPABILITIES = {
@@ -156,6 +157,12 @@ INHERITANCE_PATTERNS = [
 _COLON_BASE_PATTERN = INHERITANCE_PATTERNS[1][1]
 # What precedes a declaration on its line when it is only written about: "// Foo implements the Bar interface".
 _COMMENTED = re.compile(r'^\s*(?:/?\*|#(?!\[)|--|%)|//')
+# The same for the calls of a language whose text is not cleaned before: neither the `//` of 'https://shop', nor `*cart = New(1)`.
+_COMMENTED_CALL = {
+    "": re.compile(r'^\s*(?:\*+(?:[\s/]|$)|/\*|//)|\s//\s'),
+    "Lua": re.compile(r'^\s*--|\s--\s'), "Erlang": re.compile(r'%'), "Fortran": re.compile(r'^[cC*!]|\s!'),
+    **dict.fromkeys(("R", "Perl", "Python"), re.compile(r'^\s*#|\s#\s')),
+}
 # Godot: a `#` out of a string. The `//` of `[preload("res://a.gd"), preload("res://b.gd")]` is no comment.
 _GODOT_COMMENTED = re.compile(r'^(?:[^"\'#]|"(?:[^"\\]|\\.)*"|\'(?:[^\'\\]|\\.)*\')*#')
 # A type that the file has itself, with a body or a base: not C++'s `class A;` nor `struct A *a`.
@@ -189,36 +196,6 @@ _NO_CALLS = {
         *(f"{kind}{bits}" for kind in ("int", "uint") for bits in ("", 8, 16, 32, 64)), "float32", "float64", "complex64", "complex128",
     },
 }
-# Of Lua itself: `string.format(` is not of the tools/string.lua that a project has, whose `string.trim(` is.
-_OF_LUA = set(
-    # Of busted, which runs the tests.
-    "after_each before_each describe finally insulate it lazy_setup lazy_teardown pending setup teardown "
-    "assert collectgarbage dofile error getfenv getmetatable ipairs load loadfile loadstring module next pairs pcall print rawequal rawget "
-    "rawlen rawset select setfenv setmetatable tonumber tostring type unpack xpcall".split()
-) | {f"{library}.{name}" for library, names in {
-    "string": "byte char dump find format gmatch gsub len lower match pack packsize rep reverse sub unpack upper",
-    "table": "concat getn insert maxn move pack remove sort unpack",
-    "math": "abs acos asin atan atan2 ceil cos cosh deg exp floor fmod frexp ldexp log log10 max min modf pow rad random randomseed sin "
-            "sinh sqrt tan tanh tointeger type ult",
-    "io": "close flush input lines open output popen read tmpfile type write",
-    "os": "clock date difftime execute exit getenv remove rename setlocale time tmpname",
-    "coroutine": "close create isyieldable resume running status wrap yield",
-    "debug": "debug gethook getinfo getlocal getmetatable getregistry getupvalue sethook setlocal setmetatable setupvalue traceback",
-    "utf8": "char codepoint codes len offset",
-}.items() for name in names.split()}
-# Of JavaScript, the page, jQuery and what runs the tests. A script that imports nothing says `$.extend({}, a)` or `new Error(`,
-# which is of an extend.js or an error.js only if that one declares it.
-_OF_A_PAGE = set(
-    "Array ArrayBuffer Audio Boolean Buffer Date Error Event File FormData Function Image JSON Map Math Node Number Object Option Promise "
-    "Proxy Range ReferenceError RegExp Request Response Set String Symbol SyntaxError Text TypeError URL WeakMap Worker XMLHttpRequest "
-    "document window console navigator location history localStorage sessionStorage screen process event alert confirm prompt fetch "
-    "setTimeout setInterval clearTimeout clearInterval parseInt parseFloat isNaN import "
-    "describe it test expect before after beforeEach afterEach suite assert "
-    "add addClass ajax animate append apply attr bind blur call change children click clone close closest concat css data delay each empty "
-    "eq extend fadeIn fadeOut filter find first focus get has height hide hover html index indexOf insert is join keys last load map match "
-    "next not off offset on one open parent pop position post prepend prev prop push ready reduce remove removeClass render replace reset "
-    "resize reverse scroll select send set shift show size slice sort splice split stop submit text then toggle toggleClass toString trigger "
-    "trim unbind update val values width wrap write".split())
 _LUA_REQUIRED = re.compile(r"""(?m)^[ \t]*local[ \t]+(\w+)[ \t]*=[ \t]*require[ \t]*\(?[ \t]*['"]([^'"\s]+)['"][ \t]*\)?[ \t]*(?:;|--|\r?$)""")
 # `grid:add(`, `$self->get(`: a method of what a variable holds, which nothing says, and not the add.lua nor the get.pm.
 _METHOD_OF_A_VALUE = {"Lua": ":", "Perl": "->"}
@@ -238,11 +215,15 @@ _RUBY_COMMENT = re.compile(r"""(?m)^[ \t]*\#[^\n]*$|[ \t]\#(?!\{)[^\n"'}]*$""")
 _PHP_COMMENT_OR_TEXT = re.compile(
     r"""/\*.*?(?:\*/|\Z)|(?m:^[ \t]*(?://|\#(?!\[)))[^\n]*|('(?:[^'\\]|\\.)*'|"(?:[^"\\]|\\.)*")""", re.S)
 # `perfModule { ... }`: a call whose last argument is its block.
+# Where a function is called without parentheses, so nothing with them is a call: `log() {` is a definition and `it (` a text.
+_NO_PARENTHESES = {"Shell", "PowerShell"}
 _BLOCK_CALL = re.compile(r"(?m)(?:^[ \t]*|[{(=][ \t]*|\b(?:return|try|await)[ \t]+)([A-Za-z]\w*)[ \t]*\{")
 _PHP_STATIC = re.compile(r"([\w\\]+)::$")
 # Of `Global::get(` and `Cart<int>::get(`, what is before: Global and nothing.
 _C_OWNER = re.compile(r"(?:(\w+)|>)[ \t]*::[ \t]*$")
 _OF_STD = re.compile(r"(?<![\w:])std::(?:\w+::)*$")
+# `func (a App) Run(` of Go.
+_GO_METHOD = re.compile(r'(?m)^func[ \t]*\([^()\n]*\)[ \t]*$')
 # `def f(`, `function f(`, `fn f(`... are definitions, not calls.
 DEFINITION_PREFIX = re.compile(r'\b(?:def|function|func|fn|fun|sub|proc|method)\s+$')
 
@@ -514,10 +495,12 @@ def _iter_raw_targets(text: str, language: str = "", between_files: bool = False
     for match in _ERLANG_REMOTE_CALL.finditer(text) if language == "Erlang" else ():
         if not is_commented(match.start()):
             yield "call", match.group(1), "ambiguous", match.start()
-    if between_files and language == "Shell":
-        return     # `log() {` is a function that the file has itself: a call of one has no parentheses
+    if between_files and language in _NO_PARENTHESES:
+        return
     method_sign = _METHOD_OF_A_VALUE.get(language) if between_files else None
-    of_the_language = _OF_LUA if between_files and language == "Lua" else ()
+    is_mentioned = None
+    if between_files and language not in _CALLS_WHAT_IS_DECLARED:
+        is_mentioned = is_commented if language == "GDScript" else _comment_finder(text, _COMMENTED_CALL.get(language, _COMMENTED_CALL[""]))
     between_files = between_files and language in _CALLS_WHAT_IS_DECLARED
     if between_files:
         text = (_RUBY_COMMENT.sub("", text) if language == "Ruby"
@@ -532,11 +515,12 @@ def _iter_raw_targets(text: str, language: str = "", between_files: bool = False
         if leaf.lower() in CALL_KEYWORDS and not made or value in _NO_CALLS.get(language, ()) or (head != value and head.lower() in {"this", "self", "super"}):
             continue
         start = match.start(1)
-        if value in of_the_language or method_sign and text.endswith(method_sign, 0, start):
+        if method_sign and text.endswith(method_sign, 0, start) or is_mentioned and is_mentioned(start):
             continue
         if between_files and (text[max(0, start - 2):start] == "->" or _is_of_a_value(text, start, value, language)):
             continue
-        if DEFINITION_PREFIX.search(text, max(0, start - 16), start):
+        if DEFINITION_PREFIX.search(text, max(0, start - 16), start) or (
+                language == "Go" and text[start - 1:start] in " \t" and _GO_METHOD.search(text, max(0, start - 200), start)):
             continue
         if language in _CALLS_WHAT_IS_DECLARED and head != value and head[0].islower():
             named = head[0].upper() + head[1:]
@@ -954,7 +938,7 @@ def _resolve_file_edge_counts(
         for line in range(start, end + 1):
             enclosing.setdefault(line, symbol_id)
     found = _extract_targets_with_lines(text, language)
-    resolved = _resolve_targets(found, module_id, importer_relative, project, _names_by_family(local_paths))
+    resolved = _resolve_targets(found, module_id, importer_relative, project)
     packages = _packages_of_bases(found)
     for (relation, reference, confidence, line), (targets, beside_importer) in zip(found, resolved):
         if relation == _TAKEN_NAMES:
@@ -1065,21 +1049,14 @@ def _normalize_reference(reference: str) -> list[str]:
 
 _IMPORT_RELATIONS = {"import", "include", "require"}
 # Languages where a file only calls or extends what it imports by name.
-_IMPORTS_WHAT_IT_USES = {"Python", "JavaScript", "TypeScript", "Vue", "Go", "Rust", "Dart"}
+_IMPORTS_WHAT_IT_USES = {"Python", "JavaScript", "TypeScript", "Vue", "Go", "Rust", "Dart", "Zig"}
+# And of those, where some files are seen without an import: the package of Go, what Nuxt adds, and the scripts of a page.
+_SEES_SOME = {"Go", "JavaScript", "TypeScript", "Vue"}
 # Languages where the file that declares a base type is known, whatever its name.
 _DECLARES_TYPES = {"Java", "Kotlin", "Scala", "C#", "PHP", "Swift", "Dart", "C", "C++", "Objective-C"}
 # Not a relation: the names that a script takes from its imports, and the library that a piece of Dart is of.
 _TAKEN_NAMES = "names"
 _IS_MODULE = "\t"     # it takes nothing from nobody
-
-
-def _names_by_family(relative_by_node: dict[str, str]) -> dict[str, dict[str, str]]:
-    """The keys a call or a base type can match, for each group of languages that can use each other's files."""
-    names: dict[str, dict[str, str]] = defaultdict(dict)
-    for node_id, relative in sorted(relative_by_node.items(), key=lambda item: item[1]):
-        for key in names_of_path(relative):
-            names[language_family(relative)].setdefault(key, node_id)
-    return names
 
 
 def _names_of_files(files: Iterable[str], relative_by_node: dict[str, str]) -> dict[str, str]:
@@ -1129,38 +1106,32 @@ def _resolve_targets(
     source_id: str,
     importer: str,
     project: ProjectImports,
-    names_by_family: dict[str, dict[str, str]],
 ) -> list[tuple[list[str], bool]]:
     """(the files each target of one file reaches, whether that is certain).
 
-    What the rules of its language say of an import is final. A call or a base type is only
-    a name: it is the file with that name among the imported ones and those that they export again,
-    or among those of the language where nothing has to be imported (Java's own package, C).
+    What the rules of its language say of an import is final. A call or a base type is only a name, and it reaches a file
+    with one of two evidences: the source imports that file, itself or through one that exports it again, or that file
+    declares the name and the language lets the source see it. That a file is called so is no evidence.
     """
     imported = {
         reference: project.files_of(reference, importer)
         for relation, reference, *_rest in targets if relation in _IMPORT_RELATIONS
     }
     language = get_metric_language(importer)
-    # A script without a single import shares its names with the page's other scripts, unless it is a module: `new Error(` of
-    # an util.js that only exports is no error.js.
-    is_module = language != "JavaScript" or bool(imported) or any(target[:2] == (_TAKEN_NAMES, _IS_MODULE) for target in targets)
-    if language in _IMPORTS_WHAT_IT_USES and is_module:
-        used = [files for files, _certain in imported.values()]
-        if language == "Dart":
-            used += [project.files_of(value.partition("\t")[0], importer)[0]
-                     for relation, value, *_rest in targets if relation == _TAKEN_NAMES]
-        reached = dict.fromkeys(node_id for files in used for node_id in files)
-        reached.pop(source_id, None)
-        names = _names_of_files(reached, project.path_by_node)
-        automatic = project.used_without_import(importer, language)
-    else:
-        reached, automatic, names = {}, {}, names_by_family.get(language_family(importer), {})
+    # A script without a single import shares its names with the page's other scripts, unless it is a module.
+    is_module = bool(imported) or (_TAKEN_NAMES, _IS_MODULE) in {target[:2] for target in targets}
+    used = [files for files, _certain in imported.values()]
+    if language == "Dart":
+        used += [project.files_of(value.partition("\t")[0], importer)[0]
+                 for relation, value, *_rest in targets if relation == _TAKEN_NAMES]
+    reached = dict.fromkeys(node_id for files in used for node_id in files)
+    reached.pop(source_id, None)
+    names = _names_of_files(reached, project.path_by_node)
+    sees_others = language not in _IMPORTS_WHAT_IT_USES or language in _SEES_SOME
     # In Go `errors.New` is of the imported package and not of the errors.go beside it.
     packages = {go_package_name(reference): files for reference, (files, _certain) in imported.items()} if language == "Go" else {}
     names.update({name: files[0] for name, files in packages.items() if files and files[0] != source_id})
     taken = _names_taken(targets, imported, language)
-    # `core.log(` after `local core = require("core")` is not of another core.lua.
     required = {name: imported.get(reference, ([], True))[0] for name, reference in _packages_of_bases(targets).items()} if language == "Lua" else {}
     reached_by = {reference: files for reference, (files, _certain) in imported.items()}
     if language == "Dart":
@@ -1189,16 +1160,14 @@ def _resolve_targets(
         else:
             target_id = _first_match(reference, names)
             name = reference.split(".", 1)[0]
-            if not target_id and name.lower() not in packages:
-                target_id = _first_match(reference, automatic)
+            if name in required:     # `core.log(` after `local core = require("core")`
+                target_id = next(iter(required[name]), None)
+            elif not target_id and sees_others and name.lower() not in packages:
+                target_id = project.file_declaring(reference, importer, on_a_page=language == "JavaScript" and not is_module)
             behind = list(reached) if language == "Dart" else taken.get(name)
             if not target_id and behind:
                 target_id = project.passed_on(
                     behind, source_id, _normalize_reference(reference), name if language == "Dart" and relation == "call" else "")
-            if target_id and not is_module and name in _OF_A_PAGE and not project.has_of_script(target_id, name, is_called=name == reference):
-                target_id = None
-            if name in required and target_id not in required[name]:
-                target_id = None
             if not target_id and relation != "call":
                 target_id = _file_of_base(reference, source_id, taken, project)
             resolved.append(([target_id] if target_id else [], True))
@@ -1442,11 +1411,9 @@ def _resolve_edge_counts(
     """
     edge_counts: dict[tuple[str, str, str, str], int] = defaultdict(int)
     external_nodes: dict[str, str] = {}
-    names_by_family = _names_by_family(project.path_by_node)
     for source_id in parsed:
         targets_of_file = extracted_by_node[source_id]
-        resolved = _resolve_targets(
-            targets_of_file, source_id, project.path_by_node[source_id], project, names_by_family)
+        resolved = _resolve_targets(targets_of_file, source_id, project.path_by_node[source_id], project)
         packages = _packages_of_bases(targets_of_file)
         for (relation, reference, confidence), (targets, beside_importer) in zip(targets_of_file, resolved):
             if relation == _TAKEN_NAMES:

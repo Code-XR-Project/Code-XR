@@ -297,7 +297,7 @@ class NamedFiles:
         found = self._at("/".join(parts), importer)
         if found or len(parts) == 1:
             others = [path for path in self._by_stem.get((language_family(importer), parts[0]), ())
-                      if path != importer]
+                      if path != importer and self._is_module(path, value, importer)]
             return found or (nearest(others, importer) if others else None), bool(found)
         # The folders need not repeat the namespace: Composer says that `Acme\\Shop` is src/, and Kotlin leaves out the root.
         for length in range(len(parts), max(len(parts) - 2, 1), -1):
@@ -313,6 +313,20 @@ class NamedFiles:
             if same:
                 return (same[0] if len(same) == 1 else None), False
         return None, True
+
+    def _is_module(self, path: str, name: str, importer: str) -> bool:
+        """Whether the file `path`, called `name`, may be all that `import name` says. In Swift that is a whole module, whose
+        folder is called so; in Perl the file says `package Config;`, and not Shop::Config; and `library(shop)` of R is
+        a package that is installed."""
+        language = get_metric_language(importer)
+        if language == "Swift":
+            return name in path.split("/")[:-1]
+        if language == "Perl":
+            try:
+                return bool(re.search(rf"(?m)^[ \t]*package[ \t]+{re.escape(name)}[ \t]*[;{{]", self._texts.read(path)))
+            except OSError:
+                return False
+        return language != "R"
 
     def _namespace(self, path: str) -> str:
         """The namespace that a file declares, as a path in lower case; '' when it has none."""

@@ -3,6 +3,7 @@ Erlang. And the types of the languages where a file may be called otherwise."""
 
 from __future__ import annotations
 
+import posixpath
 import re
 from collections import defaultdict
 
@@ -16,6 +17,9 @@ _DECLARES = {
     # Not the name of the file: the include/store.hrl of store.erl has the same.
     "Erlang": re.compile(r"(?m)^[ \t]*-[ \t]*module[ \t]*\([ \t]*'?([\w@]+)"),
 }
+# `Global="*res://global.gd"` of a project.godot.
+_AUTOLOAD = re.compile(r"(?ms)^\[autoload\](.*?)(?=^\[|\Z)")
+_AUTOLOADED = re.compile(r'(?m)^(\w+)="\*?res://([^"\n]+\.gd)"')
 _WORDS = r"(?:@\w+(?:\([^()\n]*\))?[ \t]+|[a-z]+(?:\([a-z]+\))?[ \t]+)*"
 _C_TYPES = re.compile(
     r"(?m)^[ \t]*(?:template[^\n]*>[ \t]*)?(?:(?:class|struct)(?:[ \t]+[A-Z_][A-Z0-9_]*(?:\([^()\n]*\))?)?|@interface|@protocol)"
@@ -39,6 +43,8 @@ class SharedNames:
     def __init__(self, texts: ProjectTexts, paths: list[str]):
         self._texts = texts
         self._paths = paths
+        self._known = set(paths)
+        self._autoloads: dict[str, dict[str, str] | None] = {}     # folder -> what its project.godot loads, None without one
         self._files: dict[str, dict[str, list[str]]] = {}     # language -> name -> the files that declare it
         self._types: dict[str, dict[str, list[str]]] = {}
         self._swift: dict[str, list[str]] | None = None     # name -> the files with a function so called that no type holds
@@ -51,7 +57,26 @@ class SharedNames:
             return []
         if language not in self._files:
             self._files[language] = self._read(language, _DECLARES[language])
-        return self._files[language].get(name.lower() if language == "Fortran" else name, [])
+        found = self._files[language].get(name.lower() if language == "Fortran" else name, [])
+        return found or self._autoloaded(name, importer) if language == "GDScript" else found
+
+    def _autoloaded(self, name: str, importer: str) -> list[str]:
+        """The script that the project.godot around `importer` loads for all the others and calls `name`."""
+        folder = posixpath.dirname(importer)
+        while True:
+            if folder not in self._autoloads:
+                try:
+                    section = _AUTOLOAD.search(self._texts.read(posixpath.join(folder, "project.godot")))
+                    self._autoloads[folder] = dict(_AUTOLOADED.findall(section.group(1))) if section else {}
+                except OSError:
+                    self._autoloads[folder] = None
+            loaded = self._autoloads[folder]
+            if loaded is not None:
+                path = posixpath.join(folder, loaded.get(name, ""))
+                return [path] if name in loaded and path in self._known else []
+            if not folder:
+                return []
+            folder = posixpath.dirname(folder)
 
     def types_called(self, name: str, importer: str) -> list[str]:
         """The files that declare a type `name` in Swift, Dart, PHP, or C and its family."""
