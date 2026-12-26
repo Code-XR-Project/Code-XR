@@ -61,7 +61,7 @@ RELATIONS = ("import", "include", "require", "inheritance", "implementation", "c
 # 15: `hash(1).ToString()` and `std::any_of(` of C++ are no functions of the project, nor `Handle(1).Retry(3)` of C# a type.
 # 16: a module of JavaScript that imports nothing says that it is one.
 # 17: `string.format(` and `grid:add(` of Lua, and `$self->get(` of Perl, are no calls of other files.
-# 18: `Global::get(` of C++ says that it is of Global.
+# 18: `Global::get(` of C++ says that it is of Global, and `local core = require("core")` of Lua what core is.
 CACHE_VERSION = 18
 
 CAPABILITIES = {
@@ -189,6 +189,8 @@ _NO_CALLS = {
 }
 # Of Lua itself: `string.format(` is not of the tools/string.lua that a project has, whose `string.trim(` is.
 _OF_LUA = set(
+    # Of busted, which runs the tests.
+    "after_each before_each describe finally insulate it lazy_setup lazy_teardown pending setup teardown "
     "assert collectgarbage dofile error getfenv getmetatable ipairs load loadfile loadstring module next pairs pcall print rawequal rawget "
     "rawlen rawset select setfenv setmetatable tonumber tostring type unpack xpcall".split()
 ) | {f"{library}.{name}" for library, names in {
@@ -202,6 +204,7 @@ _OF_LUA = set(
     "debug": "debug gethook getinfo getlocal getmetatable getregistry getupvalue sethook setlocal setmetatable setupvalue traceback",
     "utf8": "char codepoint codes len offset",
 }.items() for name in names.split()}
+_LUA_REQUIRED = re.compile(r"""(?m)^[ \t]*local[ \t]+(\w+)[ \t]*=[ \t]*require[ \t]*\(?[ \t]*['"]([^'"\s]+)['"][ \t]*\)?[ \t]*(?:;|--|\r?$)""")
 # `grid:add(`, `$self->get(`: a method of what a variable holds, which nothing says, and not the add.lua nor the get.pm.
 _METHOD_OF_A_VALUE = {"Lua": ":", "Perl": "->"}
 # `cowboy_req:reply(`: the module is the file of that name.
@@ -460,6 +463,8 @@ def _iter_raw_targets(text: str, language: str = "", between_files: bool = False
         imports = _LANGUAGE_IMPORTS.get(language, []) + IMPORT_PATTERNS
         for match in _DART_PART_OF.finditer(text) if language == "Dart" else ():
             yield _TAKEN_NAMES, f"{match.group(1)}\t", "exact", match.start(1)
+        for match in _LUA_REQUIRED.finditer(text) if language == "Lua" else ():
+            yield _TAKEN_NAMES, f"{match.group(2)}\t{match.group(1)}", "exact", match.start(1)
         for value, offset in _iter_php_group_uses(text) if language == "PHP" else ():
             yield "import", value, "exact", offset
     named = _imported_types(text, language) if language == "PHP" else {}
@@ -1136,6 +1141,8 @@ def _resolve_targets(
     packages = {go_package_name(reference): files for reference, (files, _certain) in imported.items()} if language == "Go" else {}
     names.update({name: files[0] for name, files in packages.items() if files and files[0] != source_id})
     taken = _names_taken(targets, imported, language)
+    # `core.log(` after `local core = require("core")` is not of another core.lua.
+    required = {name: imported.get(reference, ([], True))[0] for name, reference in _packages_of_bases(targets).items()} if language == "Lua" else {}
     reached_by = {reference: files for reference, (files, _certain) in imported.items()}
     if language == "Dart":
         reached_by[""] = list(reached)
@@ -1169,6 +1176,8 @@ def _resolve_targets(
             if not target_id and behind:
                 target_id = project.passed_on(
                     behind, source_id, _normalize_reference(reference), name if language == "Dart" and relation == "call" else "")
+            if name in required and target_id not in required[name]:
+                target_id = None
             if not target_id and relation != "call":
                 target_id = _file_of_base(reference, source_id, taken, project)
             resolved.append(([target_id] if target_id else [], True))

@@ -543,6 +543,15 @@ class NameTests(ImportFormsCase):
             "lib/App.pm": "package App;\nsub run { my $self = shift; $self->get('/'); slug(1); }\n1;\n",
         }), {("lib/App.pm", "lib/slug.pm", "call")})
 
+    def test_what_a_file_of_lua_requires_says_what_a_name_is(self):
+        """In Lite XL commands/core.lua had the calls to `core.log(` of 30 files, which are of core/init.lua."""
+        self.assertEqual(self.named({
+            "core/init.lua": "", "core/commands/core.lua": "", "tools/json.lua": "", "tools/it.lua": "", "tools/log.lua": "",
+            "main.lua": 'local core = require "core"\nlocal json = require("cjson.safe") -- fast\nlocal log = app.log\n'
+                        "core.log(1)\njson.encode(1)\nlog.info(1)\n",
+            "spec/main_spec.lua": "describe('a', function() it('b', function() end) end)\n",
+        }), {("main.lua", "tools/log.lua", "call")})
+
     def test_a_module_of_javascript_without_imports_is_no_script_of_a_page(self):
         """The util.js that every file imports made a cycle of 174 files in pdf.js: `document.createElement(` was a call of document.js."""
         page = "function draw() { throw new Error(document.createElement('a')); }\n"
