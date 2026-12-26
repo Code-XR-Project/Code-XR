@@ -184,6 +184,10 @@ class RustRulesTests(unittest.TestCase):
 
 
 class ShellRulesTests(unittest.TestCase):
+    def test_an_escaped_apostrophe_in_a_dollar_string(self):
+        functions, _ = analyze_source("a() {\n  echo $'it\\'s {' $'\\'' \"$'\"\n}\nb() {\n  echo $$'c' && d\n}\n", LANGUAGES['Shell'])
+        self.assertEqual([(f.name, f.start_line, f.end_line, f.complexity) for f in functions], [('a', 1, 3, 1), ('b', 4, 6, 2)])
+
     def test_keywords_count_only_at_the_start_of_a_command(self):
         source = 'f() {\n  echo if for while done\n  if true; then echo fi; fi\n}\n'
         self.assertEqual(functions('Shell', source)['f']['cyclomatic_complexity'], 2)

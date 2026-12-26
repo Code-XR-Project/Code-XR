@@ -25,6 +25,7 @@ STARTERS = {
     'ruby': frozenset('%?$`'),
     'erlang': frozenset('~"'),
     'fortran': frozenset('0123456789'),
+    'shell': frozenset('$'),
 }
 
 _CPP_RAW = re.compile(r'(?:u8|[uUL])?R"([^()\\\s"]{0,16})\(')
@@ -351,6 +352,12 @@ def _fortran(text, i, previous, missed):
     return min(end, len(text) if newline < 0 else newline)
 
 
+def _shell(text, i, previous, missed):
+    if text[i + 1:i + 2] != "'" or text[i - 1:i] == '$':
+        return 0
+    return _delimited(text, i + 1, missed)    # `$'it\'s'`: unlike '...', with escapes
+
+
 _SCANNERS = {'c': _c, 'csharp': _csharp, 'swift': _swift, 'zig': _zig, 'php': _php, 'lua': _lua,
              'perl': _perl, 'ruby': _ruby, 'erlang': _erlang,
-             'fortran': _fortran}
+             'fortran': _fortran, 'shell': _shell}

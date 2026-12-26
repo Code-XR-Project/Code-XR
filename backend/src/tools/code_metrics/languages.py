@@ -245,7 +245,7 @@ LANGUAGES: dict[str, Language] = {
     'Shell': Language('Shell', 'shell', LexerConfig(line_comments=('#',), block_comments=(), quotes=('"', "'"),
                                                     backtick_strings=True, interpolation=('$(', '${'), raw_quotes="'",
                                                     multiline_quotes='"\'',
-                                                    hash_comment_word_start=True, heredocs=True, shell_escapes=True,
+                                                    hash_comment_word_start=True, heredocs=True, shell_escapes=True, special_strings='shell',
                                                     ident_extra_start='_', ident_extra_part='_-',
                                                     operators=(';;', ';&', ';;&', '[[', ']]', '$(', '${')),
                       decisions=frozenset({'if', 'elif', 'while', 'until', 'for', 'select'}), case_keywords=frozenset()),
