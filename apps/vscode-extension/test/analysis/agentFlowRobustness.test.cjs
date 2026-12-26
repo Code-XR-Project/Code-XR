@@ -259,6 +259,18 @@ test('an edit counts the lines that changed, not the lines of its text', () => {
     assert.deepEqual(dataset.steps.map((s) => [s.added, s.removed ?? 0]), [[2, 1], [2, 0]]);
 });
 
+test('a file that a sub-agent writes from nothing counts as created', () => {
+    // The transcript of a sub-agent has the text of the answer and no toolUseResult.
+    const { dataset } = build(claude([
+        said('Go'),
+        called('t1', 'Write', { file_path: `${ROOT}/src/new.ts`, content: 'a\nb\n' }),
+        answered('t1', `File created successfully at: ${ROOT}/src/new.ts (file state is current in your context)`, false),
+        called('t2', 'Write', { file_path: `${ROOT}/src/a.ts`, content: 'a\n' }),
+        answered('t2', `The file ${ROOT}/src/a.ts has been updated successfully.`, false),
+    ]), [metric('src/a.ts', 3)]);
+    assert.deepEqual([byPath(dataset, 'src/new.ts').created, byPath(dataset, 'src/a.ts').created, dataset.metrics.filesCreated], [true, false, 1]);
+});
+
 const rollout = (items) => parseCodexRollout(items.map(([type, payload], i) => JSON.stringify({ timestamp: new Date(1e12 + i * 1000).toISOString(), type, payload })).join('\n')).events;
 
 test('Codex says the exit code in words, and runs commands in a folder of its own', () => {
