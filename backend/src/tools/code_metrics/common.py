@@ -155,9 +155,9 @@ def is_binary_position(tokens: list[Token], index: int) -> bool:
 
 
 _REFERENCES = frozenset({'C', 'C++', 'Objective-C'})
-_AFTER_A_REFERENCE = frozenset({'>', '>>', ')', ',', ';', ']', '...'})
+_AFTER_A_REFERENCE = frozenset({'>', '>>', ')', ',', ';', ']', '...', '{', '=', '->'})
 _NOT_BEFORE_AND = frozenset({'(', '[', '{', ',', '=', ';', '&&', '||', '!', '?', ':'})
-_QUALIFIERS = frozenset({'auto', 'const', 'volatile', 'return', 'goto'})
+_QUALIFIERS = frozenset({'auto', 'const', 'volatile', 'return', 'goto', 'operator'})
 
 
 def _is_reference(tokens: list[Token], index: int) -> bool:
@@ -172,6 +172,9 @@ def _is_reference(tokens: list[Token], index: int) -> bool:
         return tokens[min(index + 2, len(tokens) - 1)].text != ')'      # `(args && ...)` is a condition
     if nxt.kind == 'op':
         return nxt.text in _AFTER_A_REFERENCE
+    if nxt.text in ('noexcept', 'override', 'final') and prev.text == ')' and (
+            index + 2 == len(tokens) or tokens[index + 2].text != '('):
+        return True                                    # `T get() && noexcept {`
     if nxt.kind != 'id' or index + 2 == len(tokens) or prev.kind != 'id' and prev.text not in ('>', '>>', ')'):
         return False
     after = tokens[index + 2].text
@@ -218,6 +221,25 @@ def _in_lambda_parameters(tokens: list[Token], index: int) -> bool:
         elif text in (';', '{', '}'):
             return False
     return False
+
+
+def end_of_parameters(lang: Language, tokens: list[Token]) -> int:
+    """C and C++: where the parameters end in the tokens of a function, `f(T&& a, U && b) {`. No condition is there."""
+    if lang.name not in _REFERENCES:
+        return 0
+    depth = 0
+    for index, token in enumerate(tokens):
+        if token.kind != 'op':
+            continue
+        if token.text == '(':
+            depth += 1
+        elif token.text == ')':
+            depth -= 1
+            if depth == 0 and not (index > 1 and tokens[index - 2].text == 'operator'):
+                return index
+        elif token.text in ('{', ';') and depth == 0:
+            return 0                                   # Objective-C: `- (void)go {`
+    return 0
 
 
 def is_boolean(lang: Language, tokens: list[Token], index: int) -> bool:

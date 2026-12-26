@@ -54,6 +54,14 @@ class CFamilyTest(unittest.TestCase):
             f = measure('.cpp', 'void f() {\n  ' + line + '\n}\n')[0]
             self.assertEqual((f.complexity, f.cognitive_complexity), (1 + loops, int(loops)), line)
 
+    def test_the_references_of_a_header_are_not_conditions(self):
+        for header in ('void A::set(B&& b)', 'A::A(A &&o) noexcept : b(o.b)', 'T&& get() &&', 'T get() const && noexcept', 'auto h(F && f, T &&... t) -> R&&',
+                       'bool operator()(QString &&a, int b) const', 'bool operator&&(B b)', 'void f(const Fn<void()> &&done, U&& v MACRO)'):
+            f = measure('.cpp', header + ' { go(); }\n')[0]
+            self.assertEqual((f.complexity, f.cognitive_complexity), (1, 0), header)
+            f = measure('.cpp', header + ' { return b && t && noexcept(x); }\n')[0]
+            self.assertEqual((f.complexity, f.cognitive_complexity), (3, 1), header)
+
     def test_a_condition_with_any_spacing_is_one(self):
         for line in ('return a && b;', 'return a&&b;', 'if (a&& b) go();', 'if (a &&b) go();', 'x = f(a, b && c);',
                      'x = f(a, b&& c);', 'return std::is_same_v<A, B> && c;', 'return is<A>&&is<B>;', 'return (a) && !b;',
