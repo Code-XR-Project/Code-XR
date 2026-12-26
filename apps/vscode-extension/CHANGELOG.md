@@ -681,6 +681,9 @@
 - **JavaScript and TypeScript**: a quote in a pattern inside a template string no longer hides the functions of the rest of the file from Code-XR, nor does a tag such as `<App {...props} />`.
 - **Comment lines**: Code-XR counts the comments of fixed-form Fortran (`C` or `*` in the first column) and the `r"""` docstrings of Python. A glob such as `src/**/*.ts` in a string no longer begins a comment, nor does a `#` or `%` in a string of Ruby or Erlang, or a Scala name such as `*/*`. The `#` comments of PHP are counted.
 - **C++ and Objective-C**: a parameter with `&&` no longer adds cognitive complexity in Code-XR, and a block `{ }` inside an Objective-C method is not listed as a method.
+- **Drill-down**: a folder that you opened from the Code-XR scene has the same files and totals as its own analysis. Style sheets and `.jsx` files showed as extra buildings.
+- **Warnings and lenses** of Code-XR: those of a folder stay in the editor when you analyse another folder, as in a workspace with several folders.
+- **Drill-down**: the heat of a folder that you opened in Code-XR has the same scale for all its files, also after you save one.
 
 #### Removed
 
