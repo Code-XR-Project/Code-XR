@@ -362,3 +362,18 @@ test('a file of a full run that came after the listing waits for the next one', 
         assert.deepEqual(coordinator.takeGoneUnseen(session.id, [at('a.py')]), [], 'told once');
     });
 });
+
+test('a folder that is moved and moved back while its saved files are read keeps no old numbers', { skip: skipFolderReplacedAtOnce }, async () => {
+    await withLiveSession({ files: { 'src/a.py': LINE, 'b.py': LINE }, delayMs: 900 }, async ({ write, at, session, coordinator, rows, sleep, until }) => {
+        await sleep(300);
+        coordinator.changeActiveMode(session.id, 'selection');
+        write('src/a.py', LINE.repeat(3));
+        await until(() => coordinator.getUnappliedFiles(session.id, 'single').length > 0);
+        fs.renameSync(at('src'), at('away'));
+        coordinator.changeActiveMode(session.id, 'single');
+        await until(() => coordinator.getUnappliedFiles(session.id, 'single').length === 0);
+        fs.renameSync(at('away'), at('src'));
+        await until(() => rows()['src/a.py'] === 3);
+        assert.deepEqual(rows(), { 'b.py': 1, 'src/a.py': 3 });
+    });
+});

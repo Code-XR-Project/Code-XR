@@ -6,7 +6,7 @@
 import * as path from 'path';
 import { FileHash } from '../utils/fileHashCalculator';
 import { SHA256Generator } from '../utils/sha256Generator';
-import { buildTrackedFileSnapshot, FileStatSnapshot, isUntouched } from './directorySnapshot';
+import { buildTrackedFileSnapshot, FileStatSnapshot, isUnderAny, isUntouched } from './directorySnapshot';
 import { shouldIgnoreFileName } from './analysisFilePolicy';
 import type { MayHaveMisread } from '../refresh/analysisRefreshCoordinator';
 
@@ -25,6 +25,9 @@ export class FileHashTracker {
     private trackedFiles: Map<string, FileHash> = new Map();
     /** Files of the folder the analysis did not include, as they were then: by name, size and date, so that moving one does not bring it in. */
     private leftOut: Set<string> = new Set();
+
+    /** What was renamed, came or went before the listing that is compared next. */
+    private moved: ReadonlySet<string> = new Set();
 
     constructor(filesToHash?: FileHash[]) {
         if (!filesToHash) {
@@ -58,6 +61,11 @@ export class FileHashTracker {
         return shouldIgnoreFileName(filename);
     }
 
+    /** The files of a folder that was moved and moved back look untouched: the next comparison does not take them for it. */
+    noteMoved(moved: ReadonlySet<string>): void {
+        this.moved = moved;
+    }
+
     /**
      * `mayHaveMisread`: whether an analysis may have found other content in a
      * file for a moment since the last listing, as with git stash and git stash
@@ -78,7 +86,7 @@ export class FileHashTracker {
             }
 
             if (previousEntry.size !== currentEntry.size || previousEntry.mtimeMs !== currentEntry.mtimeMs
-                || (mayHaveMisread(filePath, lookOf(previousEntry)) && !isUntouched(lookOf(previousEntry), currentEntry))) {
+                || (mayHaveMisread(filePath, lookOf(previousEntry)) && (!isUntouched(lookOf(previousEntry), currentEntry) || isUnderAny(this.moved, filePath)))) {
                 suspectedChanged.push(filePath);
             }
         }

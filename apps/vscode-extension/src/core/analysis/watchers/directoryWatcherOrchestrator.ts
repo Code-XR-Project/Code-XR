@@ -38,6 +38,8 @@ export class DirectoryWatcherOrchestrator {
     private nextReconcile: Promise<boolean> | null = null;
     /** When the last listing of the folder began, for the refresh coordinator. */
     private listedAt = 0;
+    /** What was renamed, came or went since the last listing: the files of a folder that is moved and moved back look untouched. */
+    private moved = new Set<string>();
     /** Refreshes of the views that share data.json, one after another. */
     private readonly refreshes = new SerialQueue();
     /** The change whose failed refresh the person was told of. */
@@ -212,6 +214,7 @@ export class DirectoryWatcherOrchestrator {
         if (skipped && !itself) {
             return;
         }
+        this.moved.add(itself ? dirPath : fullPath);
         this.forgetWatchersUnder(itself ? dirPath : fullPath);
         this.scheduleDebouncedReanalysis(`rename-${entryName}`);
     }
@@ -312,8 +315,11 @@ export class DirectoryWatcherOrchestrator {
             }
 
             const startedAt = analysisRefreshCoordinator.now();
+            const moved = this.moved;
+            this.moved = new Set();
             const snapshot = await this.listTarget();
             if (!snapshot) {
+                moved.forEach((filePath) => this.moved.add(filePath));
                 return false;
             }
             const mayHaveMisread = await analysisRefreshCoordinator.filesReadSince(this.session.id, this.listedAt);
@@ -323,7 +329,7 @@ export class DirectoryWatcherOrchestrator {
                 this.scheduleDebouncedReanalysis('new-folders');
             }
 
-            const { changed, added, removed } = await this.trackChanges(snapshot, mayHaveMisread);
+            const { changed, added, removed } = await this.trackChanges(snapshot, mayHaveMisread, moved);
             if (this.stopped) {
                 return false;
             }
@@ -350,8 +356,9 @@ export class DirectoryWatcherOrchestrator {
     }
 
     /** What differs from the tracked files, which from here on are these. */
-    private async trackChanges(snapshot: DirectoryScopeSnapshot, mayHaveMisread: MayHaveMisread): Promise<{ changed: string[]; added: string[]; removed: string[] }> {
+    private async trackChanges(snapshot: DirectoryScopeSnapshot, mayHaveMisread: MayHaveMisread, moved: ReadonlySet<string>): Promise<{ changed: string[]; added: string[]; removed: string[] }> {
         const currentByPath = new Map(snapshot.files.map((entry) => [entry.filePath, entry]));
+        this.sourceHashTracker.noteMoved(moved);
         const diff = this.sourceHashTracker.diffAgainst(snapshot.files, mayHaveMisread);
         const changed = await this.sourceHashTracker.resolveActuallyChanged(diff.suspectedChanged, currentByPath, mayHaveMisread);
         // A new file has nothing to compare with: this only starts tracking it.
