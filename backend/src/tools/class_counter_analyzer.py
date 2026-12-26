@@ -214,6 +214,7 @@ _KOTLIN_PATTERNS: list[tuple[str, str]] = [
     (r'^\s*annotation\s+class\s+(\w+)', 'annotation_class'),
     (r'^\s*inline\s+class\s+(\w+)', 'inline_class'),
     (r'^\s*value\s+class\s+(\w+)', 'value_class'),
+    (r'^\s*(?:(?:inner|private|internal|open|abstract)[ \t]+){0,3}class[ \t]+`([^`\n]+)`', 'class'),
 ]
 
 # Objective-C classes, protocols, categories

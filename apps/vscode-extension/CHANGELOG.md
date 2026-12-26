@@ -647,6 +647,11 @@
 - **Shell scripts**: Code-XR measures functions with a namespace in their name (`kube::log::status`), and a shift such as `$((1 << bits))` no longer hides the rest of the file.
 - **Agent Flow** counts a file that a sub-agent writes from nothing as created, not as edited.
 - The guide of a Code-XR scene says 28 languages, and no longer promises that a comparison includes unsaved edits.
+- **React and other JSX files**: Code-XR no longer reads the text between the tags as code. An apostrophe, a word such as `if` or `for` in a sentence gave wrong complexity, and some functions ended at the end of the file.
+- **C++**: a reference such as `auto&&` or `static_cast<T&&>` no longer adds to the complexity, the methods of an Unreal Engine class carry its name, and constructors with many initializers are found.
+- **C**: Code-XR finds the functions of old code that declare their parameters after the parentheses, as zlib did.
+- **Erlang, Scala, Kotlin and Shell**: a string between triple quotes, or `$'...'` in a shell script, no longer hides or stretches the functions after it.
+- **Objective-C, Go, Rust, Zig, TypeScript, C#, R, PowerShell and Fortran**: Code-XR corrects a few forms of functions that were lost, had another name or ended in the wrong line. Kotlin classes named by a sentence are counted.
 
 #### Removed
 

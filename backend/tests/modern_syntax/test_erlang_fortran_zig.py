@@ -36,6 +36,15 @@ class ErlangTest(unittest.TestCase):
     def test_a_string_over_several_lines(self):
         self.check('f(A) ->\n    B = <<"One line.\nif case (two\n">>,\n    {A, B}.', [('f', 1, 5, 1, 1)])
 
+    def test_the_text_between_triple_quotes_is_not_code(self):
+        self.check('-doc """\nDon\'t "do" this (or that. A 5" one\n""".\nf(A) ->\n    B = ~"""\n      a "\n      case """ x\n'
+                   '      \\\n      """,\n    {A, <<"""\n  "\n  """>>}.', [('f', 4, 12, 1, 1)])
+        self.check('f(A) ->\n    B = """"\n  """\n  "\n  """",\n    [B, "", """"].', [('f', 1, 6, 1, 1)])
+
+    def test_a_sigil_is_one_string(self):
+        self.check("f(A) ->\n    [~b'{\"a\": \"it is\"', ~s(say \"no), ~B[C:\\], ~\"a. b\", ~S/\"/, ~S'a \"b'].",
+                   [('f', 1, 2, 1, 1)])
+
     def test_a_binary_pattern_is_one_parameter(self):
         self.check('f(<<$\\s, Rest/binary>>, <<A, B>>, []) -> Rest.', [('f', 1, 1, 3, 1)])
 
@@ -46,6 +55,17 @@ class ErlangTest(unittest.TestCase):
 
 class FortranTest(unittest.TestCase):
 
+    def test_a_text_counted_by_its_letters(self):
+        self.assertEqual(found('.f', '      subroutine a(x)\n      call w(\n     1  35h rwork is short (for subroutine odrv).,\n     1  1)\n'
+                                     "      if (x) write (6, 10)\n 10   format(1x, 7hdon't (, i3, 2H,')\n      end\n"
+                                     '      function b(y)\n      end\n'),
+                         [('a', 1, 7, 1, 2), ('b', 8, 9, 1, 1)])
+
+    def test_a_header_written_twice_for_the_preprocessor(self):
+        self.assertEqual(found('.f90', 'module m\ncontains\n#if A\nsubroutine s(a)\n#else\nsubroutine s(a, b)\n#endif\n'
+                                       '  if (a) then\n    b = 1\n  end if\nend subroutine\nsubroutine t\nend subroutine\nend module\n'),
+                         [('m::s', 4, 11, 1, 2), ('m::t', 12, 13, 0, 1)])
+
     def test_an_interface_inside_a_function_does_not_end_it(self):
         self.assertEqual(found('.f90', 'logical function is_file(path)\n  character(len=*), intent(in) :: path\n  interface\n'
                                        '    logical function c_is_file(path) bind(C)\n      character :: path(*)\n    end function c_is_file\n'
@@ -54,6 +74,11 @@ class FortranTest(unittest.TestCase):
 
 
 class ZigTest(unittest.TestCase):
+
+    def test_a_field_with_a_function_type_before_the_first_method(self):
+        self.assertEqual(found('.zig', 'const S = struct {\n    f: *const fn (*anyopaque, u8) void,\n    fn go(a: u8) void {\n'
+                                       '        x(a);\n    }\n};\nfn d(a: u8) enum { up, down } {\n    return .up;\n}\n'),
+                         [('go', 3, 5, 1, 1), ('d', 7, 9, 1, 1)])
 
     def test_error_sets_and_types_in_the_result(self):
         self.assertEqual(found('.zig', 'fn dupe(a: u8, b: u8) error{ OutOfMemory, Bad }!void {\n    if (a > b) {\n        go();\n    }\n}\n'

@@ -142,6 +142,7 @@ class BraceParser:
         self._last_closed_keyword = ''
         self._scope_keyword = ''
         self._newline_index = 0
+        self._before_semicolon: list = []      # Objective-C: the declaration that just ended
         self.not_a_name = NOT_A_NAME.get(lang.name, _NEVER_A_NAME)
         self.branches = _unbalanced_branches(tokens) if lang.lexer.preprocessor else frozenset()
 
@@ -261,6 +262,8 @@ class BraceParser:
                     self._close_expression_function()
                     self.header.append(index)
                     continue
+                if text == ',' and lang.name == 'Zig' and self.level == 0 and block.kind in ('block', 'scope'):
+                    self.header.clear()        # `f: *const fn (u8) void,`: a field
                 if text == ',' and self.virtuals and (self.level or (lang.name in _COMMA_IN_BRACES and self.pending is None)):
                     self._drop_virtuals(len(self.blocks) - 1, self.level)
                 if text == ':' and self.level == 0 and self.text(index - 1) in ACCESS_LABELS \
@@ -323,6 +326,8 @@ class BraceParser:
     def _control_keyword(self, index: int) -> None:
         lang = self.lang
         text = self.text(index)
+        if text == 'try' and lang.name == 'C++' and self.current_function() is None:
+            return                         # `A::A() noexcept try {`: the body of the function
         if self.text(index - 1) == '$' or is_member_access(lang, self.text(index - 1)):
             return
         if self.text(index - 1) in lang.function_keywords or (
@@ -443,6 +448,10 @@ class BraceParser:
             if self.block.kind == 'exprfunc':
                 self._close_expression_function()
             self.header.clear()            # no `;` at the end of the line before
+        if self.lang.name == 'R' and self.block.kind == 'exprfunc' and self.level == 0 and not self.header \
+                and prev.text == ')' and self.block.expr_line == prev.line \
+                and self.block.func.tokens[-1][0] is prev:
+            return                             # `f <- function(x)`, and its body on the next line
         while self.block.kind == 'exprfunc' and self.lang.name not in ('C#', 'Dart') and self.level == 0 and len(self.blocks) > 1 \
                 and not self._continues(prev, nxt) and not nxt.col > self.block.indent >= 0:
             self._close_expression_function()
@@ -451,6 +460,9 @@ class BraceParser:
         if (self.lang.name in NEWLINE_TERMINATED and self.level == 0 and nxt.text != '{'
                 and not self._continues(prev, nxt) and not self._pending_here()):
             self.header.clear()            # a line break ends the statement: `case class A(x)` / `def f`
+        if self.lang.name == 'Go' and self.level == 1 and self.text(self.block.opens[0] - 1) in ('var', 'const') \
+                and self.text(self.block.opens[0]) == '(' and not self._continues(prev, nxt):
+            self.header.clear()            # the next line of `var ( ... )`
         if prev.text == ':' and self.lang.name == 'Scala' and self.level == 0 and not any(
                 self.text(item) in _SCALA_TYPED for item in self.header if not isinstance(item, Group)):
             self.header.clear()            # `class A:` opens its body, `def f(a: Int):` goes on with the type
@@ -519,6 +531,8 @@ class BraceParser:
             self._close_expression_function()
             self._end_statement(index)
             return
+        if self.lang.objc_methods and self.block.kind in ('root', 'scope'):
+            self._before_semicolon = list(self.header)
         self.header.clear()
         if self.pending is not None and not self.lang.brace_required:
             self.pending = None
@@ -548,7 +562,7 @@ class BraceParser:
                 func.note_depth(depth + 1)
             return
 
-        result = self._classify(self._statement_items(), index)
+        result = self._classify(self._statement_items() or self._old_style_items(index), index)
         if result is None and self.block.kind == 'exprfunc' and self.lang.separate_closures \
                 and self.text(index - 1) in ('?', ':'):
             self._push(Block('block', depth, cdepth=cdepth, is_operand=True))
@@ -574,15 +588,16 @@ class BraceParser:
         header = self.header
         if name == 'Zig':
             # `fn f() error{OutOfMemory}!void {`, `fn f() struct { a: u8 } {`
-            return 'type' if prev in ('error', 'struct') and any(isinstance(i, Group) for i in header) and any(
+            return 'type' if prev in ('error', 'struct', 'enum', 'union') and any(isinstance(i, Group) for i in header) and any(
                 not isinstance(i, Group) and self.text(i) == 'fn' for i in header) else ''
         if name == 'Go':
             # `func f() struct{} {`, `chan interface{}`
             result = len(header) > 2 and isinstance(header[-2], Group) and self.text(self._first(header[0])) == 'func'
             return 'type' if prev in ('struct', 'interface') and (result or self.text(index + 1) == '}') else ''
         if name in ('C++', 'Dart') and self.level == 0 and any(
-                isinstance(item, Group) and not isinstance(after, Group) and self.text(after) == ':'
-                for item, after in zip(header, header[1:])):
+                isinstance(item, Group) and not isinstance(after, Group) and (
+                    self.text(after) == ':' or self.text(after) == 'noexcept' and self.text(after + 1) == ':')
+                for item, after in zip(header[:_TYPE_LENGTH], header[1:_TYPE_LENGTH])):
             # constructor initializers: `A() : v_{1} {`, `A() : _m = {} {`
             if name == 'C++':
                 return 'init' if self.t[index - 1].kind == 'id' or prev == '>' else ''
@@ -644,7 +659,8 @@ class BraceParser:
 
     def _statement_items(self) -> list:
         items = self.header[-_HEADER_LENGTH:]
-        if self.level > 0 or len(items) > _TYPE_LENGTH \
+        initializers = self.lang.name == 'C++' and self.block.kind in ('root', 'scope')
+        if self.level > 0 or len(items) > _TYPE_LENGTH and not initializers \
                 or (self.lang.name == 'Dart' and self.block.kind == 'block'):      # `{'a': (x) => x, ...}`
             tokens = self.t
             for pos in range(len(items) - 1, -1, -1):
@@ -652,6 +668,47 @@ class BraceParser:
                 if not isinstance(item, Group) and tokens[item].text == ',':
                     return items[pos + 1:]
         return items
+
+    def _old_style_items(self, brace: int) -> list:
+        """C before 1989: `int f(a, b) int a; char *b; {`. The header of the function, for the `{` at brace."""
+        if self.lang.objc_methods and self.text(brace - 1) == ';':
+            method = self._before_semicolon         # `- (void)go; {`: the semicolon is allowed there
+            return method if any(not isinstance(i, Group) and self.text(i) in ('-', '+') for i in method) else []
+        if self.lang.name != 'C' or self.level > 0 or self.current_function() is not None or self.text(brace - 1) != ';':
+            return []
+        closed: list[int] = []
+        last = brace - 1                       # the `;` of the declaration being read
+        for index in range(brace - 2, max(brace - _HEADER_LENGTH, -1), -1):
+            token = self.t[index]
+            if token.kind == 'op' and token.text in (')', ']'):
+                closed.append(index)
+            elif token.kind == 'op' and token.text in ('(', '['):
+                if not closed:
+                    return []
+                group = Group(index, closed.pop())
+                if not closed and self._names_what_follows(group, last):
+                    first = index - 1
+                    while first >= 0 and (self.t[first].kind == 'id' or self.text(first) in ('*', '**')):
+                        first -= 1
+                    return [*range(first + 1, index), group]
+            elif closed:
+                continue
+            elif token.text == ';':
+                last = index
+            elif token.kind not in ('id', 'num') and token.text not in ('*', '**', ','):
+                return []
+        return []
+
+    def _names_what_follows(self, group: Group, end: int) -> bool:
+        """`(a, b)` before `int a;`: names alone, and one of them declared before end."""
+        names = self.inner(group)
+        if self.text(group.open) != '(' or not names or any(
+                (token.kind == 'id') == bool(pos % 2) or pos % 2 and token.text != ',' for pos, token in enumerate(names)):
+            return False
+        declared = self.t[group.close + 1:end]
+        words = {token.text for token in names if token.kind == 'id'}
+        return len(declared) > 1 and declared[0].kind == 'id' and declared[1].text != '(' and any(
+            token.text in words for token in declared[1:])
 
     def _owned_since(self, start_index: int) -> set[int]:
         """The tokens (by id) of the functions that began after start_index, where they count apart."""
@@ -905,6 +962,8 @@ class BraceParser:
         lang = self.lang
         for pos, item in enumerate(items):
             if isinstance(item, Group):
+                if pos == 1 and self._is_macro(items, 0):
+                    continue                   # `UCLASS(Blueprintable) class API A {`
                 break
             word = self.text(item)
             if word not in lang.scope_keywords or self.text(item - 1) in ('.', '::'):
@@ -924,6 +983,8 @@ class BraceParser:
                 if isinstance(later, Group):
                     if self.text(later) == '()' and self._is_macro(items, later_pos - 1, _C_ATTRIBUTES):
                         continue               # `class __declspec(dllexport) Status {`
+                    if lang.name == 'C++' and self.text(later) == '[]' and not name:
+                        continue               # `struct [[nodiscard]] Status {`
                     break
                 if self.t[later].kind == 'id':
                     if name and self.text(later) in ('final', 'sealed', 'abstract'):
@@ -934,13 +995,20 @@ class BraceParser:
                 elif name:
                     break
             if lang.name in _C_FAMILY and name:
+                angle = 0
                 for later_pos in range(pos + 1, len(items)):       # `struct Pair *A::f() {`, `struct V operator+() {`
+                    if not isinstance(items[later_pos], Group):
+                        angle += {'<': 1, '>': -1, '>>': -2}.get(self.text(items[later_pos]), 0)
+                    if angle > 0:
+                        continue               # `struct Function<int(int)> {`
                     if self.text(items[later_pos]) in (':', '='):
                         break                  # the base classes
                     if self.text(items[later_pos]) == 'operator' or self.text(items[later_pos]) == '()' \
                             and self.t[self._first(items[later_pos]) - 1].kind == 'id' \
-                            and not self._is_macro(items, later_pos - 1, _C_ATTRIBUTES):
-                        return None
+                            and (not self._is_macro(items, later_pos - 1, _C_ATTRIBUTES) or (
+                                later_pos == len(items) - 1 and later_pos > pos + 2
+                                and self.text(items[later_pos - 1]) not in _C_ATTRIBUTES)):
+                        return None            # `struct table *TABLE(VALUE hash) {`: a function too
             if lang.name == 'C#' and word == 'namespace':
                 return ('scope', '#ns:' + name)    # Lizard qualifies C# members by class only
             return ('scope', name)
@@ -1022,6 +1090,8 @@ class BraceParser:
             word = self.text(item)
             if word not in lang.function_keywords or self.text(item - 1) in ('.', '::'):
                 continue
+            if lang.name == 'PowerShell' and self.text(item - 1) == '-' and self._glued(item):
+                continue                       # `Get-ChildItem -Filter name`
             rest = items[pos + 1:]
             if lang.name == 'Go' and pos and (isinstance(items[pos - 1], Group) or self.text(items[pos - 1]) in (
                     'map', '*', 'chan', '<-')):
@@ -1190,7 +1260,8 @@ class BraceParser:
             return None
         if self._is_function_type(before):
             return None
-        name = self._assigned_name(before) or '(anonymous)'
+        named = self._skip_generics(before, len(before) - 1)       # `const f = <T>(x: T) =>`
+        name = self._assigned_name(before[:named + 1]) or '(anonymous)'
         func = Function(name, self.t[start].line)
         func.params = split_params(inner)
         func.long_name = name if name == '(anonymous)' else f'{name}({join_tokens(inner)})'
@@ -1393,7 +1464,13 @@ class BraceParser:
                 func.long_name = f'{name}()'
                 return ('func', (func, items[-1]))
         if self.lang.name == 'Objective-C' and self.text(self._first(items[0]) - 1) in _OBJC_CONTAINERS:
-            return None                        # `@interface Cache () {`: its variables
+            if self.text(self._first(items[0]) - 1) != 'implementation':
+                return None                    # `@interface Cache () {`: its variables
+            items = items[1:]                  # `@implementation Cache (Disk)`, and then a function of C
+            while items and isinstance(items[0], Group):
+                items = items[1:]
+            if not items:
+                return None
         if self.lang.name == 'Objective-C' and any(
                 self.text(i) == '^' for i in items if not isinstance(i, Group)) and self.current_function():
             return None                        # `^BOOL(id x) {`: a block, part of the method
@@ -1553,8 +1630,11 @@ class BraceParser:
 
     def _is_property(self, items: list) -> bool:
         """Only `string[] Names` and `(int A, int B) Pair` have brackets before the name."""
+        angle = 0
         for pos, item in enumerate(items):
-            if isinstance(item, Group) and self.text(item) == '()' and not all(
+            if not isinstance(item, Group):
+                angle += {'<': 1, '>': -1, '>>': -2}.get(self.text(item), 0)
+            elif self.text(item) == '()' and angle <= 0 and not all(
                     not isinstance(i, Group) and self.text(i) in _CSHARP_MODIFIERS for i in items[:pos]):
                 return False
         return True

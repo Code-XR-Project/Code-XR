@@ -184,6 +184,10 @@ class RustRulesTests(unittest.TestCase):
 
 
 class ShellRulesTests(unittest.TestCase):
+    def test_an_escaped_apostrophe_in_a_dollar_string(self):
+        functions, _ = analyze_source("a() {\n  echo $'it\\'s {' $'\\'' \"$'\"\n}\nb() {\n  echo $$'c' && d\n}\n", LANGUAGES['Shell'])
+        self.assertEqual([(f.name, f.start_line, f.end_line, f.complexity) for f in functions], [('a', 1, 3, 1), ('b', 4, 6, 2)])
+
     def test_keywords_count_only_at_the_start_of_a_command(self):
         source = 'f() {\n  echo if for while done\n  if true; then echo fi; fi\n}\n'
         self.assertEqual(functions('Shell', source)['f']['cyclomatic_complexity'], 2)
@@ -214,6 +218,10 @@ class ShellRulesTests(unittest.TestCase):
 
 
 class PowerShellRulesTests(unittest.TestCase):
+    def test_a_parameter_called_filter_declares_nothing(self):
+        functions, _ = analyze_source('Get-ChildItem -Filter name | ForEach-Object {\n  $_\n}\nfilter Up {\n  $_\n}\n', LANGUAGES['PowerShell'])
+        self.assertEqual([(f.name, f.start_line, f.end_line) for f in functions], [('Up', 4, 6)])
+
     def test_keywords_are_case_insensitive_and_names_keep_their_case(self):
         source = 'Function Get-Thing {\n    Param($A, $B)\n    IF ($A -AND $B) { 1 } ElseIf ($A) { 2 }\n}\n'
         record = functions('PowerShell', source)['Get-Thing']
@@ -225,6 +233,10 @@ class PowerShellRulesTests(unittest.TestCase):
 
 
 class RTests(unittest.TestCase):
+    def test_a_body_on_the_line_after_the_parameters(self):
+        functions, _ = analyze_source('f <- function(a, b)\n  if (a) b else 1\ng <- function(a)\n{\n  a\n}\nx <- 1\n', LANGUAGES['R'])
+        self.assertEqual([(f.name, f.start_line, f.end_line, f.complexity) for f in functions], [('f', 1, 2, 2), ('g', 3, 6, 1)])
+
     def test_assignment_arrows_name_functions_and_anonymous_ones_are_separate(self):
         source = 'f <- function(x) {\n  lapply(x, function(v) v + 1)\n}\ng <<- \\(y) y\n'
         self.assertEqual(sorted(functions('R', source)), ['(anonymous)', 'f', 'g'])

@@ -91,7 +91,7 @@ PHP_LABELS = frozenset({'if', 'for', 'foreach', 'while', 'switch', 'case', 'catc
 SWIFT_LABELS = frozenset({'if', 'else', 'for', 'while', 'repeat', 'switch', 'guard', 'do', 'catch', 'case', 'func',
                           'class', 'struct', 'enum', 'protocol', 'extension', 'subscript', 'init'})
 
-JS_LEXER = dict(label_words=JS_LABELS, quotes=('"', "'"), template_literals=True, regex_literals=True,
+JS_LEXER = dict(jsx=True, label_words=JS_LABELS, quotes=('"', "'"), template_literals=True, regex_literals=True,
                 ident_extra_start='_$', ident_extra_part='_$')
 
 LANGUAGES: dict[str, Language] = {
@@ -119,7 +119,7 @@ LANGUAGES: dict[str, Language] = {
                  control=frozenset({'if', 'else', 'for', 'switch', 'select'}),
                  cond_keywords=frozenset({'if', 'for', 'switch', 'select'}),
                  function_keywords=frozenset({'func'}), separate_closures=False),
-    'Kotlin': _brace('Kotlin', lexer=LexerConfig(triple_quotes=True, interpolation=('${',), plain_quotes="'", backtick_names=True,
+    'Kotlin': _brace('Kotlin', lexer=LexerConfig(triple_quotes=True, raw_triple_quotes=True, interpolation=('${',), plain_quotes="'", backtick_names=True,
                                                nested_block_comments=True,
                                                operators=('?:', '!!')), ternary=False,
                      decisions=frozenset({'if', 'for', 'while', 'catch'}),
@@ -128,7 +128,7 @@ LANGUAGES: dict[str, Language] = {
                      arm_separators=frozenset({'->'}), function_keywords=frozenset({'fun', 'constructor'}),
                      expression_body_ops=frozenset({'='}),
                      scope_keywords=frozenset({'class', 'interface', 'object', 'enum'})),
-    'Scala': _brace('Scala', lexer=LexerConfig(triple_quotes=True, nested_block_comments=True, backtick_names=True), ternary=False,
+    'Scala': _brace('Scala', lexer=LexerConfig(triple_quotes=True, raw_triple_quotes=True, nested_block_comments=True, backtick_names=True), ternary=False,
                     decisions=frozenset({'if', 'for', 'while', 'case'}),
                     control=C_CONTROL | {'match'}, cond_keywords=frozenset({'if', 'for', 'while'}),
                     function_keywords=frozenset({'def'}), expression_body_ops=frozenset({'='}),
@@ -239,18 +239,18 @@ LANGUAGES: dict[str, Language] = {
                     decisions=frozenset({'if', 'elseif', 'for', 'while', 'until'}),
                     bool_ops=frozenset(WORD_BOOL), case_keywords=frozenset()),
     'Fortran': Language('Fortran', 'fortran', LexerConfig(line_comments=('!',), block_comments=(),
-                                                          case_insensitive=True),
+                                                          case_insensitive=True, special_strings='fortran'),
                         decisions=frozenset({'if', 'do', 'case'}),
                         bool_ops=frozenset({'.and.', '.or.'})),
     'Shell': Language('Shell', 'shell', LexerConfig(line_comments=('#',), block_comments=(), quotes=('"', "'"),
                                                     backtick_strings=True, interpolation=('$(', '${'), raw_quotes="'",
                                                     multiline_quotes='"\'',
-                                                    hash_comment_word_start=True, heredocs=True, shell_escapes=True,
+                                                    hash_comment_word_start=True, heredocs=True, shell_escapes=True, special_strings='shell',
                                                     ident_extra_start='_', ident_extra_part='_-',
                                                     operators=(';;', ';&', ';;&', '[[', ']]', '$(', '${')),
                       decisions=frozenset({'if', 'elif', 'while', 'until', 'for', 'select'}), case_keywords=frozenset()),
     'Erlang': Language('Erlang', 'erlang', LexerConfig(line_comments=('%',), block_comments=(), quotes=('"', "'"),
-                                                       multiline_quotes='"', erlang_chars=True, operators=('=:=', '=/=', '<-', '||')),
+                                                       multiline_quotes='"', erlang_chars=True, special_strings='erlang', operators=('=:=', '=/=', '<-', '||')),
                        decisions=frozenset(), bool_ops=frozenset({'and', 'or', 'andalso', 'orelse'})),
 }
 

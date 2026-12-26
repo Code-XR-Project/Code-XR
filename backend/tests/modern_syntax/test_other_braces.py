@@ -20,10 +20,71 @@ def found(extension, source):
 
 class CFamilyTest(unittest.TestCase):
 
+    def test_objective_c_method_with_a_semicolon_before_its_body(self):
+        self.assertEqual([(f.name, f.start_line, f.end_line) for f in measure(
+            '.m', '@interface A : B\n- (void)go;\n@end\n@implementation A\nstatic int helper(int a) {\n  return a;\n}\n'
+                  '- (void)go;\n{\n  x();\n}\n- (int)of:(int)a and:(int)b; { return a; }\n@end\n')],
+                         [('helper', 5, 7), ('go', 8, 11), ('of: and:', 12, 12)])
+
     def test_an_else_branch_of_the_preprocessor_opens_no_second_block(self):
         self.assertEqual(found('.cpp', 'int pp(int a) {\n#if A\n  if (a) {\n#else\n  if (!a) {\n#endif\n    x();\n  }\n  return 0;\n}\n'
                                        'int after() { return 1; }\n'),
                          [('pp', 1, 10, 1), ('after', 11, 11, 0)])
+
+    def test_parameters_declared_between_the_parentheses_and_the_body(self):
+        source = ('static int\nlcp_nakci(f, p, len)\n    fsm *f;\n    u_char *p, buf[MAX];\n    int len, (*cb)();\n{\n'
+                  '    return p && len;\n}\nint ZEXPORT deflate(strm)\n    z_streamp strm;\n{ return strm ? 1 : 0; }\n'
+                  'main(argc, argv) char **argv; { return 0; }\nint proto(int a, size_t b);\nstruct S { int a; } s;\n'
+                  'int now(int a) { return a; }\n')
+        functions = measure('.c', source)
+        self.assertEqual([(f.name, f.start_line, f.end_line, parameter_count(f), f.complexity) for f in functions],
+                         [('lcp_nakci', 2, 8, 3, 2), ('deflate', 9, 11, 1, 2), ('main', 12, 12, 2, 1),
+                          ('now', 15, 15, 1, 1)])
+
+    def test_what_looks_like_old_parameters_but_is_not(self):
+        self.assertEqual(found('.c', 'int f(size_t) NORETURN;\n{ }\nint g(a) = a;\n{ }\nint v; { }\nLIST(a, b);\n{ }\n'), [])
+
+    def test_a_reference_to_an_rvalue_is_not_a_condition(self):
+        for line in ('return g(static_cast<T&&>(x), std::forward<A &&>(y));', 'for (auto&& x : v) go(x);',
+                     'for (const auto &&x : v) go(x);', 'for (Row&& row : rows) go(row);', 'Foo&& x = g();',
+                     'ns::Foo<int> &&x = g();', 'const Foo &&x = g();', 'auto f = [](auto&& x, Foo&& y) { go(x); };',
+                     'auto f = [](Foo&& y, Bar&&... z) { go(y); };', 'using F = void (*)(int&&, T&&);', 'g<T&&, U&&...>();',
+                     'decltype(auto)&& x = g();', 'void *t[] = { &&one, &&two };'):
+            loops = line.startswith('for')
+            f = measure('.cpp', 'void f() {\n  ' + line + '\n}\n')[0]
+            self.assertEqual((f.complexity, f.cognitive_complexity), (1 + loops, int(loops)), line)
+
+    def test_a_condition_with_any_spacing_is_one(self):
+        for line in ('return a && b;', 'return a&&b;', 'if (a&& b) go();', 'if (a &&b) go();', 'x = f(a, b && c);',
+                     'x = f(a, b&& c);', 'return std::is_same_v<A, B> && c;', 'return is<A>&&is<B>;', 'return (a) && !b;',
+                     'return i++ && b;', 'return a[1] && b;', 'if (const auto x = g(); x && y) go();',
+                     'x = a &&\n b;', 'a && b();', 'return (args && ...);', 'return sizeof(int) && 1;', 'assert(a && "text");'):
+            f = measure('.cpp', 'void f() {\n  ' + line + '\n}\n')[0]
+            self.assertEqual(f.complexity, 2 + line.startswith('if'), line)
+
+    def test_initializers_with_braces_after_noexcept(self):
+        self.assertEqual([(f.name, f.start_line, f.end_line, f.complexity) for f in measure(
+            '.cpp', 'class A {\n  A(int a) noexcept : m {a}, n {}\n  {\n    if (a) go();\n  }\n  void f() { }\n};\n')],
+                         [('A::A', 2, 5, 2), ('A::f', 6, 6, 1)])
+
+    def test_a_constructor_with_a_hundred_initializers(self):
+        members = ', '.join(f'm{i}(a)' for i in range(100))
+        self.assertEqual(found('.cpp', f'A::A(int a)\n  : {members}\n{{\n  go();\n}}\nvoid f() {{ }}\n'),
+                         [('A', 1, 5, 1), ('f', 6, 6, 0)])
+
+    def test_a_function_that_is_one_try_block(self):
+        self.assertEqual(found('.cpp', 'void A::f(int a) noexcept\ntry\n{\n  go();\n}\ncatch (...)\n{\n}\nvoid g() { }\n')[0][:2],
+                         ('f', 1))
+
+    def test_a_function_in_capitals_that_returns_a_struct(self):
+        for before in ('ATTR()\nstatic inline struct t *GET(int h)', 'struct t *GET(int h)', 'static enum t GET(int h)'):
+            for extension in ('.c', '.h', '.cpp'):
+                self.assertEqual([f.name for f in measure(extension, before + '\n{\n  return h;\n}\n')], ['GET'], before)
+
+    def test_an_attribute_before_the_name_of_a_class(self):
+        for before in ('UCLASS(Blueprintable)\nclass GAME_API A : public B', 'struct [[nodiscard]] A', 'struct alignas(8) A',
+                       'template <> struct A<int(int)>'):
+            self.assertEqual([f.name for f in measure('.cpp', before + ' {\n  void f() { }\n};\n')], ['A::f'], before)
 
     def test_members_defined_outside_a_template_or_class(self):
         self.assertEqual([(f.name, f.start_line, f.end_line, parameter_count(f)) for f in measure(
@@ -103,6 +164,15 @@ class CFamilyTest(unittest.TestCase):
 
 
 class GoRustPhpTest(unittest.TestCase):
+
+    def test_the_for_of_a_rust_impl_is_not_a_loop(self):
+        source = 'fn f() {\n  impl<K: A> T for X {}\n  impl T for Y<K> {}\n  let a = for x in y {};\n}\n'
+        self.assertEqual([f.complexity for f in measure('.rs', source)], [2])
+
+    def test_functions_of_one_var_block_have_their_own_lines(self):
+        self.assertEqual(found('.go', 'package a\nvar (\n\tone = func(a int) int {\n\t\treturn a\n\t}\n\tb = 1\n'
+                                      '\ttwo = func() {\n\t\tgo1()\n\t}\n)\n'),
+                         [('one', 3, 5, 1), ('two', 7, 9, 0)])
 
     def test_go_types_with_braces(self):
         self.assertEqual(found('.go', 'package a\nfunc iface(a, b int, c string) interface{} {\n\treturn nil\n}\n'
