@@ -924,3 +924,22 @@ test('a big folder opened from a file starts Python a few times, and keeps what 
         project.cleanup();
     }
 });
+
+test('a folder over the limit opens with the files, and in the order, of its own analysis, and says it', async () => {
+    const project = makeProject();
+    try {
+        // As the folders are read: the files of `b` stand between those of the folder over it.
+        const inside = Array.from({ length: 5000 }, (_, index) => `src/b/f${String(index).padStart(4, '0')}.ts`);
+        const analyzer = listedAnalyzer(project.root, ['src/a.ts', ...inside, 'src/b-c/late.ts', 'src/b.ts', 'src/z.ts']);
+        const { service, staticRoot, last } = makeService(project, { analyzer });
+        await service.open('src', 'directory');
+        const rows = JSON.parse(fs.readFileSync(path.join(staticRoot, ...last().datasetUrl.split('/')), 'utf8'));
+        const names = rows.map((row) => row.relativePath);
+        assert.equal(names.length, 5000);
+        assert.deepEqual(names.filter((name) => !name.startsWith('b/')), ['a.ts', 'b.ts', 'z.ts'], 'the files of a folder go before its subfolders');
+        assert.deepEqual(names, [...names].sort());
+        assert.equal(last().message, '5,000 of 5,004 source files: the others are not shown. Open a subfolder to see them.');
+    } finally {
+        project.cleanup();
+    }
+});

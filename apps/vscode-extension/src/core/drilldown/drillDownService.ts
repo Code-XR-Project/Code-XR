@@ -77,6 +77,15 @@ function emptyMessage(kind: DrillTarget['kind']): string {
     return kind === 'file' ? 'No functions were found in this file.' : 'No analysable files in this folder.';
 }
 
+/** What the bar says of a dataset instead of its counts. */
+function readyMessage(kind: DrillTarget['kind'], { rows, found }: DrillDataset): string {
+    const count = (value: number): string => value.toLocaleString('en-US');
+    if (found !== undefined) {
+        return `${count(rows.length)} of ${count(found)} source files: the others are not shown. Open a subfolder to see them.`;
+    }
+    return rows.length ? '' : emptyMessage(kind);
+}
+
 export class DrillDownService {
     private readonly options: DrillDownServiceOptions;
     private readonly boundaryRoot: string;
@@ -340,7 +349,7 @@ export class DrillDownService {
             source: dataset.source,
             analyzed: dataset.analyzed,
             reused: dataset.reused,
-            message: dataset.rows.length ? '' : emptyMessage(target.kind),
+            message: readyMessage(target.kind, dataset),
         }));
         // A refresh changes the data only: the room may be on another analysis (#1440).
         if (!quiet) {
