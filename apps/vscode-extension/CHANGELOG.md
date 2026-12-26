@@ -621,6 +621,7 @@
 - In a project of one language, the cylinder map of Code-XR writes the language beside its cylinders, not far off the table.
 - Folders and files opened from a Code-XR scene keep the note that says only the largest rows are drawn when you change a field.
 - Changing the chart of a Code-XR scene and then a field right away no longer leaves "Chart changed to..." on the panel for good.
+- Bars, cylinders, bubbles and pies of a folder or file opened from a Code-XR scene appear at once with the right rows. Before, each change showed every row for some seconds.
 
 #### Removed
 
