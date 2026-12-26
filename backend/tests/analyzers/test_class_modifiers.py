@@ -58,6 +58,16 @@ class ClassModifiersTest(unittest.TestCase):
             self.assertEqual([(c['name'], c['line']) for c in analyze_classes(str(target))['classes']],
                              [('A', 1), ('an empty list', 3), ('x', 5)])
 
+    def test_c_types_with_an_expression_before_their_body(self):
+        source = ('struct A<long double> : B<(sizeof(long double) >= 10)> { };\ntemplate <class T>\nstruct C<T, enable_if_t<(sizeof(T) > 4 && T() <= 8)>> { };\n'
+                  'struct D : T::template Q<int> { };\nstruct E<T, void_t<decltype(f().insert({}, g()->h))>> { };\nclass [[nodiscard]] F { };\n'
+                  'struct [[deprecated("; {")]] G : H { };\nstruct A<int> a = f({1});\nstruct B b(int c = (1 > 2)) { return {}; }\n')
+        with tempfile.TemporaryDirectory() as folder:
+            target = Path(folder) / 'sample.hpp'
+            target.write_text(source, encoding='utf-8')
+            self.assertEqual([(c['name'], c['line']) for c in sorted(analyze_classes(str(target))['classes'], key=lambda c: c['line'])],
+                             [('A', 1), ('C', 3), ('D', 4), ('E', 5), ('F', 6), ('G', 7)])
+
     def test_a_name_of_a_c_type_is_no_type(self):
         """A header of C names its types in fields, parameters and forward declarations far more often than it defines them."""
         used = ('class Ahead;\nstruct ahead;\nenum Small : int;\nunion any;\ntypedef struct ahead ahead_t;\ntemplate <class T> class Later;\n'

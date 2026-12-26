@@ -83,12 +83,13 @@ _SCALA_PATTERNS: list[tuple[str, str]] = [
 ]
 
 # C++ classes, structs, unions, templates
+_ATTRIBUTES = r'(?:\[\[[^\]\n]*\]\]\s*)*'            # `class [[nodiscard]] A {`
 _CPP_PATTERNS: list[tuple[str, str]] = [
-    (r'^\s*class\s+(\w+)', 'class'),
-    (r'^\s*struct\s+(\w+)', 'struct'),
-    (r'^\s*union\s+(\w+)', 'union'),
-    (r'^\s*template\s*<.*>[ \t]*class\s+(\w+)', 'template_class'),
-    (r'^\s*template\s*<.*>[ \t]*struct\s+(\w+)', 'template_struct'),
+    (rf'^\s*class\s+{_ATTRIBUTES}(\w+)', 'class'),
+    (rf'^\s*struct\s+{_ATTRIBUTES}(\w+)', 'struct'),
+    (rf'^\s*union\s+{_ATTRIBUTES}(\w+)', 'union'),
+    (rf'^\s*template\s*<.*>[ \t]*class\s+{_ATTRIBUTES}(\w+)', 'template_class'),
+    (rf'^\s*template\s*<.*>[ \t]*struct\s+{_ATTRIBUTES}(\w+)', 'template_struct'),
     (r'^\s*namespace\s+(\w+)', 'namespace'),
     (r'^\s*enum\s+class\s+(\w+)', 'enum_class'),
     (r'^\s*enum\s+struct\s+(\w+)', 'enum_struct'),
@@ -382,7 +383,7 @@ def _defines_a_cpp_type(content: str, position: int) -> bool:
     """Whether a `{` opens the body of the type whose name ends at `position`: `struct a;`, `struct a *f(struct a *)`
     and the field `struct a b;` only name it."""
     end = min(len(content), position + _LONGEST_CPP_HEAD)
-    depth = 0
+    angles = rounds = 0                          # `<` is a comparison inside `(...)`
     bases = after_arguments = False
     while position < end:
         gap = _CPP_GAP.match(content, position, end)
@@ -391,24 +392,31 @@ def _defines_a_cpp_type(content: str, position: int) -> bool:
             continue
         char = content[position]
         word = _CPP_WORD.match(content, position, end)
-        if char in '(<':
-            depth += 1
-            if depth > _DEEPEST_CPP_HEAD:
+        if char == '(' or (char == '{' and angles + rounds):
+            rounds += 1
+        elif rounds:
+            if char == ';':
                 return False
-        elif char in ')>':
-            depth -= 1
-            if depth < 0:
-                return False
+            rounds -= char in ')}'
             after_arguments = char == ')'
-        elif depth == 0 and char == '{':
+        elif char == '<':
+            angles += 1
+        elif char == '>':
+            angles -= 1
+            if angles < 0:
+                return False
+            after_arguments = False
+        elif char == '{':
             return bases or not after_arguments  # `struct a f(int b) {` is a function
-        elif char in ';{}' or (depth == 0 and not bases and not word and char != ':'):
+        elif char in ';})' or (angles == 0 and not bases and not word and char != ':'):
             return False
-        elif depth == 0:
-            if word and word.group() in _ANOTHER_CPP_DECLARATION:
+        elif angles == 0:
+            if word and word.group() in _ANOTHER_CPP_DECLARATION and not (bases and word.group() == 'template'):
                 return False
             bases = bases or (char == ':' and not word)
             after_arguments = after_arguments and bool(word) and word.group() in _AFTER_PARAMETERS
+        if angles + rounds > _DEEPEST_CPP_HEAD:
+            return False
         position = word.end() if word else position + 1
     return False
 
