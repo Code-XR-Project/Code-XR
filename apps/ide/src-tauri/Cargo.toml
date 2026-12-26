@@ -27,7 +27,8 @@ tauri-plugin-single-instance = "2"
 # #523: system notifications when an agent finishes or needs approval while the window is in the background.
 tauri-plugin-notification = "2"
 serde = { version = "1", features = ["derive"] }
-serde_json = "1"
+# #1506: the modification time of an open file comes back from the window as the same number; without the feature, one in nine did not.
+serde_json = { version = "1", features = ["float_roundtrip"] }
 base64 = "0.22"
 getrandom = "0.3"
 trash = "5"

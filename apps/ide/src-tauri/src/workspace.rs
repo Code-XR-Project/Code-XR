@@ -927,6 +927,17 @@ pub mod tests {
         assert!(ws.trashable_path(&s("leak.txt")).unwrap().ends_with("leak.txt"));
     }
 
+    /// #1506: the window sends the modification time back as JSON, and one digit off means "changed on disk".
+    #[test]
+    fn a_modification_time_comes_back_from_the_window_as_it_went() {
+        for step in 0..10_000u32 {
+            let time = 1_798_274_000_000.0 + f64::from(step) * 1000.0 + f64::from(step * 99_991) / 1e6;
+            let sent = serde_json::to_string(&json!({ "mtimeMs": time })).unwrap();
+            let back: Value = serde_json::from_str(&sent).unwrap();
+            assert_eq!(back["mtimeMs"].as_f64(), Some(time), "{sent}");
+        }
+    }
+
     #[test]
     fn saves_and_refuses_a_file_that_changed_on_disk() {
         let dir = Scratch::new("ws-write");

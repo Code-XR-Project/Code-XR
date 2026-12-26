@@ -211,3 +211,11 @@ Nothing to correct in the tasks, the search, the Problems panel, the layout, the
 `renderer/keepFocus.ts` is the one place that keeps the keyboard when a list is drawn again: use it in any list that follows live data.
 
 Nothing to correct in the usage and budget, the context inspector, the image viewer, the webviews of extensions, the sync of open documents or the local preview. Apart from #1428, which another area pointed out, rounds 8 and 9 found only small faults, so the area is closed.
+
+## After the area closed: the scenarios on the joined branch
+
+| Issue | What the person saw | Test |
+|---|---|---|
+| #1506 | About one save in nine said that the file had changed on disk, when nobody had changed it, and Auto Save left it unsaved | `workspace.rs`, and the scenario `ide-overnight-robustness` |
+
+The scenario had passed four times by luck. The modification time lost its last digit on the way back from the window (112,324 of 1,000,000 did; now none).
