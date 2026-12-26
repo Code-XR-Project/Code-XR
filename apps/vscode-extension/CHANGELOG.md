@@ -653,9 +653,9 @@
 - **C**: Code-XR finds the functions of old code that declare their parameters after the parentheses, as zlib did.
 - **Erlang, Scala, Kotlin and Shell**: a string between triple quotes, or `$'...'` in a shell script, no longer hides or stretches the functions after it.
 - **Objective-C, Go, Rust, Zig, TypeScript, C#, R, PowerShell and Fortran**: Code-XR corrects a few forms of functions that were lost, had another name or ended in the wrong line. Kotlin classes named by a sentence are counted.
-- **C and C++ headers**: Code-XR counts the classes and structs a file defines, not each place that names one, a template on two lines is one class, and `typedef struct {` is counted too. The class count of most headers changes.
-- **JavaScript and TypeScript**: a quote in a pattern inside a template string no longer hides the functions of the rest of the file from Code-XR.
-- **Comment lines**: Code-XR counts the comments of fixed-form Fortran (`C` or `*` in the first column) and the `r"""` docstrings of Python. A glob such as `src/**/*.ts` in a string no longer begins a comment, nor does a `#` or `%` in a string of Ruby or Erlang.
+- **C and C++ headers**: Code-XR counts the classes and structs a file defines, not each place that names one, a template on two lines is one class, and `typedef struct {` and `class [[nodiscard]] A {` are counted too. The class count of most headers changes.
+- **JavaScript and TypeScript**: a quote in a pattern inside a template string no longer hides the functions of the rest of the file from Code-XR, nor does a tag such as `<App {...props} />`.
+- **Comment lines**: Code-XR counts the comments of fixed-form Fortran (`C` or `*` in the first column) and the `r"""` docstrings of Python. A glob such as `src/**/*.ts` in a string no longer begins a comment, nor does a `#` or `%` in a string of Ruby or Erlang, or a Scala name such as `*/*`. The `#` comments of PHP are counted.
 - **C++ and Objective-C**: a parameter with `&&` no longer adds cognitive complexity in Code-XR, and a block `{ }` inside an Objective-C method is not listed as a method.
 
 #### Removed
