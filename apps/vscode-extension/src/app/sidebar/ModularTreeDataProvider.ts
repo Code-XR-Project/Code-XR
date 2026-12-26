@@ -231,23 +231,27 @@ export class ModularTreeDataProvider implements vscode.TreeDataProvider<ModularT
                 );
             }
 
-            const header = this.cacheSectionHeader(sectionName, definition.createHeader());
-            const uiState = this.pythonEnvUiState.getState();
-
-            if (uiState.isUiRestricted && !this.isSectionInteractive(sectionName)) {
-                header.description = uiState.status === 'error'
-                    ? 'Disabled until Python environment setup is retried'
-                    : 'Disabled while Python environment setup is running';
-                header.tooltip = uiState.detail
-                    ? `${header.label}\n\n${uiState.detail}`
-                    : `${header.label} is temporarily unavailable while Code-XR prepares the Python environment.`;
-                header.iconPath = new vscode.ThemeIcon(
-                    uiState.status === 'error' ? 'lock' : 'loading~spin',
-                );
-            }
-
-            return header;
+            return this.drawSectionHeader(definition);
         });
+    }
+
+    private drawSectionHeader(definition: LazySectionDefinition): ModularTreeItem {
+        const header = this.cacheSectionHeader(definition.sectionName, definition.createHeader());
+        const uiState = this.pythonEnvUiState.getState();
+
+        if (uiState.isUiRestricted && !this.isSectionInteractive(definition.sectionName)) {
+            header.description = uiState.status === 'error'
+                ? 'Disabled until Python environment setup is retried'
+                : 'Disabled while Python environment setup is running';
+            header.tooltip = uiState.detail
+                ? `${header.label}\n\n${uiState.detail}`
+                : `${header.label} is temporarily unavailable while Code-XR prepares the Python environment.`;
+            header.iconPath = new vscode.ThemeIcon(
+                uiState.status === 'error' ? 'lock' : 'loading~spin',
+            );
+        }
+
+        return header;
     }
 
     private async getSectionChildren(element: ModularTreeItem): Promise<ModularTreeItem[]> {
@@ -416,7 +420,10 @@ export class ModularTreeDataProvider implements vscode.TreeDataProvider<ModularT
         }
 
         for (const sectionName of sectionsToRefresh) {
-            this._onDidChangeTreeData.fire(this.sectionHeaders.get(sectionName));
+            const definition = this.sectionDefinitions.get(sectionName);
+            const shown = this.sectionHeaders.has(sectionName);
+            // Its title may count what the section has: "ACTIVE SERVERS (2 running)".
+            this._onDidChangeTreeData.fire(definition && shown ? this.drawSectionHeader(definition) : undefined);
         }
     }
 
