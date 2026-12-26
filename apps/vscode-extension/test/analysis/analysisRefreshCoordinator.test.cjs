@@ -80,6 +80,31 @@ test('refresh coordinator catches a stale mode up once on entry', async () => {
   assert.equal(calls[0].sourceRevision, 2);
 });
 
+test('a file that came and went is taken out by every mode: another one may have put it in the data they share', async () => {
+  const coordinator = new AnalysisRefreshCoordinator();
+  const data = new Set(['a.ts']);
+  const refresh = async ({ changedFiles, addedFiles, removedFiles }) => {
+    [...changedFiles, ...addedFiles].forEach(file => data.add(file));
+    removedFiles.forEach(file => data.delete(file));
+  };
+  coordinator.registerHandler('session', 'single', refresh);
+  coordinator.registerHandler('session', 'historical-compare', refresh);
+  const change = async (changes) => {
+    coordinator.publishChanges('session', { changedFiles: [], addedFiles: [], removedFiles: [], ...changes });
+    await flush();
+  };
+  for (const [first, last] of [['single', 'historical-compare'], ['historical-compare', 'single']]) {
+    coordinator.changeActiveMode('session', first);
+    await change({ addedFiles: ['branch.ts'] });
+    assert.deepEqual([...data], ['a.ts', 'branch.ts']);
+    coordinator.changeActiveMode('session', 'dependency-graph');
+    await change({ removedFiles: ['branch.ts'] });
+    coordinator.changeActiveMode('session', last);
+    await flush();
+    assert.deepEqual([...data], ['a.ts'], `${first}, then ${last}`);
+  }
+});
+
 test('refresh coordinator queues one combined rerun while a job is active', async () => {
   const coordinator = new AnalysisRefreshCoordinator();
   const calls = [];
