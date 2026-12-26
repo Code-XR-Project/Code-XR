@@ -2,6 +2,8 @@
 
 Story #1250. Servers, tunnel, local network, invitations, rooms, people panel, shared screen and the voice between people.
 
+**State: closed after 22 rounds.** The last one found nothing important. One issue stays open, #1472: the city is up to 20 cm wider for a guest who arrives late, and it needs a headset to decide. What the maintainer has to decide, what could not be checked and what a person has to try are at the end.
+
 ## Round 1: servers, invitations and the room
 
 Every bug has a test that failed before the fix.
@@ -308,6 +310,18 @@ Left: a guest who was offline while the host made the movie comes back to the sa
 
 Found sound: signatures in defaults, decorators, lambdas and templates; Agent Flow without the chat (prompts, commands, MCP names, files of other projects); error pages, headers and status answers; e-mails of authors; odd names of files, branches and commits; mute across tabs on both networks; the three pages equal after each step of the meeting.
 
+## Round 22: the last one
+
+The hiding of folders (#1492) with projects in odd places, the live channel of the guests, stories that the last rounds had not driven, and every door for whoever has no right to enter. No leak, no crash and no broken session.
+
+| Issue | What the person saw | Test |
+|---|---|---|
+| #1496 | Small: with a project in the first folder of a Windows drive, a guest of the LivePanel read `\\srv/lib/math.py` for `/srv/lib/math.py`. Seen with a Windows root simulated on Linux | `servers/remoteGuestView` |
+
+Left: a path that the person wrote in their own HTML reads without names in a live update of the DOM visualization and whole after a reload; the question before sharing says that guests get that HTML. Clicks on cards leave about one small geometry each in the page (seen once).
+
+Found sound: a project that is the home itself, with accents, spaces, quotes and parentheses, or opened through a link, equal for host, local network and internet; pages of guests that follow each save, also after a cut of 75 seconds, and never after an expulsion; sharing off and on three times with people inside; the server killed and opened again (an internet guest needs a new invitation); a host asleep for three minutes; four people pressing at once; two guests recording Agent Flow; the chat given and taken back; `/code-xr` as host; 150 saves and 9,000 messages in six minutes with the memory of the server flat; and no session, an invented one, an expelled person, the local network without the link and another site, all refused.
+
 ## Checked with real browsers
 
 Host, a visitor of the local network and guests through a stand-in for Cloudflare, each with a browser of their own: shared screen with sound, and the people panel complete (codes, names, administrator, expulsion, and that whoever was expelled does not come back with the same link, a new one or by reloading).
@@ -325,8 +339,15 @@ Host, a visitor of the local network and guests through a stand-in for Cloudflar
 - On a phone, a finger that drags to look around also walks forward: about 0.9 m per swipe, and out of the room when held. It may be meant as the way to walk, and the Guide does not mention it.
 - A DOM visualization gives its guests the whole HTML of the page. The question before sharing says so (#1478); scripts and comments could also be taken out for guests.
 - With the scene in two different browsers of one computer, both sound the AI's answer, and each is muted on its own. People's voices sound in one window only.
+- A session that ends with the page open (after 12 hours) stays in the room, but cannot load a new analysis until the page is reloaded.
 - Guests may start comparisons and change the analysis everybody sees, as designed in #1177.
 
 ## Not verifiable in the cloud
 
-A real Cloudflare tunnel, two real home networks, headsets, real microphones and loudspeakers, and Windows.
+A real Cloudflare tunnel, two real home networks, headsets, real microphones and loudspeakers, a phone and its calls, Firefox and Safari, and Windows by hand.
+
+## For a person to try
+
+1. Share over the internet with somebody in another home. They enter with the code, and both talk and hear each other.
+2. With the headset on the local network: enter with the QR, talk, and look at the city beside the page of the computer. It is the same size (#1472).
+3. On a phone: enter, talk, take a call, and see whether the sound comes back.
