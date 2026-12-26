@@ -98,7 +98,7 @@ class ProjectImports:
             target, certain = self._scripts.resolve(reference, importer)
             return [target] if target else [], certain
         if importer.endswith(".go") and self.go_modules():
-            package = self.go_package(reference)
+            package = self.go_package(reference, importer)
             return [package] if package else [], True
         if importer.endswith(".rs"):
             if self._rust is None:
@@ -244,12 +244,14 @@ class ProjectImports:
             self._go_packages = self._choose_package_files()
         return self._go_modules
 
-    def go_package(self, import_path: str) -> str | None:
-        """The file of the project's package `import_path` names; None for a package from outside."""
-        for name, folder in self.go_modules():
-            if import_path == name or import_path.startswith(name + "/"):
-                return self._go_packages.get(posixpath.join(folder, import_path[len(name) + 1:]).rstrip("/"))
-        return None
+    def go_package(self, import_path: str, importer: str) -> str | None:
+        """The file of the project's package `import_path` names; None for a package from outside. Two examples may have
+        a module of one name, and each one sees its own."""
+        found = [(name, folder) for name, folder in self.go_modules() if import_path == name or import_path.startswith(name + "/")]
+        if not found:
+            return None
+        name, folder = next((module for module in found if module[0] == found[0][0] and importer.startswith(f"{module[1]}/")), found[0])
+        return self._go_packages.get(posixpath.join(folder, import_path[len(name) + 1:]).rstrip("/"))
 
     def _read_go_modules(self) -> list[tuple[str, str]]:
         folders = set()
@@ -264,7 +266,7 @@ class ProjectImports:
         found = [(name, folder) for name, folder in named if name]
         if all(folder for _name, folder in found):
             found.extend(self._module_above())
-        return sorted(found, key=lambda item: (-len(item[0]), item[0]))
+        return sorted(found, key=lambda item: (-len(item[0]), item))     # two examples may have one name
 
     def _module_above(self) -> list[tuple[str, str]]:
         """The module that holds `root`, when a folder inside a module is the one analysed."""
