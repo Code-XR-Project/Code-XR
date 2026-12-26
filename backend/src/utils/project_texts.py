@@ -14,6 +14,9 @@ def text_hash(text: str) -> str:
     return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
 
+_UNREAD = text_hash("")     # what the graph knows of a file that nobody may read: there is no text to wait for
+
+
 class ProjectTexts:
     def __init__(self, root: str, known: Mapping[str, str] | None = None):
         self.root = root
@@ -25,7 +28,7 @@ class ProjectTexts:
         try:
             text = read_source_text(os.path.join(self.root, path), "replace")
         except OSError:
-            if path in self._known:
+            if self._known.get(path, _UNREAD) != _UNREAD:
                 self.others.add(path)
             raise
         if path in self._known and text_hash(text) != self._known[path]:

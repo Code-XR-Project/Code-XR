@@ -13,8 +13,10 @@ if str(UTILS) not in sys.path:
     sys.path.insert(0, str(UTILS))
 
 import dependency_analysis_engine
+import project_texts
 from dependency_analysis_engine import analyze_dependencies, analyze_file_dependencies
 from metric_language_contract import get_metric_language_names
+from source_text import read_source_text
 
 
 class DependencyAnalysisTests(unittest.TestCase):
@@ -209,6 +211,24 @@ class DependencyAnalysisTests(unittest.TestCase):
                     back.join()
                     self.assertEqual([edge["target"] for edge in result["edges"]],
                                      [node["id"] for node in result["nodes"] if node["label"] == name])
+
+    def test_a_file_that_nobody_may_read_is_not_waited_for(self):
+        with tempfile.TemporaryDirectory() as folder:
+            for name, text in (("Base.kt", "package shop\nopen class Base\n"), ("Cart.kt", "package shop\nclass Cart : Base()\n"),
+                               ("Keys.kt", "package shop\nclass Keys\n")):
+                Path(folder, name).write_text(text, encoding="utf-8")
+
+            def read(file_path, errors="strict"):
+                if file_path.endswith("Keys.kt"):
+                    raise PermissionError("Permission denied")
+                return read_source_text(file_path, errors)
+
+            with mock.patch.object(dependency_analysis_engine, "read_source_text", read), \
+                    mock.patch.object(project_texts, "read_source_text", read), \
+                    mock.patch.object(dependency_analysis_engine, "_wait_for_texts") as wait:
+                result = analyze_dependencies(folder, recursive=True)
+            self.assertEqual(1, sum(edge["kind"] == "inheritance" for edge in result["edges"]))
+            wait.assert_not_called()
 
     def test_graph_metrics_count_a_self_edge_once_and_parallel_edges_each(self):
         # relationCount is "edges touching the node": a self-edge touches it once,
