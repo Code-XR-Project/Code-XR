@@ -12,17 +12,17 @@ from project_texts import ProjectTexts
 
 # Of Ruby itself: `String.new` is not of the file that adds a method to String.
 _OF_RUBY = set(
-    "Array BasicObject Class Comparable Data Date DateTime Dir ENV Encoding Enumerator Etc Exception FileUtils File Float GC Hash IO "
-    "Integer JSON Kernel Logger Math Method Module Object Process Proc Queue Random Range Rational Regexp Set Signal StandardError "
-    "String StringIO Struct Symbol Tempfile Thread Time URI YAML Zlib".split())
+    "Array Base64 BasicObject BigDecimal CSV Class Comparable Complex Data Date DateTime Digest Dir ENV ERB Encoding Enumerator Etc Exception "
+    "FalseClass Fiber FileUtils File Float GC Hash IO IPAddr Integer JSON Kernel Logger Marshal Math Method Module Mutex NilClass Numeric "
+    "Object ObjectSpace Open3 OpenSSL OpenStruct Pathname Process Proc Queue Ractor Random Range Rational Regexp SecureRandom Set Shellwords "
+    "Signal StandardError String StringIO StringScanner Struct Symbol TCPSocket Tempfile Thread Time TrueClass URI YAML Zlib".split())
 # What the gems that most projects have call themselves: `Rails.root` is not of a `Dotenv::Rails` of the project, nor
 # `I18n.t` of a `Redmine::I18n`.
-_OF_GEMS = set(
+_OF_GEMS = _OF_RUBY | set(
     "ActionCable ActionController ActionDispatch ActionMailer ActionText ActionView ActiveJob ActiveModel ActiveRecord ActiveStorage "
-    "ActiveSupport Arel Aws Base64 Benchmark BigDecimal Bundler CSV Capybara Devise Digest ERB FactoryBot Faker Faraday Fiber Gem GraphQL "
-    "HTTParty Haml I18n Liquid Mail Marshal Minitest Money Monitor Mutex Net Nokogiri ObjectSpace OmniAuth Open3 OpenSSL OpenStruct "
-    "Pathname Puma RSpec Rack Rails Rake Redis RestClient SecureRandom Sentry Sequel Shellwords Sidekiq Sinatra Slim Socket Stripe "
-    "TCPSocket Thor Timeout Warden WebMock Zeitwerk".split()) | _OF_RUBY
+    "ActiveSupport Arel Aws Benchmark Bundler Capybara Devise FactoryBot Faker Faraday Gem GraphQL HTTParty Haml I18n Liquid Mail Minitest "
+    "Money Monitor Net Nokogiri OmniAuth Puma RSpec Rack Rails Rake Redis RestClient Sentry Sequel Sidekiq Sinatra Slim Socket Stripe Thor "
+    "Timeout Warden WebMock Zeitwerk".split())
 _INITIALIZERS = "config/initializers/"
 _GEM = re.compile(r"""(?m)^(?:    ([\w.-]+) \(|[ \t]*gem[ \t(]+['"]([\w.-]+)['"])""")     # of a Gemfile.lock, and of a Gemfile
 _OPENS = re.compile(r"(?m)^([ \t]*)(class|module)[ \t]+((?:::)?[A-Z]\w*(?:::[A-Z]\w*)*)([^\n]*)")

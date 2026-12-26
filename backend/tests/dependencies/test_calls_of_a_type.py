@@ -186,6 +186,14 @@ class CallsOfATypeTests(unittest.TestCase):
             with self.subTest(name):
                 self.assertEqual(self.calls({**files, name: text}), {("app/models/user.rb", "config/initializers/shop.rb")})
 
+    def test_a_file_that_adds_to_a_class_of_ruby_is_not_its_file(self):
+        """`class BigDecimal` in a file for the specs of Spree had the calls to `BigDecimal.new` of 158 files."""
+        self.assertEqual(self.calls({
+            "spec/support/big_decimal.rb": "class BigDecimal\n  def inspect = to_s\nend\n", "lib/ext/pathname.rb": "class Pathname\n  def f = 1\nend\n",
+            "lib/money.rb": "class Money\nend\n",
+            "app/models/cart.rb": "class Cart\n  def f\n    BigDecimal.new('1')\n    Pathname.new('a')\n    Money.new(1)\n  end\nend\n",
+        }), {("app/models/cart.rb", "lib/money.rb")})
+
     def test_a_type_inside_of_another_of_swift_is_of_its_file(self):
         self.assertEqual(self.calls({
             "Tests/ObserverTests.swift": "final class Parent {\n  func start() {}\n}\nstruct Options {\n}\n",
