@@ -124,6 +124,14 @@ class FileNamesTests(unittest.TestCase):
                                      "Shop.h": "class Shop : public Cart {\n};\n"}, ("inheritance",)),
                          {("Home.h", "Base/BasePage.h"), ("Test.m", "Base/BasePage.h"), ("Base/BasePage.h", "NSObject"), ("Shop.h", "Cart")})
 
+    def test_what_a_class_of_perl_extends_is_loaded_with_it(self):
+        """`extends 'Shop::Cart';` of Moo and Moose needs no `use Shop::Cart;` before."""
+        self.assertEqual(self.links({
+            "lib/Shop/Cart.pm": "package Shop::Cart;\nuse Moo;\n1;\n", "lib/Shop/Tiny.pm": "package Shop::Tiny;\n1;\n",
+            "lib/Shop/Order.pm": "package Shop::Order;\nuse Moo;\nextends 'Shop::Cart';\n1;\n",
+            "lib/Shop/Other.pm": "package Shop::Other;\nuse Moo;\nextends 'Exporter::Tiny';\n1;\n"}, ("inheritance",)),
+            {("lib/Shop/Order.pm", "lib/Shop/Cart.pm"), ("lib/Shop/Other.pm", "Exporter")})
+
     def test_a_constant_of_ruby_inside_of_a_module_is_seen_with_it_or_where_it_is_included(self):
         files = {"lib/site.rb": "module Jekyll\n  class Site\n    def read(a) = a\n  end\nend\n",
                  "lib/page.rb": "module Jekyll\n  class Page\n    def f = Site.new\n  end\nend\n",

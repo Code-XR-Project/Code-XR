@@ -1141,7 +1141,8 @@ def _resolve_targets(
     for relation, reference, *_rest in targets:
         if relation in _IMPORT_RELATIONS:
             resolved.append(imported[reference])
-        elif relation != "call" and is_file_name(reference, importer):     # GDScript: extends "res://base.gd"
+        # GDScript: extends "res://base.gd". And `extends 'Shop::Cart'` of Perl loads that one, as `use` does.
+        elif relation != "call" and (is_file_name(reference, importer) or language == "Perl" and "::" in reference):
             resolved.append(project.files_of(reference, importer))
         elif language == "GDScript" and (relation != "call" or project.shared_name(reference, importer)):
             base = project.shared_name(reference, importer)     # none: `extends Control` is Godot's, not a control.gd
