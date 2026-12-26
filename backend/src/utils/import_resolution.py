@@ -193,6 +193,15 @@ class ProjectImports:
             self._behind[file] = seen
         return self._behind[file]
 
+    def has_of_script(self, node: str, name: str, is_called: bool) -> bool:
+        """Whether a script gives a page `name`: `function css(`, `$.fn.css = function`, `Map = Class.extend(`. Of `css(`, no
+        variable `css`."""
+        function = r"[ \t]*(?:async\b|function\b|\()" if is_called and name[0].islower() else "(?!=)"
+        try:
+            return bool(re.search(rf"\b(?:function|class)[ \t]+{name}\b|(?<![\w$]){name}[ \t]*=[ \t]*{function}", self._texts.read(self.path_by_node[node])))
+        except OSError:
+            return False
+
     def _reexports_of(self, node: str) -> list[str]:
         if node not in self._reexports:
             path = self.path_by_node.get(node, "")

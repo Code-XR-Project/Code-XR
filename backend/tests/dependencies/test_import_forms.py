@@ -543,6 +543,17 @@ class NameTests(ImportFormsCase):
             "lib/App.pm": "package App;\nsub run { my $self = shift; $self->get('/'); slug(1); }\n1;\n",
         }), {("lib/App.pm", "lib/slug.pm", "call")})
 
+    def test_the_names_of_the_page_and_of_jquery_are_no_scripts_of_the_project(self):
+        """`$.extend({}, a)` made a test called extend.js the fourth file of jQuery UI."""
+        names = self.named({
+            "js/extend.js": "var extend = 1;\n", "js/error.js": "", "js/date.js": "", "js/event.js": "", "js/it.js": "", "js/css.js": "",
+            "js/map.js": "Map = Class.extend({});\n", "js/toggle.js": "$.fn.toggle = function () {};\n", "js/slug.js": "", "js/set.js": "var a = 1;\n",
+            "js/main.js": "$('#a').css('b', $.extend({}, c)).toggle(1); new Map(1); slug(1); new Error('a'); Date.now(); new Set(1);\n"
+                          "$('#a').on('click', function (event) { event.preventDefault(); });\n",
+            "spec/main.js": "describe('a', function () { it('b', function () {}); });\n",
+        })
+        self.assertEqual(names, {("js/main.js", f"js/{name}.js", "call") for name in ("map", "toggle", "slug")})
+
     def test_what_a_file_of_lua_requires_says_what_a_name_is(self):
         """In Lite XL commands/core.lua had the calls to `core.log(` of 30 files, which are of core/init.lua."""
         self.assertEqual(self.named({

@@ -204,6 +204,19 @@ _OF_LUA = set(
     "debug": "debug gethook getinfo getlocal getmetatable getregistry getupvalue sethook setlocal setmetatable setupvalue traceback",
     "utf8": "char codepoint codes len offset",
 }.items() for name in names.split()}
+# Of JavaScript, the page, jQuery and what runs the tests. A script that imports nothing says `$.extend({}, a)` or `new Error(`,
+# which is of an extend.js or an error.js only if that one declares it.
+_OF_A_PAGE = set(
+    "Array ArrayBuffer Audio Boolean Buffer Date Error Event File FormData Function Image JSON Map Math Node Number Object Option Promise "
+    "Proxy Range ReferenceError RegExp Request Response Set String Symbol SyntaxError Text TypeError URL WeakMap Worker XMLHttpRequest "
+    "document window console navigator location history localStorage sessionStorage screen process event alert confirm prompt fetch "
+    "setTimeout setInterval clearTimeout clearInterval parseInt parseFloat isNaN import "
+    "describe it test expect before after beforeEach afterEach suite assert "
+    "add addClass ajax animate append apply attr bind blur call change children click clone close closest concat css data delay each empty "
+    "eq extend fadeIn fadeOut filter find first focus get has height hide hover html index indexOf insert is join keys last load map match "
+    "next not off offset on one open parent pop position post prepend prev prop push ready reduce remove removeClass render replace reset "
+    "resize reverse scroll select send set shift show size slice sort splice split stop submit text then toggle toggleClass toString trigger "
+    "trim unbind update val values width wrap write".split())
 _LUA_REQUIRED = re.compile(r"""(?m)^[ \t]*local[ \t]+(\w+)[ \t]*=[ \t]*require[ \t]*\(?[ \t]*['"]([^'"\s]+)['"][ \t]*\)?[ \t]*(?:;|--|\r?$)""")
 # `grid:add(`, `$self->get(`: a method of what a variable holds, which nothing says, and not the add.lua nor the get.pm.
 _METHOD_OF_A_VALUE = {"Lua": ":", "Perl": "->"}
@@ -1176,6 +1189,8 @@ def _resolve_targets(
             if not target_id and behind:
                 target_id = project.passed_on(
                     behind, source_id, _normalize_reference(reference), name if language == "Dart" and relation == "call" else "")
+            if target_id and not is_module and name in _OF_A_PAGE and not project.has_of_script(target_id, name, is_called=name == reference):
+                target_id = None
             if name in required and target_id not in required[name]:
                 target_id = None
             if not target_id and relation != "call":
