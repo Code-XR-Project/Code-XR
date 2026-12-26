@@ -12,6 +12,7 @@ if str(UTILS) not in sys.path:
 
 import dependency_analysis_engine as engine  # noqa: E402
 from declared_names import DeclaredNames  # noqa: E402
+from project_texts import ProjectTexts  # noqa: E402
 
 
 class TextNotCounted(str):
@@ -66,7 +67,7 @@ class LongFileTests(unittest.TestCase):
                 path = Path(root, name)
                 path.write_text(words, encoding="utf-8")
                 start = time.process_time()
-                names = DeclaredNames(root, [str(path)])
+                names = DeclaredNames(ProjectTexts(root), [str(path)])
                 names._names_in(str(path))
                 return time.process_time() - start
 

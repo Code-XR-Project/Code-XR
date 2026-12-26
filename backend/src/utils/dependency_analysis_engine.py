@@ -26,18 +26,20 @@ if str(TOOLS_DIR) not in sys.path:
     sys.path.insert(0, str(TOOLS_DIR))
 
 from base_types import base_types, reads_bases
+from declared_names import without_comments
 from directory_scan_utils import MAX_ANALYZED_FILES, is_analyzable_file_path, scan_directory_files_for_analysis
 from import_resolution import SPELLED_TOGETHER, ProjectImports, go_package_name, names_of_file, names_of_path, spelled_together
 from metric_language_contract import get_metric_language, get_metric_language_names
 from named_files import is_file_name, language_family
 from parallel_analysis import map_in_order
 from progress_logger import emit_file_limit
+from project_texts import ProjectTexts, text_hash
 from python_imports import python_code, python_imports
 from rust_imports import rust_imports
 from script_imports import NOT_THE_NEXT_IMPORT, SCRIPT_REEXPORT, names_taken
 from source_text import read_source_text
 from source_text import source_lines as split_lines
-from tree_sitter_parsers import grammar_for
+from tree_sitter_parsers import LONGEST_PARSED, grammar_for, with_deep_stack
 from tree_sitter_parsers import is_available as parser_available
 
 RELATIONS = ("import", "include", "require", "inheritance", "implementation", "call", "contains")
@@ -54,7 +56,9 @@ RELATIONS = ("import", "include", "require", "inheritance", "implementation", "c
 # 12: `import (` and `string(b)` of Go are no calls.
 # 13: `owner.pets(` is `Owner.pets(` in a file that names that type. And
 #     every base of a type and not the first one, also below its line, with the package it is imported from.
-CACHE_VERSION = 13
+# 14: `Cart::of(` of PHP and `Cart.all` of Ruby are calls, and so is `render {` of Kotlin and Swift; what a comment
+#     mentions is none.
+CACHE_VERSION = 14
 
 CAPABILITIES = {
     language: {
@@ -187,7 +191,15 @@ _ERLANG_REMOTE_CALL = re.compile(r"(?<![\w:?#@'])([a-z][\w@]*:)[a-z][\w@]*[ \t]*
 _CALLS_WHAT_IS_DECLARED = {"Java", "Kotlin", "Scala", "C#", "PHP", "Swift", "Ruby", "C", "C++", "Objective-C"}
 _TYPE_WORD = re.compile(r'(?<!\w)[A-Z]\w*')
 _SPACES = {"PHP": re.compile(r'(?:[\w\\]*\\)?$'), "Ruby": re.compile(r'(?:\w+::)*$')}
-_SNAKE = re.compile(r'_([a-z0-9])')
+# `::Shop::Cart.all`, and not the text "Cart.all": Ruby calls without parentheses.
+_RUBY_CONSTANT_CALL = re.compile(r"""(?<![\w:.'"])((?:::)?[A-Z]\w*(?:::[A-Z]\w*)*\.[a-z_]\w*)""")
+_RUBY_COMMENT = re.compile(r"""(?m)^[ \t]*\#[^\n]*$|[ \t]\#(?!\{)[^\n"'}]*$""")
+# A comment of PHP, or a text, which stays: `'http://shop'`.
+_PHP_COMMENT_OR_TEXT = re.compile(
+    r"""/\*.*?(?:\*/|\Z)|(?m:^[ \t]*(?://|\#(?!\[)))[^\n]*|('(?:[^'\\]|\\.)*'|"(?:[^"\\]|\\.)*")""", re.S)
+# `perfModule { ... }`: a call whose last argument is its block.
+_BLOCK_CALL = re.compile(r"(?m)(?:^[ \t]*|[{(=][ \t]*|\b(?:return|try|await)[ \t]+)([A-Za-z]\w*)[ \t]*\{")
+_PHP_STATIC = re.compile(r"([\w\\]+)::$")
 # `def f(`, `function f(`, `fn f(`... are definitions, not calls.
 DEFINITION_PREFIX = re.compile(r'\b(?:def|function|func|fn|fun|sub|proc|method)\s+$')
 
@@ -219,27 +231,33 @@ def _read_text(file_path: str) -> tuple[str, str | None]:
         return "", str(error)
 
 
+def _parse(text: str, grammar: str) -> object:
+    from tree_sitter_language_pack import ProcessConfig, process
+    return process(
+        text,
+        ProcessConfig(
+            language=grammar,
+            structure=False,
+            imports=True,
+            exports=False,
+            comments=False,
+            docstrings=False,
+            symbols=False,
+            diagnostics=False,
+        ),
+    )
+
+
 def _extract_structured_targets(language: str, text: str) -> tuple[bool, list[tuple[str, str, str]]]:
     # Only a parser already downloaded by the environment set-up is used:
     # asking the pack for any other would make it fetch one from GitHub.
     grammar = grammar_for(language)
     if not parser_available(grammar):
         return False, []
+    if len(text) > LONGEST_PARSED:
+        return True, []
     try:
-        from tree_sitter_language_pack import ProcessConfig, process
-        result = process(
-            text,
-            ProcessConfig(
-                language=grammar,
-                structure=False,
-                imports=True,
-                exports=False,
-                comments=False,
-                docstrings=False,
-                symbols=False,
-                diagnostics=False,
-            ),
-        )
+        result = with_deep_stack(lambda: _parse(text, grammar), len(text))
         structured: list[tuple[str, str, str]] = []
         for import_info in result.imports or []:
             source = str(getattr(import_info, "source", "") or "")
@@ -370,8 +388,18 @@ def _declared_types(text: str) -> set[str]:
     return {match.group(1) for match in _DECLARED_TYPE.finditer(text) if not is_commented(match.start())}
 
 
-def _iter_raw_targets(text: str, language: str = "") -> Iterator[tuple[str, str, str, int]]:
-    """Yield (kind, value, confidence, match offset) in source-pattern order."""
+def _iter_calls_of_others(text: str, language: str) -> Iterator[tuple[str, str, str, int]]:
+    """The calls that only matter between files, as the file itself does not say more of them."""
+    for match in _RUBY_CONSTANT_CALL.finditer(text) if language == "Ruby" else ():
+        yield "call", match.group(1), "ambiguous", match.start(1)
+    for match in _BLOCK_CALL.finditer(text) if language in {"Kotlin", "Swift"} else ():
+        if match.group(1) not in CALL_KEYWORDS:
+            yield "call", match.group(1), "ambiguous", match.start(1)
+
+
+def _iter_raw_targets(text: str, language: str = "", between_files: bool = False) -> Iterator[tuple[str, str, str, int]]:
+    """Yield (kind, value, confidence, match offset) in source-pattern order. A call `between_files` is one that can be
+    of another file: not `item->close(`, nor what a comment mentions."""
     if language == "Go":
         for value, offset in _iter_go_block_imports(text):
             yield "import", value, "exact", offset
@@ -427,6 +455,12 @@ def _iter_raw_targets(text: str, language: str = "") -> Iterator[tuple[str, str,
     for match in _ERLANG_REMOTE_CALL.finditer(text) if language == "Erlang" else ():
         if not is_commented(match.start()):
             yield "call", match.group(1), "ambiguous", match.start()
+    between_files = between_files and language in _CALLS_WHAT_IS_DECLARED
+    if between_files:
+        text = (_RUBY_COMMENT.sub("", text) if language == "Ruby"
+                else _PHP_COMMENT_OR_TEXT.sub(lambda match: match.group(1) or " ", text) if language == "PHP"
+                else without_comments(text))
+        yield from _iter_calls_of_others(text, language)
     types = set(_TYPE_WORD.findall(text)) if language in _CALLS_WHAT_IS_DECLARED else set()
     for match in CALL_PATTERN.finditer(text):
         value = match.group(1)
@@ -435,19 +469,25 @@ def _iter_raw_targets(text: str, language: str = "") -> Iterator[tuple[str, str,
         if leaf.lower() in CALL_KEYWORDS and not made or value in _NO_CALLS.get(language, ()) or (head != value and head.lower() in {"this", "self", "super"}):
             continue
         start = match.start(1)
+        if between_files and text[max(0, start - 2):start] == "->":
+            continue
         if DEFINITION_PREFIX.search(text, max(0, start - 16), start):
             continue
         if language in _CALLS_WHAT_IS_DECLARED and head != value and head[0].islower():
-            named = head[0].upper() + (_SNAKE.sub(lambda found: found.group(1).upper(), head[1:]) if language == "Ruby" else head[1:])
-            # Ruby names no type: `site.pages(` is of the Site of the project, if it has one.
-            value = named + value[len(head):] if language == "Ruby" or named in types else value
+            named = head[0].upper() + head[1:]
+            value = named + value[len(head):] if named in types and language != "Ruby" else value
+        elif between_files and language == "PHP" and text[max(0, start - 2):start] == "::":
+            owner = _PHP_STATIC.search(text, max(0, start - 200), start)
+            if not owner or owner.group(1) in {"self", "static", "parent"}:
+                continue
+            value = f"{owner.group(1)}::{value}"
         elif text[start - 1:start] in ("\\", ":") and language in _SPACES:     # `new Command\Show(`, `Pub::Tags.of(`
             value = _SPACES[language].search(text, max(0, start - 200), start).group() + value
         yield "call", value, "ambiguous", start
 
 
-def _extract_targets(text: str, language: str = "") -> list[tuple[str, str, str]]:
-    return [(kind, value, confidence) for kind, value, confidence, _offset in _iter_raw_targets(text, language)]
+def _extract_targets(text: str, language: str = "", between_files: bool = False) -> list[tuple[str, str, str]]:
+    return [(kind, value, confidence) for kind, value, confidence, _offset in _iter_raw_targets(text, language, between_files)]
 
 
 def _extract_targets_with_lines(text: str, language: str = "") -> list[tuple[str, str, str, int]]:
@@ -1192,6 +1232,12 @@ def _wait_for_files(file_paths: list[str]) -> None:
         time.sleep(0.1)
 
 
+def _wait_for_texts(texts: ProjectTexts) -> None:
+    until = time.monotonic() + AWAY_SECONDS
+    while not texts.are_back() and time.monotonic() < until:
+        time.sleep(0.1)
+
+
 TargetTuple = Tuple[str, str, str]
 
 
@@ -1268,11 +1314,11 @@ def _extract_file_targets(source: tuple[str, str]) -> tuple[list[TargetTuple], b
     """
     file_path, language = source
     text, warning = _read_text(file_path)
-    content_hash = hashlib.sha256(text.encode("utf-8")).hexdigest()
+    content_hash = text_hash(text)
     parser_available, structured_targets = _extract_structured_targets(language, text)
     targets = sorted({
         target
-        for target in [*structured_targets, *_extract_targets(text, language)]
+        for target in [*structured_targets, *_extract_targets(text, language, between_files=True)]
     })
     total_lines = len(split_lines(text))
     return targets, parser_available, content_hash, total_lines, warning
@@ -1357,9 +1403,8 @@ def analyze_dependencies(
 ) -> dict[str, object]:
     root = os.path.realpath(directory_path)
     refresh = _load_refresh_request(root, refresh_request_path)
-    nodes: list[dict[str, object]] = []
+    file_nodes: dict[str, dict[str, object]] = {}
     warnings: list[str] = []
-    parsed: list[str] = []
     parser_availability: dict[str, bool] = {}
     cache = _load_cache(cache_path)
     cached_files = cache["files"] if cache.get("root") == root else {}
@@ -1381,18 +1426,10 @@ def analyze_dependencies(
         (file_path, language) for relative, file_path, language in files if cached_by_file[relative] is None
     ])
 
-    for relative, file_path, language in files:
+    def add_file(relative: str, language: str, extracted: Sequence) -> None:
         # The exact path: `Util.ts` and `util.ts` are two files (DEPGRAPH-10).
         node_id = _node_id("file", relative)
-        cached = cached_by_file[relative]
-        if cached is None:
-            *cached, warning = next(read_now)
-            if warning and not os.path.exists(file_path):
-                missing.add(relative)
-                cached = _cached_targets(cached_files.get(relative), language) or cached
-            elif warning:
-                warnings.append(f"{relative}: {warning}")
-        targets, parser_available, content_hash, total_lines = cached
+        targets, parser_available, content_hash, total_lines = extracted
         parser_availability.setdefault(language, parser_available)
         extracted_by_node[node_id] = targets
         next_cached_files[relative] = {
@@ -1402,13 +1439,37 @@ def analyze_dependencies(
             "targets": [list(item) for item in targets],
             "totalLines": total_lines,
         }
-        nodes.append(_file_node(node_id, relative, language, total_lines))
+        file_nodes[node_id] = _file_node(node_id, relative, language, total_lines)
         relative_by_node[node_id] = relative
-        parsed.append(node_id)
 
-    edges = _build_edges(_resolve_edge_counts(
-        parsed, extracted_by_node, nodes, ProjectImports(root, relative_by_node),
-    ))
+    for relative, file_path, language in files:
+        cached = cached_by_file[relative]
+        if cached is None:
+            *cached, warning = next(read_now)
+            if warning and not os.path.exists(file_path):
+                missing.add(relative)
+                cached = _cached_targets(cached_files.get(relative), language) or cached
+            elif warning:
+                warnings.append(f"{relative}: {warning}")
+        add_file(relative, language, cached)
+
+    for is_last in (False, True):
+        texts = ProjectTexts(root, {relative: str(entry["hash"]) for relative, entry in next_cached_files.items()})
+        nodes = list(file_nodes.values())
+        edge_counts = _resolve_edge_counts(
+            list(file_nodes), extracted_by_node, nodes, ProjectImports(root, relative_by_node, texts))
+        if is_last or not texts.others:
+            break
+        # They are away for a moment, or changed and the next request says it.
+        _wait_for_texts(texts)
+        for relative in sorted(texts.others):
+            file_path, language = files_by_relative[relative], get_metric_language(relative)
+            *extracted, _warning = _extract_file_targets((file_path, language))
+            if os.path.exists(file_path):
+                add_file(relative, language, extracted)
+            else:
+                missing.add(relative)
+    edges = _build_edges(edge_counts)
     _add_graph_metrics(nodes, edges)
 
     for language, available in parser_availability.items():

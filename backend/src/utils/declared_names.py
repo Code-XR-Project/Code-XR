@@ -13,6 +13,7 @@ from collections import defaultdict
 from typing import NamedTuple
 
 from metric_language_contract import get_metric_language
+from project_texts import ProjectTexts
 
 _FAMILY = {"Java": "JVM", "Kotlin": "JVM", "Scala": "JVM", "C#": "C#"}
 _PACKAGE = re.compile(r"(?m)^[ \t]*(?:package(?:[ \t]+object)?|namespace)[ \t]+([\w.`]+)")
@@ -30,6 +31,7 @@ _SCALA = re.compile(rf"(?m)^{_MODIFIERS}(?:class|object|trait|enum|type)[ \t]+(\
 _CSHARP = re.compile(r"(?m)^[ \t]*(?:\[[^\]\n]*\][ \t]*)*(?:[a-z]+[ \t]+)*(?:class|interface|struct|enum|record)[ \t]+(\w+)")
 _GLOBAL_USING = re.compile(r"(?m)^[ \t]*global[ \t]+using[ \t]+(?:static[ \t]+)?([\w.]+)[ \t]*;")
 _CSHARP_EXTENSION = re.compile(r"\b(\w+)(?:<[^()\n]{0,200}>)?\(\s*this\s")     # `static void AddCart(this IServices s)`
+_KOTLIN_FUNCTION = re.compile(r"\bfun[ \t]+(?:<[^\n(]{0,200}>[ \t]*)?(?:[\w<>?, *]{1,200}\.)?`?(\w+)`?[ \t]*\(")
 _WORD = re.compile(r"\w+")
 _CALL = re.compile(r"(?<![\w.])(\w+)[ \t]*(?:<[^<>()\n]*>)?[ \t]*[({]")
 _METHOD_CALL = re.compile(r"\.\s*(\w+)(?:<[^()\n]{0,200}>)?\(")
@@ -40,6 +42,12 @@ class _File(NamedTuple):
     types: frozenset[str]
     functions: frozenset[str]       # called by their name alone
     extensions: frozenset[str]      # called after a dot
+    all_functions: frozenset[str] = frozenset()     # of Kotlin, also the ones of a type and the private ones
+
+
+def without_comments(text: str) -> str:
+    """The text with its strings, which may have code inside, in the languages that comment as C does. Each line stays."""
+    return _COMMENT_OR_STRING.sub(lambda match: match.group(1) or "\n" * match.group().count("\n") or " ", text)
 
 
 def _after_generics(text: str) -> str:
@@ -60,8 +68,8 @@ def _declarations(path: str, text: str) -> _File:
     if language == "Kotlin":
         types = set()
         for modifiers, kind, rest in _KOTLIN.findall(text):
-            if "private" in modifiers.split():
-                continue
+            if "private" in modifiers.split() or kind == "fun" and path.endswith(".kts"):
+                continue        # a script of Gradle keeps its functions for itself
             if kind in ("fun", "val", "var"):
                 member = _KOTLIN_MEMBER.match(_after_generics(rest))
                 if member:
@@ -73,12 +81,13 @@ def _declarations(path: str, text: str) -> _File:
     elif language == "C#":
         types = set(_CSHARP.findall(text))
         extensions.update(_CSHARP_EXTENSION.findall(text))
-    return _File(package, frozenset(types), frozenset(functions), frozenset(extensions))
+    return _File(package, frozenset(types), frozenset(functions), frozenset(extensions),
+                 frozenset(_KOTLIN_FUNCTION.findall(text)) if language == "Kotlin" else frozenset())
 
 
 class DeclaredNames:
-    def __init__(self, root: str, paths: list[str]):
-        self._root = root
+    def __init__(self, texts: ProjectTexts, paths: list[str]):
+        self._texts = texts
         self._files: dict[str, _File] = {}
         self._using: tuple[str, set[str], set[str], set[str], set[str]] | None = None
         self._imported: tuple[str, dict[str, str]] = ("", {})
@@ -106,8 +115,7 @@ class DeclaredNames:
 
     def _read(self, path: str) -> str:
         try:
-            with open(os.path.join(self._root, path), encoding="utf-8-sig", errors="ignore") as file:
-                return _COMMENT_OR_STRING.sub(lambda match: '""' if match.group(1) else " ", file.read())
+            return _COMMENT_OR_STRING.sub(lambda match: '""' if match.group(1) else " ", self._texts.read(path))
         except OSError:
             return ""
 
@@ -168,6 +176,9 @@ class DeclaredNames:
             if declared:
                 found[name] = declared
         return found
+
+    def has_function(self, path: str, name: str) -> bool:
+        return path in self._files and name in self._files[path].all_functions
 
     def _names_in(self, importer: str) -> tuple[set[str], set[str], set[str], set[str]]:
         """(names it imports one by one, words, functions called, methods called)"""

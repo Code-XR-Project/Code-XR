@@ -9,6 +9,7 @@ analysis contract.
 
 from __future__ import annotations
 
+import functools
 from pathlib import Path
 
 
@@ -60,6 +61,7 @@ for language, extensions in _LANGUAGE_SPECS:
 SUPPORTED_METRIC_EXTENSIONS: list[str] = sorted(EXTENSION_LANGUAGE_MAP.keys())
 
 
+@functools.lru_cache(maxsize=65_536)     # asked again for each call and base type of a file
 def get_metric_language(file_path: str, default: str = "Unknown") -> str:
     return EXTENSION_LANGUAGE_MAP.get(Path(file_path).suffix.lower(), default)
 

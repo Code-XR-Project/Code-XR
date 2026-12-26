@@ -15,10 +15,10 @@ from collections import defaultdict
 from pathlib import Path
 
 from named_files import NamedFiles, language_family
+from project_texts import ProjectTexts
 from python_imports import PythonImports, python_imports
 from rust_imports import RustImports
 from script_imports import SCRIPT_REEXPORT, SCRIPT_SUFFIXES, ScriptImports
-from source_text import read_source_text     # in tools/, which the engine puts on the path
 
 # A `part` is a piece of the library that names it.
 _DART_EXPORT = re.compile(r'(?m)^[ \t]*(?:export|part)[ \t]+[\'"]([^\'"\n]+)[\'"]')
@@ -69,8 +69,9 @@ def names_of_file(relative_path: str) -> set[str]:
 class ProjectImports:
     """Looks an import up among the project's files (node id -> path relative to `root`)."""
 
-    def __init__(self, root: str, path_by_node: dict[str, str]):
+    def __init__(self, root: str, path_by_node: dict[str, str], texts: ProjectTexts | None = None):
         self.root = os.path.abspath(root)
+        self._texts = texts or ProjectTexts(self.root)
         self.path_by_node = path_by_node
         self._go_modules: list[tuple[str, str]] | None = None
         self._go_packages: dict[str, str] = {}
@@ -124,12 +125,13 @@ class ProjectImports:
         return self._named_files().file_of_type(name, importer, imports)
 
     def file_of_call(self, name: str, importer: str, imports: dict[str, list[str]]) -> str | None:
-        """The file with the type `Cart` of `Cart(1)` or `Cart.of(1)`, or in C with the function that it is called like."""
+        """The file with the type `Cart` of `Cart(1)` or `Cart.of(1)`, or in C with the body of the function."""
         if language_family(importer) != "C":
             return self._named_files().file_of_call(name, importer, imports)
         head = name.partition(".")[0]
-        return (self._named_files().type_among(head, importer, self._includes_of(importer, imports), True)
-                or (self._named_files().c_function(name, importer) if head == name else None))
+        included = self._includes_of(importer, imports)
+        return (self._named_files().type_among(head, importer, included, True) or (self._named_files().c_function(
+            name, importer, {self.path_by_node[node] for node in included}) if head == name else None))
 
     def _includes_of(self, importer: str, imports: dict[str, list[str]]) -> set[str]:
         """All that a file of C includes, itself or through others. Its base types are asked for one after another."""
@@ -145,7 +147,7 @@ class ProjectImports:
 
     def _named_files(self) -> NamedFiles:
         if self._named is None:
-            self._named = NamedFiles(self.root, self._node_by_path())
+            self._named = NamedFiles(self.root, self._node_by_path(), self._texts)
         return self._named
 
     def used_without_import(self, importer: str, language: str) -> dict[str, str]:
@@ -185,7 +187,7 @@ class ProjectImports:
             of_c = bool(path) and language_family(path) == "C"
             if of_c or path.endswith((*SCRIPT_SUFFIXES, ".dart", "/__init__.py")):
                 try:
-                    text = read_source_text(os.path.join(self.root, path), "replace")
+                    text = self._texts.read(path)
                 except OSError:
                     text = ""
                 if of_c:

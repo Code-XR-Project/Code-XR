@@ -181,6 +181,35 @@ class DependencyAnalysisTests(unittest.TestCase):
             (project / "mine.py").unlink()
             self.assertNotIn("mine.py", refresh(removedFiles=[str(project / "mine.py")])[0])
 
+    def test_a_type_whose_file_is_away_for_a_moment_keeps_its_links(self):
+        # A `git stash` and `pop` during the graph of another save. Nobody says that Contracts.kt changed, as it did not.
+        for name, contracts, cart in (
+            ("Contracts.kt", "package shop\ninterface Store\n", "package shop\nclass Cart : Store\n"),
+            ("Contracts.swift", "protocol Store {}\n", "class Cart: Store {}\n"),
+            ("Contracts.php", "<?php\nnamespace Shop;\ninterface Store {}\n", "<?php\nnamespace Shop;\nclass Cart implements Store {}\n"),
+        ):
+            for meanwhile in (None, "\n"):
+                with self.subTest(name=name, meanwhile=meanwhile), tempfile.TemporaryDirectory() as temporary:
+                    project = Path(temporary) / "project"
+                    project.mkdir()
+                    other = project / f"Other{Path(name).suffix}"
+                    (project / name).write_text(contracts, encoding="utf-8")
+                    (project / f"Cart{Path(name).suffix}").write_text(cart, encoding="utf-8")
+                    other.write_text("\n", encoding="utf-8")
+                    cache_path, request_path = Path(temporary) / "cache.json", Path(temporary) / "refresh.json"
+                    analyze_dependencies(str(project), recursive=True, cache_path=str(cache_path))
+                    request_path.write_text(json.dumps({"changedFiles": [str(other)]}), encoding="utf-8")
+                    (project / name).unlink()
+                    if meanwhile:
+                        (project / name).write_text(meanwhile, encoding="utf-8")
+                    back = threading.Timer(0.3, (project / name).write_text, [contracts])
+                    back.start()
+                    result = analyze_dependencies(
+                        str(project), recursive=True, cache_path=str(cache_path), refresh_request_path=str(request_path))
+                    back.join()
+                    self.assertEqual([edge["target"] for edge in result["edges"]],
+                                     [node["id"] for node in result["nodes"] if node["label"] == name])
+
     def test_graph_metrics_count_a_self_edge_once_and_parallel_edges_each(self):
         # relationCount is "edges touching the node": a self-edge touches it once,
         # two edges of different kinds between the same pair count twice.

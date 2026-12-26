@@ -108,6 +108,13 @@ function restoreDependencyEntityState(
     };
 }
 
+/**
+ * How often a graph that is still being made says so again: the scene takes
+ * 20 seconds of silence as "did not respond", and a project of thousands of
+ * files needs longer than that between two steps.
+ */
+const PROGRESS_REPEAT_MS = 8_000;
+
 /** Room access shared by every analysis bridge. */
 export interface AnalysisBridgeRoomHooks {
     getRoom(): CollaborationRoomServer | null;
@@ -358,6 +365,7 @@ export class DependencyGraphBridge {
         }
         const service = this.dependencyGraphService;
         logger.debug(() => `[Code-XR Fix][Server] dependency analysis starting (revision ${batch.sourceRevision})`);
+        const progress = this.startProgress();
         try {
             this.room.getRoom()?.upsertServerEntity(this.room.getRoomId(), {
                 entityKind: 'dependency-graph',
@@ -371,12 +379,7 @@ export class DependencyGraphBridge {
                 addedFiles: batch.addedFiles,
                 removedFiles: batch.removedFiles,
                 forceFullScan: batch.forceRefresh || !this.dependencyGraphService.hasGeneratedDataset(),
-            }, (message) => {
-                this.room.getRoom()?.broadcastServerMessage(this.room.getRoomId(), {
-                    type: 'dependency-graph-progress',
-                    payload: { message },
-                });
-            });
+            }, progress.tell);
             const currentEntity = this.room.getRoom()?.getServerEntity(
                 this.room.getRoomId(),
                 'dependency-graph',
@@ -426,7 +429,26 @@ export class DependencyGraphBridge {
                 payload: { message: error instanceof Error ? error.message : String(error) },
             });
             throw error;
+        } finally {
+            progress.stop();
         }
+    }
+
+    /** Tells the room each step of an analysis, and the last one again until it stops. */
+    private startProgress(): { tell: (message: string) => void; stop: () => void } {
+        let last = 'Refreshing changed project dependencies...';
+        const broadcast = (): void => this.room.getRoom()?.broadcastServerMessage(this.room.getRoomId(), {
+            type: 'dependency-graph-progress',
+            payload: { message: last },
+        });
+        const repeat = setInterval(broadcast, PROGRESS_REPEAT_MS);
+        return {
+            tell: (message) => {
+                last = message;
+                broadcast();
+            },
+            stop: () => clearInterval(repeat),
+        };
     }
 
     /** Re-derives the room's file scope after a project refresh, both URLs with it. */

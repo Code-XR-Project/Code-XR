@@ -666,6 +666,10 @@
 - **Dependency graph**: Code-XR draws an arrow to every base class and interface of a type, also in C#, Kotlin, Swift, Scala and Dart. The ones after the first, and the ones of an `enum`, an `object`, an `extension` or a declaration of several lines, were missing.
 - **Dependency graph**: a call goes to the file that declares the type or the function. Code-XR sent it to any file with the name of the method, such as `Font.swift` or `config/routes.rb`, which made false hubs and false cycles.
 - **PHP**: a one-word `use` no longer shows a trait as an external package in Code-XR's dependency graph, nor joins a class of PHP to a file with its name.
+- **Dependency graph**: calls between the files of C, Ruby, Kotlin, Swift and PHP projects reach the file that has the function or the class. In curl, Code-XR now draws 3,173 of its 3,180 links between `.c` files, instead of 39, so Fan-In and cycles count them.
+- **Dependency graph**: a C file with a table of tens of thousands of numbers no longer leaves the project without a graph. Code-XR draws the 4,921 files of FFmpeg in under half a minute.
+- **Dependency graph**: Code-XR keeps the links to a file that is away for a moment, as in a `git stash` or a rebase.
+- **Dependency graph**: in a project of thousands of files, the scene of Code-XR no longer says that the analysis did not respond while the graph is still being made.
 - **LivePanel of a file**: Code-XR names each function in the dependency tables, which repeated the path of the file in every row.
 - **JavaScript**: a pattern that begins with a blank or an equals sign no longer joins half of a minified file into one function of enormous complexity.
 - **Go**: in a project with a file called `import.go`, `const.go` or the like, the words of the language no longer count as calls to it in Code-XR's dependency graph.
