@@ -291,6 +291,23 @@ test('the edits of a sub-agent count the lines that changed, without a patch to 
     assert.deepEqual(dataset.steps.filter((s) => s.kind === 'write').map((s) => [s.added, s.removed]), [[1, 0], [2, 1], [39, 39]]);
 });
 
+test('a sub-agent that deletes lines, or a file that it writes again, counts what git would', () => {
+    const file = `${ROOT}/src/a.ts`;
+    const updated = `The file ${file} has been updated successfully.`;
+    const { dataset } = build(claude([
+        said('Go'),
+        called('t1', 'Read', { file_path: file }),
+        answered('t1', '1\ta\n2\tb\n3\tc\n4\td\n5\t', false),
+        called('t2', 'Edit', { file_path: file, old_string: 'b\nc', new_string: '' }),
+        answered('t2', updated, false),
+        called('t3', 'Bash', { command: `rm ${file}` }),
+        answered('t3', '', false),
+        called('t4', 'Write', { file_path: file, content: 'a\nd\ne\n' }),
+        answered('t4', `File created successfully at: ${file}`, false),
+    ]), [metric('src/a.ts', 3)]);
+    assert.deepEqual(dataset.steps.filter((s) => s.tool === 'Edit' || s.tool === 'Write').map((s) => [s.added, s.removed ?? 0]), [[0, 2], [3, 0]]);
+});
+
 const rollout = (items) => parseCodexRollout(items.map(([type, payload], i) => JSON.stringify({ timestamp: new Date(1e12 + i * 1000).toISOString(), type, payload })).join('\n')).events;
 
 test('Codex says the exit code in words, and runs commands in a folder of its own', () => {
