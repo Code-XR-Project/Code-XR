@@ -170,6 +170,32 @@ A driver that plays random actions in a real VS Code (94 series, 1,383 actions, 
 - A repository with 8 languages gives the same numbers at its root and in each subfolder.
 - Round 14 found no important bug.
 
+## Rounds 15 and 16
+
+Exports served as GitHub Pages does, processes killed and computers asleep in the middle, the size of everything against the start of the audit, and one question for every surface: is it right some seconds after a save, with no other save?
+
+| Issue | Area | Fixes |
+|---|---|---|
+| #1498 | Data that stays old | 8 |
+
+- **A folder opened from the scene was one save behind** in projects of about a hundred files or more: gson, 0 of 6 saves right before and 6 of 6 now.
+- **Agent Flow showed 0 lines of change** for what an agent wrote until the scene went back to the classic view. The last frame of a movie and an export had the numbers from before the saves when another view was on show. One cause: only the classic refresh writes `data.json`.
+- A file saved during the first comparison with the working copy was missing from it (Django: a window of 9 s).
+- After the fixes: 106 series and 414 random saves over eight combinations of project and host, with the computer idle and busy. No surface ends different from a clean analysis.
+- A process killed, a port taken, a folder renamed and 68 s asleep: everything comes back alone or with the next try.
+
+Start of the audit against now, 4 cores:
+
+| | Analysis | First save | Dependency graph | Memory of Python (analysis) |
+|---|---|---|---|---|
+| Django | 20.0 → 6.8 s | 1.1 → 0.8 s | 9.1 → 3.6 s | 72 → 157 MB |
+| TypeScript | 51.0 → 10.6 s | 419 → 2.4 s | 23.1 → 4.3 s | 183 → 909 MB |
+| Kubernetes | 69.3 → 22.3 s | 147 → 1.3 s | 24.1 → 9.6 s | 116 → 270 MB |
+
+- The first save froze VS Code for 329 s in TypeScript and 101 s in Kubernetes. Now for 0.06 s.
+- Python uses several processes for some seconds, hence the memory. The 909 MB come from one file of 4 MB.
+- Later saves in Django take 0.67 s instead of 0.55 s: the saved file asks Git for its heat again, which it lost before.
+
 ## Numbers of round 1
 
 4 shared cores, Linux. Repositories: Django (3,037 source files), Kubernetes (18,487), TypeScript (70,138 files on disk).
@@ -230,6 +256,8 @@ To repeat a measurement: `python backend/src/main.py --mode xr --type directory 
 - A chart type picked while a comparison is still opening changes the hidden normal chart.
 - BabiaXR writes errors of `removeChild` and of a `NaN` radius to the console, without a visible effect.
 - Generated files that a `.gitignore` leaves out are analysed.
+- A folder of more than 5,000 files cannot be compared by revision. The message says it.
+- A file that changes and goes back to the same content within half a second can keep its old row until the next change (seen by reading).
 
 ## Decisions for the maintainer
 
@@ -252,6 +280,7 @@ To repeat a measurement: `python backend/src/main.py --mode xr --type directory 
 17. `class_name` with `extends` of Godot counts as two classes, and the structs and enums of Solidity as none.
 18. **Bars, cylinders, maps, bubbles and pies draw one element per name, the largest file.** A project with one folder per page, each with its `script.js`, shows a single bar, and nothing says why. The city shows them all. Adding the folder to repeated names would solve it. It is a rule since 1.2.0, held by two tests.
 19. In a VS Code that runs in the browser (code-server), a scene does not open with HTTPS, and with HTTP it has no live updates, because the pages do not know the prefix of its proxy. The desktop VS Code with a remote folder looks right, by reading only.
+20. The lens of the risk, the project briefing and the MCP server read the data of the classic view, which rests while the scene shows another one. Only the MCP server says so. Keeping it always fresh costs a measurement per save.
 
 ## Not verified
 
