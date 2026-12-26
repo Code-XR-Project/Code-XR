@@ -3,6 +3,7 @@ import * as vscode from 'vscode';
 import { slashPathInside } from '../../core/common/containment';
 import { onAnalysisLaunched, type AnalysisLaunched } from '../../core/analysis/analysisEvents';
 import { ExecutePython } from '../../core/analysis/python/executePython';
+import { isMetricAnalysisFile } from '../../core/analysis/watchers/analysisFilePolicy';
 import { changedSources } from '../../core/analysis/watchers/changedSources';
 import {
     METRICS_SOURCE,
@@ -174,18 +175,11 @@ class MetricsInEditor implements vscode.CodeLensProvider, vscode.CodeActionProvi
             this.watcher?.dispose();
             this.gone.clear();
             this.watcher = vscode.workspace.createFileSystemWatcher(new vscode.RelativePattern(event.targetPath, '**/*'));
-            this.watcher.onDidChange((uri) => this.fileChanged(uri, true));
+            this.watcher.onDidChange((uri) => this.changedOnDisk(uri));
             this.watcher.onDidCreate((uri) => this.created(uri));
             this.watcher.onDidDelete((uri) => this.deleted(uri));
         }
         this.tracker.analyse(event.targetPath);
-    }
-
-    private saved(document: vscode.TextDocument): void {
-        if (this.staleDocuments.delete(document.uri.toString())) {
-            this.lensChanged.fire();
-        }
-        this.fileChanged(document.uri, false);
     }
 
     /** A document's lenses turn "out of date" with its first unsaved change, and back on undo. */
@@ -204,13 +198,35 @@ class MetricsInEditor implements vscode.CodeLensProvider, vscode.CodeActionProvi
         return slashPathInside(this.snapshot.root, uri.fsPath) ?? undefined;
     }
 
-    private fileChanged(uri: vscode.Uri, onlyKnown: boolean): void {
-        const relative = this.relativePath(uri);
-        const root = this.snapshot?.root;
-        if (relative === undefined || root === undefined || (onlyKnown && !this.tracker.knows(root, relative))) {
-            return;
+    /** Where a file is in the folder being measured, which has no snapshot until its first run ends. */
+    private placeOf(uri: vscode.Uri): { readonly root: string; readonly relative: string } | undefined {
+        const root = this.tracker.snapshot?.root;
+        const relative = root !== undefined && uri.scheme === 'file' ? slashPathInside(root, uri.fsPath) : null;
+        return root !== undefined && relative ? { root, relative } : undefined;
+    }
+
+    private saved(document: vscode.TextDocument): void {
+        if (this.staleDocuments.delete(document.uri.toString())) {
+            this.lensChanged.fire();
         }
-        this.tracker.fileChanged(root, relative, uri.fsPath);
+        this.fileChanged(document.uri);
+    }
+
+    private fileChanged(uri: vscode.Uri): void {
+        const place = this.placeOf(uri);
+        if (place) {
+            this.tracker.fileChanged(place.root, place.relative, uri.fsPath);
+        }
+    }
+
+    /** Another program wrote a file: one that is not among the measured ones may have its first function now. */
+    private changedOnDisk(uri: vscode.Uri): void {
+        const place = this.placeOf(uri);
+        if (place && this.tracker.knows(place.root, place.relative)) {
+            this.fileChanged(uri);
+        } else if (place && isMetricAnalysisFile(uri.fsPath)) {
+            this.tracker.pathChanged(place.root, place.relative);
+        }
     }
 
     /** A file or a folder is gone, and with it its warnings. */
@@ -226,11 +242,11 @@ class MetricsInEditor implements vscode.CodeLensProvider, vscode.CodeActionProvi
 
     /** A file that is new or back, or a moved folder (some systems tell only the folder). */
     private created(uri: vscode.Uri): void {
-        const relative = this.relativePath(uri);
-        if (relative !== undefined && this.gone.delete(relative)) {
-            this.fileChanged(uri, false);
-        } else if (relative && this.snapshot) {
-            this.tracker.pathChanged(this.snapshot.root, relative);
+        const place = this.placeOf(uri);
+        if (place && this.gone.delete(place.relative)) {
+            this.fileChanged(uri);
+        } else if (place) {
+            this.tracker.pathChanged(place.root, place.relative);
         }
     }
 

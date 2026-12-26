@@ -250,6 +250,75 @@ test('in VS Code: a folder that is moved, and a new file, have their warnings an
     }
 });
 
+test('in VS Code: what changes while the folder is measured, and a file that gets its first function, are measured', async () => {
+    const path = require('node:path');
+    const listeners = {};
+    const on = (name) => (listener) => { listeners[name] = listener; return { dispose() {} }; };
+    const diagnostics = new Map();
+    const fake = createFakeVscode({
+        config: { 'codeXR.problems.metrics.maxComplexity': 10 },
+        overrides: {
+            Range: class {}, Diagnostic: class { constructor(_range, message) { this.message = message; } }, CodeActionKind: { QuickFix: 'quickfix' },
+            RelativePattern: class {}, DiagnosticSeverity: { Warning: 1 }, OverviewRulerLane: { Left: 1 },
+            languages: {
+                createDiagnosticCollection: () => ({
+                    set: (uri, list) => diagnostics.set(uri.fsPath, list), delete: (uri) => diagnostics.delete(uri.fsPath), dispose() {},
+                }),
+                registerCodeLensProvider: () => ({ dispose() {} }), registerCodeActionsProvider: () => ({ dispose() {} }),
+            },
+            window: { createTextEditorDecorationType: () => ({ dispose() {} }), visibleTextEditors: [], onDidChangeVisibleTextEditors: on('editors') },
+            workspace: {
+                createFileSystemWatcher: () => ({ onDidChange: on('disk'), onDidDelete: on('deleted'), onDidCreate: on('created'), dispose() {} }),
+                onDidSaveTextDocument: on('save'), onDidChangeTextDocument: on('edit'),
+            },
+        },
+    });
+    await withFakeVscode(fake, async ({ requireOut }) => {
+        const root = path.dirname(__dirname);
+        const uriOf = (relative) => fake.vscode.Uri.file(path.join(root, relative));
+        const [saved, changed, first] = ['analysis/firstView.test.cjs', 'analysis/jobRunner.test.cjs', 'analysis/drillDownCore.test.cjs'];
+        const complexities = { [saved]: 11, [changed]: 11 };
+        const entries = () => Object.entries(complexities).map(([relativePath, complexity]) => (
+            { relativePath, functions: [{ functionName: 'f', lineStart: 1, lineEnd: 2, lineCount: 2, complexity, parameters: 0 }] }));
+        const { ExecutePython } = requireOut('core/analysis/python/executePython.js');
+        let endFolder;
+        ExecutePython.prototype.executeFunctionMetrics = async (target, kind) => {
+            const answer = entries();
+            if (kind === 'directory') {
+                await new Promise((resolve) => { endFolder = resolve; });
+                return answer;
+            }
+            return answer.filter((entry) => path.join(root, entry.relativePath) === target);
+        };
+        const { notifyAnalysisLaunched } = requireOut('core/analysis/analysisEvents.js');
+        const { registerMetricsInEditor } = requireOut('features/metrics-in-editor/metricsInEditor.js');
+        const context = fakeExtensionContext();
+        registerMetricsInEditor(context);
+        const shown = () => Object.fromEntries([...diagnostics].map(([file, [problem]]) => (
+            [path.relative(root, file).split(path.sep).join('/'), Number(/complexity of (\d+)/.exec(problem.message)[1])])));
+        const settle = () => new Promise((done) => setTimeout(done, 800));
+
+        // The run over the folder has read both files: one is saved in VS Code, the other by another program.
+        notifyAnalysisLaunched({ targetPath: root, targetType: 'directory', analysisMode: 'XR', isDeep: true }, assert.fail);
+        complexities[saved] = 21;
+        complexities[changed] = 22;
+        listeners.save({ uri: uriOf(saved) });
+        listeners.disk(uriOf(changed));
+        await settle();
+        endFolder();
+        await settle();
+        assert.deepEqual(shown(), { [saved]: 21, [changed]: 22 });
+
+        // An agent, or `git pull`, writes the first function of a file that had none.
+        complexities[first] = 23;
+        listeners.disk(uriOf(first));
+        listeners.disk(uriOf('README.md'));
+        await settle();
+        assert.deepEqual(shown(), { [saved]: 21, [changed]: 22, [first]: 23 });
+        context.subscriptions.forEach((item) => item.dispose());
+    });
+});
+
 test('files that change together (a branch switch) do not start a process each', async () => {
     const { FunctionMetricsTracker } = require('../../out/core/metrics/functionMetricsTracker.js');
     const names = (count) => Array.from({ length: count }, (_, index) => `f${index}.py`);
