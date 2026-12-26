@@ -76,6 +76,11 @@ class CFamilyTest(unittest.TestCase):
         self.assertEqual(found('.cpp', 'void A::f(int a) noexcept\ntry\n{\n  go();\n}\ncatch (...)\n{\n}\nvoid g() { }\n')[0][:2],
                          ('f', 1))
 
+    def test_a_function_in_capitals_that_returns_a_struct(self):
+        for before in ('ATTR()\nstatic inline struct t *GET(int h)', 'struct t *GET(int h)', 'static enum t GET(int h)'):
+            for extension in ('.c', '.h', '.cpp'):
+                self.assertEqual([f.name for f in measure(extension, before + '\n{\n  return h;\n}\n')], ['GET'], before)
+
     def test_an_attribute_before_the_name_of_a_class(self):
         for before in ('UCLASS(Blueprintable)\nclass GAME_API A : public B', 'struct [[nodiscard]] A', 'struct alignas(8) A',
                        'template <> struct A<int(int)>'):

@@ -1005,8 +1005,10 @@ class BraceParser:
                         break                  # the base classes
                     if self.text(items[later_pos]) == 'operator' or self.text(items[later_pos]) == '()' \
                             and self.t[self._first(items[later_pos]) - 1].kind == 'id' \
-                            and not self._is_macro(items, later_pos - 1, _C_ATTRIBUTES):
-                        return None
+                            and (not self._is_macro(items, later_pos - 1, _C_ATTRIBUTES) or (
+                                later_pos == len(items) - 1 and later_pos > pos + 2
+                                and self.text(items[later_pos - 1]) not in _C_ATTRIBUTES)):
+                        return None            # `struct table *TABLE(VALUE hash) {`: a function too
             if lang.name == 'C#' and word == 'namespace':
                 return ('scope', '#ns:' + name)    # Lizard qualifies C# members by class only
             return ('scope', name)
