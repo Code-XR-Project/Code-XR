@@ -646,6 +646,7 @@
 - **C, C++ and Objective-C**: Code-XR now finds the functions with a macro or an attribute around their name and the C functions that return a struct or an enum, and no longer counts as functions the loops made with a macro (`list_for_each_entry`) nor the enums of Objective-C (`NS_ENUM`). The number of functions of a project in these languages can change: cJSON showed 40 of 117 in its main file.
 - **Shell scripts**: Code-XR measures functions with a namespace in their name (`kube::log::status`), and a shift such as `$((1 << bits))` no longer hides the rest of the file.
 - **Agent Flow** counts a file that a sub-agent writes from nothing as created, not as edited.
+- **Agent Flow** counts the lines that a sub-agent really changed. Code-XR counted the text around each edit too, and a file written again as if all its lines were new.
 - The guide of a Code-XR scene says 28 languages, and no longer promises that a comparison includes unsaved edits.
 
 #### Removed
