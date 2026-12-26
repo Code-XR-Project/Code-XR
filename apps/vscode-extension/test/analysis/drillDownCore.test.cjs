@@ -67,6 +67,7 @@ function fakeAnalyzer() {
     return {
         calls,
         listFolderFiles: async (folder, deep) => listFiles(folder, deep),
+        measures: () => true,
         analyzeFiles: async (files) => {
             calls.files.push([...files]);
             return files.map((file) => ({ filePath: file, fileName: path.basename(file), functionCount: 1, totalLines: 1 }));
@@ -813,6 +814,36 @@ test('what changed in an opened folder while auto-analysis was off shows when it
         AnalysisConfigurationStorage.getInstance = getInstance;
         disposables.forEach((dispose) => dispose());
         analysisRefreshCoordinator.disposeSession(sessionId);
+        project.cleanup();
+    }
+});
+
+test('a folder opened from the scene has the files of its own analysis, and those that a save brought in', async () => {
+    const { createPythonDrillAnalyzer } = out('server', 'analysis', 'drillDownHostWiring.js');
+    const { DrillDatasetBuilder } = out('drilldown', 'drillDownDatasetBuilder.js');
+    const project = makeProject();
+    try {
+        const saved = project.write('src/saved.css', '.a {}\n');
+        ['src/styles.scss', 'src/App.jsx', 'src/theme.less'].forEach((name) => project.write(name, 'x\n'));
+        const analyzed = [];
+        const builder = new DrillDatasetBuilder({
+            analyzer: {
+                ...createPythonDrillAnalyzer({}),
+                analyzeFiles: async (files) => {
+                    analyzed.push(...files.map((file) => path.basename(file)));
+                    return files.map((filePath) => ({ filePath, relativePath: path.basename(filePath), totalLines: 1 }));
+                },
+            },
+            readSessionSeed: () => ({ rows: [{ filePath: saved, fileName: 'saved.css', relativePath: 'src/saved.css', totalLines: 1 }], hashes: [] }),
+            deep: true,
+            batchSize: 20,
+            caseInsensitive: false,
+            staticRoot: path.join(project.root, '.static'),
+        });
+        const { rows } = await builder.compute(path.join(project.root, 'src'), 'directory', new AbortController().signal);
+        assert.deepEqual(rows.map((row) => row.relativePath).sort(), ['a.ts', 'b.ts', 'saved.css', 'util/c.ts']);
+        assert.deepEqual(analyzed.filter((name) => !name.endsWith('.ts') && name !== 'saved.css'), [], 'nothing else is sent to Python');
+    } finally {
         project.cleanup();
     }
 });
