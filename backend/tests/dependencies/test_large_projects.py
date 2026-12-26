@@ -49,6 +49,21 @@ class LongFileTests(unittest.TestCase):
                          [("import", "a", "exact", 2)])
         self.assertLess(time.process_time() - start, 5)     # 18 s
 
+    def test_the_translations_of_qt_are_not_parsed_as_typescript(self):
+        """45 files .ts of Mumble, half a megabyte of XML each, were 47 s of its 52 s of processor."""
+        head = '<?xml version="1.0" encoding="utf-8"?>\n<!DOCTYPE TS>\n'
+        with tempfile.TemporaryDirectory() as folder, mock.patch.object(engine, "parser_available", return_value=True), \
+                mock.patch.object(engine, "_parse", side_effect=ValueError) as parse:
+            for text, parsed in ((f"{head}<TS version=\"2.1\"><source>Cart(1)</source></TS>\n", False), ("cart(1);\n", True)):
+                Path(folder, "app_es.ts").write_text(text, encoding="utf-8")
+                targets, *_rest, lines, warning = engine._extract_file_targets((str(Path(folder, "app_es.ts")), "TypeScript"))
+                self.assertEqual((bool(targets), parse.called, lines, warning), (parsed, parsed, text.count("\n"), None))
+
+    def test_each_pattern_has_the_word_that_it_needs(self):
+        self.assertEqual(len(engine._WORD_OF), len(engine.IMPORT_PATTERNS) + len(engine.INHERITANCE_PATTERNS))
+        for pattern, word in engine._WORD_OF.items():
+            self.assertIn(word, pattern.pattern)
+
     def test_a_long_line_of_the_same_words_does_not_stop_the_project(self):
         """Generated code or data in one line: each `class` of it read the rest of the line again."""
         def seconds(text, language):

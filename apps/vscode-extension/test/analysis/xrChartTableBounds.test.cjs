@@ -105,6 +105,20 @@ function loadSandbox() {
         zTicks += 0.25;
         this.updateAxis([], xTicks, 1, 1, [], zTicks, 1);
     };
+    // As BabiaXR 1.5.0 lays the boats out: each building beside the last one, by the side of its area.
+    function Boats() { this.boxes = new Map(); this.el = {}; }
+    Boats.prototype.processData = function (tree) {
+        this.newData = tree;
+        const { area, height, width, depth } = this.data;
+        let edge = 0;
+        const draw = (nodes) => nodes.forEach((node) => {
+            if (node.children) { return draw(node.children); }
+            const figure = { width: area ? Math.sqrt(node[area] || 0.5) : Number(node[width] || 0.5) * Number(node[depth] || 0.5), height: node[height], rawData: node };
+            edge += figure.width;
+            this.boxes.set(node.name, { babiaFigure: figure, babiaRawData: node, edge });
+        });
+        draw(tree);
+    };
     const sandbox = {
         console: { log() {}, warn() {}, error() {}, table() {} },
         setTimeout(callback, delay) {
@@ -126,6 +140,7 @@ function loadSandbox() {
                 'babia-cyls': { Component: Cylinders },
                 'babia-bubbles': { Component: Bubbles },
                 'babia-cylsmap': { Component: CylinderMap },
+                'babia-boats': { Component: Boats },
             },
             registerComponent(name, definition) {
                 this.components[name] = definition;
@@ -350,6 +365,42 @@ test('the boats tree starts at the analysed folder, not at the root of the disk 
     assert.equal(rooted.notiBuffer.data[0].name, 'home');
     // Installed once.
     assert.equal(testing.installBabiaTreeBuilderCompat(sandbox.AFRAME), false);
+});
+
+test('a text or a negative number among the areas of the boats does not break the others', () => {
+    const { sandbox } = loadSandbox();
+    const boats = new sandbox.AFRAME.components['babia-boats'].Component();
+    const rows = [{ name: 'a', people: 'N/A', balance: 4 }, { name: 'b', people: '9', balance: -4 }, { name: 'c', people: 16, balance: 9 }];
+    const tree = [{ name: 'city', children: rows }];
+    const drawn = (data) => {
+        boats.data = data;
+        boats.processData(tree);
+        return [...boats.boxes.values()].map(({ babiaFigure, edge }) => [Number(babiaFigure.width.toFixed(2)), Number(edge.toFixed(2)), babiaFigure.height]);
+    };
+    // The field is changed from the controller of the scene: nobody prepared the rows for it.
+    assert.deepEqual(drawn({ area: 'people', height: 'balance', width: 'width', depth: 'depth' }), [[0.71, 0.71, 4], [3, 3.71, -4], [4, 7.71, 9]]);
+    assert.deepEqual(drawn({ area: 'balance', height: 'people' }), [[2, 2, null], [0.71, 2.71, 9], [3, 5.71, 16]]);
+    // Its label and the next field still read what the data says, and good data is not copied.
+    assert.equal(boats.boxes.get('a').babiaRawData, rows[0]);
+    assert.equal(boats.boxes.get('a').babiaFigure.rawData, rows[0]);
+    assert.equal(boats.newData, tree);
+    assert.equal(rows[0].people, 'N/A');
+});
+
+test('the boats of rows that count children are buildings and not districts', () => {
+    const { sandbox } = loadSandbox();
+    const boats = new sandbox.AFRAME.components['babia-boats'].Component();
+    const rows = [{ name: 'Smith', children: 4, income: 9 }, { name: 'Jones', children: 0, income: 7 }, { name: 'Brown', children: '9', income: 8 }];
+    const drawn = (data) => {
+        boats.data = data;
+        boats.processData([{ name: 'families', children: rows }]);
+        return [...boats.boxes.values()].map(({ babiaFigure }) => [Number(babiaFigure.width.toFixed(2)), babiaFigure.height]);
+    };
+    assert.deepEqual(drawn({ area: 'income', height: 'children' }), [[3, 4], [2.65, 0], [2.83, 9]]);
+    const data = { area: 'children', height: 'income' };
+    assert.deepEqual(drawn(data), [[2, 9], [0.71, 7], [3, 8]]);
+    assert.equal(boats.data, data);
+    assert.equal(boats.boxes.get('Smith').babiaRawData, rows[0]);
 });
 
 test('the anchor keeps the axes on the table when centring the bars would push them off', () => {

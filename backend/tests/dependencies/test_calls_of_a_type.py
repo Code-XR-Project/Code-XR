@@ -30,10 +30,29 @@ class CallsOfATypeTests(unittest.TestCase):
             "app/lib/tags.rb": "class Tags\nend\n", "app/lib/pub/tags.rb": "module Pub\n  class Tags\n  end\nend\n",
             "app/lib/render/file.rb": "class Render\n  class File\n  end\nend\n",
             "app/lib/pub.rb": "module Pub\nend\n",
-            "app/controllers/cart_controller.rb": "class CartController\n  def show\n    I18n.t('a')\n    LineItem.where(a: 1)\n    user.save(1)\n"
+            "app/controllers/cart_controller.rb": "class CartController\n  def show(user)\n    I18n.t('a')\n    LineItem.where(a: 1)\n    user.save(1)\n"
                                                   "    Pub::Tags.new(1)\n    File.join('a')\n    Gem::Tags.new(1)\n  end\nend\n",
         }), {("app/controllers/cart_controller.rb", target)
              for target in ("app/models/line_item.rb", "app/models/user.rb", "app/lib/pub/tags.rb")})
+
+    def test_a_constant_of_ruby_that_is_another_one(self):
+        """Fastlane says `UI = FastlaneCore::UI` once in each of its modules, and 300 files call `UI.message`."""
+        files = {
+            "core/ui.rb": "module Core\n  class UI\n    def self.message(a) = a\n  end\nend\n",
+            "lane/module.rb": "module Lane\n  UI = Core::UI # short\n  Client = Faraday\n  Loop = Loop\nend\n",
+            "lane/run.rb": "module Lane\n  class Run\n    def go\n      UI.message(1)\n      Client.new(1)\n      Loop.new(1)\n    end\n  end\nend\n",
+            "client.rb": "class Client\nend\n", "far.rb": "Lane::UI.message(1)\n",
+            "lane/text.rb": "module Lane\n  def f(ui)\n    ui.message(1)\n  end\nend\n", "other.rb": "module Other\n  UI.message(1)\nend\n",
+        }
+        self.assertEqual(self.calls(files), {("lane/run.rb", "core/ui.rb"), ("far.rb", "core/ui.rb")})
+
+    def test_a_constant_of_ruby_from_the_top_is_not_the_one_of_the_module(self):
+        """Sidekiq has a Process of its own, and asks `::Process` for the time."""
+        self.assertEqual(self.calls({
+            "api.rb": "module Kiq\n  class Process\n  end\nend\n", "top.rb": "class Top\nend\n", "kiq/top.rb": "module Kiq\n  class Top\n  end\nend\n",
+            "a.rb": "module Kiq\n  class A\n    ::Process.clock(1)\n    ::Top.new(1)\n  end\nend\n",
+            "b.rb": "module Kiq\n  class B\n    Process.new(1)\n    ::Kiq::Top.new(1)\n  end\nend\n",
+        }), {("a.rb", "top.rb"), ("b.rb", "api.rb"), ("b.rb", "kiq/top.rb")})
 
     def test_laravel(self):
         self.assertEqual(self.calls({
@@ -84,6 +103,21 @@ class CallsOfATypeTests(unittest.TestCase):
             "Fast.cs": "using static Sdl;\nclass Fast { object F() { return new Rectangle(1); } }\n",
         }
         self.assertEqual(self.calls(files), {("Cart.cs", "Shop.cs"), ("Area.cs", "Shop.cs"), ("Area.cs", "SDL2.cs"), ("Fast.cs", "SDL2.cs")})
+
+    def test_a_using_of_csharp_inside_of_a_namespace_begins_there(self):
+        """FluentValidation writes `using Internal;` after its `namespace FluentValidation;`. Before it, that is one from outside."""
+        cart = {"Internal/Cart.cs": "namespace Shop.Internal;\npublic class Cart {}\n"}
+        for text in ("namespace Shop.Web;\nusing System;\nusing Internal;\nclass Page { object a = new Cart(); }\n",
+                     "namespace Shop {\n    using Internal;\n    class Page { object a = new Cart(); }\n}\n"):
+            self.assertEqual(self.calls({"Page.cs": text, **cart}), {("Page.cs", "Internal/Cart.cs")}, text)
+        self.assertEqual(self.calls({"Page.cs": "using Internal;\nnamespace Shop.Web;\nclass Page { object a = new Cart(); }\n", **cart}), set())
+
+    def test_a_type_of_csharp_after_two_ways_to_begin_another_is_not_inside_of_it(self):
+        self.assertEqual(self.calls({
+            "Json.cs": "namespace Shop;\npublic class Json\n{\n#if NET8_0_OR_GREATER\n    void Write(Span<char> a) {\n#else\n    void Write(string a) {\n#endif\n"
+                       "    }\n}\npublic class JsonError { }\n",
+            "Page.cs": "namespace Shop;\nclass Page { void F() { throw new JsonError(1); } }\n",
+        }), {("Page.cs", "Json.cs")})
 
     def test_a_partial_class_is_of_the_file_with_its_name(self):
         files = {
@@ -158,7 +192,7 @@ class CallsOfATypeTests(unittest.TestCase):
             "app/models/user.rb": "class User < ApplicationRecord\nend\n",
             "app/services/search/user.rb": "module Search\n  class User\n  end\nend\n",
             "app/services/ai/result.rb": "module Ai\n  class Result\n  end\nend\n",
-            "app/services/orders/send.rb": "module Orders\n  class Send\n    def call\n      user.save(1)\n"
+            "app/services/orders/send.rb": "module Orders\n  class Send\n    def call(user, result)\n      user.save(1)\n"
                                            "      result.keep(1)\n    end\n  end\nend\n",
             "app/services/search/all.rb": "module Search\n  class All\n    def call = User.first\n  end\nend\n",
             "app/services/people.rb": "class People\n  def call = User.active.first\n  # Ai::Result.new\n  TEXT = 'Ai::Result.new'\nend\n",
@@ -183,7 +217,7 @@ class CallsOfATypeTests(unittest.TestCase):
             "lib/dotenv/rails.rb": "module Dotenv\n  class Rails < ::Rails::Railtie\n    def self.load(a) = a\n  end\nend\n",
             "lib/redmine/i18n.rb": "module Redmine\n  module I18n\n    def l(a) = a\n  end\nend\n",
             "lib/redmine/menu.rb": "module Redmine\n  class Menu\n    def self.map(a) = a\n  end\nend\n",
-            "app/models/user.rb": "class User\n  include Redmine::I18n\n  def f = I18n.t('a') + Rails.root.join('b') + Menu.map(1)\nend\n",
+            "app/models/user.rb": "class User\n  include Redmine::I18n\n  def f = I18n.t('a') + Rails.root.join('b') + Redmine::Menu.map(1)\nend\n",
             "spec/env_spec.rb": "Dotenv::Rails.load(1)\n::I18n.t('a')\nRails.logger.info('a')\n",
         }), {("app/models/user.rb", "lib/redmine/menu.rb"), ("spec/env_spec.rb", "lib/dotenv/rails.rb")})
 

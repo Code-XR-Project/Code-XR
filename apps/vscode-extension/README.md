@@ -427,7 +427,7 @@ Code-XR offers powerful analysis modes, each optimized for different file types 
 - Interactive DOM tree exploration with click-to-expand functionality
 - Element hierarchy visualization with clear parent-child relationships
 - Real-time DOM structure analysis and attribute inspection
-- Automatic routing from any analysis command when dealing with HTML files
+- An HTML file opens in this mode when you click it in the tree view, or with **Code-XR: Visualize DOM**
 - Element details including attributes, content, and positioning
 
 ## Comprehensive Analysis Capabilities

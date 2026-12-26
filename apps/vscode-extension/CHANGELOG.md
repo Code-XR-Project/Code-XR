@@ -638,6 +638,8 @@
 - An export of Code-XR no longer waits without end for a dependency graph that never finishes: it stops with a message, and in VS Code you can cancel the wait.
 - With two VS Code windows on Code-XR, auto-analysis switched on again in one of them also reaches the analyses that are open in the other.
 - The dependency graph file of Code-XR is always whole for a program that reads it while you save.
+- **Code-XR dependency graph:** the arrows of C# files whose `using` is inside the `namespace`, of Ruby constants that are another name of a class (`UI = FastlaneCore::UI`), and of Objective-C and Perl classes to their base are drawn. In Perl, a file no longer collects the arrows of all the modules whose name begins like its own.
+- The Code-XR dependency graph of a project with Qt translations (`.ts` files that are XML) no longer spends its time on them: Mumble takes 2 s instead of 29.
 - Two selections made at almost the same time in a Code-XR scene leave the last one for the AI agents, not a broken file.
 - **The headers of a C++ project** (`.h`) are measured as C++: Code-XR left out their operators, so a header full of them showed 5 functions of 31.
 - **Project Evolution** no longer waits for good, nor refuses to generate, while Code-XR makes its own movie in the background just after an analysis opens.
@@ -687,6 +689,10 @@
 - **Dependency graph**: a variable called `editor` in Dart, `import java.{util}` in Scala and the `List` of SwiftUI are no longer linked to files of the project with that name in Code-XR.
 - **Dependency graph**: two modules of Go with the same name in one folder no longer change their links from one analysis of Code-XR to the next.
 - **Dependency graph**: a file that another program holds for a moment while you save no longer stays in Code-XR with 0 lines and no links.
+- **Dependency graph**: Code-XR links a call or a base class to a file only if the source imports it or the file declares that name, and no longer because the file is called like it, or because a comment names it. In Lua, R, Perl, Go, Godot, Swift, PowerShell and the scripts of a page, that made centres and cycles that are not there.
+- **Dependency graph**: in Ruby, Code-XR no longer takes a variable such as `page` or `path` for a class of the project that has not the method called.
+- **Dependency graph**: Code-XR reads the imports of RequireJS (`define(['./cart'], ...)`).
+- **Dependency graph**: a C# type after an `#else` in its file keeps its links in Code-XR.
 - **XR scene**: Code-XR no longer leaves an error in the console of the browser when the logo goes before its entry ends.
 - **LivePanel of a file**: Code-XR names each function in the dependency tables, which repeated the path of the file in every row.
 - **JavaScript**: a pattern that begins with a blank or an equals sign no longer joins half of a minified file into one function of enormous complexity.
@@ -715,6 +721,14 @@
 - **Agent Flow**: the floors follow each file as soon as it changes on disk. In Code-XR the last file the agent wrote could stay without floors, or with the old ones, until the next save.
 - **Visualize Data**: boats of large numbers (populations, money, bytes) stay on the table. Code-XR drew them up to four times too wide, and they filled the room.
 - **Visualize Data**: a text such as "N/A" in a column of numbers no longer breaks the boats. Code-XR draws the other rows.
+- **Visualize Data**: numbers written with thousands separators or a decimal comma ("3,332,035", "3.332.035", "604,3") are read as numbers. Code-XR dropped the largest rows or drew them a thousand times too small.
+- **Visualize Data**: a text or a negative number in a field picked from the controller no longer breaks the boats until the page is reloaded. Code-XR draws those rows as the smallest building.
+- **Visualize Data**: "43 002", "43'002" and "4,30,020" are read as numbers too. In Code-XR only the values under a thousand were drawn.
+- **Sidebar**: the title of ACTIVE SERVERS counts the servers there are. In Code-XR it kept an old number after servers were opened or closed.
+- **Visualize Data**: boats draw data that has a field called "children". Code-XR left the chart empty when that field was a number, as in many lists of families.
+- **Command Palette**: the commands of the paused team tour are no longer offered. Code-XR offered Newcomer Tour, Team Ghosts and Replay the Team History, and nothing happened.
+- **Scenes**: a scene without internet says why it is empty. The Code-XR page stayed blank when the browser could not reach the 3D libraries.
+- **README**: it says how an HTML file is opened as DOM. It described a Code-XR behaviour that is not there.
 
 #### Removed
 

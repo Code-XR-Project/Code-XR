@@ -419,6 +419,57 @@ Round 29 reviewed the graph of round 27 on 26 more repositories. Round 30 compar
 - Folder, subfolder, file, LivePanel, scene, lenses, comparison, last frame of the movie, tools for agents and Agent Kit give the same numbers in every field (uptime-kuma, BookStack, Django), except the heat, which has the scale of each view. The window of the IDE was not opened: it uses the same core.
 - 158 random series of changes end with the graph equal to one made from zero.
 
+## Rounds 31 to 37
+
+Rounds 31, 33, 34 and 36 went on with the dependency graph, on about 170 more repositories. Rounds 32, 35 and 37 used the extension as a person does, in a real VS Code.
+
+| Issue | Area | Fixes |
+|---|---|---|
+| #1522 | Dependency graph: C# and calls of a returned value, logo | 5 |
+| #1523 | Dependency graph: Rails, Swift, JavaScript, Lua | 4 |
+| #1524 | Agent Flow | 1 |
+| #1525, #1527, #1529 | Visualize Data | 7 |
+| #1526 | Dependency graph: common names, locked files, speed of Spree | 13 |
+| #1528 | Dependency graph: one rule | 4 |
+| #1530 | Side bar, paused commands, page without internet | 3 |
+
+- **The dependency graph follows one rule now.** A call or a base class reaches a file only if the source imports it, or if the file declares the name and the language lets the source see it. Before, a file could be reached because it was called like a class of the language, of Rails or of SwiftUI. The rule and what each language has is in `.claude/docs/PYTHON_ANALYSIS.md`.
+- Against the version before round 26, on 56 repositories: 68,274 links and now 66,968; files in cycles, 2,695 and now 2,510. Round 36, with the rule, found no important bug.
+- Refresh against a graph made from zero: 723 random series in these rounds. The final code has no difference.
+- **Agent Flow** left the last file that the agent wrote with old floors.
+- **Visualize Data** dropped or misread numbers with separators ("3,332,035", "3.332.035", "43 002"), and one "N/A" or a field called `children` broke Boats.
+- The title of ACTIVE SERVERS kept an old count, also in 1.2.1. It is the only stale number that round 37 found.
+- The analyses of code had no wrong number in the working sessions of rounds 32, 35 and 37: umami (29 minutes, 176 checks), monica (13,876 files), petclinic, handson-ml3, healthchecks and FluentValidation. Memory, handles and watchers go back to where they were when the analyses close.
+
+## Round 38, the last one
+
+A review of the rule of round 36 on 50 more repositories.
+
+| Issue | Area | Fixes |
+|---|---|---|
+| #1531 | Dependency graph | 8 |
+
+- The rule had lost true links in four cases: C# with `using` inside of the namespace, a Ruby constant that is another one, Objective-C with a prefix header, and `extends` of Perl.
+- False centres that went away: `bootstrap/app.php` of Firefly III (521), `Config.php` of Pixelfed (645). Files in cycles: PrismLauncher 561 to 2, libgit2 317 to 38.
+- The graph of Mumble takes 1.8 s, and took 27 s: its Qt translations end in `.ts` and were read as TypeScript.
+- 65 random series end equal to a graph made from zero.
+- Not looked at in this round: the graph drawn in the scene and in the LivePanel.
+
+**The audit stops here by decision of the maintainer, and not because the graph had two rounds without an important bug.** The analyses, the sessions and the views did reach that point, with the count of a side bar title aside. For the graph, more cases like these are likely in languages and frameworks that are used less.
+
+### The dependency graph against the published 1.2.1
+
+Links between files of the project, measured with both versions on the same copy.
+
+| Project | 1.2.1 | Now | Files in cycles, 1.2.1 | Now |
+|---|---|---|---|---|
+| Django | 7,236 imports, 4,695 calls | 9,060 imports, 1,793 calls | 347 | 247 |
+| redis | 2,146 includes, 1,206 calls | 1,970 includes, 2,196 calls | 240 | 123 |
+| Now in Android | 2 imports, 16 base classes, 337 calls | 819 imports, 45 base classes, 466 calls | 4 | 0 |
+| Spring PetClinic | 0 imports, 8 base classes, 43 calls | 24 imports, 8 base classes, 40 calls | 0 | 0 |
+
+The most used file of Django was `template/backends/django.py` with 1,780, only for its name. It is now `test/__init__.py` with 797. In redis it was a test of hiredis with 136, and now `src/server.h` and `src/zmalloc.c` with 81.
+
 ## Numbers of round 1
 
 4 shared cores, Linux. Repositories: Django (3,037 source files), Kubernetes (18,487), TypeScript (70,138 files on disk).
@@ -493,6 +544,15 @@ To repeat a measurement: `python backend/src/main.py --mode xr --type directory 
 - A base class nested in a type of another file (`Filter.Listener`) gives no arrow, nor do the anonymous objects of Kotlin.
 - Calls are best effort: C# usings relative to a namespace, PHP functions outside a class, C++ `Type::method(`, functions made by C macros and variables of Ruby whose class is guessed can be missing or go to the nearest file.
 - The warnings of a closed analysis stay in Problems until the window closes.
+- Visualize Data: a list inside of an object (GeoJSON, `{results: [...]}`) offers only the outer fields. Texts with % or a currency are not numbers. "912.345.678" is read as a number, also when it is a telephone. Pie, donut and cylinders leave out negative rows without saying so. An open scene does not follow a save of the file.
+- Visualizations that are stored keep the scene code of the version that made them.
+- "Analyze File (XR)" on an HTML file points to LivePanel and not to Visualize DOM. LivePanel opens it, and a `.md`, as language "Unknown" with zeros.
+- The Python set-up without internet shows the raw text of pip.
+- Agent Flow shows 0 lines for an edit of a notebook.
+- DOM visualization: white text on the dark background of its parent appears as a white blank.
+- C# files with two namespaces, constructors with their full name (`new A.B.Cart(`) and `<Using>` of a `.props` file imported by its path give no link.
+- Kotlin extensions called without a dot from their own package, and Ruby constants reached through a base class, can give no link. In libgit2, 143 calls that are macros on Unix go to `posix_w32.c`.
+- Perl with a table of 30,000 elements takes 35 s to parse.
 - The own types of TypeScript (`Omit`, `Record`) appear as external packages.
 - When the Python environment breaks with VS Code open, the message gives no next step. Verify in the side bar repairs it.
 - "Analyze File" without an open folder says its message twice.
@@ -509,7 +569,7 @@ To repeat a measurement: `python backend/src/main.py --mode xr --type directory 
 1. ANA-B8 and ANA-B11, from the cleanup, are still as they were.
 2. Blank lines inside comments are subtracted twice from the lines of code (1.2 % of them in Django). Fixing it changes published numbers.
 3. `//` inside a template string counts as a comment line, and a C++ `enum class` counts as two classes. Same reason.
-4. Saving a style sheet or a `.jsx` file brings it into a live folder analysis, and a new analysis does not include it. A test keeps it so as a decision of 1.3.0. A pull or a change of branch does the same with every style sheet it touches: listmonk goes from 255 to 259 files and from 52,204 to 55,064 lines (5 %) until the next new analysis.
+4. Saving a style sheet or a `.jsx` file brings it into a live folder analysis, and a new analysis does not include it. A test keeps it so as a decision of 1.3.0. A pull or a change of branch does the same with every style sheet it touches: listmonk goes from 255 to 259 files and from 52,204 to 55,064 lines (5 %) until the next new analysis. petclinic goes from 4,339 to 13,881 lines, for one generated CSS file.
 5. With several folders open, Project Structure and Files by Language show only the first.
 6. A Python error blocks the whole side bar, Agent Flow included, which does not need Python.
 7. The theme chosen in the LivePanel is lost when the page is loaded again: the configured one wins.

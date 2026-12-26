@@ -63,7 +63,7 @@ def _is_called(path: str, name: str) -> bool:
     return re.sub(r"[_-]", "", posixpath.splitext(posixpath.basename(path))[0]).lower() == name.lower()
 
 
-def _nearest(paths: list[str], importer: str, name: str = "") -> str:
+def nearest(paths: list[str], importer: str, name: str = "") -> str:
     """The one with most folders in common with the importer, then the one called `name`, the least deep, and by name:
     of a C# class in several files, Cart.cs and not Cart.Async.cs nor Cart.Designer.cs."""
     own = importer.split("/")[:-1]
@@ -85,6 +85,9 @@ class NamedFiles:
         self._texts = texts
         self._node_by_path = node_by_path
         self._by_lower_path: dict[str, str] = {}
+        self._extensions: dict[str, list[str]] = defaultdict(list)     # family -> those of its languages
+        for extension in EXTENSION_LANGUAGE_MAP:
+            self._extensions[language_family(f"a{extension}")].append(extension)
         self._by_name: dict[str, list[str]] = defaultdict(list)
         self._by_stem: dict[tuple[str, str], list[str]] = defaultdict(list)
         for path in sorted(node_by_path):
@@ -106,6 +109,7 @@ class NamedFiles:
         """(node ids, whether that is certain) of the files `reference` names; none for one from outside. The importer
         itself stands for a package of the project of which nothing is seen in use: it is not from outside."""
         if DeclaredNames.family(importer):
+            reference = self._read_declared().whole_name(reference.strip(), importer)
             paths, certain = self._declarations(reference.strip(), importer)
             if paths:
                 return [self._node_by_path[path] for path in paths], certain
@@ -117,7 +121,7 @@ class NamedFiles:
         if get_metric_language(importer) == "PHP" and re.fullmatch(r"\w+", reference):
             # `use Exception;` is PHP's own, not the Exception.php of some folder; and a class says `use Loggable;`.
             paths = self._php_type(reference, importer) or self._php_type(f"\\{reference}", importer)
-            return ([self._node_by_path[_nearest(paths, importer)]] if paths else []), True
+            return ([self._node_by_path[nearest(paths, importer)]] if paths else []), True
         node, certain = self.find(reference, importer)
         return [node] if node else [], certain
 
@@ -125,7 +129,7 @@ class NamedFiles:
         """The node id of the file that declares `reference` for the whole project; in Godot, its first name."""
         name = reference.strip()
         paths = self._shared.declared_in(name.split(".", 1)[0] if get_metric_language(importer) == "GDScript" else name, importer)
-        return self._node_by_path[importer if importer in paths else _nearest(paths, importer)] if paths else None
+        return self._node_by_path[importer if importer in paths else nearest(paths, importer)] if paths else None
 
     def file_of_type(self, name: str, importer: str, imports: dict[str, list[str]], functions: bool = False) -> str | None:
         """The node id of the file that declares the base type `name`, as `importer` writes it. `imports` are its own ones,
@@ -133,7 +137,8 @@ class NamedFiles:
         language = get_metric_language(importer)
         if DeclaredNames.family(importer):
             if self._packages[0] != importer:
-                self._packages = (importer, [re.sub(r"\._?$", "", reference) for reference in imports])
+                self._packages = (importer, [
+                    re.sub(r"\._?$", "", self._read_declared().whole_name(reference, importer)) for reference in imports])
             paths = self._read_declared().type_called(name, importer, self._packages[1], functions)
         elif language == "PHP":
             paths = self._php_type(name, importer)
@@ -144,17 +149,19 @@ class NamedFiles:
         if language == "Swift" and functions and name.split(".", 1)[0] in _OF_SWIFTUI:
             paths = [path for path in paths if _swift_module(path) == _swift_module(importer)]
         last = re.split(r"[.:\\]", name)[-1]
-        if language == "C#" and len(paths) > 1 and self._read_declared().is_partial(_nearest(paths, importer, last), last):
+        if language == "C#" and len(paths) > 1 and self._read_declared().is_partial(nearest(paths, importer, last), last):
             # One class in several files, and not one of each project: it is of the Policy.cs above a CacheSyntax.cs beside.
             paths = [path for path in paths if _is_called(path, last)] or paths
-        return self._node_by_path[_nearest(paths, importer, last)] if paths else None
+        return self._node_by_path[nearest(paths, importer, last)] if paths else None
 
     def file_of_call(self, name: str, importer: str, imports: dict[str, list[str]]) -> str | None:
         """The node id of the file that declares the type that a call begins with, `Cart(1)`, `Cart.of(1)` or `Cart::of(1)` of
         PHP, or in Kotlin and Swift the function."""
         language = get_metric_language(importer)
         head = name.partition("::" if language == "PHP" else ".")[0]
-        if not (head[0].isupper() or head[0] == "\\" or language == "Ruby" and head != name):
+        if language == "Ruby" and head == name:
+            return None     # `Integer(1)` is a method, and `an URL (short)` a text
+        if not (head[0].isupper() or head[0] == "\\" or language == "Ruby"):
             return self._function_called(name, importer, imports) if head == name else None
         if (importer, name) not in self._called:
             if self._called and next(iter(self._called))[0] != importer:
@@ -163,8 +170,8 @@ class NamedFiles:
                 if self._ruby_constants is None:
                     self._ruby_constants = RubyConstants(self._texts, [
                         path for path in sorted(self._node_by_path) if get_metric_language(path) == "Ruby"])
-                paths = [path for path in self._ruby_constants.files_of(head, importer) if path != importer]
-                self._called[importer, name] = self._node_by_path[_nearest(paths, importer)] if paths else None
+                paths = [path for path in self._ruby_constants.files_of(head, importer, name.split(".")[1]) if path != importer]
+                self._called[importer, name] = self._node_by_path[nearest(paths, importer)] if paths else None
             else:
                 first, *rest = head.split("\\", 1)
                 whole = next((reference for reference in imports if first and reference.endswith(f"\\{first}")), None)
@@ -186,7 +193,7 @@ class NamedFiles:
             if paths and owner and not inside:
                 return self.type_among(owner, importer, {self._node_by_path[path] for path in included}, True)
             paths = inside
-        return self._node_by_path[_nearest(paths, importer, name)] if paths else None
+        return self._node_by_path[nearest(paths, importer, name)] if paths else None
 
     def _function_called(self, name: str, importer: str, imports: dict[str, list[str]]) -> str | None:
         """The node id of the file with the function `name` that no type holds: in Swift every file sees it."""
@@ -194,7 +201,7 @@ class NamedFiles:
         if language == "Kotlin" and not self._read_declared().has_function(importer, name):
             return self.file_of_type(name, importer, imports, functions=True)
         paths = self._shared.functions_called(name, importer) if language == "Swift" else []
-        return self._node_by_path[_nearest(paths, importer)] if paths else None
+        return self._node_by_path[nearest(paths, importer)] if paths else None
 
     def type_among(self, name: str, importer: str, files: set[str], own: bool) -> str | None:
         """The node id of the one of `files`, or with `own` of `importer` itself, that declares the type `name`:
@@ -205,7 +212,7 @@ class NamedFiles:
         paths = [path for path in paths if self._node_by_path[path] in files]
         called_so = [path for path in paths if _is_called(path, name)]
         paths = called_so or paths
-        return self._node_by_path[_nearest(paths, importer)] if paths else None
+        return self._node_by_path[nearest(paths, importer)] if paths else None
 
     def _php_type(self, name: str, importer: str) -> list[str]:
         """`Cart` and `Items\\Cart` are of the namespace of `importer`, and `\\Shop\\Cart` is the whole name."""
@@ -225,11 +232,11 @@ class NamedFiles:
         if package != reference or DeclaredNames.family(importer) == "C#":
             used = declared.used_of_package(package, importer)
             if used is not None:
-                return sorted({_nearest(paths, importer, name) for name, paths in used.items()}) or [importer], False
+                return sorted({nearest(paths, importer, name) for name, paths in used.items()}) or [importer], False
         if package != reference:
             return [], True
         named = declared.named(reference, importer)
-        return ([_nearest(named, importer, reference.rpartition(".")[2])] if named else []), True
+        return ([nearest(named, importer, reference.rpartition(".")[2])] if named else []), True
 
     def find(self, reference: str, importer: str) -> tuple[str | None, bool]:
         """(node id, whether that is certain) of the file `reference` names; None for one from outside."""
@@ -260,11 +267,9 @@ class NamedFiles:
         if path in self._node_by_path:
             return path
         lowered = path.lower()
-        family = language_family(importer)
-        for candidate in (lowered, *(lowered + extension for extension in EXTENSION_LANGUAGE_MAP)):
-            found = self._by_lower_path.get(candidate)
-            if found and (candidate == lowered or language_family(found) == family):
-                return found
+        for candidate in (lowered, *(lowered + extension for extension in self._extensions[language_family(importer)])):
+            if candidate in self._by_lower_path:
+                return self._by_lower_path[candidate]
         return None
 
     def _beside(self, value: str, importer: str) -> str | None:
@@ -285,7 +290,7 @@ class NamedFiles:
             ending = ending[3:]
         same = [path for path in self._by_name.get(posixpath.basename(ending), ())
                 if path != importer and ("/" + path.lower()).endswith("/" + ending)]
-        return (_nearest(same, importer) if same else None), False
+        return (nearest(same, importer) if same else None), False
 
     def _module(self, value: str, importer: str) -> tuple[str | None, bool]:
         """`a.b.C`, `a::b` or `a`: a path from the analysed folder, the end of one, or a file called `a`."""
@@ -294,14 +299,19 @@ class NamedFiles:
             return None, True
         found = self._at("/".join(parts), importer)
         if found or len(parts) == 1:
-            others = [path for path in self._by_stem.get((language_family(importer), parts[0]), ()) if path != importer]
-            return found or (_nearest(others, importer) if others else None), bool(found)
+            others = [path for path in self._by_stem.get((language_family(importer), parts[0]), ())
+                      if path != importer and self._is_module(path, value, importer)]
+            return found or (nearest(others, importer) if others else None), bool(found)
+        if get_metric_language(importer) == "Perl":     # `Shop::Core::Types` is Shop/Core/Types.pm in some folder, and nothing of a Core.pm
+            same = [path for path in self._by_stem.get((language_family(importer), parts[-1]), ())
+                    if ("/" + self._module_path(path)).endswith("/" + "/".join(parts))]
+            return (nearest(same, importer) if same else None), False
         # The folders need not repeat the namespace: Composer says that `Acme\\Shop` is src/, and Kotlin leaves out the root.
         for length in range(len(parts), max(len(parts) - 2, 1), -1):
             same = [path for path in self._by_stem.get((language_family(importer), parts[length - 1]), ())
                     if self._namespace(path) == "/".join(parts[:length - 1])]
             if same:
-                return _nearest(same, importer), True
+                return nearest(same, importer), True
         # `import a.b.C.member` names a member of a.b.C.
         for length in range(len(parts), max(len(parts) - 2, 1), -1):
             ending = "/" + "/".join(parts[:length])
@@ -310,6 +320,20 @@ class NamedFiles:
             if same:
                 return (same[0] if len(same) == 1 else None), False
         return None, True
+
+    def _is_module(self, path: str, name: str, importer: str) -> bool:
+        """Whether the file `path`, called `name`, may be all that `import name` says. In Swift that is a whole module, whose
+        folder is called so; in Perl the file says `package Config;`, and not Shop::Config; and `library(shop)` of R is
+        a package that is installed."""
+        language = get_metric_language(importer)
+        if language == "Swift":
+            return name in path.split("/")[:-1]
+        if language == "Perl":
+            try:
+                return bool(re.search(rf"(?m)^[ \t]*package[ \t]+{re.escape(name)}[ \t]*[;{{]", self._texts.read(path)))
+            except OSError:
+                return False
+        return language != "R"
 
     def _namespace(self, path: str) -> str:
         """The namespace that a file declares, as a path in lower case; '' when it has none."""

@@ -43,6 +43,7 @@ backend/src/
 │   ├── base_types.py                      (every base type of a declaration, from its keyword to its body)
 │   ├── c_functions.py                     (which file of C has the body of a function that a header declares)
 │   ├── ruby_constants.py                  (the file of the constant that a Ruby call names, looked up as Ruby does)
+│   ├── file_names.py                      (whether the file called as a name declares it: Lua, R, Perl, Solidity, Fortran, a package of Go, the scripts of a page, Nuxt)
 │   ├── project_texts.py                   (the texts of the project that the resolvers read, and which of them changed)
 │   ├── shared_names.py                    (names a file gives to the whole project: `class_name` of Godot, modules of Fortran and Erlang)
 │   ├── metric_language_contract.py        per-language metric capabilities
@@ -52,6 +53,15 @@ backend/src/
 ├── html/                   html_dom_parser.py (DOM visualization backend)
 └── summaryFiles/           file reanalysis coordinator (watcher re-analysis)
 ```
+
+## What links a call or a base type to a file (dependency graph)
+
+One rule for every language, in `_resolve_targets`: the source **imports** the file (itself, or through one that exports it again), or the file **declares** the name and the language lets the source see it there. That a file is only *called* like the name is no evidence: without one of the two there is no link. A missing link in a hard case is acceptable, a false one that makes a hub or a cycle is not.
+
+- A language that needs "declares and is visible" has a reader of its own (`declared_names.py`, `shared_names.py`, `c_functions.py`, `ruby_constants.py`) or uses `file_names.py`. A wrong link is fixed there, by the evidence; do not add a list of names to leave out.
+- `file_names.py` tells apart what a file gives to others (`Cart = {}`, `$.fn.cart =`, `func Cart(`) from what it keeps (`local`, a class inside of a function, a `var` that is no function).
+- A variable of Ruby is a type of the project if that type has the method called; if only its base class may have it, the file also has to say that it has a variable called so.
+- Change what `_iter_raw_targets` gives: raise `CACHE_VERSION`. Change only the resolution: no need, it is done again in each run.
 
 ## The field-schema contract (critical seam)
 

@@ -31,8 +31,11 @@ _KOTLIN_MEMBER = re.compile(r"((?:[\w<>?, *.]|\[\])+?\.)?`?(\w+)`?[ \t]*(?:[(:=]
 _SCALA = re.compile(rf"(?m)^{_MODIFIERS}(?:class|object|trait|enum|type)[ \t]+(\w+)")
 _CSHARP = re.compile(r"(?m)^[ \t]*(?:\[[^\]\n]*\][ \t]*)*(?:[a-z]+[ \t]+)*(?:class|interface|struct|enum|record)[ \t]+(\w+)")
 _CSHARP_BRACE_OR_TYPE = re.compile(_CSHARP.pattern + r"|[{};]")
+# The other way to begin a class or a method: its brace is not a second one.
+_CSHARP_ELSE = re.compile(r"(?ms)^[ \t]*#[ \t]*el(?:se|if)\b.*?^[ \t]*#[ \t]*endif\b")
 _CSHARP_PARTIAL = re.compile(r"\bpartial[ \t]+(?:class|interface|struct|record(?:[ \t]+struct)?)[ \t]+(\w+)")
 _GLOBAL_USING = re.compile(r"(?m)^[ \t]*global[ \t]+using[ \t]+(?:static[ \t]+)?([\w.]+)[ \t]*;")
+_USING = re.compile(r"(?m)^[ \t]*using[ \t]+(?:static[ \t]+|\w+[ \t]*=[ \t]*)?([\w.]+)[ \t]*;")
 _CSHARP_EXTENSION = re.compile(r"\b(\w+)(?:<[^()\n]{0,200}>)?\(\s*this\s")     # `static void AddCart(this IServices s)`
 _KOTLIN_FUNCTION = re.compile(r"\bfun[ \t]+(?:<[^\n(]{0,200}>[ \t]*)?(?:[\w<>?, *]{1,200}\.)?`?(\w+)`?[ \t]*\(")
 _WORD = re.compile(r"\w+")
@@ -48,6 +51,7 @@ class _File(NamedTuple):
     all_functions: frozenset[str] = frozenset()     # of Kotlin, also the ones of a type and the private ones
     partial: frozenset[str] = frozenset()           # types of C# with a part in this file
     inside: dict[str, frozenset[str]] = {}          # type of C# that is only inside of others -> those
+    usings: frozenset[str] = frozenset()            # of C#, written inside of the namespace
 
 
 def without_comments(text: str) -> str:
@@ -72,7 +76,7 @@ def _csharp_types(text: str) -> tuple[set[str], dict[str, frozenset[str]]]:
     inside: dict[str, set[str]] = defaultdict(set)
     around: list[str] = []      # for each open brace, the type that it is of, if any
     waiting = ""                # a type whose brace has not come yet
-    for found in _CSHARP_BRACE_OR_TYPE.finditer(text):
+    for found in _CSHARP_BRACE_OR_TYPE.finditer(_CSHARP_ELSE.sub(" ", text)):
         if found.group(1):
             waiting = found.group(1)
             holders = {name for name in around if name}
@@ -87,7 +91,7 @@ def _csharp_types(text: str) -> tuple[set[str], dict[str, frozenset[str]]]:
             if found.group() == "{":
                 around.append(waiting)
             waiting = ""        # `record Cart(int Id);` has no braces
-    return outer | set(inside), {name: frozenset(holders) for name, holders in inside.items() if name not in outer}
+    return outer | set(inside) | set(_CSHARP.findall(text)), {name: frozenset(holders) for name, holders in inside.items() if name not in outer}
 
 
 def _declarations(path: str, text: str) -> _File:
@@ -95,6 +99,7 @@ def _declarations(path: str, text: str) -> _File:
     packages = _PACKAGE.findall(text) if language == "Scala" else _PACKAGE.findall(text)[:1]
     package = ".".join(packages).replace("`", "")
     inside: dict[str, frozenset[str]] = {}
+    usings: list[str] = []
     types, functions, extensions = {os.path.splitext(os.path.basename(path))[0]}, set(), set()
     if language == "Kotlin":
         types = set()
@@ -112,9 +117,12 @@ def _declarations(path: str, text: str) -> _File:
     elif language == "C#":
         types, inside = _csharp_types(text)
         extensions.update(_CSHARP_EXTENSION.findall(text))
+        namespace = _PACKAGE.search(text)
+        usings = _USING.findall(text, namespace.end()) if namespace else []
     return _File(package, frozenset(types), frozenset(functions), frozenset(extensions),
                  frozenset(_KOTLIN_FUNCTION.findall(text)) if language == "Kotlin" else frozenset(),
-                 frozenset(_CSHARP_PARTIAL.findall(text)) if language == "C#" else frozenset(), inside)
+                 frozenset(_CSHARP_PARTIAL.findall(text)) if language == "C#" else frozenset(), inside,
+                 frozenset(usings))
 
 
 class DeclaredNames:
@@ -160,6 +168,22 @@ class DeclaredNames:
             return _COMMENT_OR_STRING.sub(lambda match: '""' if match.group(1) else " ", self._texts.read(path))
         except OSError:
             return ""
+
+    def whole_name(self, reference: str, importer: str) -> str:
+        """`using Internal;` inside of `namespace Shop.Web` is Shop.Web.Internal or Shop.Internal if the project has one, and
+        `import Folder._` of Scala may be the Folder of the own package."""
+        file = self._files.get(importer)
+        if not file or not file.package or get_metric_language(importer) != "Scala" and reference not in file.usings:
+            return reference
+        packages = self._packages[self.family(importer)]
+        around = file.package
+        while around:
+            whole = f"{around}.{reference}"
+            package, _, name = re.sub(r"\._?$", "", whole).rpartition(".")
+            if f"{package}.{name}" in packages or name in packages.get(package, ()):
+                return whole
+            around = around.rpartition(".")[0] if file.usings else ""
+        return reference
 
     def named(self, reference: str, importer: str) -> list[str]:
         """The files that declare `a.b.name`, or the type of `a.b.Type.Companion.member`."""

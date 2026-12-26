@@ -303,6 +303,87 @@
     return true;
   }
 
+  // Boats takes the size of a building from its field as it comes: one "N/A", or
+  // one negative area (a balance), was a size that is not a number for every
+  // building after it, and the scale of the table stayed broken with any other
+  // field. While it draws, a number written as a text is one, and what cannot be
+  // a size is no value, which it draws with the smallest one.
+  function drawableBoatValue(value, isSize) {
+    if (value === undefined || value === null) { return value; }
+    var number = typeof value === 'string' && value.trim() === '' ? NaN : Number(value);
+    return isFinite(number) && !(isSize && number < 0) ? number : null;
+  }
+
+  // A row that has something in this field is a district for BabiaXR. In the
+  // data of a person it can be a number: the children of each family.
+  var BOATS_BRANCH_FIELD = 'children';
+  var BOATS_COUNT_FIELD = 'children ';
+  var BOATS_FIELD_SETTINGS = ['height', 'area', 'width', 'depth', 'color', 'windows', 'glow'];
+
+  function withCountedChildren(data) {
+    var counted = BOATS_FIELD_SETTINGS.filter(function (setting) { return data[setting] === BOATS_BRANCH_FIELD; });
+    return counted.length === 0 ? data : counted.reduce(function (copy, setting) {
+      copy[setting] = BOATS_COUNT_FIELD;
+      return copy;
+    }, Object.assign({}, data));
+  }
+
+  function withDrawableBoats(tree, data, originals) {
+    var sizes = data.area ? [data.area] : [data.width, data.depth];
+    var fields = [data.height, data.windows, data.glow].concat(sizes);
+    return tree.map(function (node) {
+      if (Array.isArray(node?.children)) {
+        var children = withDrawableBoats(node.children, data, originals);
+        return children.every(function (child, index) { return child === node.children[index]; })
+          ? node : Object.assign({}, node, { children: children });
+      }
+      var copy = node;
+      if (node?.children !== undefined) {
+        copy = Object.assign({}, node, { children: null });
+        copy[BOATS_COUNT_FIELD] = node.children;
+      }
+      fields.forEach(function (field) {
+        var value = copy && field ? copy[field] : undefined;
+        var drawn = drawableBoatValue(value, sizes.indexOf(field) >= 0);
+        if (drawn === value) { return; }
+        if (copy === node) { copy = Object.assign({}, node); }
+        copy[field] = drawn;
+      });
+      if (copy !== node) { originals.set(copy, node); }
+      return copy;
+    });
+  }
+
+  function installBabiaBoatsCompat(aframe) {
+    var proto = aframe?.components?.['babia-boats']?.Component?.prototype;
+    if (typeof proto?.processData !== 'function' || proto.processData[BABIA_COMPAT_PATCH_FLAG]) { return false; }
+    var originalProcessData = proto.processData;
+    var patchedProcessData = function (tree) {
+      if (!Array.isArray(tree)) { return originalProcessData.apply(this, arguments); }
+      var originals = new Map();
+      var settings = this.data;
+      var result;
+      this.data = withCountedChildren(settings || {});
+      try {
+        result = originalProcessData.call(this, withDrawableBoats(tree, this.data, originals));
+      } finally {
+        this.data = settings;
+        this.newData = tree;
+      }
+      // The label of a building says what its file has.
+      if (originals.size) {
+        this.boxes?.forEach?.(function (box) {
+          var node = originals.get(box.babiaRawData);
+          if (node) { box.babiaRawData = box.babiaFigure.rawData = node; }
+        });
+      }
+      return result;
+    };
+    patchedProcessData[BABIA_COMPAT_PATCH_FLAG] = true;
+    proto.processData = patchedProcessData;
+    return true;
+  }
+
   var CHART_SOURCE_PRODUCER_COMPONENTS = ['babia-queryjson', 'babia-treebuilder', 'babia-filter'];
 
   /**
@@ -349,4 +430,5 @@
   installBabiaTreeBuilderCompat(AFRAME);
   installBabiaAxisChartCompat(AFRAME);
   installBabiaCylsmapAxisCompat(AFRAME);
+  installBabiaBoatsCompat(AFRAME);
 

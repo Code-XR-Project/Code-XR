@@ -22,6 +22,21 @@
     <link rel="icon" type="image/x-icon" href="./favicon.ico">
 </head>
 <body>
+    <script id="codexr-scene-libraries-check">
+        // Without the libraries of the head the page is white and says nothing.
+        if (!window.AFRAME?.components?.['babia-boats']) {
+            const notice = document.createElement('div');
+            notice.setAttribute('role', 'alert');
+            notice.style.cssText = 'position:fixed;inset:0;z-index:100000;display:flex;flex-direction:column;justify-content:center;padding:10vw;background:#0f172a;color:#e2e8f0;font:18px/1.5 system-ui,sans-serif';
+            const title = document.createElement('strong');
+            title.textContent = 'The 3D scene could not load.';
+            const reason = document.createElement('p');
+            reason.textContent = 'Its 3D libraries come from aframe.io, unpkg.com and cdn.jsdelivr.net, and this browser could not reach them. '
+                + 'Check the internet connection, or what blocks those addresses, and load this page again.';
+            notice.append(title, reason);
+            document.body.append(notice);
+        }
+    </script>
     <!-- multiviewStereo: both eyes in one pass where the browser has
          OCULUS_multiview (Quest), halving the CPU cost of every draw call in a
          headset; three falls back to two passes elsewhere (#472). -->

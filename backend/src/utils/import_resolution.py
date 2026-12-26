@@ -14,7 +14,9 @@ import re
 from collections import defaultdict
 from pathlib import Path
 
-from named_files import NamedFiles, language_family
+from file_names import FileNames
+from metric_language_contract import get_metric_language
+from named_files import NamedFiles, language_family, nearest
 from project_texts import ProjectTexts
 from python_imports import PythonImports, python_imports
 from rust_imports import RustImports
@@ -83,6 +85,8 @@ class ProjectImports:
         self._behind: dict[str, set[str]] = {}
         self._included: tuple[str, set[str]] = ("", set())
         self._by_name: dict[str, list[str]] | None = None
+        self._file_names: FileNames | None = None
+        self._nodes: dict[str, str] | None = None
         self._go_folders: dict[str, dict[str, str]] | None = None
         self._nuxt: dict[str, dict[str, str]] | None = None
 
@@ -121,8 +125,18 @@ class ProjectImports:
             parts = name.split("::")
             files = self._includes_of(importer, imports)
             named = (self._named_files().type_among(part, importer, files, len(parts) == 1) for part in reversed(parts))
-            return next(filter(None, named), None) if parts[0] != "std" else None
+            found = next(filter(None, named), None) if parts[0] != "std" else None
+            if found or len(parts) > 1 or not self._is_objective_c(importer):
+                return found
+            # A prefix header, that is before every file, brings the others, and a class has one declaration in a whole program.
         return self._named_files().file_of_type(name, importer, imports)
+
+    def _is_objective_c(self, path: str) -> bool:
+        """Also a .h of it."""
+        try:
+            return "@interface" in self._texts.read(path)
+        except OSError:
+            return False
 
     def file_of_call(self, name: str, importer: str, imports: dict[str, list[str]]) -> str | None:
         """The file with the type `Cart` of `Cart(1)` or `Cart.of(1)`, or in C with the body of the function."""
@@ -151,11 +165,23 @@ class ProjectImports:
             self._named = NamedFiles(self.root, self._node_by_path(), self._texts)
         return self._named
 
-    def used_without_import(self, importer: str, language: str) -> dict[str, str]:
-        """Name -> file of those that `importer` uses although it imports none: its Go package, what Nuxt adds."""
+    def file_declaring(self, reference: str, importer: str, on_a_page: bool = False) -> str | None:
+        """The file called as the first name of `reference` that declares it, where it is seen without an import: in the
+        package of a file of Go, among what Nuxt adds, and in the whole project for the scripts `on_a_page` and for the languages
+        that do not import by name."""
+        if self._file_names is None:
+            self._file_names = FileNames(self._texts, self.path_by_node.values())
+        language = get_metric_language(importer)
+        head = reference.partition(".")[0].lower()
+        among = None
         if language == "Go":
-            return self._go_neighbours(posixpath.dirname(importer))
-        return self._nuxt_files(importer) if language in _SCRIPTS else {}
+            neighbour = self._go_neighbours(posixpath.dirname(importer)).get(head)
+            among = [neighbour] if neighbour else []
+        elif language in _SCRIPTS and not on_a_page:
+            added = self._nuxt_files(importer).get(head)
+            among = [added] if added else []
+        files = self._file_names.files_with(reference, importer, among)
+        return self._node_by_path()[nearest(files, importer)] if files else None
 
     def passed_on(self, imported: list[str], importer: str, names: list[str], declared: str = "") -> str | None:
         """The file with one of `names` that an imported one exports again: `import { Cart } from './shop'` takes it
@@ -193,15 +219,6 @@ class ProjectImports:
             self._behind[file] = seen
         return self._behind[file]
 
-    def has_of_script(self, node: str, name: str, is_called: bool) -> bool:
-        """Whether a script gives a page `name`: `function css(`, `$.fn.css = function`, `Map = Class.extend(`. Of `css(`, no
-        variable `css`."""
-        function = r"[ \t]*(?:async\b|function\b|\()" if is_called and name[0].islower() else "(?!=)"
-        try:
-            return bool(re.search(rf"\b(?:function|class)[ \t]+{name}\b|(?<![\w$]){name}[ \t]*=[ \t]*{function}", self._texts.read(self.path_by_node[node])))
-        except OSError:
-            return False
-
     def _reexports_of(self, node: str) -> list[str]:
         if node not in self._reexports:
             path = self.path_by_node.get(node, "")
@@ -224,27 +241,29 @@ class ProjectImports:
     def _go_neighbours(self, folder: str) -> dict[str, str]:
         if self._go_folders is None:
             self._go_folders = {}
-            for node, path in sorted(self.path_by_node.items(), key=lambda item: item[1]):
+            for path in sorted(self.path_by_node.values()):
                 if path.endswith(".go"):
                     own, name = posixpath.split(path)
-                    self._go_folders.setdefault(own, {}).setdefault(name[:-3].lower(), node)
+                    self._go_folders.setdefault(own, {}).setdefault(name[:-3].lower(), path)
         return self._go_folders.get(folder, {})
 
     def _nuxt_files(self, importer: str) -> dict[str, str]:
         if self._nuxt is None:
             configs = [_NUXT_CONFIG.match(path) for path in self.path_by_node.values()]
             self._nuxt = {match.group(1) or "": {} for match in configs if match}
-            for node, path in sorted(self.path_by_node.items(), key=lambda item: item[1]) if self._nuxt else ():
+            for path in sorted(self.path_by_node.values()) if self._nuxt else ():
                 match = _NUXT_AUTOMATIC.match(path)
                 if match and (match.group(1) or "") in self._nuxt:
-                    self._nuxt[match.group(1) or ""].setdefault(Path(path).stem.lower(), node)
+                    self._nuxt[match.group(1) or ""].setdefault(Path(path).stem.lower(), path)
         folder = posixpath.dirname(importer) if self._nuxt else ""
         while folder and folder not in self._nuxt:
             folder = posixpath.dirname(folder)
         return self._nuxt.get(folder, {})
 
     def _node_by_path(self) -> dict[str, str]:
-        return {path: node for node, path in self.path_by_node.items()}
+        if self._nodes is None:
+            self._nodes = {path: node for node, path in self.path_by_node.items()}
+        return self._nodes
 
     def go_modules(self) -> list[tuple[str, str]]:
         """(module path, its folder relative to `root`), the longest module path first. Read once."""
