@@ -111,6 +111,11 @@ test('#1492 no text of git or of the file system names a folder of this computer
         ["EPERM: operation not permitted, mkdir 'C:\\-\\-\\AppData\\x'", 'fatal: c:\\-\\-/x']);
 });
 
+test('#1496 a project in the first folder of a drive has nothing to hide, and its paths stay as they are', () => {
+    const text = '{"a":"/srv/lib/math.py","b":"D:\\\\srv\\\\lib"}';
+    assert.equal(new GuestView(() => 'D:\\srv', false, 'C:\\Users\\Ana').document(text, '/x.json'), text);
+});
+
 test('#1492 a project opened through a link does not say where the link leads', { skip: process.platform === 'win32' }, () => {
     const folder = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'codexr-link-')));
     try {

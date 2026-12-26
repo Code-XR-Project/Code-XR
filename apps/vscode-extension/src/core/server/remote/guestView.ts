@@ -81,7 +81,8 @@ function hiddenFolders(root: string, home: string): LocalPathReplacement[] {
     for (const folder of [home, realFolder(home), os.tmpdir()].map(withoutDrive)) {
         foldersAbove(`${folder}/`).filter((above) => !to.has(above)).forEach((above) => to.set(above, nameless(above)));
     }
-    return Array.from(to, ([from, alias]) => ({ from, to: alias, anyCase: true })).sort((a, b) => b.from.length - a.from.length);
+    // What has nothing to hide stays as each document writes it, whatever its slashes (#1496).
+    return Array.from(to).filter(([from, alias]) => from !== alias).map(([from, alias]) => ({ from, to: alias, anyCase: true })).sort((a, b) => b.from.length - a.from.length);
 }
 
 function rewrites(root: string, home: string): Rewrites {
