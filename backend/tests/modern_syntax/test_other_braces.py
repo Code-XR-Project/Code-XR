@@ -20,6 +20,12 @@ def found(extension, source):
 
 class CFamilyTest(unittest.TestCase):
 
+    def test_objective_c_method_with_a_semicolon_before_its_body(self):
+        self.assertEqual([(f.name, f.start_line, f.end_line) for f in measure(
+            '.m', '@interface A : B\n- (void)go;\n@end\n@implementation A\nstatic int helper(int a) {\n  return a;\n}\n'
+                  '- (void)go;\n{\n  x();\n}\n- (int)of:(int)a and:(int)b; { return a; }\n@end\n')],
+                         [('helper', 5, 7), ('go', 8, 11), ('of: and:', 12, 12)])
+
     def test_an_else_branch_of_the_preprocessor_opens_no_second_block(self):
         self.assertEqual(found('.cpp', 'int pp(int a) {\n#if A\n  if (a) {\n#else\n  if (!a) {\n#endif\n    x();\n  }\n  return 0;\n}\n'
                                        'int after() { return 1; }\n'),

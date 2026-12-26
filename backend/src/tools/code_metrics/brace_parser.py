@@ -142,6 +142,7 @@ class BraceParser:
         self._last_closed_keyword = ''
         self._scope_keyword = ''
         self._newline_index = 0
+        self._before_semicolon: list = []      # Objective-C: the declaration that just ended
         self.not_a_name = NOT_A_NAME.get(lang.name, _NEVER_A_NAME)
         self.branches = _unbalanced_branches(tokens) if lang.lexer.preprocessor else frozenset()
 
@@ -521,6 +522,8 @@ class BraceParser:
             self._close_expression_function()
             self._end_statement(index)
             return
+        if self.lang.objc_methods and self.block.kind in ('root', 'scope'):
+            self._before_semicolon = list(self.header)
         self.header.clear()
         if self.pending is not None and not self.lang.brace_required:
             self.pending = None
@@ -659,6 +662,9 @@ class BraceParser:
 
     def _old_style_items(self, brace: int) -> list:
         """C before 1989: `int f(a, b) int a; char *b; {`. The header of the function, for the `{` at brace."""
+        if self.lang.objc_methods and self.text(brace - 1) == ';':
+            method = self._before_semicolon         # `- (void)go; {`: the semicolon is allowed there
+            return method if any(not isinstance(i, Group) and self.text(i) in ('-', '+') for i in method) else []
         if self.lang.name != 'C' or self.level > 0 or self.current_function() is not None or self.text(brace - 1) != ';':
             return []
         closed: list[int] = []
@@ -1444,7 +1450,13 @@ class BraceParser:
                 func.long_name = f'{name}()'
                 return ('func', (func, items[-1]))
         if self.lang.name == 'Objective-C' and self.text(self._first(items[0]) - 1) in _OBJC_CONTAINERS:
-            return None                        # `@interface Cache () {`: its variables
+            if self.text(self._first(items[0]) - 1) != 'implementation':
+                return None                    # `@interface Cache () {`: its variables
+            items = items[1:]                  # `@implementation Cache (Disk)`, and then a function of C
+            while items and isinstance(items[0], Group):
+                items = items[1:]
+            if not items:
+                return None
         if self.lang.name == 'Objective-C' and any(
                 self.text(i) == '^' for i in items if not isinstance(i, Group)) and self.current_function():
             return None                        # `^BOOL(id x) {`: a block, part of the method
