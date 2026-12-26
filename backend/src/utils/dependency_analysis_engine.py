@@ -52,7 +52,8 @@ RELATIONS = ("import", "include", "require", "inheritance", "implementation", "c
 # 10: `# import "x"` is only an import in Objective-C, and a commented `preload(` in Godot is none.
 # 11: the `//` of "res://a.gd" comments nothing in Godot.
 # 12: `import (` and `string(b)` of Go are no calls.
-# 13: every base of a type and not the first one, also below its line, with the package it is imported from.
+# 13: `owner.pets(` is `Owner.pets(` in a file that names that type. And
+#     every base of a type and not the first one, also below its line, with the package it is imported from.
 CACHE_VERSION = 13
 
 CAPABILITIES = {
@@ -170,6 +171,7 @@ CALL_KEYWORDS = {
 _NO_CALLS = {
     "Solidity": {"address", "bytes", "string", "payable"},
     "Lua": {"require"},
+    **dict.fromkeys(("C", "C++", "Objective-C"), {"main"}),
     "Go": {
         "import", "const", "var", "type", "case", "range", "defer", "go", "interface", "struct", "chan", "map",
         "append", "cap", "clear", "close", "complex", "copy", "imag", "len", "make", "max", "min", "panic", "println", "real", "recover",
@@ -179,6 +181,13 @@ _NO_CALLS = {
 }
 # `cowboy_req:reply(`: the module is the file of that name.
 _ERLANG_REMOTE_CALL = re.compile(r"(?<![\w:?#@'])([a-z][\w@]*:)[a-z][\w@]*[ \t]*\(")
+# Languages where a file uses others without a word about it, so a call has to name what the other declares: `I18n.t(` of
+# Rails is not the config/initializers/i18n.rb, nor `view(` of Laravel the model View. But `owner.pets(` is of the
+# Owner.java, in a file that names the type `Owner`.
+_CALLS_WHAT_IS_DECLARED = {"Java", "Kotlin", "Scala", "C#", "PHP", "Swift", "Ruby", "C", "C++", "Objective-C"}
+_TYPE_WORD = re.compile(r'(?<!\w)[A-Z]\w*')
+_SPACES = {"PHP": re.compile(r'(?:[\w\\]*\\)?$'), "Ruby": re.compile(r'(?:\w+::)*$')}
+_SNAKE = re.compile(r'_([a-z0-9])')
 # `def f(`, `function f(`, `fn f(`... are definitions, not calls.
 DEFINITION_PREFIX = re.compile(r'\b(?:def|function|func|fn|fun|sub|proc|method)\s+$')
 
@@ -413,14 +422,22 @@ def _iter_raw_targets(text: str, language: str = "") -> Iterator[tuple[str, str,
     for match in _ERLANG_REMOTE_CALL.finditer(text) if language == "Erlang" else ():
         if not is_commented(match.start()):
             yield "call", match.group(1), "ambiguous", match.start()
+    types = set(_TYPE_WORD.findall(text)) if language in _CALLS_WHAT_IS_DECLARED else set()
     for match in CALL_PATTERN.finditer(text):
         value = match.group(1)
         head, leaf = value.split(".", 1)[0], value.rsplit(".", 1)[-1]
-        if leaf.lower() in CALL_KEYWORDS or value in _NO_CALLS.get(language, ()) or (head != value and head.lower() in {"this", "self", "super"}):
+        made = language == "Ruby" and leaf == "new" and head[0].isupper()     # `Cart.new(1)` is how Ruby makes one
+        if leaf.lower() in CALL_KEYWORDS and not made or value in _NO_CALLS.get(language, ()) or (head != value and head.lower() in {"this", "self", "super"}):
             continue
         start = match.start(1)
         if DEFINITION_PREFIX.search(text, max(0, start - 16), start):
             continue
+        if language in _CALLS_WHAT_IS_DECLARED and head != value and head[0].islower():
+            named = head[0].upper() + (_SNAKE.sub(lambda found: found.group(1).upper(), head[1:]) if language == "Ruby" else head[1:])
+            # Ruby names no type: `site.pages(` is of the Site of the project, if it has one.
+            value = named + value[len(head):] if language == "Ruby" or named in types else value
+        elif text[start - 1:start] in ("\\", ":") and language in _SPACES:     # `new Command\Show(`, `Pub::Tags.of(`
+            value = _SPACES[language].search(text, max(0, start - 200), start).group() + value
         yield "call", value, "ambiguous", start
 
 
@@ -1039,6 +1056,9 @@ def _resolve_targets(
         elif language == "GDScript" and (relation != "call" or project.shared_name(reference, importer)):
             base = project.shared_name(reference, importer)     # none: `extends Control` is Godot's, not a control.gd
             resolved.append(([base] if base else [], True))
+        elif relation == "call" and language in _CALLS_WHAT_IS_DECLARED:
+            called = project.file_of_call(reference, importer, reached_by)
+            resolved.append(([called] if called else [], True))
         elif relation != "call" and language in _DECLARES_TYPES:
             base = project.file_of_type(reference, importer, reached_by)
             if not base and language == "Dart":

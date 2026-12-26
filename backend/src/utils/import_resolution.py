@@ -123,6 +123,14 @@ class ProjectImports:
             return next(filter(None, named), None) if parts[0] != "std" else None
         return self._named_files().file_of_type(name, importer, imports)
 
+    def file_of_call(self, name: str, importer: str, imports: dict[str, list[str]]) -> str | None:
+        """The file with the type `Cart` of `Cart(1)` or `Cart.of(1)`, or in C with the function that it is called like."""
+        if language_family(importer) != "C":
+            return self._named_files().file_of_call(name, importer, imports)
+        head = name.partition(".")[0]
+        return (self._named_files().type_among(head, importer, self._includes_of(importer, imports), True)
+                or (self._named_files().c_function(name, importer) if head == name else None))
+
     def _includes_of(self, importer: str, imports: dict[str, list[str]]) -> set[str]:
         """All that a file of C includes, itself or through others. Its base types are asked for one after another."""
         if self._included[0] != importer:

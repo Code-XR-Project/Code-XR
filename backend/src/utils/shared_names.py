@@ -26,6 +26,7 @@ _TYPES = {
     "Swift": re.compile(rf"(?m)^(?!(?:file)?private\b){_WORDS}(?:class|struct|enum|protocol|actor|typealias)[ \t]+(\w+)"),
     "Dart": re.compile(r"(?m)^(?:(?:abstract|base|final|sealed|interface|mixin)[ \t]+)*(?:class|mixin|enum)[ \t]+([\w$]+)"),
     "PHP": re.compile(r"(?m)^[ \t]*(?:<\?php[ \t]+)?(?:(?:abstract|final|readonly)[ \t]+)*(?:class|interface|trait|enum)[ \t]+(\w+)"),
+    "Ruby": re.compile(r"(?m)^[ \t]*(?:class|module)[ \t]+(?:\w+::)*([A-Z]\w*)"),
     **dict.fromkeys(("C", "C++", "Objective-C"), _C_TYPES),
 }
 _ONE_LANGUAGE = {"C": "C++", "Objective-C": "C++"}
@@ -48,7 +49,7 @@ class SharedNames:
         return self._files[language].get(name.lower() if language == "Fortran" else name, [])
 
     def types_called(self, name: str, importer: str) -> list[str]:
-        """The files that declare a type `name` in Swift, Dart, PHP, or C and its family."""
+        """The files that declare a type `name` in Swift, Dart, PHP, Ruby, or C and its family."""
         language = get_metric_language(importer)
         language = _ONE_LANGUAGE.get(language, language)
         if language not in self._types:

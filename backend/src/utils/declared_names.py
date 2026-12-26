@@ -81,6 +81,7 @@ class DeclaredNames:
         self._root = root
         self._files: dict[str, _File] = {}
         self._using: tuple[str, set[str], set[str], set[str], set[str]] | None = None
+        self._imported: tuple[str, dict[str, str]] = ("", {})
         # family -> package -> name -> the files that declare it
         self._packages: dict[str, dict[str, dict[str, list[str]]]] = defaultdict(lambda: defaultdict(lambda: defaultdict(list)))
         # family -> name of a function -> how many packages have it
@@ -123,21 +124,27 @@ class DeclaredNames:
                 return [path for path in found if path != importer] or [importer]
         return []
 
-    def type_called(self, name: str, importer: str, imported: list[str]) -> list[str]:
-        """The files that declare the type `name`, as `importer` writes it: with its package or without it, and then
-        of its own package or of one that it imports whole."""
+    def type_called(self, name: str, importer: str, imported: list[str], functions: bool = False) -> list[str]:
+        """The files that declare the type `name`, or also the function, as `importer` writes it: with its package or
+        without it, and then of its own package or of one that it imports whole."""
         packages = self._packages[self.family(importer)]
+        parts = name.split(".")
+        if self._imported[0] != importer:     # one file has many types and calls, one after another
+            self._imported = (importer, {reference.rpartition(".")[2]: reference for reference in imported if "." in reference})
+        whole = self._imported[1].get(parts[0])
+        if whole and whole not in packages:
+            return self.named(whole + name[len(parts[0]):], importer)
         own = self._files[importer].package if importer in self._files else ""
         around = [own]
         while around[-1] and self.family(importer) == "C#" or get_metric_language(importer) == "Scala" and around[-1]:
             around.append(around[-1].rpartition(".")[0])     # `namespace Shop.Web` sees the types of Shop
         visible = dict.fromkeys([*around, *imported, *(self._global_usings if self.family(importer) == "C#" else ())])
-        parts = name.split(".")
         for package in visible:
             for length in reversed(range(len(parts))):     # `Basket.Item`: a type of the package, or of one inside of it
                 inside = ".".join(filter(None, [package, *parts[:length]]))
                 found = packages[inside].get(parts[length], []) if inside in packages else []
-                found = [path for path in found if parts[length] in self._files[path].types]
+                found = [path for path in found if parts[length] in self._files[path].types
+                         or functions and parts[length] in self._files[path].functions]
                 if found:
                     return found
         return self.named(name, importer) if len(parts) > 1 else []
