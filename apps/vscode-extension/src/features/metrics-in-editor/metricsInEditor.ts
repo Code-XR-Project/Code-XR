@@ -177,7 +177,7 @@ class MetricsInEditor implements vscode.CodeLensProvider, vscode.CodeActionProvi
             this.watcher?.dispose();
             this.gone.clear();
             this.watcher = vscode.workspace.createFileSystemWatcher(new vscode.RelativePattern(event.targetPath, '**/*'));
-            this.watcher.onDidChange((uri) => this.changedOnDisk(uri));
+            this.watcher.onDidChange((uri) => this.contentChanged(uri));
             this.watcher.onDidCreate((uri) => this.created(uri));
             this.watcher.onDidDelete((uri) => this.deleted(uri));
         }
@@ -211,7 +211,7 @@ class MetricsInEditor implements vscode.CodeLensProvider, vscode.CodeActionProvi
         if (this.staleDocuments.delete(document.uri.toString())) {
             this.lensChanged.fire();
         }
-        this.fileChanged(document.uri);
+        this.contentChanged(document.uri);
     }
 
     private fileChanged(uri: vscode.Uri): void {
@@ -221,8 +221,11 @@ class MetricsInEditor implements vscode.CodeLensProvider, vscode.CodeActionProvi
         }
     }
 
-    /** Another program wrote a file: one that is not among the measured ones may have its first function now. */
-    private changedOnDisk(uri: vscode.Uri): void {
+    /**
+     * A file was saved, or written by another program: one that is not among the measured
+     * ones may have its first function now, or be in a folder that no analysis reads.
+     */
+    private contentChanged(uri: vscode.Uri): void {
         const place = this.placeOf(uri);
         if (place && this.tracker.knows(place.root, place.relative)) {
             this.fileChanged(uri);

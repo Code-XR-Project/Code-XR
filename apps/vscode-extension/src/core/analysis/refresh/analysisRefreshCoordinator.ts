@@ -534,12 +534,9 @@ export class AnalysisRefreshCoordinator {
             target.set(filePath, previous === 'removed' ? 'changed' : 'added');
         }
         for (const filePath of changes.removedFiles) {
-            const previous = target.get(filePath);
-            if (previous === 'added') {
-                target.delete(filePath);
-            } else {
-                target.set(filePath, 'removed');
-            }
+            // Also one that this mode never read: the classic view and the comparison
+            // share data.json, and the other may have added it there.
+            target.set(filePath, 'removed');
         }
     }
 

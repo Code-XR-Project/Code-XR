@@ -145,7 +145,13 @@ export class FunctionMetricsService {
 
     /** A file was written: re-measure it when this window has metrics for its folder. */
     fileSaved(contents: WebContents, root: string, relativePath: string, absolutePath: string): void {
-        this.windows.get(contents.id)?.fileChanged(root, relativePath, absolutePath);
+        const tracker = this.windows.get(contents.id);
+        if (tracker?.knows(root, relativePath)) {
+            tracker.fileChanged(root, relativePath, absolutePath);
+        } else {
+            // A new file, or one in a folder that no analysis reads.
+            tracker?.pathChanged(root, relativePath);
+        }
     }
 
     /** The window's folder changed (or the window went): its metrics describe nothing any more. */

@@ -57,6 +57,9 @@ export class FunctionMetricsTracker {
     private folderStamp = 0;
     /** Files measured on their own since the last folder run, with their answer. */
     private readonly measured = new Map<string, { stamp: number; files: FileFunctionMetrics[] }>();
+    /** Files and folders found gone while something was measured, and when: a run that started before may have read them. */
+    private readonly gone = new Map<string, number>();
+    private measuringFiles = 0;
 
     constructor(runner: FunctionMetricsRunner, hooks: FunctionMetricsTrackerHooks) {
         this.runner = runner;
@@ -90,7 +93,7 @@ export class FunctionMetricsTracker {
                 return;
             }
             this.run = null;
-            this.files = parseFunctionMetrics(payload).filter((file) => file.functions.length > 0);
+            this.files = parseFunctionMetrics(payload).filter((file) => file.functions.length > 0 && !this.wentAfter(file.path, stamp));
             this.folderStamp = stamp;
             this.keepLaterFiles(stamp);
             const functions = this.files.reduce((sum, file) => sum + file.functions.length, 0);
@@ -146,6 +149,7 @@ export class FunctionMetricsTracker {
     /** Puts the changes on disk among the changed files; false when the folder went meanwhile. */
     private async readChangesOnDisk(root: string): Promise<boolean> {
         const generation = this.generation;
+        const stamp = ++this.clock;
         const paths = [...this.changedOnDisk];
         this.changedOnDisk.clear();
         const nothing = { files: [], gone: [] };
@@ -158,6 +162,9 @@ export class FunctionMetricsTracker {
             return false;
         }
         files.forEach((file) => this.changed.set(file.relativePath, file.absolutePath));
+        if (this.run || this.measuringFiles > 0) {
+            gone.forEach((name) => this.gone.set(name, stamp));
+        }
         const measured = new Set(this.files.map((file) => file.path));
         const lost = gone.filter((name) => measured.has(name));
         if (lost.length > 0) {
@@ -169,6 +176,16 @@ export class FunctionMetricsTracker {
             this.analyseWhenFree(root);
         }
         return true;
+    }
+
+    /** Whether this file, or a folder over it, was found gone after a run that started then. */
+    private wentAfter(path: string, stamp: number): boolean {
+        for (let end = path.length; this.gone.size > 0 && end > 0; end = path.lastIndexOf('/', end - 1)) {
+            if ((this.gone.get(path.slice(0, end)) ?? 0) > stamp) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /** One run over the folder at a time: the extension cannot stop one that has started. */
@@ -225,7 +242,9 @@ export class FunctionMetricsTracker {
                 }
             }
         };
+        this.measuringFiles += 1;
         await Promise.all(Array.from({ length: Math.max(1, Math.min(concurrency, files.length)) }, worker));
+        this.measuringFiles -= 1;
         if (signal?.aborted || generation !== this.generation) {
             return null;
         }
@@ -241,11 +260,20 @@ export class FunctionMetricsTracker {
         const latest = new Map<string, FileFunctionMetrics[]>();
         for (const { path, stamp, fresh } of answers) {
             if (stamp >= this.folderStamp && stamp >= (this.measured.get(path)?.stamp ?? 0)) {
-                this.measured.set(path, { stamp, files: fresh });
-                latest.set(path, fresh);
+                const files = this.wentAfter(path, stamp) ? [] : fresh;
+                this.measured.set(path, { stamp, files });
+                latest.set(path, files);
             }
         }
         this.files = mergeFileMetrics(this.files, [...latest.values()].flat(), [...latest.keys()]);
+        this.forgetGone();
+    }
+
+    /** With nothing being measured, nobody can bring back what is gone. */
+    private forgetGone(): void {
+        if (!this.run && this.measuringFiles === 0) {
+            this.gone.clear();
+        }
     }
 
     /** A folder run ended: the files measured after it started keep their own answer. */
@@ -256,6 +284,7 @@ export class FunctionMetricsTracker {
             }
         }
         this.files = mergeFileMetrics(this.files, [...this.measured.values()].flatMap((answer) => answer.files), [...this.measured.keys()]);
+        this.forgetGone();
     }
 
     /** The folder changed (or went): the metrics describe nothing any more. */
@@ -280,6 +309,7 @@ export class FunctionMetricsTracker {
         this.changedOnDisk.clear();
         this.again = false;
         this.measured.clear();
+        this.gone.clear();
         this.root = null;
         this.files = [];
     }

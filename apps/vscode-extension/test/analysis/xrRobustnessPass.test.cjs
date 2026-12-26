@@ -160,6 +160,40 @@ test('CHARTS-18: buildFilteredBounds skips the subtree under a hidden ancestor',
     assert.equal(testing.buildFilteredBounds(three, chart, null).size.x, 2);
 });
 
+test('the bounds of a chart read each entity once, however deep its folders, and leave out the same meshes', () => {
+    const { testing } = loadAnalysisTableWithBabiaPie();
+    const three = fakeThree();
+    let reads = 0;
+    const entity = (attributes, tagName = 'A-ENTITY') => ({
+        tagName, id: '',
+        getAttribute: (name) => attributes[name] ?? null,
+        getAttributeNames: () => { reads += 1; return Object.keys(attributes); },
+        hasAttribute: (name) => name in attributes,
+    });
+    const node = (el, size, children = [], name = '') => {
+        const made = { ...meshNode(three, size, { children }), el, name };
+        children.forEach((child) => { child.parent = made; });
+        return made;
+    };
+    // Twenty folders, one inside the other, each with a bar, and things of the chart that are not its content.
+    let folder = node(entity({ class: 'babiaxrChart' }), null);
+    for (let depth = 0; depth < 20; depth += 1) {
+        const bar = entity({ class: 'bar' });
+        folder = node(entity({ class: 'folder' }), null, [
+            folder,
+            node(bar, null, [node(bar, 2)]),
+            node(entity({ class: 'babiaxrLegend' }), null, [node(entity({}), null, [node(undefined, 90)])]),
+            node(entity({}, 'A-TEXT'), 90),
+            node(entity({ text: '' }), null, [node(entity({}), 90)]),
+            node(undefined, 90, [], 'axis-tick'),
+        ]);
+    }
+    const chart = node(entity({ class: 'chart' }), null, [folder]);
+
+    assert.equal(testing.buildContentBounds(three, chart).size.x, 2);
+    assert.ok(reads <= 20 * 7 + 3, `${reads} reads of some 140 entities`);
+});
+
 test('CHARTS-18: a `;` in the title no longer breaks the chart component string', async () => {
     await withFakeVscode(createFakeVscode(), async ({ requireOut }) => {
         const { CreateChart, escapeChartTitleForComponent } = requireOut('core/charts/processing/placeholders/createChart.js');

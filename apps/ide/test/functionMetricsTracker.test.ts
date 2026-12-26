@@ -102,6 +102,13 @@ describe('the shared function metrics tracker (#173, #178)', () => {
             service.pathsChanged(contents, root, ['', 'c.py', 'new.py', 'notes.txt', 'node_modules']);
             await settle(700);
             assert.deepEqual([measured(), calls], [['hidden/a.py', 'hidden/b.py', 'new.py'], ['new.py']]);
+
+            // The save of a file in a folder that no analysis reads.
+            write('bin/tool.py');
+            service.fileSaved(contents, root, 'bin/tool.py', join(root, 'bin', 'tool.py'));
+            service.fileSaved(contents, root, 'new.py', join(root, 'new.py'));
+            await settle(700);
+            assert.deepEqual([measured(), calls], [['hidden/a.py', 'hidden/b.py', 'new.py'], ['new.py', 'new.py']]);
         } finally {
             rmSync(root, { recursive: true, force: true });
         }
