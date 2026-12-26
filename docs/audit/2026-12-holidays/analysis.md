@@ -332,6 +332,19 @@ A review of round 23, and the promises of the README and the guide, one by one, 
 - With 4,218 files a save took 16 s to be seen in the scene, and now 6 s, on a busy computer without a graphics card.
 - 110 random series of changes on two more repositories end equal to a clean analysis.
 
+## Round 25
+
+A review of round 24, and the question of whether several views over one data file can disagree. No important bug.
+
+| Issue | Area | Fixes |
+|---|---|---|
+| #1513 | Files and folders that come and go during a refresh | 3 |
+
+- 1,500 random orders of changes, views, failures and closings, with the real coordinator, watchers and git and a fake Python, end right on the final code. Without the fix of round 24, at least 7 of 700 end wrong: the model does see this kind of bug.
+- One comparison of that model lacked a row once and never again in 240 replays. It has no explanation yet.
+- 100 series with the real Python on chi and fastify: 0 wrong, leaving out the heat (see "Seen and not fixed").
+- The 8 charts keep their place on the table in 48 checks.
+
 ## Numbers of round 1
 
 4 shared cores, Linux. Repositories: Django (3,037 source files), Kubernetes (18,487), TypeScript (70,138 files on disk).
