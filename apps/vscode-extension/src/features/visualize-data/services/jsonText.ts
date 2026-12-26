@@ -1,4 +1,5 @@
 import * as fs from 'fs';
+import { withPlainNumbers } from './formattedNumbers';
 
 /** The text of a JSON file the person chose. Windows tools (PowerShell, Excel) save it as UTF-16 or with a byte order mark. */
 export function readJsonText(filePath: string): string {
@@ -36,7 +37,7 @@ function withoutTexts(row: Record<string, unknown>, measured: readonly string[])
  * took the size of all the boats after it.
  */
 export function prepareRowsForScene(filePath: string, measured: readonly string[] = []): void {
-    const data: unknown = JSON.parse(readJsonText(filePath));
+    const data = withPlainNumbers(JSON.parse(readJsonText(filePath)));
     const objects = (Array.isArray(data) ? data : [data])
         .filter((row): row is Record<string, unknown> => typeof row === 'object' && row !== null)
         .map((row) => withoutTexts(row, measured));

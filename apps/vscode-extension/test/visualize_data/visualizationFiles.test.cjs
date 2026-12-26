@@ -119,6 +119,29 @@ test('a text among the numbers of the chart is no value, and does not break the 
     assert.deepEqual(rows.map(({ city, people }) => [city, people]), [['Oslo', 1], ['N/A', null], ['Rome', '3'], ['Bern', '']]);
 });
 
+test('the numbers that a spreadsheet wrote as people read them are drawn whole', async () => {
+    const drawn = async (people) => {
+        let rows;
+        await launchBars(people.map((value, index) => ({ city: `City ${index}`, people: value })), (target) => {
+            assert.deepEqual(controllerOf(target).dimensions[1].fields, ['people']);
+            rows = JSON.parse(fs.readFileSync(path.join(target, 'data.json'), 'utf8')).map((row) => row.people);
+        });
+        return rows;
+    };
+    // The towns under a thousand carry no separator: only they were drawn, or the cities as smaller than them.
+    assert.deepEqual(await drawn(['3,332,035', '190,633', '78', '-1,204.5', 'N/A', 12]), [3332035, 190633, 78, -1204.5, null, 12]);
+    assert.deepEqual(await drawn(['3.332.035', '190.633', '78', '18,5', '']), [3332035, 190633, 78, 18.5, '']);
+    assert.deepEqual(await drawn(['604,3', '18', '0,125']), [604.3, 18, 0.125]);
+});
+
+test('a text with commas or dots that is no number stays as it is written', async () => {
+    const lists = [{ version: '1.20.3', code: '007', people: '9.250' }, { version: '1.2.0', code: '010', people: '3' }];
+    await launchBars(lists, (target) => {
+        const rows = JSON.parse(fs.readFileSync(path.join(target, 'data.json'), 'utf8'));
+        assert.deepEqual(rows.map(({ version, code, people }) => [version, code, people]), [['1.20.3', '007', '9.250'], ['1.2.0', '010', '3']]);
+    }, 'version');
+});
+
 test('thousands of rows with the same text are prepared at once', () => {
     const { prepareRowsForScene } = require('../../out/features/visualize-data/services/jsonText.js');
     const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'codexr-rows-'));

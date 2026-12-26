@@ -1,4 +1,5 @@
 import { getLogger } from '../../../platform/logging/sink';
+import { withPlainNumbers } from './formattedNumbers';
 import { readJsonText } from './jsonText';
 
 const logger = getLogger('JSON_FIELD_ANALYZER');
@@ -70,7 +71,7 @@ export class JsonFieldAnalyzer {
         
         try {
             // Read and parse JSON file
-            const jsonData = JSON.parse(readJsonText(filePath));
+            const jsonData = withPlainNumbers(JSON.parse(readJsonText(filePath)));
             
             logger.debug(`DIMENSION-MAPPING: JSON parsed successfully`);
             
