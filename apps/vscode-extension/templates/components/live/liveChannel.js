@@ -12,7 +12,9 @@
 //    changed) and replaced;
 //  - resync: every message carries the channel's revision and the server's
 //    epoch; when the greeting after a reconnect shows a different one, the
-//    page's onResync hook runs once so it re-reads what it missed.
+//    page's onResync hook runs once so it re-reads what it missed. The first
+//    greeting does the same when the last update is younger than the page,
+//    which may have read its data just before it.
 //
 // The constants mirror src/core/server/live/liveChannelProtocol.ts (a unit
 // test keeps them in step). Classic script: it may be bundled more than once
@@ -44,6 +46,13 @@
     return last.epoch !== greeting.epoch || greeting.revision !== last.revision;
   }
 
+  // An update since the page began to load may be missing in what it read, and
+  // its message found no socket to go to.
+  function updatedWhileOpening(greeting) {
+    return typeof greeting.updatedAgoMs === 'number' && !!root.performance
+      && greeting.updatedAgoMs < root.performance.now();
+  }
+
   function liveChannelUrl(location) {
     let protocol = location && location.protocol === 'https:' ? 'wss:' : 'ws:';
     return protocol + '//' + (location && location.host ? location.host : 'localhost') + LIVE_CHANNEL_PATH;
@@ -58,7 +67,8 @@
    * @param {(status: string) => void} [options.onStatus] 'connecting' | 'open' |
    *   'reconnecting' | 'disabled'.
    * @param {(greeting: Object) => void} [options.onResync] the greeting of a
-   *   reconnect that missed at least one update (or a restarted server).
+   *   reconnect that missed at least one update (or a restarted server), or the
+   *   first one when an update came while the page was opening.
    * @param {boolean} [options.disabled] never connect (offline exports).
    * @param {string} [options.url] defaults to /codexr-live on this origin.
    * @param {Function} [options.WebSocket] seams for the tests.
@@ -164,7 +174,7 @@
       if (message.type === 'connected') {
         reconnectDelayMs = 0;
         setStatus('open');
-        let resync = seen !== null && needsResync(lastSeen, seen);
+        let resync = seen !== null && (lastSeen ? needsResync(lastSeen, seen) : updatedWhileOpening(message));
         if (seen) {
           lastSeen = seen;
         }

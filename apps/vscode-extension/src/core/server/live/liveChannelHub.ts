@@ -26,6 +26,8 @@ export interface LiveSocket {
 interface ChannelState {
     readonly sockets: Set<LiveSocket>;
     revision: number;
+    /** When the last update was published, by the hub's clock. */
+    updatedAt?: number;
 }
 
 export interface LiveChannelHubOptions {
@@ -34,6 +36,8 @@ export interface LiveChannelHubOptions {
     setInterval?: (callback: () => void, ms: number) => unknown;
     clearInterval?: (handle: unknown) => void;
     epoch?: string;
+    /** Clock seam for the tests, in milliseconds. */
+    now?: () => number;
 }
 
 /**
@@ -59,6 +63,7 @@ export class LiveChannelHub {
     private readonly heartbeatIntervalMs: number;
     private readonly startTimer: (callback: () => void, ms: number) => unknown;
     private readonly stopTimer: (handle: unknown) => void;
+    private readonly now: () => number;
     private heartbeatTimer: unknown = null;
     public readonly epoch: string;
 
@@ -70,10 +75,15 @@ export class LiveChannelHub {
             return handle;
         });
         this.stopTimer = options.clearInterval ?? ((handle) => clearInterval(handle as NodeJS.Timeout));
+        this.now = options.now ?? (() => performance.now());
         this.epoch = options.epoch ?? randomBytes(8).toString('hex');
     }
 
-    /** Adds a socket to a channel and greets it with the channel's revision and the hub epoch. */
+    /**
+     * Adds a socket to a channel and greets it with the channel's revision, the
+     * hub epoch and how long ago the last update was: a page that is opening may
+     * have read its data before that update, and it was not told of it.
+     */
     attach(channel: string, socket: LiveSocket): void {
         const state = this.channelState(channel);
         state.sockets.add(socket);
@@ -84,7 +94,7 @@ export class LiveChannelHub {
             logger.debug(() => `Live socket error on ${channel}: ${String(error)}`);
             this.detach(channel, socket);
         });
-        this.sendTo(socket, channel, 'connected', state.revision, {});
+        this.sendTo(socket, channel, 'connected', state.revision, state.updatedAt === undefined ? {} : { updatedAgoMs: Math.round(this.now() - state.updatedAt) });
         this.ensureHeartbeat();
         logger.debug(() => `Live socket attached to ${channel} (${state.sockets.size} open)`);
     }
@@ -98,6 +108,7 @@ export class LiveChannelHub {
         const state = this.channelState(channel);
         if (type !== 'heartbeat' && type !== 'connected') {
             state.revision += 1;
+            state.updatedAt = this.now();
         }
         let delivered = 0;
         for (const socket of [...state.sockets]) {

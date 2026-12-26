@@ -10,13 +10,14 @@ const { LIVE_CHANNEL_RUNTIME, createFakeWebSocketClass, createTimers, mathWithou
 
 const WATCHDOG_MS = 45000;
 
-function loadRuntime() {
+function loadRuntime(pageAge = () => 0) {
     const sockets = [];
     const timers = createTimers();
     const errors = [];
     const context = {
         console: { log() {}, warn() {}, error: (...args) => errors.push(args.join(' ')) },
         Math: mathWithoutJitter(),
+        performance: { now: pageAge },
         location: { protocol: 'http:', host: 'localhost:3000' },
         setTimeout: timers.setTimeout,
         clearTimeout: timers.clearTimeout,
@@ -139,4 +140,21 @@ test('runtime: a socket closed with 4001 (removed by the host) never reconnects'
     assert.equal(channel.getStatus(), 'disabled');
     assert.deepEqual(log.statuses.slice(-1), ['disabled']);
     assert.equal(sockets.length, 1);
+});
+
+test('runtime: data written between the start of the page and its first greeting is read again, once', () => {
+    const open = (pageAgeMs, updatedAgoMs) => {
+        const { runtime, sockets, timers } = loadRuntime(() => pageAgeMs);
+        const { log } = connect(runtime);
+        sockets[0].greet(3, 'E1', { updatedAgoMs });
+        return { log, sockets, timers };
+    };
+    const missed = open(700, 80);
+    assert.deepEqual(missed.log.resyncs, [3], 'the page may have read the data from before that update');
+    missed.sockets[0].drop();
+    missed.timers.fire(1000);
+    missed.sockets[1].greet(3, 'E1', { updatedAgoMs: 90 });
+    assert.deepEqual(missed.log.resyncs, [3], 'a reconnection compares the revisions, as always');
+    assert.deepEqual(open(700, 5000).log.resyncs, [], 'the update is older than the page');
+    assert.deepEqual(open(700, undefined).log.resyncs, [], 'nothing was published yet');
 });

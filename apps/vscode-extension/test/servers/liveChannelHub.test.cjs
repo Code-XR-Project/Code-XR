@@ -125,6 +125,20 @@ test('hub: greeting, fan-out per channel and revision counting', () => {
     assert.deepEqual(hub.activeChannels().sort(), ['s1', 's2']);
 });
 
+test('hub: the greeting says how long ago the channel had its last update', () => {
+    let now = 1000;
+    const hub = new LiveChannelHub({ ...manualTimers().options, now: () => now });
+    const first = new FakeSocket();
+    hub.attach('s1', first);
+    assert.equal(first.sent[0].updatedAgoMs, undefined, 'no update yet');
+    hub.publishDataRefresh('s1');
+    now += 80;
+    hub.heartbeat();
+    const late = new FakeSocket();
+    hub.attach('s1', late);
+    assert.equal(late.sent[0].updatedAgoMs, 80);
+});
+
 test('hub: closed, failing and non-open sockets are dropped', () => {
     const { options } = manualTimers();
     const hub = new LiveChannelHub(options);
