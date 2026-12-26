@@ -149,9 +149,9 @@ class CallsOfATypeTests(unittest.TestCase):
             "text.cpp": '#include "text.h"\nnamespace shop::text {\nint trim(int a) {\n  return a;\n}\n}\n',
             "Global.h": '#include "Version.h"\nclass Global {\n  static Global &get();\n};\n',
             "Audio.cpp": '#include "Global.h"\n#include "text.h"\nint f() { return Global::get().a + Box<int>::get() + QFile::trim(1); }\n',
-            "Text.cpp": '#include "text.h"\nint g() { return shop::text::trim(1); }\n',
+            "Reader.cpp": '#include "text.h"\nint g() { return shop::text::trim(1); }\n',
             "Main.cpp": '#include "Global.h"\nint main() { return Version::get(); }\n',
-        }), {("Main.cpp", "Version.h"), ("Text.cpp", "text.cpp"), ("Audio.cpp", "Global.h")})
+        }), {("Main.cpp", "Version.h"), ("Reader.cpp", "text.cpp"), ("Audio.cpp", "Global.h")})
 
     def test_the_constant_of_ruby_is_the_one_that_the_modules_around_see(self):
         self.assertEqual(self.calls({
