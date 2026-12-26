@@ -85,6 +85,13 @@ class CallsOfATypeTests(unittest.TestCase):
         }
         self.assertEqual(self.calls(files), {("Cart.cs", "Shop.cs"), ("Area.cs", "Shop.cs"), ("Area.cs", "SDL2.cs"), ("Fast.cs", "SDL2.cs")})
 
+    def test_a_type_of_csharp_after_two_ways_to_begin_another_is_not_inside_of_it(self):
+        self.assertEqual(self.calls({
+            "Json.cs": "namespace Shop;\npublic class Json\n{\n#if NET8_0_OR_GREATER\n    void Write(Span<char> a) {\n#else\n    void Write(string a) {\n#endif\n"
+                       "    }\n}\npublic class JsonError { }\n",
+            "Page.cs": "namespace Shop;\nclass Page { void F() { throw new JsonError(1); } }\n",
+        }), {("Page.cs", "Json.cs")})
+
     def test_a_partial_class_is_of_the_file_with_its_name(self):
         files = {
             "Shop/Policy.cs": "namespace Shop;\npublic abstract partial class Policy { }\n",
