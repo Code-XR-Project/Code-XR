@@ -441,6 +441,19 @@ Rounds 31, 33, 34 and 36 went on with the dependency graph, on about 170 more re
 - The title of ACTIVE SERVERS kept an old count, also in 1.2.1. It is the only stale number that round 37 found.
 - The analyses of code had no wrong number in the working sessions of rounds 32, 35 and 37: umami (29 minutes, 176 checks), monica (13,876 files), petclinic, handson-ml3, healthchecks and FluentValidation. Memory, handles and watchers go back to where they were when the analyses close.
 
+### The dependency graph against the published 1.2.1
+
+Links between files of the project, measured with both versions on the same copy.
+
+| Project | 1.2.1 | Now | Files in cycles, 1.2.1 | Now |
+|---|---|---|---|---|
+| Django | 7,236 imports, 4,695 calls | 9,060 imports, 1,793 calls | 347 | 247 |
+| redis | 2,146 includes, 1,206 calls | 1,970 includes, 2,196 calls | 240 | 123 |
+| Now in Android | 2 imports, 16 base classes, 337 calls | 819 imports, 45 base classes, 466 calls | 4 | 0 |
+| Spring PetClinic | 0 imports, 8 base classes, 43 calls | 24 imports, 8 base classes, 40 calls | 0 | 0 |
+
+The most used file of Django was `template/backends/django.py` with 1,780, only for its name. It is now `test/__init__.py` with 797. In redis it was a test of hiredis with 136, and now `src/server.h` and `src/zmalloc.c` with 81.
+
 ## Numbers of round 1
 
 4 shared cores, Linux. Repositories: Django (3,037 source files), Kubernetes (18,487), TypeScript (70,138 files on disk).
