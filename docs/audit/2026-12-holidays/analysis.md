@@ -154,6 +154,22 @@ Real projects of the languages that had less attention, twelve real web pages, 2
 - The stories: 25 of 25 end well. The four errors they found are fixed.
 - Reading what each file declares (Java, Kotlin, Scala, C#) costs time: the graph of ktor (2,840 files) goes from 4.0 to 5.3 s. Kubernetes, in Go, does not change.
 
+## Rounds 13 and 14
+
+A driver that plays random actions in a real VS Code (94 series, 1,383 actions, 62 minutes), eight projects looked at by eye, about 700 checks of each chart against its data, the step from the published 1.2.1, and repositories with several languages.
+
+| Issue | Area | Fixes |
+|---|---|---|
+| #1494 | Charts on the table | 8 |
+
+- **Bars and cylinders of a file stopped at a function called `constructor`**, and bubbles left the table empty. In a service of an Angular project, 2 of 16 bars were drawn.
+- **Bars picked right after the city kept every row**, and not the largest ones of the list: 71 bars for a list of 20.
+- In an opened folder or file, each change of chart showed every row for 3 to 6 s. Now it is right from the start, in 0.6 s. In a comparison of Django the same cause stopped the page for about 36 s. Now it is about 6 s.
+- After those fixes, no wrong count, size, colour or position in the eight charts, in the normal view, an opened file, a comparison and a movie, with five languages.
+- From 1.2.1 to this version, in a real VS Code: settings, mappings and the Python environment stay, and no old number is shown.
+- A repository with 8 languages gives the same numbers at its root and in each subfolder.
+- Round 14 found no important bug.
+
 ## Numbers of round 1
 
 4 shared cores, Linux. Repositories: Django (3,037 source files), Kubernetes (18,487), TypeScript (70,138 files on disk).
@@ -210,6 +226,10 @@ To repeat a measurement: `python backend/src/main.py --mode xr --type directory 
 - An export opened with a double click, without a server, stays at "still rebuilding its geometry". Its README says that it needs a server.
 - Scala: a second list of parameters on its own line hides the function, and macros confuse the reader. C#: `global using` gives no edges.
 - Closing an analysis in the middle of a comparison can leave some megabytes until the next start.
+- The note about the largest rows is one for the two charts of a comparison, and counts the first one that is cut.
+- A chart type picked while a comparison is still opening changes the hidden normal chart.
+- BabiaXR writes errors of `removeChild` and of a `NaN` radius to the console, without a visible effect.
+- Generated files that a `.gitignore` leaves out are analysed.
 
 ## Decisions for the maintainer
 
@@ -230,6 +250,8 @@ To repeat a measurement: `python backend/src/main.py --mode xr --type directory 
 15. **Source code in folders called `log`, `cache`, `build`, `bin`, `env` or `target` is left out, and nothing says so.** Django has 17 such files (`core/cache`), Kubernetes 218. Asking Git which files are tracked would tell them from generated ones, but it is new behaviour.
 16. The model of a page hangs from 2 m, so long pages go under the floor. Raising it, or making it smaller, changes how it looks.
 17. `class_name` with `extends` of Godot counts as two classes, and the structs and enums of Solidity as none.
+18. **Bars, cylinders, maps, bubbles and pies draw one element per name, the largest file.** A project with one folder per page, each with its `script.js`, shows a single bar, and nothing says why. The city shows them all. Adding the folder to repeated names would solve it. It is a rule since 1.2.0, held by two tests.
+19. In a VS Code that runs in the browser (code-server), a scene does not open with HTTPS, and with HTTP it has no live updates, because the pages do not know the prefix of its proxy. The desktop VS Code with a remote folder looks right, by reading only.
 
 ## Not verified
 
