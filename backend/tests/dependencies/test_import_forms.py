@@ -506,6 +506,15 @@ class NameTests(ImportFormsCase):
         }), {("web/app/pages/index.vue", "web/app/composables/useCart.ts", "call"),
              ("web/app/pages/index.vue", "web/utils/price.ts", "call")})
 
+    def test_the_words_of_go_are_no_calls_of_the_files_beside(self):
+        """`import (`, `const (` and `string(b)` are in every file of a package that has an import.go or a const.go."""
+        self.assertEqual(self.named({
+            "go.mod": "module example.com/shop\n", "import.go": "package main\n", "const.go": "package main\n", "string.go": "package main\n",
+            "close.go": "package main\n", "slug.go": "package main\n",
+            "main.go": ('package main\n\nimport (\n\t"os"\n)\n\nconst (\n\ta = 1\n)\n\n'
+                        'func main() {\n\tdefer close(ch)\n\tslug(string(b))\n}\n'),
+        }), {("main.go", "slug.go", "call")})
+
     def test_the_package_in_the_first_folder_of_a_go_module(self):
         """A library has its main package beside go.mod: it is the shop.go there, and `shop.Open()` is a call of it."""
         files = {"go.mod": "module example.com/shop/v2\n", "admin.go": "package shop\n", "shop.go": "package shop\n",

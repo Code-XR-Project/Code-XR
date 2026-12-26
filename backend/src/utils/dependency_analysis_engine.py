@@ -50,7 +50,8 @@ RELATIONS = ("import", "include", "require", "inheritance", "implementation", "c
 # 9: `#import` of Objective-C, `mod:f()` of Erlang, `USE` of Fortran, and what a script of Godot loads.
 # 10: `# import "x"` is only an import in Objective-C, and a commented `preload(` in Godot is none.
 # 11: the `//` of "res://a.gd" comments nothing in Godot.
-CACHE_VERSION = 11
+# 12: `import (` and `string(b)` of Go are no calls.
+CACHE_VERSION = 12
 
 CAPABILITIES = {
     language: {
@@ -165,8 +166,17 @@ CALL_KEYWORDS = {
     "library", "source", "requireNamespace",
 }
 # `address(token)` of Solidity is a conversion and not the Address.sol that many projects have, and `require(` of Lua
-# is no require.lua.
-_NO_CALLS = {"Solidity": {"address", "bytes", "string", "payable"}, "Lua": {"require"}}
+# is no require.lua. In Go every file has `import (`, `const (` or `string(b)`, and a package may have an import.go.
+_NO_CALLS = {
+    "Solidity": {"address", "bytes", "string", "payable"},
+    "Lua": {"require"},
+    "Go": {
+        "import", "const", "var", "type", "case", "range", "defer", "go", "interface", "struct", "chan", "map",
+        "append", "cap", "clear", "close", "complex", "copy", "imag", "len", "make", "max", "min", "panic", "println", "real", "recover",
+        "any", "bool", "byte", "error", "rune", "string", "uintptr",
+        *(f"{kind}{bits}" for kind in ("int", "uint") for bits in ("", 8, 16, 32, 64)), "float32", "float64", "complex64", "complex128",
+    },
+}
 # `cowboy_req:reply(`: the module is the file of that name.
 _ERLANG_REMOTE_CALL = re.compile(r"(?<![\w:?#@'])([a-z][\w@]*:)[a-z][\w@]*[ \t]*\(")
 # `def f(`, `function f(`, `fn f(`... are definitions, not calls.
