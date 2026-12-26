@@ -250,7 +250,7 @@ LANGUAGES: dict[str, Language] = {
                                                     operators=(';;', ';&', ';;&', '[[', ']]', '$(', '${')),
                       decisions=frozenset({'if', 'elif', 'while', 'until', 'for', 'select'}), case_keywords=frozenset()),
     'Erlang': Language('Erlang', 'erlang', LexerConfig(line_comments=('%',), block_comments=(), quotes=('"', "'"),
-                                                       multiline_quotes='"', erlang_chars=True, operators=('=:=', '=/=', '<-', '||')),
+                                                       multiline_quotes='"', erlang_chars=True, special_strings='erlang', operators=('=:=', '=/=', '<-', '||')),
                        decisions=frozenset(), bool_ops=frozenset({'and', 'or', 'andalso', 'orelse'})),
 }
 

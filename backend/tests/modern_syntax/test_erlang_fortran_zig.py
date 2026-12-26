@@ -36,6 +36,15 @@ class ErlangTest(unittest.TestCase):
     def test_a_string_over_several_lines(self):
         self.check('f(A) ->\n    B = <<"One line.\nif case (two\n">>,\n    {A, B}.', [('f', 1, 5, 1, 1)])
 
+    def test_the_text_between_triple_quotes_is_not_code(self):
+        self.check('-doc """\nDon\'t "do" this (or that. A 5" one\n""".\nf(A) ->\n    B = ~"""\n      a "\n      case """ x\n'
+                   '      \\\n      """,\n    {A, <<"""\n  "\n  """>>}.', [('f', 4, 12, 1, 1)])
+        self.check('f(A) ->\n    B = """"\n  """\n  "\n  """",\n    [B, "", """"].', [('f', 1, 6, 1, 1)])
+
+    def test_a_sigil_is_one_string(self):
+        self.check("f(A) ->\n    [~b'{\"a\": \"it is\"', ~s(say \"no), ~B[C:\\], ~\"a. b\", ~S/\"/, ~S'a \"b'].",
+                   [('f', 1, 2, 1, 1)])
+
     def test_a_binary_pattern_is_one_parameter(self):
         self.check('f(<<$\\s, Rest/binary>>, <<A, B>>, []) -> Rest.', [('f', 1, 1, 3, 1)])
 
