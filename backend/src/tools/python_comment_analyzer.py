@@ -78,6 +78,9 @@ def analyze_lexer_comments(content, ext):
     return set(lexer.comment_lines)
 
 
+_BETWEEN_STATEMENTS = (tokenize.COMMENT, tokenize.NL, tokenize.INDENT, tokenize.DEDENT)
+
+
 def analyze_python_comments(content):
     comment_lines = set()
 
@@ -85,13 +88,17 @@ def analyze_python_comments(content):
         # The text, not the bytes: a file in another encoding has comments too.
         all_tokens = list(tokenize.generate_tokens(StringIO(content).readline))
 
+        statement = True                       # a string alone in its statement is documentation
         for tok in all_tokens:
             if tok.type == tokenize.COMMENT:
                 comment_lines.add(tok.start[0])
             elif tok.type == tokenize.STRING:
-                if tok.string.startswith('"""') or tok.string.startswith("'''"):
+                if tok.string.startswith(('"""', "'''")) \
+                        or statement and tok.string.lstrip('rRuU').startswith(('"""', "'''")):
                     for line_num in range(tok.start[0], tok.end[0] + 1):
                         comment_lines.add(line_num)
+            if tok.type not in _BETWEEN_STATEMENTS:
+                statement = tok.type == tokenize.NEWLINE
     except Exception as e:
         print(json.dumps({"debug": f"Tokenizer failed: {e}, using fallback"}), file=sys.stderr)
         comment_lines = analyze_hash_comments(content)

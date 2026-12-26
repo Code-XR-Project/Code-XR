@@ -37,6 +37,12 @@ class CommentLinesTest(unittest.TestCase):
         self.assertEqual(self.count('.f', source), 6)
         self.assertEqual(self.count('.f90', 'call s()\n! one\nx = "!"\ny = 1 ! two\n'), 2)
 
+    def test_raw_docstrings_of_python(self):
+        source = 'def f():\n    r\"\"\"One.\n\n    Two\n    \"\"\"\n    return 1  # why\n'
+        for prefix in ('r', 'R', 'u', ''):
+            self.assertEqual(self.count('.py', source.replace('r\"', prefix + '\"')), 5, prefix)
+        self.assertEqual(self.count('.py', 'r\"\"\"One\nTwo\"\"\"\nimport re\nA = re.compile(r\"\"\"\na\n\"\"\", re.X)\n'), 2)
+
 
 if __name__ == '__main__':
     unittest.main()
