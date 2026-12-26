@@ -85,6 +85,14 @@ class CallsOfATypeTests(unittest.TestCase):
         }
         self.assertEqual(self.calls(files), {("Cart.cs", "Shop.cs"), ("Area.cs", "Shop.cs"), ("Area.cs", "SDL2.cs"), ("Fast.cs", "SDL2.cs")})
 
+    def test_a_using_of_csharp_inside_of_a_namespace_begins_there(self):
+        """FluentValidation writes `using Internal;` after its `namespace FluentValidation;`. Before it, that is one from outside."""
+        cart = {"Internal/Cart.cs": "namespace Shop.Internal;\npublic class Cart {}\n"}
+        for text in ("namespace Shop.Web;\nusing System;\nusing Internal;\nclass Page { object a = new Cart(); }\n",
+                     "namespace Shop {\n    using Internal;\n    class Page { object a = new Cart(); }\n}\n"):
+            self.assertEqual(self.calls({"Page.cs": text, **cart}), {("Page.cs", "Internal/Cart.cs")}, text)
+        self.assertEqual(self.calls({"Page.cs": "using Internal;\nnamespace Shop.Web;\nclass Page { object a = new Cart(); }\n", **cart}), set())
+
     def test_a_type_of_csharp_after_two_ways_to_begin_another_is_not_inside_of_it(self):
         self.assertEqual(self.calls({
             "Json.cs": "namespace Shop;\npublic class Json\n{\n#if NET8_0_OR_GREATER\n    void Write(Span<char> a) {\n#else\n    void Write(string a) {\n#endif\n"

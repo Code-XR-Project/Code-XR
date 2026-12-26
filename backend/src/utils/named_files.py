@@ -106,6 +106,7 @@ class NamedFiles:
         """(node ids, whether that is certain) of the files `reference` names; none for one from outside. The importer
         itself stands for a package of the project of which nothing is seen in use: it is not from outside."""
         if DeclaredNames.family(importer):
+            reference = self._read_declared().whole_name(reference.strip(), importer)
             paths, certain = self._declarations(reference.strip(), importer)
             if paths:
                 return [self._node_by_path[path] for path in paths], certain
@@ -133,7 +134,8 @@ class NamedFiles:
         language = get_metric_language(importer)
         if DeclaredNames.family(importer):
             if self._packages[0] != importer:
-                self._packages = (importer, [re.sub(r"\._?$", "", reference) for reference in imports])
+                self._packages = (importer, [
+                    re.sub(r"\._?$", "", self._read_declared().whole_name(reference, importer)) for reference in imports])
             paths = self._read_declared().type_called(name, importer, self._packages[1], functions)
         elif language == "PHP":
             paths = self._php_type(name, importer)

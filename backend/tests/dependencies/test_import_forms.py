@@ -701,6 +701,17 @@ class WholePackageTests(ImportFormsCase):
             "Empty/None.cs": "namespace Shop.Empty;\nclass None { }\n",
         }, "App/Program.cs"), {"Models/All.cs", "Setup/Extensions.cs", "Shop"})      # Shop.Web is not in the folder
 
+    def test_a_using_inside_of_a_namespace_and_an_import_of_scala_begin_there(self):
+        self.assertEqual(self.graph({
+            "Page.cs": "using Web;\nnamespace Shop.App\n{\n    using Models;\n    using System;\n    using static Models.Cart;\n    class Page { Cart a; Site b; }\n}\n",
+            "Models/Cart.cs": "namespace Shop.Models;\nclass Cart {}\n", "Web/Site.cs": "namespace Shop.Web;\nclass Site {}\n",
+        }), ({("Page.cs", "Models/Cart.cs"), ("Page.cs", "Web"), ("Page.cs", "System")}, {"Web", "System"}))
+        self.assertEqual(self.graph({
+            "Git.scala": "package shop.util\nimport Folder._\nimport Text.*\nimport other._\nobject Git\n",
+            "Folder.scala": "package shop.util\nobject Folder\n", "Text.scala": "package shop.util\nobject Text\n",
+            "far/Other.scala": "package shop.far\nobject Other\n",
+        }), ({("Git.scala", "Folder.scala"), ("Git.scala", "Text.scala"), ("Git.scala", "other")}, {"other"}))
+
 
 class PhpGlobalNameTests(ImportFormsCase):
     def test_a_class_of_php_is_no_file_of_another_namespace(self):
