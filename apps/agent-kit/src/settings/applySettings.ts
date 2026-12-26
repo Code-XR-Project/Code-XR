@@ -3,6 +3,7 @@ import * as path from 'node:path';
 import type { AnalysisConfiguration, ChartType } from '@codexr/core/analysis/configuration/analysisConfiguration';
 import { AnalysisConfigurationStorage } from '@codexr/core/analysis/configuration/analysisConfigurationStorage';
 import { setExcludedFolders } from '@codexr/core/analysis/watchers/excludedFolders';
+import { SessionWatcherManager } from '@codexr/core/analysis/watchers/sessionWatcherManager';
 import { defaultChartMapping } from '@codexr/core/charts/processing/mappingUiSchema';
 import { setScenePreferences } from '@codexr/core/charts/scenePreferences';
 import type { ChartPalette, EnvironmentPreset } from '@codexr/core/charts/settings/settingsModel';
@@ -67,6 +68,7 @@ export async function applyToCore(context: CoreContext, settings: KitSettings, b
         chartPalette: settings['palette'] as ChartPalette,
     });
     await AnalysisConfigurationStorage.getInstance(context).updateConfiguration(analysisUpdates(settings));
+    await SessionWatcherManager.refreshActiveWatcherConfigurations();
     await ServerSettingsManager.getInstance(context).updateServerSettings({ defaultPort: Number(settings['port']) });
     const profile = profileUpdates(settings, before ?? DEFAULT_KIT_SETTINGS);
     if (Object.keys(profile).length) {

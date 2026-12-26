@@ -30,6 +30,8 @@ export class DirectoryWatcherOrchestrator {
     private isWatching = false;
     /** The session is over: nothing that was waiting may start a watcher or publish again. */
     private stopped = false;
+    /** Auto-analysis was switched off: what is saved until it is on again has nobody to look at it. */
+    private paused = false;
     private targetTimer: NodeJS.Timeout | undefined;
     private reconciling: Promise<boolean> | null = null;
     private nextReconcile: Promise<boolean> | null = null;
@@ -121,10 +123,15 @@ export class DirectoryWatcherOrchestrator {
             const newDelayMs = await loadAutoAnalysisDelay(this.configurationStorage);
             if (newDelayMs === -1) {
                 this.debounceManager?.cancel();
+                this.paused = true;
                 return;
             }
 
             this.debounceManager?.updateDelay(newDelayMs);
+            if (this.paused) {
+                this.paused = false;
+                void this.reconcileSource(true);
+            }
         } catch (error) {
             logger.error(`WATCHER: Error updating debounce`, error);
         }
