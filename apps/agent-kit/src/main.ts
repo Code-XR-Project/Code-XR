@@ -76,7 +76,7 @@ async function analysisRuntime(line: CommandLine): Promise<KitRuntime | null> {
     const interactive = !!process.stdin.isTTY && !!process.stderr.isTTY;
     const { host, paths } = createHost(line, interactive);
     const runtime = new KitRuntime({
-        root: line.root, host, paths, lan: line.lan, verbose: line.verbose, settings: personSettings(),
+        root: line.root, host, paths, lan: line.lan, verbose: line.verbose, settings: personSettings(), unlisted: line.command === 'export',
         // Run from Claude Code's Bash tool, "current" is that session.
         followContext: () => ({ clientName: process.env['CLAUDECODE'] === '1' ? 'claude-code' : null, envSessionId: envSessionId() }),
     });
