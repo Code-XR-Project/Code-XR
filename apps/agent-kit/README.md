@@ -54,6 +54,25 @@ Servers bind to `127.0.0.1` unless `--lan` is given. Storage: `CODEXR_HOME`
 (default `~/.codexr`), one folder per project under `projects/`.
 `CODEXR_NO_BROWSER=1` never opens a browser (tests, CI).
 
+## The repository people install from
+
+`scripts/stageInstallRepo.cjs` writes `dist/install-repo/`: the plugin as built, the
+marketplace file `code-xr`, and the pages of `install-repo/` (the README and the privacy
+text people read). That is the whole content of `Code-XR-Project/code-xr-agents`, which
+is written only by that script. Its workflow `release.yml` (source:
+`install-repo/.github/workflows/`) takes a branch, tag or commit of this repository, builds
+and tests the kit, commits the result there and tags it `code-xr--v<version>`. It is run
+by hand and needs no secret.
+
+- **The version** is the kit's own, from 0.1.0, not the extension's. It is in `package.json`,
+  `plugin/.claude-plugin/plugin.json` and `KIT_VERSION`; the build stops when they differ, and
+  a release stops when it is not higher than the last one, because Claude Code takes any
+  different version as an update.
+- **The plugin is committed, not attached as a zip**, so that installing uses the person's own
+  Git access while the repository is private.
+- **Licences.** `THIRD_PARTY_NOTICES.md` is written in each build from the packages webpack
+  bundled. A new one without a licence file stops the build (`scripts/thirdPartyNotices.cjs`).
+
 ## Claude Code plugin (local install)
 
 `npm run build` stages the plugin in `dist/claude-plugin/` (the bundle, the
@@ -530,6 +549,9 @@ src/settings/          the settings: their list, and what each becomes in the co
 codex/                 Codex skill source (skills/code-xr/)
 gemini/                Gemini CLI extension sources (gemini-extension.json, commands/code-xr.toml)
 scripts/stagePlugin.cjs  stages dist/claude-plugin, dist/codex and dist/gemini-extension
+scripts/stageInstallRepo.cjs  stages dist/install-repo, the repository people install from
+install-repo/          its README, privacy text and release workflow
+licenses/              licence texts of bundled works that ship none
 vendor/ext-apps/       @modelcontextprotocol/ext-apps 2.2.0 App SDK (MIT), bundled into the view
 ```
 

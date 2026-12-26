@@ -78,7 +78,7 @@ export const register = (on, options = {}) => {
   on('command.run', { command: 'code-xr:code-xr' }, async ($, e, next) => {
     const { server, problem } = await connect($);
     if (!server) {
-      return print(`The Code-XR server of this plugin is not connected${problem ? ` (${problem})` : ''}. See /mcp.`);
+      return print(`The Code-XR server of this plugin is not connected${problem ? ` (${problem})` : ''}. It needs Node.js 20 or later, as "node" on your PATH. See /mcp.`);
     }
     const run = async (confirmed) => {
       const result = await callServer($, server, { args: e.args ?? '', session: await $.session.id(), confirmed, reply: 'answer', settings: { ...options } });
