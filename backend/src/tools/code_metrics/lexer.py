@@ -53,6 +53,7 @@ class LexerConfig:
     line_block_comments: tuple[tuple[str, str], ...] = ()
     quotes: tuple[str, ...] = ('"', "'")
     triple_quotes: bool = False
+    raw_triple_quotes: bool = False    # Kotlin, Scala: no escapes in them, and `""""` ends in a quote of the text
     backtick_strings: bool = False
     template_literals: bool = False
     regex_literals: bool = False
@@ -342,7 +343,9 @@ class Lexer:
                 continue
             if cfg.triple_quotes and (text.startswith('"""', i) or text.startswith("'''", i)):
                 quote = text[i:i + 3]
-                end = self._scan_string(text, i + 3, quote, escapes=True)
+                end = self._scan_string(text, i + 3, quote, escapes=not cfg.raw_triple_quotes)
+                while cfg.raw_triple_quotes and text.startswith('"', end):
+                    end += 1
                 tokens.append(Token(text[i:end], 'str', line, line + text.count('\n', i, end), col))
                 newlines = text.count('\n', i, end)
                 if newlines:

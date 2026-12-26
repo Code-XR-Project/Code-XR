@@ -87,6 +87,21 @@ SAMPLES = {
 
 
 class StringLiteralTest(unittest.TestCase):
+
+    def test_a_backslash_is_a_backslash_in_the_triple_quotes_of_scala_and_kotlin(self):
+        quotes = '"' * 3
+        for end in ('\\', '\\\\', ' "x"', '"', ''):
+            source = 'object A {\n  %s a() = {\n    val x = ' + quotes + 'one "two" ' + end + quotes + '\n  }\n  %s b() = {\n    c()\n  }\n}\n'
+            for extension, word in (('.scala', 'def'), ('.kt', 'fun')):
+                self.assertEqual([(line, last) for _, line, last in spans(extension, source % (word, word))],
+                                 [(2, 4), (5, 7)], (extension, end))
+
+    def test_the_text_blocks_of_java_and_swift_do_escape_their_quotes(self):
+        quotes = '"' * 3
+        source = 'class A {\n  %s a() {\n    var x = ' + quotes + '\n one \\' + quotes + ' {\n ' + quotes + ';\n  }\n  %s b() {\n  }\n}\n'
+        for extension, word in (('.java', 'void'), ('.swift', 'func')):
+            self.assertEqual([(line, last) for _, line, last in spans(extension, source % (word, word))],
+                             [(2, 6), (7, 8)], extension)
     def test_a_literal_never_moves_the_functions_around_it(self):
         for extension, sources in SAMPLES.items():
             for source in sources:
