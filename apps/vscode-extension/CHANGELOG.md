@@ -639,6 +639,10 @@
 - With two VS Code windows on Code-XR, auto-analysis switched on again in one of them also reaches the analyses that are open in the other.
 - The dependency graph file of Code-XR is always whole for a program that reads it while you save.
 - Two selections made at almost the same time in a Code-XR scene leave the last one for the AI agents, not a broken file.
+- **The headers of a C++ project** (`.h`) are measured as C++: Code-XR left out their operators, so a header full of them showed 5 functions of 31.
+- **Project Evolution** no longer waits for good, nor refuses to generate, while Code-XR makes its own movie in the background just after an analysis opens.
+- **Analyze File** is in the menus of Rust, Dart, Shell, PowerShell and R files, which Code-XR already measured.
+- **Exporting an analysis** that has to be measured first also stops waiting when Code-XR reaches its time limit.
 
 #### Removed
 
