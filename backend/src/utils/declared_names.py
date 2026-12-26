@@ -12,6 +12,7 @@ import re
 from collections import defaultdict
 from typing import NamedTuple
 
+from csharp_usings import CSharpUsings
 from metric_language_contract import get_metric_language
 from project_texts import ProjectTexts
 
@@ -96,6 +97,7 @@ class DeclaredNames:
         # family -> name of a function -> how many packages have it
         self._shared: dict[str, dict[str, set[str]]] = defaultdict(lambda: defaultdict(set))
         self._global_usings: list[str] = []
+        self._project_usings: CSharpUsings | None = None
         for path in sorted(paths):
             family = self.family(path)
             if not family:
@@ -108,6 +110,14 @@ class DeclaredNames:
                 self._packages[family][declared.package][name].append(path)
             for name in declared.functions:
                 self._shared[family][name].add(declared.package)
+
+    def _opened_for(self, importer: str) -> list[str]:
+        """The namespaces that a file of C# sees without a word about them."""
+        if self.family(importer) != "C#":
+            return []
+        if self._project_usings is None:
+            self._project_usings = CSharpUsings(self._texts, [path for path in self._files if self.family(path) == "C#"])
+        return [*self._global_usings, *self._project_usings.seen_by(importer)]
 
     @staticmethod
     def family(path: str) -> str:
@@ -146,7 +156,7 @@ class DeclaredNames:
         around = [own]
         while around[-1] and self.family(importer) == "C#" or get_metric_language(importer) == "Scala" and around[-1]:
             around.append(around[-1].rpartition(".")[0])     # `namespace Shop.Web` sees the types of Shop
-        visible = dict.fromkeys([*around, *imported, *(self._global_usings if self.family(importer) == "C#" else ())])
+        visible = dict.fromkeys([*around, *imported, *self._opened_for(importer)])
         for package in visible:
             for length in reversed(range(len(parts))):     # `Basket.Item`: a type of the package, or of one inside of it
                 inside = ".".join(filter(None, [package, *parts[:length]]))

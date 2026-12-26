@@ -16,14 +16,14 @@ def text_hash(text: str) -> str:
 
 class ProjectTexts:
     def __init__(self, root: str, known: Mapping[str, str] | None = None):
-        self._root = root
+        self.root = root
         self._known = known or {}       # relative path -> the hash of its text
         self.others: set[str] = set()   # the files read here with another text, or not there
 
     def read(self, path: str) -> str:
         """The text of a file, by its path from the root. Raises OSError when it cannot be read."""
         try:
-            text = read_source_text(os.path.join(self._root, path), "replace")
+            text = read_source_text(os.path.join(self.root, path), "replace")
         except OSError:
             if path in self._known:
                 self.others.add(path)
@@ -36,7 +36,7 @@ class ProjectTexts:
         """Whether each of the others has its known text again."""
         for path in self.others:
             try:
-                if text_hash(read_source_text(os.path.join(self._root, path), "replace")) != self._known[path]:
+                if text_hash(read_source_text(os.path.join(self.root, path), "replace")) != self._known[path]:
                     return False
             except OSError:
                 return False
