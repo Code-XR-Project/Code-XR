@@ -13,13 +13,14 @@ from pathlib import Path
 from unittest.mock import patch
 
 SRC = Path(__file__).resolve().parents[2] / 'src'
-for folder in (SRC / 'utils', SRC / 'tools'):
+for folder in (SRC / 'utils', SRC / 'tools', SRC / 'summaryFiles'):
     if str(folder) not in sys.path:
         sys.path.insert(0, str(folder))
 
 import parallel_analysis  # noqa: E402
 from directory_analysis_engine import analyze_directory_entries  # noqa: E402
 from directory_scan_utils import scan_directory_files_for_analysis  # noqa: E402
+from file_reanalysis_coordinator import analyze_multiple_files  # noqa: E402
 
 
 def double(value):
@@ -53,6 +54,19 @@ class ParallelAnalysisTests(unittest.TestCase):
         self.assertEqual(len(alone), 40)
         self.assertEqual(shared, alone)
         self.assertEqual(seen, list(range(1, 41)))
+
+    def test_many_changed_files_are_shared_out_too(self):
+        """After a change of branch, or when a folder is opened from the scene."""
+        with tempfile.TemporaryDirectory() as folder:
+            make_project(folder, 40)
+            files = scan_directory_files_for_analysis(folder, recursive=True)
+            alone = analyze_multiple_files(files)
+            with patch.object(parallel_analysis, 'worker_count', return_value=3), \
+                    patch.object(parallel_analysis, 'ProcessPoolExecutor', wraps=parallel_analysis.ProcessPoolExecutor) as pool:
+                shared = analyze_multiple_files(files)
+        self.assertEqual(len(alone), 40)
+        self.assertEqual(shared, alone)
+        self.assertEqual(pool.call_count, 1)
 
     def test_a_small_folder_starts_no_process(self):
         self.assertEqual(parallel_analysis.worker_count(parallel_analysis.MIN_ITEMS - 1), 1)

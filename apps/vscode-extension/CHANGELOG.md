@@ -691,6 +691,9 @@
 - **Drill-down**: a folder that you opened from the Code-XR scene has the same files and totals as its own analysis. Style sheets and `.jsx` files showed as extra buildings.
 - **Warnings and lenses** of Code-XR: those of a folder stay in the editor when you analyse another folder, as in a workspace with several folders.
 - **Drill-down**: the heat of a folder that you opened in Code-XR has the same scale for all its files, also after you save one.
+- **Drill-down**: a big folder that you open from the Code-XR scene takes about as long as its own analysis: Django from 29 s to 8 s. A change of branch with many files is also faster.
+- **Drill-down**: a folder with more than 5,000 source files opens with the same 5,000 as its own analysis, and the bar of Code-XR says it. It tried to draw them all.
+- **Agent Flow**: in a chat that wrote more than 40 files, the floors of all of them follow the changes. Code-XR updated only the first 40.
 
 #### Removed
 

@@ -13,13 +13,11 @@ import type { ForecastService } from '../../forecast/forecastService';
 import type { AgentFlowEntity, AgentFlowFileFunctions } from '../../agent-flow/agentFlowModels';
 import { analysisRefreshCoordinator } from '../../analysis/refresh/analysisRefreshCoordinator';
 import { ExecutePython } from '../../analysis/python/executePython';
+import { runInBatches } from '../../metrics/fileVersionMeasure';
 import { parseFunctionMetrics } from '../../metrics/functionMetrics';
 import type { AgentChatRoom } from './agentChatLog';
 import { followChatInPanel } from './followedChat';
 import type { CoreContext } from '../../host/hostPaths';
-
-/** Written files re-read per refresh at most (one backend run each). */
-const MAX_FUNCTION_REFRESH_FILES = 40;
 
 export interface AgentFlowSlot {
     readonly service: AgentFlowService | null;
@@ -68,24 +66,21 @@ export function toFloorFunctions(payload: unknown): AgentFlowFileFunctions[] {
  * whole folder once when a session opens, then only the files the agent
  * wrote after each re-analysis. Host-neutral: the IDE runs the same core.
  */
-export function createPythonFunctionProvider(context: CoreContext, root: string): AgentFlowFunctionProvider {
+export function createPythonFunctionProvider(
+    root: string,
+    backend: () => Pick<ExecutePython, 'executeFunctionMetrics' | 'executeFunctionMetricsForFiles'>,
+): AgentFlowFunctionProvider {
     return async (paths) => {
-        const python = new ExecutePython(context);
+        const python = backend();
         if (paths === null) {
             return toFloorFunctions(await python.executeFunctionMetrics(root, 'directory', root));
         }
-        const out: AgentFlowFileFunctions[] = [];
-        for (const rel of paths.slice(0, MAX_FUNCTION_REFRESH_FILES)) {
-            const absolute = path.join(root, rel);
-            // Gone from disk: no functions (its floors come down); unreadable: no answer (they stay).
-            if (!fs.existsSync(absolute)) { out.push({ path: rel, functions: [] }); continue; }
-            try {
-                out.push(...toFloorFunctions(await python.executeFunctionMetrics(absolute, 'file', root)));
-            } catch {
-                // One unreadable file keeps its previous floors.
-            }
-        }
-        return out;
+        // Gone from disk: no functions (its floors come down). A file that cannot be read has no answer (they stay).
+        const there = (rel: string): boolean => fs.existsSync(path.join(root, rel));
+        const gone = paths.filter((rel) => !there(rel)).map((rel) => ({ path: rel, functions: [] }));
+        const files = paths.filter(there).map((rel) => path.join(root, rel));
+        const payload = await runInBatches(root, files, (target, batch) => python.executeFunctionMetricsForFiles(target, batch));
+        return [...gone, ...toFloorFunctions(payload)];
     };
 }
 
@@ -97,10 +92,11 @@ export function wireAgentFlow(input: AgentFlowWiringInput): AgentFlowSlot {
         return { service: null, reason: 'Agent flow needs a folder or project analysis.' };
     }
     const root = input.target.targetPath;
+    const { context } = input;
     const service = new AgentFlowService({
         root,
         staticRoot: input.staticRoot,
-        functions: input.context ? createPythonFunctionProvider(input.context, root) : undefined,
+        functions: context ? createPythonFunctionProvider(root, () => new ExecutePython(context)) : undefined,
     });
     input.disposables.push(
         service.onEntity((entity) => {

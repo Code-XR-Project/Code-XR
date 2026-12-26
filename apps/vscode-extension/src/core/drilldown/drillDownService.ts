@@ -59,7 +59,8 @@ export interface DrillDownServiceOptions {
 }
 
 const DEFAULT_LOADING_DELAY_MS = 150;
-const DEFAULT_BATCH_SIZE = 80;
+/** Each run starts Python and asks git again, and shares its files out among the cores; a run that is stopped is lost. */
+const DEFAULT_BATCH_SIZE = 1000;
 // A drilled folder's city is built on `drillPath` (`<folder>/<path re-rooted
 // at the folder>`), so it starts at the folder instead of climbing every level
 // of the absolute path, and the folder is its one top district.
@@ -74,6 +75,15 @@ export class DrillRequestError extends Error {
 
 function emptyMessage(kind: DrillTarget['kind']): string {
     return kind === 'file' ? 'No functions were found in this file.' : 'No analysable files in this folder.';
+}
+
+/** What the bar says of a dataset instead of its counts. */
+function readyMessage(kind: DrillTarget['kind'], { rows, found }: DrillDataset): string {
+    const count = (value: number): string => value.toLocaleString('en-US');
+    if (found !== undefined) {
+        return `${count(rows.length)} of ${count(found)} source files: the others are not shown. Open a subfolder to see them.`;
+    }
+    return rows.length ? '' : emptyMessage(kind);
 }
 
 export class DrillDownService {
@@ -339,7 +349,7 @@ export class DrillDownService {
             source: dataset.source,
             analyzed: dataset.analyzed,
             reused: dataset.reused,
-            message: dataset.rows.length ? '' : emptyMessage(target.kind),
+            message: readyMessage(target.kind, dataset),
         }));
         // A refresh changes the data only: the room may be on another analysis (#1440).
         if (!quiet) {

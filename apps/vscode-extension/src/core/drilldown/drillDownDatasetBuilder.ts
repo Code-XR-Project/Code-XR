@@ -39,6 +39,8 @@ export interface DrillDataset {
     readonly source: 'cache' | 'analysis';
     readonly analyzed: number;
     readonly reused: number;
+    /** The source files of the folder, when it has more than one analysis takes. */
+    readonly found?: number;
 }
 
 export interface DrillDatasetBuilderOptions {
@@ -53,6 +55,24 @@ export interface DrillDatasetBuilderOptions {
 }
 
 const DATASET_FOLDER = 'drilldown';
+
+/** The most files one analysis draws: MAX_ANALYZED_FILES in the backend's directory_scan_utils.py. */
+const MAX_FOLDER_FILES = 5000;
+
+const byText = (left: string, right: string): number => (left < right ? -1 : Number(left > right));
+
+/** The order in which the analysis of a folder reads it, which says what stays out at the limit: the files of a folder, then its subfolders. */
+function inReadingOrder(files: readonly string[]): string[] {
+    const folders = new Map(files.map((file) => [path.dirname(file), path.dirname(file).split(path.sep)]));
+    const compareFolders = (left: readonly string[], right: readonly string[]): number => {
+        const at = left.findIndex((name, index) => name !== right[index]);
+        return at < 0 || at >= right.length ? left.length - right.length : byText(left[at], right[at]);
+    };
+    return [...files].sort((left, right) => {
+        const [leftFolder, rightFolder] = [path.dirname(left), path.dirname(right)];
+        return leftFolder === rightFolder ? byText(left, right) : compareFolders(folders.get(leftFolder) ?? [], folders.get(rightFolder) ?? []);
+    });
+}
 
 /**
  * The rows of a drilled target (#334), analysing only what the caches
@@ -135,7 +155,10 @@ export class DrillDatasetBuilder {
 
     private async computeFolder(absolutePath: string, signal: AbortSignal): Promise<DrillDataset> {
         const watched = await this.options.analyzer.listFolderFiles(absolutePath, this.options.deep);
-        const files = watched.filter((file) => this.options.analyzer.measures(file) || this.sessionFiles.has(this.fileRows.keyOf(file)));
+        const sources = watched.filter((file) => this.options.analyzer.measures(file) || this.sessionFiles.has(this.fileRows.keyOf(file)));
+        const cut = sources.length > MAX_FOLDER_FILES;
+        // By path, as the rows of an analysis are.
+        const files = (cut ? inReadingOrder(sources).slice(0, MAX_FOLDER_FILES) : sources).sort(byText);
         const report = await this.fileRows.check(files);
         const fresh = await this.analyzeStale(report.stale, signal);
         const rows = assembleFolderRows(absolutePath, files, fresh, report);
@@ -146,6 +169,7 @@ export class DrillDatasetBuilder {
             source: report.stale.length ? 'analysis' : 'cache',
             analyzed: report.stale.length,
             reused: report.reused.size,
+            ...(cut ? { found: sources.length } : {}),
         };
     }
 
