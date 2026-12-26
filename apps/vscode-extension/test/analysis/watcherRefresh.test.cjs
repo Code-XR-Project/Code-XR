@@ -135,7 +135,8 @@ test('a folder that Python cannot analyse again says so, as a file does, once fo
     });
 });
 
-test('what was saved while auto-analysis was off reaches the open analyses when it is on again, without another save', async () => {
+for (const [where, told] of [['here', true], ['in another window', false]]) {
+  test(`what was saved while auto-analysis was off reaches the open analyses when it is on again ${where}, without another save`, async () => {
     await withWatchers(async ({ context, folder, requireOut }) => {
         const { AnalysisConfigurationStorage } = requireOut('core/analysis/configuration/analysisConfigurationStorage.js');
         let enabled = true;
@@ -164,14 +165,14 @@ test('what was saved while auto-analysis was off reaches the open analyses when 
         published.length = 0;
 
         enabled = false;
-        await SessionWatcherManager.refreshActiveWatcherConfigurations();
+        if (told) { await SessionWatcherManager.refreshActiveWatcherConfigurations(); }
         fs.writeFileSync(file, 'const a = 1;\nconst b = 2;\n');
         await new Promise((resolve) => setTimeout(resolve, 200));
         assert.deepEqual(published, [], 'off: nothing follows the file');
 
         enabled = true;
-        await SessionWatcherManager.refreshActiveWatcherConfigurations();
-        for (let tries = 0; tries < 50 && published.length < 2; tries += 1) {
+        if (told) { await SessionWatcherManager.refreshActiveWatcherConfigurations(); }
+        for (let tries = 0; tries < 100 && published.length < 2; tries += 1) {
             await new Promise((resolve) => setTimeout(resolve, 40));
         }
         assert.deepEqual(published.sort(), [['file', ['a.ts']], ['folder', ['a.ts']]]);
@@ -180,3 +181,4 @@ test('what was saved while auto-analysis was off reaches the open analyses when 
         }
     });
 });
+}

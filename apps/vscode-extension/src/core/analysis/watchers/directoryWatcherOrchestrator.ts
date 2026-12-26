@@ -14,7 +14,7 @@ import { FileHashTracker } from './fileHashTracker';
 import { DirectoryReAnalyzer } from './directoryReAnalyzer';
 import { ReAnalysisManager } from './reAnalysisManager';
 import { isRelevantDirectoryEvent, shouldIgnoreDirectoryName } from './analysisFilePolicy';
-import { changedSince, DirectoryScopeSnapshot, FileStatSnapshot, MISSING_TARGET_RETRY_MS, scanDirectoryScope } from './directorySnapshot';
+import { changedSince, DirectoryScopeSnapshot, FileStatSnapshot, MISSING_TARGET_RETRY_MS, PAUSED_RETRY_MS, scanDirectoryScope } from './directorySnapshot';
 import { AnalysisSourceChangeBatch, analysisRefreshCoordinator } from '../refresh/analysisRefreshCoordinator';
 import { getLogger } from '../../../platform/logging/sink';
 import { SerialQueue } from '../../common/serialTasks';
@@ -32,6 +32,7 @@ export class DirectoryWatcherOrchestrator {
     private stopped = false;
     /** Auto-analysis was switched off: what is saved until it is on again has nobody to look at it. */
     private paused = false;
+    private pauseTimer: NodeJS.Timeout | undefined;
     private targetTimer: NodeJS.Timeout | undefined;
     private reconciling: Promise<boolean> | null = null;
     private nextReconcile: Promise<boolean> | null = null;
@@ -121,9 +122,11 @@ export class DirectoryWatcherOrchestrator {
     public async updateDebounceConfiguration(): Promise<void> {
         try {
             const newDelayMs = await loadAutoAnalysisDelay(this.configurationStorage);
+            if (this.stopped) {
+                return;
+            }
             if (newDelayMs === -1) {
-                this.debounceManager?.cancel();
-                this.paused = true;
+                this.pause();
                 return;
             }
 
@@ -135,6 +138,18 @@ export class DirectoryWatcherOrchestrator {
         } catch (error) {
             logger.error(`WATCHER: Error updating debounce`, error);
         }
+    }
+
+    /**
+     * Auto-analysis is off. Another window may switch it on, and only its own
+     * analyses are told, so this one looks at the setting until then.
+     */
+    private pause(): void {
+        this.debounceManager?.cancel();
+        this.paused = true;
+        clearTimeout(this.pauseTimer);
+        this.pauseTimer = setTimeout(() => void this.updateDebounceConfiguration(), PAUSED_RETRY_MS);
+        this.pauseTimer.unref?.();
     }
 
     private async handleDirectoryChange(dirPath: string, eventType: string, filename?: string): Promise<void> {
@@ -150,7 +165,9 @@ export class DirectoryWatcherOrchestrator {
         try {
             const autoEnabled = await this.configurationStorage.getAutoAnalysisEnabled();
             if (!autoEnabled) {
-                this.debounceManager?.cancel();
+                if (!this.stopped) {
+                    this.pause();
+                }
                 return;
             }
         } catch {
@@ -231,6 +248,9 @@ export class DirectoryWatcherOrchestrator {
         try {
             const autoEnabled = await this.configurationStorage.getAutoAnalysisEnabled();
             if (!autoEnabled) {
+                if (!this.stopped) {
+                    this.pause();
+                }
                 return;
             }
             await this.reconcileSource(true);
@@ -452,6 +472,7 @@ export class DirectoryWatcherOrchestrator {
     private cleanup(): void {
         this.stopped = true;
         clearTimeout(this.targetTimer);
+        clearTimeout(this.pauseTimer);
         for (const watcher of this.watchers.values()) {
             try {
                 watcher.close();

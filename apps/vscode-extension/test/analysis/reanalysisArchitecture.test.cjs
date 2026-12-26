@@ -144,8 +144,11 @@ test('watcher configuration changes propagate to active sessions and directory r
     assertAbsent(
         normalizeEol(directoryWatcher),
         /if \(newDelayMs === -1\) \{\s*await this\.stopWatching\(\);/,
-        { canary: /if \(newDelayMs === -1\) \{\s*this\.debounceManager\?\.cancel\(\);/ },
+        { canary: /if \(newDelayMs === -1\) \{\s*this\.pause\(\);/ },
     );
+    const pause = /private pause\(\): void \{([\s\S]*?)\n {4}\}/.exec(normalizeEol(directoryWatcher))?.[1] ?? '';
+    assert.match(pause, /this\.debounceManager\?\.cancel\(\);/);
+    assert.doesNotMatch(pause, /stopWatching|cleanup/);
     assert.match(analysisBootstrap, /resolveTrackedSystemPath\(session\.targetPath, entry\)/);
 });
 
