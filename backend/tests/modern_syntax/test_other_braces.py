@@ -55,6 +55,17 @@ class CFamilyTest(unittest.TestCase):
         self.assertEqual(found('.h', source), [('f', 5, 7, 3)])
         self.assertEqual(found('.h', source), found('.c', source))
 
+    def test_macros_and_attributes_around_the_name(self):
+        # cJSON, the Apache libraries, OpenSSL, GCC attributes, the lock annotations of Abseil and LevelDB.
+        for source in ('API_PUBLIC(cJSON *) f(int a)\n{\n}\n', 'static void __attribute__((noinline)) f(int a)\n{\n}\n',
+                       'int __declspec(dllexport) f(int a)\n{\n}\n', 'int f(int a) REQUIRES(mu)\n{\n}\n',
+                       'int f(int a) NOEXCEPT\n{\n}\n', 'const char *f(int a) __attribute__((format(printf, 1, 2)))\n{\n}\n'):
+            for extension in ('.c', '.cpp', '.m'):
+                self.assertEqual(found(extension, source), [('f', 1, 3, 1)], source)
+        # A macro that is the name stays so, and the ones that stand alone before a function are none.
+        self.assertEqual(found('.c', 'TEST(a, b) {\n}\n'), [('TEST', 1, 2, 2)])
+        self.assertEqual(found('.c', 'static MARK(1) MARK(2)\nconst char *g(int a) {\n}\n'), [('g', 2, 3, 1)])
+
     def test_objective_c_blocks_and_ivars_are_not_functions(self):
         self.assertEqual(found('.m', '@interface Cache () {\n  int size;\n}\n@end\n@implementation Cache\n- (void)go:(int)a {\n'
                                      '  run(^BOOL(id x) {\n    return YES;\n  });\n}\n@end\n'),

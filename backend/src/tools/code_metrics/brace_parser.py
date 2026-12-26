@@ -93,6 +93,9 @@ TRAILER_STARTS = frozenset({
     'const', 'noexcept', 'override', 'final', 'throws', '->', ':', 'where', 'volatile', '&', '&&', 'mutable',
     'constexpr', 'try', 'throw', 'requires', 'return', 'runs', 'system', 'mtc', 'async', 'sync',
 })
+_C_FAMILY = frozenset({'C', 'C++', 'Objective-C'})
+_C_STORAGE = frozenset({'static', 'extern', 'inline', '__inline', '__inline__', 'virtual', 'constexpr', 'friend'})
+_C_TYPE_CALLS = frozenset({'decltype', 'typeof', 'alignas'})
 DECLARATION_BLOCKERS = frozenset({'=', '.', 'return', 'new', ',', '->', '?', ':', '!', '+', '-', '==',
                                   'throw', 'await', 'yield', 'else', 'case', '(', '&&', '||', '?.'})
 NEWLINE_TERMINATED = frozenset({'Go', 'Kotlin', 'Scala', 'Swift', 'PowerShell', 'R'})
@@ -1423,7 +1426,7 @@ class BraceParser:
             before = items[:start]
             if before:
                 prev = before[-1]
-                if isinstance(prev, Group) and self.text(prev) == '()' and not (
+                if isinstance(prev, Group) and self.text(prev) == '()' and not self._is_macro(before, -2) and not (
                         self.lang.name == 'C#' and all(not isinstance(i, Group) and self.text(i) in _CSHARP_MODIFIERS
                                                        for i in before[:-1])
                         or self.lang.name == 'C++' and self.text(before[0]) in ('requires', 'explicit')
@@ -1440,6 +1443,16 @@ class BraceParser:
             if any(not isinstance(b, Group) and self.text(b) in ('=', 'return') for b in before):
                 continue
             trailer = items[pos + 1:]
+            if self.lang.name in _C_FAMILY and trailer:
+                if start == k and self._is_macro(items, k) and (
+                            self.text(trailer[0]) not in TRAILER_STARTS or self.text(trailer[0]) in ('const', '&')) \
+                        and any(self.text(i) == '()' for i in trailer) and all(
+                            isinstance(b, Group) or self.text(b) in _C_STORAGE or self._is_macro([b], 0) for b in before):
+                    continue                   # `API(int) f() {`: what comes later is the name
+                skip = 0                       # `int f() EXCLUDES(mu) {`
+                while self._is_macro(trailer, skip):
+                    skip += 2 if skip + 1 < len(trailer) and self.text(trailer[skip + 1]) == '()' else 1
+                trailer = trailer[skip:]
             if trailer and (isinstance(trailer[0], Group) or self.text(trailer[0]) not in TRAILER_STARTS):
                 continue
             named = items[k:k + 1] if self.lang.name == 'C#' and '~' not in self.text(items[k - 1]) else items[start:k + 1]
@@ -1457,6 +1470,14 @@ class BraceParser:
                 keep = [self.t[trailer[0]]]        # `f() const` is part of the signature
             return self._make(name, name_index, item, name_index, keep)
         return None
+
+    def _is_macro(self, items: list, pos: int) -> bool:
+        """Whether a word of a C declaration, out of any function, is a macro or an attribute and not a name."""
+        if self.lang.name not in _C_FAMILY or not -len(items) <= pos < len(items) or isinstance(items[pos], Group) \
+                or self.t[items[pos]].kind != 'id' or self.current_function() is not None and self.block.kind != 'scope':
+            return False
+        word = self.text(items[pos])
+        return word.startswith('__') or word in _C_TYPE_CALLS or word == word.upper() and len(word) > 1
 
     def _without_generics(self, items: list) -> list:
         kept, angle = [], 0
