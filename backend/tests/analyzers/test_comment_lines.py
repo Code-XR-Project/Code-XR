@@ -1,4 +1,4 @@
-"""Lines that count as comments in Perl and Lua (holiday audit, round 2), counted by hand."""
+"""Lines that count as comments (holiday audit, rounds 2 and 22), counted by hand."""
 
 import sys
 import tempfile
@@ -30,6 +30,37 @@ class CommentLinesTest(unittest.TestCase):
         source = 'local a = 1  -- one\n-- two\nlocal s = "-- no"\n--[[ three\nfour ]]\nlocal t = [[\n-- no\n]]\n' \
                  '--[==[ five\n ]] six\n]==]\n'
         self.assertEqual(self.count('.lua', source), 7)
+
+    def test_fixed_form_fortran_has_its_comments_in_the_first_column(self):
+        source = '*> \\brief A thing\n*  =====\nC     Old\nc\n      SUBROUTINE S( A )\n!     new\n' \
+                 "      CALL T( 'a!b' )  ! two\n      cond = 1\n      END\n"
+        self.assertEqual(self.count('.f', source), 6)
+        self.assertEqual(self.count('.f90', 'call s()\n! one\nx = "!"\ny = 1 ! two\n'), 2)
+
+    def test_raw_docstrings_of_python(self):
+        source = 'def f():\n    r\"\"\"One.\n\n    Two\n    \"\"\"\n    return 1  # why\n'
+        for prefix in ('r', 'R', 'u', ''):
+            self.assertEqual(self.count('.py', source.replace('r\"', prefix + '\"')), 5, prefix)
+        self.assertEqual(self.count('.py', 'r\"\"\"One\nTwo\"\"\"\nimport re\nA = re.compile(r\"\"\"\na\n\"\"\", re.X)\n'), 2)
+
+    def test_a_block_comment_does_not_begin_in_a_string_or_in_a_line_comment(self):
+        rest = '\nconst a = 1;\nconst b = 2;\n/** three */\nconst c = 3; /* four\n five */\n'
+        for line, comments in (('// every /peer/* route', 1), ('const g = `**/*{${ext}}`;', 0), ("app.get(`${base}/v1/*`, go);", 0),
+                               ("x = y.replace(/\\/*$/, '');", 0), ('const s = `\n  see /a/*\n`;', 0), ('// http://a.b/*', 1),
+                               ("app.get('/v1/*', go);", 0), ('const css = `\n/* one */\n`;', 1)):
+            for extension in ('.ts', '.js', '.jsx', '.mjs'):
+                self.assertEqual(self.count(extension, line + rest), comments + 3, line)
+        self.assertEqual(self.count('.vue', '<script>\n// a /b/* c' + rest + '</script>\n'), 4)
+        self.assertEqual(self.count('.go', 'package a\n\n// all of /api/*\nvar p = `/v1/*`\nvar q = 1\n/* two */\n'), 2)
+        self.assertEqual(self.count('.kt', 'val a = \"\"\"\n /*, x\n\"\"\"\nval b = 1\n/* one */\n'), 1)
+
+    def test_ruby_interpolation_is_no_comment(self):
+        source = '# one\na = /\\A#{b}\\z/ # two\nsql = <<~SQL\n  SELECT #{c}\nSQL\nd = %w(#a b)\n=begin\nthree\n=end\ne = "#{f}"\n'
+        self.assertEqual(self.count('.rb', source), 5)
+
+    def test_erlang_characters_and_texts(self):
+        source = '-doc \"\"\"\n100 % sure\n\"\"\".\nf() -> $". % one\ng() -> $%. \n%% two\nh() -> \"%\".\n'
+        self.assertEqual(self.count('.erl', source), 2)
 
 
 if __name__ == '__main__':

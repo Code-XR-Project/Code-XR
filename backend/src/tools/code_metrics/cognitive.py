@@ -25,7 +25,7 @@ from __future__ import annotations
 
 from functools import lru_cache
 
-from code_metrics.common import is_boolean, is_ternary
+from code_metrics.common import end_of_parameters, is_boolean, is_ternary
 from code_metrics.keywords import reserved_words
 from code_metrics.languages import LANGUAGES, Language
 from code_metrics.lexer import Token
@@ -287,6 +287,7 @@ def cognitive_complexity(lang: Language, items: list[tuple[Token, int]], conditi
     total = 0
     sequences = _BooleanSequences(lang, tokens)
     keywords = _keywords(lang.name)
+    parameters = end_of_parameters(lang, tokens)
     for index, (token, level) in enumerate(items):
         text = token.text
         prev = tokens[index - 1] if index else None
@@ -295,7 +296,7 @@ def cognitive_complexity(lang: Language, items: list[tuple[Token, int]], conditi
             continue
         sequences.follow(index)
         kind = _boolean_kind(lang, token)
-        if kind and not is_boolean(lang, tokens, index):
+        if kind and (index < parameters or not is_boolean(lang, tokens, index)):
             kind = ''                          # Rust closure `||`, double reference `&&x`, C++ `T&&`
         if kind:
             if sequences.begins(kind):

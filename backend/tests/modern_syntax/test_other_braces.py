@@ -26,6 +26,13 @@ class CFamilyTest(unittest.TestCase):
                   '- (void)go;\n{\n  x();\n}\n- (int)of:(int)a and:(int)b; { return a; }\n@end\n')],
                          [('helper', 5, 7), ('go', 8, 11), ('of: and:', 12, 12)])
 
+    def test_a_bare_block_after_the_declaration_of_an_objective_c_method_is_no_method(self):
+        source = ('@interface A : B\n- (void)go:(int)a;\n@end\n@implementation A {\n  int b;\n}\n- (void)go:(int)a {\n  int x = 1;\n  {\n    if (a) x();\n  }\n'
+                  '  y();\n  {\n    z();\n  }\n}\n@end\nvoid f(void) {\n  x();\n  { y(); }\n}\n')
+        for extension in ('.m', '.mm'):
+            self.assertEqual([(f.name, f.start_line, f.end_line, len(f.lines), f.complexity) for f in measure(extension, source)],
+                             [('go:', 7, 16, 10, 2), ('f', 18, 21, 4, 1)])
+
     def test_an_else_branch_of_the_preprocessor_opens_no_second_block(self):
         self.assertEqual(found('.cpp', 'int pp(int a) {\n#if A\n  if (a) {\n#else\n  if (!a) {\n#endif\n    x();\n  }\n  return 0;\n}\n'
                                        'int after() { return 1; }\n'),
@@ -53,6 +60,14 @@ class CFamilyTest(unittest.TestCase):
             loops = line.startswith('for')
             f = measure('.cpp', 'void f() {\n  ' + line + '\n}\n')[0]
             self.assertEqual((f.complexity, f.cognitive_complexity), (1 + loops, int(loops)), line)
+
+    def test_the_references_of_a_header_are_not_conditions(self):
+        for header in ('void A::set(B&& b)', 'A::A(A &&o) noexcept : b(o.b)', 'T&& get() &&', 'T get() const && noexcept', 'auto h(F && f, T &&... t) -> R&&',
+                       'bool operator()(QString &&a, int b) const', 'bool operator&&(B b)', 'void f(const Fn<void()> &&done, U&& v MACRO)'):
+            f = measure('.cpp', header + ' { go(); }\n')[0]
+            self.assertEqual((f.complexity, f.cognitive_complexity), (1, 0), header)
+            f = measure('.cpp', header + ' { return b && t && noexcept(x); }\n')[0]
+            self.assertEqual((f.complexity, f.cognitive_complexity), (3, 1), header)
 
     def test_a_condition_with_any_spacing_is_one(self):
         for line in ('return a && b;', 'return a&&b;', 'if (a&& b) go();', 'if (a &&b) go();', 'x = f(a, b && c);',

@@ -671,10 +671,12 @@ class BraceParser:
 
     def _old_style_items(self, brace: int) -> list:
         """C before 1989: `int f(a, b) int a; char *b; {`. The header of the function, for the `{` at brace."""
+        if self.level > 0 or self.current_function() is not None:
+            return []
         if self.lang.objc_methods and self.text(brace - 1) == ';':
             method = self._before_semicolon         # `- (void)go; {`: the semicolon is allowed there
             return method if any(not isinstance(i, Group) and self.text(i) in ('-', '+') for i in method) else []
-        if self.lang.name != 'C' or self.level > 0 or self.current_function() is not None or self.text(brace - 1) != ';':
+        if self.lang.name != 'C' or self.text(brace - 1) != ';':
             return []
         closed: list[int] = []
         last = brace - 1                       # the `;` of the declaration being read
