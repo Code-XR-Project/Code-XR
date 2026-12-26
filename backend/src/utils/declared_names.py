@@ -31,6 +31,8 @@ _KOTLIN_MEMBER = re.compile(r"((?:[\w<>?, *.]|\[\])+?\.)?`?(\w+)`?[ \t]*(?:[(:=]
 _SCALA = re.compile(rf"(?m)^{_MODIFIERS}(?:class|object|trait|enum|type)[ \t]+(\w+)")
 _CSHARP = re.compile(r"(?m)^[ \t]*(?:\[[^\]\n]*\][ \t]*)*(?:[a-z]+[ \t]+)*(?:class|interface|struct|enum|record)[ \t]+(\w+)")
 _CSHARP_BRACE_OR_TYPE = re.compile(_CSHARP.pattern + r"|[{};]")
+# The other way to begin a class or a method: its brace is not a second one.
+_CSHARP_ELSE = re.compile(r"(?ms)^[ \t]*#[ \t]*el(?:se|if)\b.*?^[ \t]*#[ \t]*endif\b")
 _CSHARP_PARTIAL = re.compile(r"\bpartial[ \t]+(?:class|interface|struct|record(?:[ \t]+struct)?)[ \t]+(\w+)")
 _GLOBAL_USING = re.compile(r"(?m)^[ \t]*global[ \t]+using[ \t]+(?:static[ \t]+)?([\w.]+)[ \t]*;")
 _CSHARP_EXTENSION = re.compile(r"\b(\w+)(?:<[^()\n]{0,200}>)?\(\s*this\s")     # `static void AddCart(this IServices s)`
@@ -72,7 +74,7 @@ def _csharp_types(text: str) -> tuple[set[str], dict[str, frozenset[str]]]:
     inside: dict[str, set[str]] = defaultdict(set)
     around: list[str] = []      # for each open brace, the type that it is of, if any
     waiting = ""                # a type whose brace has not come yet
-    for found in _CSHARP_BRACE_OR_TYPE.finditer(text):
+    for found in _CSHARP_BRACE_OR_TYPE.finditer(_CSHARP_ELSE.sub(" ", text)):
         if found.group(1):
             waiting = found.group(1)
             holders = {name for name in around if name}
@@ -87,7 +89,7 @@ def _csharp_types(text: str) -> tuple[set[str], dict[str, frozenset[str]]]:
             if found.group() == "{":
                 around.append(waiting)
             waiting = ""        # `record Cart(int Id);` has no braces
-    return outer | set(inside), {name: frozenset(holders) for name, holders in inside.items() if name not in outer}
+    return outer | set(inside) | set(_CSHARP.findall(text)), {name: frozenset(holders) for name, holders in inside.items() if name not in outer}
 
 
 def _declarations(path: str, text: str) -> _File:

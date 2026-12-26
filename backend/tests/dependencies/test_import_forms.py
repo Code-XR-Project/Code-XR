@@ -498,10 +498,12 @@ class NameTests(ImportFormsCase):
         self.assertEqual(self.named({
             "go.mod": "module example.com/shop\n", "main.go": 'package main\n\nimport "errors"\n\nfunc main() {\n'
                                                               "\tserver := New()\n\tserver.Start()\n\terrors.New(\"a\")\n}\n",
-            "server.go": "package main\n", "errors.go": "package main\n", "other/server.go": "package other\n",
+            "server.go": "package main\n\nfunc New() *Server { return nil }\nfunc (s *Server) Start() {}\n", "errors.go": "package main\n",
+            "other/server.go": "package other\n\nfunc (s *Server) Start() {}\n",
         }), {("main.go", "server.go", "call")})
         self.assertEqual(self.named({
-            "web/nuxt.config.ts": "", "web/app/composables/useCart.ts": "", "web/utils/price.ts": "", "tool/utils/price.ts": "",
+            "web/nuxt.config.ts": "", "web/app/composables/useCart.ts": "export const useCart = () => 1\n",
+            "web/utils/price.ts": "export default function (a) {}\n", "tool/utils/price.ts": "export default function (a) {}\n",
             "web/app/pages/index.vue": "<script setup>\nimport { ref } from 'vue'\nconst cart = useCart()\nprice(cart)\n</script>\n",
         }), {("web/app/pages/index.vue", "web/app/composables/useCart.ts", "call"),
              ("web/app/pages/index.vue", "web/utils/price.ts", "call")})
@@ -510,7 +512,7 @@ class NameTests(ImportFormsCase):
         """`import (`, `const (` and `string(b)` are in every file of a package that has an import.go or a const.go."""
         self.assertEqual(self.named({
             "go.mod": "module example.com/shop\n", "import.go": "package main\n", "const.go": "package main\n", "string.go": "package main\n",
-            "close.go": "package main\n", "slug.go": "package main\n",
+            "close.go": "package main\n", "slug.go": "package main\n\nfunc slug(a string) {}\n",
             "main.go": ('package main\n\nimport (\n\t"os"\n)\n\nconst (\n\ta = 1\n)\n\n'
                         'func main() {\n\tdefer close(ch)\n\tslug(string(b))\n}\n'),
         }), {("main.go", "slug.go", "call")})
@@ -534,7 +536,8 @@ class NameTests(ImportFormsCase):
 
     def test_the_library_of_lua_and_the_methods_of_a_value_are_no_files_of_the_project(self):
         self.assertEqual(self.named({
-            "tools/string.lua": "function string.trim(text) end\n", "tools/table.lua": "", "tools/type.lua": "", "grid/add.lua": "", "slug.lua": "",
+            "tools/string.lua": "function string.trim(text) end\n", "tools/table.lua": "", "tools/type.lua": "", "grid/add.lua": "",
+            "slug.lua": "function slug(a) end\n",
             "main.lua": "print(string.format('%s', type(1)))\ntable.insert(items, 1)\ngrid:add(1)\nslug(1)\n",
             "page.lua": "string.trim('a')\n",
         }), {("main.lua", "slug.lua", "call"), ("page.lua", "tools/string.lua", "call")})
@@ -551,7 +554,8 @@ class NameTests(ImportFormsCase):
         """`$.extend({}, a)` made a test called extend.js the fourth file of jQuery UI."""
         names = self.named({
             "js/extend.js": "var extend = 1;\n", "js/error.js": "", "js/date.js": "", "js/event.js": "", "js/it.js": "", "js/css.js": "",
-            "js/map.js": "Map = Class.extend({});\n", "js/toggle.js": "$.fn.toggle = function () {};\n", "js/slug.js": "", "js/set.js": "var a = 1;\n",
+            "js/map.js": "Map = Class.extend({});\n", "js/toggle.js": "$.fn.toggle = function () {};\n", "js/slug.js": "function slug(a) {}\n",
+            "js/set.js": "var a = 1;\n",
             "js/main.js": "$('#a').css('b', $.extend({}, c)).toggle(1); new Map(1); slug(1); new Error('a'); Date.now(); new Set(1);\n"
                           "$('#a').on('click', function (event) { event.preventDefault(); });\n",
             "spec/main.js": "describe('a', function () { it('b', function () {}); });\n",
@@ -561,11 +565,11 @@ class NameTests(ImportFormsCase):
     def test_what_a_file_of_lua_requires_says_what_a_name_is(self):
         """In Lite XL commands/core.lua had the calls to `core.log(` of 30 files, which are of core/init.lua."""
         self.assertEqual(self.named({
-            "core/init.lua": "", "core/commands/core.lua": "", "tools/json.lua": "", "tools/it.lua": "", "tools/log.lua": "",
-            "main.lua": 'local core = require "core"\nlocal json = require("cjson.safe") -- fast\nlocal log = app.log\n'
+            "core/init.lua": "", "core/commands/core.lua": "", "tools/json.lua": "", "tools/it.lua": "", "tools/log.lua": "log = {}\n",
+            "main.lua": 'local core = require "core"\nlocal json = require("cjson.safe") -- fast\n'
                         "core.log(1)\njson.encode(1)\nlog.info(1)\n",
             "spec/main_spec.lua": "describe('a', function() it('b', function() end) end)\n",
-        }), {("main.lua", "tools/log.lua", "call")})
+        }), {("main.lua", "core/init.lua", "call"), ("main.lua", "tools/log.lua", "call")})
 
     def test_a_module_of_javascript_without_imports_is_no_script_of_a_page(self):
         """The util.js that every file imports made a cycle of 174 files in pdf.js: `document.createElement(` was a call of document.js."""
@@ -785,8 +789,8 @@ class OtherLanguagesTests(ImportFormsCase):
 
     def test_a_conversion_of_solidity_calls_no_file(self):
         self.assertEqual(self.edges({
-            "Address.sol": "library Address {}\n", "Price.sol": "library Price {}\n",
-            "Token.sol": "contract Token { function f() public { g(address(this)); price(1); } }\n",
+            "Address.sol": "library Address {}\n", "Price.sol": "function Price(uint a) pure returns (uint) { return a; }\n",
+            "Token.sol": "contract Token { function f() public { g(address(this)); Price(1); } }\n",
         }), {("Token.sol", "Price.sol", "call")})
         self.assertEqual(self.edges({"require.lua": "", "main.lua": 'local a = require("socket")\n'}),
                          {("main.lua", "socket", "require")})
