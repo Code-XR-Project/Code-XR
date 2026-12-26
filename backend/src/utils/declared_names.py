@@ -15,7 +15,7 @@ from typing import NamedTuple
 from metric_language_contract import get_metric_language
 
 _FAMILY = {"Java": "JVM", "Kotlin": "JVM", "Scala": "JVM", "C#": "C#"}
-_PACKAGE = re.compile(r"(?m)^[ \t]*(?:package|namespace)[ \t]+([\w.`]+)")
+_PACKAGE = re.compile(r"(?m)^[ \t]*(?:package(?:[ \t]+object)?|namespace)[ \t]+([\w.`]+)")
 # One after another, as a string can hold `/*` ("image/*", "/api/**") and a comment a quote. The forms of a string:
 # """raw""", C#'s @"C:\", "text", one without its end, and the character '"'.
 _COMMENT_OR_STRING = re.compile(
@@ -28,6 +28,7 @@ _KOTLIN = re.compile(rf"(?m)^({_MODIFIERS})(class|interface|object|typealias|fun
 _KOTLIN_MEMBER = re.compile(r"((?:[\w<>?, *.]|\[\])+?\.)?`?(\w+)`?[ \t]*(?:[(:=]|by\b|get\b|$)")
 _SCALA = re.compile(rf"(?m)^{_MODIFIERS}(?:class|object|trait|enum|type)[ \t]+(\w+)")
 _CSHARP = re.compile(r"(?m)^[ \t]*(?:\[[^\]\n]*\][ \t]*)*(?:[a-z]+[ \t]+)*(?:class|interface|struct|enum|record)[ \t]+(\w+)")
+_GLOBAL_USING = re.compile(r"(?m)^[ \t]*global[ \t]+using[ \t]+(?:static[ \t]+)?([\w.]+)[ \t]*;")
 _CSHARP_EXTENSION = re.compile(r"\b(\w+)(?:<[^()\n]{0,200}>)?\(\s*this\s")     # `static void AddCart(this IServices s)`
 _WORD = re.compile(r"\w+")
 _CALL = re.compile(r"(?<![\w.])(\w+)[ \t]*(?:<[^<>()\n]*>)?[ \t]*[({]")
@@ -84,11 +85,15 @@ class DeclaredNames:
         self._packages: dict[str, dict[str, dict[str, list[str]]]] = defaultdict(lambda: defaultdict(lambda: defaultdict(list)))
         # family -> name of a function -> how many packages have it
         self._shared: dict[str, dict[str, set[str]]] = defaultdict(lambda: defaultdict(set))
+        self._global_usings: list[str] = []
         for path in sorted(paths):
             family = self.family(path)
             if not family:
                 continue
-            declared = self._files[path] = _declarations(path, self._read(path))
+            text = self._read(path)
+            declared = self._files[path] = _declarations(path, text)
+            if family == "C#" and "global" in text:
+                self._global_usings.extend(_GLOBAL_USING.findall(text))
             for name in declared.types | declared.functions | declared.extensions:
                 self._packages[family][declared.package][name].append(path)
             for name in declared.functions:
@@ -117,6 +122,25 @@ class DeclaredNames:
             if found:
                 return [path for path in found if path != importer] or [importer]
         return []
+
+    def type_called(self, name: str, importer: str, imported: list[str]) -> list[str]:
+        """The files that declare the type `name`, as `importer` writes it: with its package or without it, and then
+        of its own package or of one that it imports whole."""
+        packages = self._packages[self.family(importer)]
+        own = self._files[importer].package if importer in self._files else ""
+        around = [own]
+        while around[-1] and self.family(importer) == "C#" or get_metric_language(importer) == "Scala" and around[-1]:
+            around.append(around[-1].rpartition(".")[0])     # `namespace Shop.Web` sees the types of Shop
+        visible = dict.fromkeys([*around, *imported, *(self._global_usings if self.family(importer) == "C#" else ())])
+        parts = name.split(".")
+        for package in visible:
+            for length in reversed(range(len(parts))):     # `Basket.Item`: a type of the package, or of one inside of it
+                inside = ".".join(filter(None, [package, *parts[:length]]))
+                found = packages[inside].get(parts[length], []) if inside in packages else []
+                found = [path for path in found if parts[length] in self._files[path].types]
+                if found:
+                    return found
+        return self.named(name, importer) if len(parts) > 1 else []
 
     def used_of_package(self, package: str, importer: str) -> dict[str, list[str]] | None:
         """Name -> the files of `package` that declare it, for the names `importer` uses; None when the project

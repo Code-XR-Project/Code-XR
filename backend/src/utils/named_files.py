@@ -94,17 +94,54 @@ class NamedFiles:
         paths = self._shared.declared_in(name.split(".", 1)[0] if get_metric_language(importer) == "GDScript" else name, importer)
         return self._node_by_path[importer if importer in paths else _nearest(paths, importer)] if paths else None
 
-    def _declarations(self, reference: str, importer: str) -> tuple[list[str], bool]:
+    def file_of_type(self, name: str, importer: str, imports: dict[str, list[str]]) -> str | None:
+        """The node id of the file that declares the base type `name`, as `importer` writes it. `imports` are its own ones,
+        with the files that they reach."""
+        language = get_metric_language(importer)
+        if DeclaredNames.family(importer):
+            packages = [re.sub(r"\._?$", "", reference) for reference in imports]
+            paths = self._read_declared().type_called(name, importer, packages)
+        elif language == "PHP":
+            paths = self._php_type(name, importer)
+        else:
+            paths = self._shared.types_called(name.split(".", 1)[0], importer)
+        if importer in paths:
+            return self._node_by_path[importer]
+        return self._node_by_path[_nearest(paths, importer, re.split(r"[.:\\]", name)[-1])] if paths else None
+
+    def type_among(self, name: str, importer: str, files: set[str], own: bool) -> str | None:
+        """The node id of the one of `files`, or with `own` of `importer` itself, that declares the type `name`:
+        `Iterator` is of iterator.h before skiplist.h, which has one inside of another type."""
+        paths = self._shared.types_called(name, importer)
+        if own and importer in paths:
+            return self._node_by_path[importer]
+        paths = [path for path in paths if self._node_by_path[path] in files]
+        called_so = [path for path in paths if re.sub(r"[_-]", "", posixpath.splitext(posixpath.basename(path))[0]).lower() == name.lower()]
+        paths = called_so or paths
+        return self._node_by_path[_nearest(paths, importer)] if paths else None
+
+    def _php_type(self, name: str, importer: str) -> list[str]:
+        """`Cart` and `Items\\Cart` are of the namespace of `importer`, and `\\Shop\\Cart` is the whole name."""
+        space, _, last = name.replace("\\", "/").rpartition("/")
+        space = space.lower()
+        wanted = space.lstrip("/") if name.startswith("\\") else "/".join(filter(None, [self._namespace(importer), space]))
+        return [path for path in self._shared.types_called(last, importer) if self._namespace(path) == wanted]
+
+    def _read_declared(self) -> DeclaredNames:
         if self._declared is None:
             self._declared = DeclaredNames(self._root, list(self._node_by_path))
+        return self._declared
+
+    def _declarations(self, reference: str, importer: str) -> tuple[list[str], bool]:
+        declared = self._read_declared()
         package = re.sub(r"\._?$", "", reference)
         if package != reference or DeclaredNames.family(importer) == "C#":
-            used = self._declared.used_of_package(package, importer)
+            used = declared.used_of_package(package, importer)
             if used is not None:
                 return sorted({_nearest(paths, importer, name) for name, paths in used.items()}) or [importer], False
         if package != reference:
             return [], True
-        named = self._declared.named(reference, importer)
+        named = declared.named(reference, importer)
         return ([_nearest(named, importer, reference.rpartition(".")[2])] if named else []), True
 
     def find(self, reference: str, importer: str) -> tuple[str | None, bool]:
