@@ -543,6 +543,10 @@ class NameTests(ImportFormsCase):
             "lib/App.pm": "package App;\nsub run { my $self = shift; $self->get('/'); slug(1); }\n1;\n",
         }), {("lib/App.pm", "lib/slug.pm", "call")})
 
+    def test_a_function_of_shell_is_no_call_of_the_file_called_so(self):
+        self.assertEqual(self.named({"lib/log.sh": "log() {\n  echo a\n}\n", "build.sh": "#!/bin/bash\n", "dev.sh": "log() {\n  echo b\n}\nbuild () {\n  log c\n}\nbuild\n"}),
+                         set())
+
     def test_the_names_of_the_page_and_of_jquery_are_no_scripts_of_the_project(self):
         """`$.extend({}, a)` made a test called extend.js the fourth file of jQuery UI."""
         names = self.named({

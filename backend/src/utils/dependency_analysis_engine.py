@@ -62,6 +62,7 @@ RELATIONS = ("import", "include", "require", "inheritance", "implementation", "c
 # 16: a module of JavaScript that imports nothing says that it is one.
 # 17: `string.format(` and `grid:add(` of Lua, and `$self->get(` of Perl, are no calls of other files.
 # 18: `Global::get(` of C++ says that it is of Global, and `local core = require("core")` of Lua what core is.
+#     `log() {` of Shell is no call.
 CACHE_VERSION = 18
 
 CAPABILITIES = {
@@ -510,6 +511,8 @@ def _iter_raw_targets(text: str, language: str = "", between_files: bool = False
     for match in _ERLANG_REMOTE_CALL.finditer(text) if language == "Erlang" else ():
         if not is_commented(match.start()):
             yield "call", match.group(1), "ambiguous", match.start()
+    if between_files and language == "Shell":
+        return     # `log() {` is a function that the file has itself: a call of one has no parentheses
     method_sign = _METHOD_OF_A_VALUE.get(language) if between_files else None
     of_the_language = _OF_LUA if between_files and language == "Lua" else ()
     between_files = between_files and language in _CALLS_WHAT_IS_DECLARED
