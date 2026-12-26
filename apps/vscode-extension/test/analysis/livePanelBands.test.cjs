@@ -118,3 +118,15 @@ test('both LivePanels write a file size the same way', () => {
         return file.text('file-size')[0];
     }), expected);
 });
+
+test('directory LivePanel: 4,365 lines read the same in a browser in German, next to 35.4 %', () => {
+    const { run, tables, text } = loadPanel('directory/directoryAnalysismain.js');
+    run(`const inBrowser = Number.prototype.toLocaleString;
+        Number.prototype.toLocaleString = function (locale) { return inBrowser.call(this, locale || 'de-DE'); };
+        fileData = [{ fileName: 'core.py' }];
+        analysisData = { summary: { totalLines: 4365, totalComments: 1544, totalBlankLines: 1774, averageComplexity: 4.5, minMaintainabilityIndex: 22.7 } };
+        updateSummary(); renderFileDetailsTable();`);
+    assert.deepEqual(text('total-lines', 'total-comments', 'total-blank-lines'), ['4,365', '1,544', '1,774']);
+    const lines = tables['file-details-table'].options.columns.find((column) => column.key === 'totalLines');
+    assert.equal(lines.render({ totalLines: 4365 }), '4,365');
+});
