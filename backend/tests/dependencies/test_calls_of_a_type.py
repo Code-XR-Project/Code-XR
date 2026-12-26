@@ -70,6 +70,16 @@ class CallsOfATypeTests(unittest.TestCase):
         }), {("src/Shop/Orders/Order.cs", "src/Shop/Utils/Guard.cs"), ("src/Shop/Orders/Order.cs", "src/Money/Price.cs"),
              ("src/Web/Page.cs", "src/Money/Price.cs")})
 
+    def test_a_partial_class_is_of_the_file_with_its_name(self):
+        files = {
+            "Shop/Policy.cs": "namespace Shop;\npublic abstract partial class Policy { }\n",
+            "Shop/Cache/CacheSyntax.cs": "namespace Shop;\npublic partial class Policy { }\n",
+            "Shop/Cache/CachePolicy.cs": "namespace Shop.Cache;\nclass CachePolicy { void F() { Policy.Wrap(1); } }\n",
+        }
+        self.assertEqual(self.calls(files), {("Shop/Cache/CachePolicy.cs", "Shop/Policy.cs")})
+        whole = {name: text.replace("partial ", "") for name, text in files.items()}     # two projects with the same names
+        self.assertEqual(self.calls(whole), {("Shop/Cache/CachePolicy.cs", "Shop/Cache/CacheSyntax.cs")})
+
     def test_kotlin_and_swift(self):
         self.assertEqual(self.calls({
             "ui/CartScreen.kt": "package ui\n@Composable\nfun CartScreen(a: Int) {}\n", "ui/Close.kt": "package ui\nclass Close\n",

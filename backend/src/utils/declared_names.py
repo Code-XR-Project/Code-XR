@@ -30,6 +30,7 @@ _KOTLIN = re.compile(rf"(?m)^({_MODIFIERS})(class|interface|object|typealias|fun
 _KOTLIN_MEMBER = re.compile(r"((?:[\w<>?, *.]|\[\])+?\.)?`?(\w+)`?[ \t]*(?:[(:=]|by\b|get\b|$)")
 _SCALA = re.compile(rf"(?m)^{_MODIFIERS}(?:class|object|trait|enum|type)[ \t]+(\w+)")
 _CSHARP = re.compile(r"(?m)^[ \t]*(?:\[[^\]\n]*\][ \t]*)*(?:[a-z]+[ \t]+)*(?:class|interface|struct|enum|record)[ \t]+(\w+)")
+_CSHARP_PARTIAL = re.compile(r"\bpartial[ \t]+(?:class|interface|struct|record(?:[ \t]+struct)?)[ \t]+(\w+)")
 _GLOBAL_USING = re.compile(r"(?m)^[ \t]*global[ \t]+using[ \t]+(?:static[ \t]+)?([\w.]+)[ \t]*;")
 _CSHARP_EXTENSION = re.compile(r"\b(\w+)(?:<[^()\n]{0,200}>)?\(\s*this\s")     # `static void AddCart(this IServices s)`
 _KOTLIN_FUNCTION = re.compile(r"\bfun[ \t]+(?:<[^\n(]{0,200}>[ \t]*)?(?:[\w<>?, *]{1,200}\.)?`?(\w+)`?[ \t]*\(")
@@ -44,6 +45,7 @@ class _File(NamedTuple):
     functions: frozenset[str]       # called by their name alone
     extensions: frozenset[str]      # called after a dot
     all_functions: frozenset[str] = frozenset()     # of Kotlin, also the ones of a type and the private ones
+    partial: frozenset[str] = frozenset()           # types of C# with a part in this file
 
 
 def without_comments(text: str) -> str:
@@ -83,7 +85,8 @@ def _declarations(path: str, text: str) -> _File:
         types = set(_CSHARP.findall(text))
         extensions.update(_CSHARP_EXTENSION.findall(text))
     return _File(package, frozenset(types), frozenset(functions), frozenset(extensions),
-                 frozenset(_KOTLIN_FUNCTION.findall(text)) if language == "Kotlin" else frozenset())
+                 frozenset(_KOTLIN_FUNCTION.findall(text)) if language == "Kotlin" else frozenset(),
+                 frozenset(_CSHARP_PARTIAL.findall(text)) if language == "C#" else frozenset())
 
 
 class DeclaredNames:
@@ -189,6 +192,9 @@ class DeclaredNames:
 
     def has_function(self, path: str, name: str) -> bool:
         return path in self._files and name in self._files[path].all_functions
+
+    def is_partial(self, path: str, name: str) -> bool:
+        return path in self._files and name in self._files[path].partial
 
     def _names_in(self, importer: str) -> tuple[set[str], set[str], set[str], set[str]]:
         """(names it imports one by one, words, functions called, methods called)"""
