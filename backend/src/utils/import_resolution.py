@@ -125,8 +125,18 @@ class ProjectImports:
             parts = name.split("::")
             files = self._includes_of(importer, imports)
             named = (self._named_files().type_among(part, importer, files, len(parts) == 1) for part in reversed(parts))
-            return next(filter(None, named), None) if parts[0] != "std" else None
+            found = next(filter(None, named), None) if parts[0] != "std" else None
+            if found or len(parts) > 1 or not self._is_objective_c(importer):
+                return found
+            # A prefix header, that is before every file, brings the others, and a class has one declaration in a whole program.
         return self._named_files().file_of_type(name, importer, imports)
+
+    def _is_objective_c(self, path: str) -> bool:
+        """Also a .h of it."""
+        try:
+            return "@interface" in self._texts.read(path)
+        except OSError:
+            return False
 
     def file_of_call(self, name: str, importer: str, imports: dict[str, list[str]]) -> str | None:
         """The file with the type `Cart` of `Cart(1)` or `Cart.of(1)`, or in C with the body of the function."""

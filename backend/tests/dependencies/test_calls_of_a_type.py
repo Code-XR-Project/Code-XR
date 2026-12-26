@@ -35,6 +35,25 @@ class CallsOfATypeTests(unittest.TestCase):
         }), {("app/controllers/cart_controller.rb", target)
              for target in ("app/models/line_item.rb", "app/models/user.rb", "app/lib/pub/tags.rb")})
 
+    def test_a_constant_of_ruby_that_is_another_one(self):
+        """Fastlane says `UI = FastlaneCore::UI` once in each of its modules, and 300 files call `UI.message`."""
+        files = {
+            "core/ui.rb": "module Core\n  class UI\n    def self.message(a) = a\n  end\nend\n",
+            "lane/module.rb": "module Lane\n  UI = Core::UI # short\n  Client = Faraday\n  Loop = Loop\nend\n",
+            "lane/run.rb": "module Lane\n  class Run\n    def go\n      UI.message(1)\n      Client.new(1)\n      Loop.new(1)\n    end\n  end\nend\n",
+            "client.rb": "class Client\nend\n", "far.rb": "Lane::UI.message(1)\n",
+            "lane/text.rb": "module Lane\n  def f(ui)\n    ui.message(1)\n  end\nend\n", "other.rb": "module Other\n  UI.message(1)\nend\n",
+        }
+        self.assertEqual(self.calls(files), {("lane/run.rb", "core/ui.rb"), ("far.rb", "core/ui.rb")})
+
+    def test_a_constant_of_ruby_from_the_top_is_not_the_one_of_the_module(self):
+        """Sidekiq has a Process of its own, and asks `::Process` for the time."""
+        self.assertEqual(self.calls({
+            "api.rb": "module Kiq\n  class Process\n  end\nend\n", "top.rb": "class Top\nend\n", "kiq/top.rb": "module Kiq\n  class Top\n  end\nend\n",
+            "a.rb": "module Kiq\n  class A\n    ::Process.clock(1)\n    ::Top.new(1)\n  end\nend\n",
+            "b.rb": "module Kiq\n  class B\n    Process.new(1)\n    ::Kiq::Top.new(1)\n  end\nend\n",
+        }), {("a.rb", "top.rb"), ("b.rb", "api.rb"), ("b.rb", "kiq/top.rb")})
+
     def test_laravel(self):
         self.assertEqual(self.calls({
             "app/Models/View.php": "<?php\nnamespace App\\Models;\nclass View {}\n", "config/session.php": "<?php\nreturn [];\n",
@@ -84,6 +103,14 @@ class CallsOfATypeTests(unittest.TestCase):
             "Fast.cs": "using static Sdl;\nclass Fast { object F() { return new Rectangle(1); } }\n",
         }
         self.assertEqual(self.calls(files), {("Cart.cs", "Shop.cs"), ("Area.cs", "Shop.cs"), ("Area.cs", "SDL2.cs"), ("Fast.cs", "SDL2.cs")})
+
+    def test_a_using_of_csharp_inside_of_a_namespace_begins_there(self):
+        """FluentValidation writes `using Internal;` after its `namespace FluentValidation;`. Before it, that is one from outside."""
+        cart = {"Internal/Cart.cs": "namespace Shop.Internal;\npublic class Cart {}\n"}
+        for text in ("namespace Shop.Web;\nusing System;\nusing Internal;\nclass Page { object a = new Cart(); }\n",
+                     "namespace Shop {\n    using Internal;\n    class Page { object a = new Cart(); }\n}\n"):
+            self.assertEqual(self.calls({"Page.cs": text, **cart}), {("Page.cs", "Internal/Cart.cs")}, text)
+        self.assertEqual(self.calls({"Page.cs": "using Internal;\nnamespace Shop.Web;\nclass Page { object a = new Cart(); }\n", **cart}), set())
 
     def test_a_type_of_csharp_after_two_ways_to_begin_another_is_not_inside_of_it(self):
         self.assertEqual(self.calls({

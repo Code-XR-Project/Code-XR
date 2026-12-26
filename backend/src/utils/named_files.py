@@ -85,6 +85,9 @@ class NamedFiles:
         self._texts = texts
         self._node_by_path = node_by_path
         self._by_lower_path: dict[str, str] = {}
+        self._extensions: dict[str, list[str]] = defaultdict(list)     # family -> those of its languages
+        for extension in EXTENSION_LANGUAGE_MAP:
+            self._extensions[language_family(f"a{extension}")].append(extension)
         self._by_name: dict[str, list[str]] = defaultdict(list)
         self._by_stem: dict[tuple[str, str], list[str]] = defaultdict(list)
         for path in sorted(node_by_path):
@@ -106,6 +109,7 @@ class NamedFiles:
         """(node ids, whether that is certain) of the files `reference` names; none for one from outside. The importer
         itself stands for a package of the project of which nothing is seen in use: it is not from outside."""
         if DeclaredNames.family(importer):
+            reference = self._read_declared().whole_name(reference.strip(), importer)
             paths, certain = self._declarations(reference.strip(), importer)
             if paths:
                 return [self._node_by_path[path] for path in paths], certain
@@ -133,7 +137,8 @@ class NamedFiles:
         language = get_metric_language(importer)
         if DeclaredNames.family(importer):
             if self._packages[0] != importer:
-                self._packages = (importer, [re.sub(r"\._?$", "", reference) for reference in imports])
+                self._packages = (importer, [
+                    re.sub(r"\._?$", "", self._read_declared().whole_name(reference, importer)) for reference in imports])
             paths = self._read_declared().type_called(name, importer, self._packages[1], functions)
         elif language == "PHP":
             paths = self._php_type(name, importer)
@@ -262,11 +267,9 @@ class NamedFiles:
         if path in self._node_by_path:
             return path
         lowered = path.lower()
-        family = language_family(importer)
-        for candidate in (lowered, *(lowered + extension for extension in EXTENSION_LANGUAGE_MAP)):
-            found = self._by_lower_path.get(candidate)
-            if found and (candidate == lowered or language_family(found) == family):
-                return found
+        for candidate in (lowered, *(lowered + extension for extension in self._extensions[language_family(importer)])):
+            if candidate in self._by_lower_path:
+                return self._by_lower_path[candidate]
         return None
 
     def _beside(self, value: str, importer: str) -> str | None:
@@ -299,6 +302,10 @@ class NamedFiles:
             others = [path for path in self._by_stem.get((language_family(importer), parts[0]), ())
                       if path != importer and self._is_module(path, value, importer)]
             return found or (nearest(others, importer) if others else None), bool(found)
+        if get_metric_language(importer) == "Perl":     # `Shop::Core::Types` is Shop/Core/Types.pm in some folder, and nothing of a Core.pm
+            same = [path for path in self._by_stem.get((language_family(importer), parts[-1]), ())
+                    if ("/" + self._module_path(path)).endswith("/" + "/".join(parts))]
+            return (nearest(same, importer) if same else None), False
         # The folders need not repeat the namespace: Composer says that `Acme\\Shop` is src/, and Kotlin leaves out the root.
         for length in range(len(parts), max(len(parts) - 2, 1), -1):
             same = [path for path in self._by_stem.get((language_family(importer), parts[length - 1]), ())

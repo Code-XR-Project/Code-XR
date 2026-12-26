@@ -115,6 +115,30 @@ class FileNamesTests(unittest.TestCase):
         self.assertEqual(self.links({"a.pl": "use Config;\n", "lib/Shop/Config.pm": "package Shop::Config;\n1;\n"}, kinds), {("a.pl", "Config")})
         self.assertEqual(self.links({"a.pl": "use Config;\n", "lib/Config.pm": "package Config;\n1;\n"}, kinds), {("a.pl", "lib/Config.pm")})
 
+    def test_a_class_of_objective_c_has_a_base_that_the_prefix_header_brings(self):
+        """No file says where BasePage is from: the .pch does, that is before each one. A class has one declaration in a program."""
+        base = {"Base/BasePage.h": "@interface BasePage : NSObject\n@end\n", "Base/BasePage.m": '#import "BasePage.h"\n@implementation BasePage\n@end\n',
+                "Cart.h": "class Cart {\n};\n"}
+        self.assertEqual(self.links({**base, "Home.h": "@interface Home : BasePage\n@end\n", "Home.m": '#import "Home.h"\n@implementation Home\n@end\n',
+                                     "Test.m": "@interface Test : BasePage <Other>\n@end\n@implementation Test\n@end\n",
+                                     "Shop.h": "class Shop : public Cart {\n};\n"}, ("inheritance",)),
+                         {("Home.h", "Base/BasePage.h"), ("Test.m", "Base/BasePage.h"), ("Base/BasePage.h", "NSObject"), ("Shop.h", "Cart")})
+
+    def test_what_a_class_of_perl_extends_is_loaded_with_it(self):
+        """`extends 'Shop::Cart';` of Moo and Moose needs no `use Shop::Cart;` before."""
+        self.assertEqual(self.links({
+            "lib/Shop/Cart.pm": "package Shop::Cart;\nuse Moo;\n1;\n", "lib/Shop/Tiny.pm": "package Shop::Tiny;\n1;\n",
+            "lib/Shop/Order.pm": "package Shop::Order;\nuse Moo;\nextends 'Shop::Cart';\n1;\n",
+            "lib/Shop/Other.pm": "package Shop::Other;\nuse Moo;\nextends 'Exporter::Tiny';\n1;\n"}, ("inheritance",)),
+            {("lib/Shop/Order.pm", "lib/Shop/Cart.pm"), ("lib/Shop/Other.pm", "Exporter")})
+
+    def test_a_module_of_perl_is_the_file_with_its_whole_path(self):
+        """All that Dancer2 uses of Dancer2::Core:: was of its Core.pm, the first file of the project."""
+        files = {"lib/Shop/Core.pm": "package Shop::Core;\n1;\n", "lib/Shop/Core/Types.pm": "package Shop::Core::Types;\n1;\n",
+                 "lib/Shop/Web.pm": "package Shop::Web;\nuse Shop::Core::Types;\nuse Shop::Core::Gone;\nextends 'Shop::Core::Types';\n1;\n"}
+        self.assertEqual(self.links(files, ("import",)), {("lib/Shop/Web.pm", "lib/Shop/Core/Types.pm"), ("lib/Shop/Web.pm", "Shop")})
+        self.assertEqual(self.links(files, ("inheritance",)), {("lib/Shop/Web.pm", "lib/Shop/Core/Types.pm")})
+
     def test_a_constant_of_ruby_inside_of_a_module_is_seen_with_it_or_where_it_is_included(self):
         files = {"lib/site.rb": "module Jekyll\n  class Site\n    def read(a) = a\n  end\nend\n",
                  "lib/page.rb": "module Jekyll\n  class Page\n    def f = Site.new\n  end\nend\n",

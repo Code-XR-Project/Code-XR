@@ -39,12 +39,13 @@ _DEFAULT = re.compile(r"(?m)^export[ \t]+default\b")
 _OWN = re.compile(r"(?m)(?<![\w$.])(?:function|func|fn|sub|class|contract|library|var|let|const|local|my|our)[ \t]+(?:function[ \t]+)?([\w$]+)"
                   r"|^[ \t]*([\w$]+)[ \t]*:[ \t]*function\b|\blocal[ \t]+([\w, \t]*,[\w, \t]*)")
 _NAME = re.compile(r"[\w$.]+")
+# What a script calls after a dot, and what it calls or extends without one.
+_CALLED = (re.compile(r"\.([\w$]+)[ \t]*\("), re.compile(r"(?<![\w$.])([\w$]+)[ \t]*\(|\bextends[ \t]+([\w$]+)"))
 
 
 class _File(NamedTuple):
     others: frozenset[str]          # what others see by its name
     methods: frozenset[str]         # what they only call with a dot before: a method of Go, and what a script adds to jQuery
-    own: frozenset[str]
     is_module: bool = False         # a script that gives nothing to a page; but Nuxt imports what it exports
 
 
@@ -73,31 +74,40 @@ def _read(path: str, text: str) -> _File:
         elif language == "JavaScript":
             methods = _names(_OF_JQUERY, text)
             others = others - _names(_NO_FUNCTION, text) | {f"{name}." for name in others} | _names(_ON_THE_PAGE, text)
-    return _File(frozenset(others), frozenset(methods), frozenset(_names(_OWN, text)), is_module)
+    return _File(frozenset(others), frozenset(methods), is_module)
 
 
 class FileNames:
     def __init__(self, texts: ProjectTexts, paths: Iterable[str]):
         self._texts = texts
         self._files: dict[str, _File] = {}
+        self._called: tuple[str, list[set[str]]] = ("", [])     # the last script, and _CALLED of it
+        self._own: tuple[str, set[str]] = ("", set())
         self._by_stem: dict[tuple[str, str], list[str]] = defaultdict(list)
         for path in sorted(paths):
             self._by_stem[get_metric_language(path), posixpath.splitext(posixpath.basename(path))[0].lower()].append(path)
 
     def _of(self, path: str) -> _File:
         if path not in self._files:
-            try:
-                text = self._texts.read(path)
-            except OSError:
-                text = ""
-            self._files[path] = _read(path, text)
+            self._files[path] = _read(path, self._text(path))
         return self._files[path]
 
-    def _says(self, path: str, pattern: str) -> bool:
+    def _text(self, path: str) -> str:
         try:
-            return bool(re.search(pattern, self._texts.read(path)))
+            return self._texts.read(path)
         except OSError:
-            return False
+            return ""
+
+    def _called_in(self, path: str) -> list[set[str]]:
+        if self._called[0] != path:
+            self._called = (path, [_names(pattern, self._text(path)) for pattern in _CALLED])
+        return self._called[1]
+
+    def _own_of(self, path: str) -> set[str]:
+        """What a file has itself, for others or not."""
+        if self._own[0] != path:
+            self._own = (path, _names(_OWN, self._text(path)))
+        return self._own[1]
 
     def files_with(self, reference: str, importer: str, among: Iterable[str] | None = None) -> list[str]:
         """The files called as the first name of `reference` that declare it, of those `among` which it may be."""
@@ -111,12 +121,12 @@ class FileNames:
         method = member.rpartition(".")[2] if language == "Go" else ""
         if language == "JavaScript" and not member and called:
             # `alert(1)` is not the `$.fn.alert` of Bootstrap, nor `$('#a').remove()` a function `remove`.
-            method = head if self._says(importer, rf"\.{re.escape(head)}[ \t]*\(") else ""
-            names = names if self._says(importer, rf"(?<![\w$.]){re.escape(head)}[ \t]*\(|\bextends[ \t]+{re.escape(head)}\b") else []
+            after_a_dot, alone = self._called_in(importer)
+            method = head if head in after_a_dot else ""
+            names = names if head in alone else []
         files = [path for path in called if path != importer and (among is not None or not self._of(path).is_module) and (
             not self._of(path).others.isdisjoint(names) or method in self._of(path).methods)]
         if files and language != "Go":     # which has a name once in a package
-            own = self._of(importer)
-            if not own.others.isdisjoint(names) or head in own.own and language not in ("R", "Fortran"):
+            if not self._of(importer).others.isdisjoint(names) or language not in ("R", "Fortran") and head in self._own_of(importer):
                 return []
         return files
