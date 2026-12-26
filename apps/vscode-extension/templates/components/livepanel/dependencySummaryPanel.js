@@ -160,6 +160,14 @@ class CodexrDependencySummaryPanel {
       .sort((a, b) => b.length - a.length);
   }
 
+  // In the graph of one file the nodes are its functions and types, all with the path of the file.
+  nodeName(node) {
+    if (node.kind !== 'symbol') {
+      return node.relativePath || node.label || node.id;
+    }
+    return node.label === '(anonymous)' && node.lineStart ? `(anonymous), line ${node.lineStart}` : node.label || node.id;
+  }
+
   // Flatten the internal (non-external) nodes into plain rows the DataTable
   // can search, sort and render for the Fan-In / Fan-Out rankings.
   nodeRows(dataset) {
@@ -167,7 +175,7 @@ class CodexrDependencySummaryPanel {
     return nodes
       .filter((node) => !node.external)
       .map((node) => ({
-        label: node.relativePath || node.label || node.id,
+        label: this.nodeName(node),
         language: node.language || '-',
         fanIn: Number(node && node.metrics && node.metrics.fanIn) || 0,
         fanOut: Number(node && node.metrics && node.metrics.fanOut) || 0,
@@ -247,7 +255,7 @@ class CodexrDependencySummaryPanel {
     const rows = cycleGroups.map((members, index) => ({
       index: index + 1,
       size: members.length,
-      members: members.map((node) => node.relativePath || node.label || node.id).join(', '),
+      members: members.map((node) => this.nodeName(node)).join(', '),
     }));
 
     this.upsertTable('dependency-cycles-table', {
