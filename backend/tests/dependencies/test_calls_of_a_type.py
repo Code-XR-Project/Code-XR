@@ -46,6 +46,14 @@ class CallsOfATypeTests(unittest.TestCase):
         }
         self.assertEqual(self.calls(files), {("lane/run.rb", "core/ui.rb"), ("far.rb", "core/ui.rb")})
 
+    def test_a_constant_of_ruby_from_the_top_is_not_the_one_of_the_module(self):
+        """Sidekiq has a Process of its own, and asks `::Process` for the time."""
+        self.assertEqual(self.calls({
+            "api.rb": "module Kiq\n  class Process\n  end\nend\n", "top.rb": "class Top\nend\n", "kiq/top.rb": "module Kiq\n  class Top\n  end\nend\n",
+            "a.rb": "module Kiq\n  class A\n    ::Process.clock(1)\n    ::Top.new(1)\n  end\nend\n",
+            "b.rb": "module Kiq\n  class B\n    Process.new(1)\n    ::Kiq::Top.new(1)\n  end\nend\n",
+        }), {("a.rb", "top.rb"), ("b.rb", "api.rb"), ("b.rb", "kiq/top.rb")})
+
     def test_laravel(self):
         self.assertEqual(self.calls({
             "app/Models/View.php": "<?php\nnamespace App\\Models;\nclass View {}\n", "config/session.php": "<?php\nreturn [];\n",

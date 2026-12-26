@@ -65,7 +65,8 @@ RELATIONS = ("import", "include", "require", "inheritance", "implementation", "c
 #     `log() {` of Shell is no call.
 # 19: a comment calls nothing in any language, `func (a App) Run(` of Go is no call either, and nothing with parentheses is one
 #     in PowerShell. `define(["./cart"], ` of a script is an import.
-CACHE_VERSION = 19
+# 20: `::Process.new(` of Ruby keeps where it begins.
+CACHE_VERSION = 20
 
 CAPABILITIES = {
     language: {
@@ -207,7 +208,7 @@ _ERLANG_REMOTE_CALL = re.compile(r"(?<![\w:?#@'])([a-z][\w@]*:)[a-z][\w@]*[ \t]*
 _CALLS_WHAT_IS_DECLARED = {"Java", "Kotlin", "Scala", "C#", "PHP", "Swift", "Ruby", "C", "C++", "Objective-C"}
 _C_FAMILY = {"C", "C++", "Objective-C"}
 _TYPE_WORD = re.compile(r'(?<!\w)[A-Z]\w*')
-_SPACES = {"PHP": re.compile(r'(?:[\w\\]*\\)?$'), "Ruby": re.compile(r'(?:\w+::)*$')}
+_SPACES = {"PHP": re.compile(r'(?:[\w\\]*\\)?$'), "Ruby": re.compile(r'(?:::)?(?:\w+::)*$')}
 # `::Shop::Cart.all`, and not the text "Cart.all": Ruby calls without parentheses.
 _RUBY_CONSTANT_CALL = re.compile(r"""(?<![\w:.'"])((?:::)?[A-Z]\w*(?:::[A-Z]\w*)*\.[a-z_]\w*)""")
 _RUBY_COMMENT = re.compile(r"""(?m)^[ \t]*\#[^\n]*$|[ \t]\#(?!\{)[^\n"'}]*$""")
