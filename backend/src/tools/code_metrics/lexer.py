@@ -180,7 +180,7 @@ class Lexer:
         if cfg.php_tags:
             text = _blank_outside_php(text)
         if cfg.fixed_form_comments:
-            text = _blank_fixed_form_comments(text)
+            text = _blank_fixed_form_comments(text, self.comment_lines)
         if cfg.line_block_comments:
             text = _blank_line_blocks(text, cfg.line_block_comments, self.comment_lines)
 
@@ -788,7 +788,8 @@ def _blank_heredocs(text: str) -> str:
     return '\n'.join(lines)
 
 
-def _blank_fixed_form_comments(text: str) -> str:
+def _blank_fixed_form_comments(text: str, found: set[int]) -> str:
+    """Fortran 77: a `C` or a `*` in the first column. `found` gets those lines."""
     lines = text.split('\n')
     for index, line in enumerate(lines):
         if not line:
@@ -796,6 +797,7 @@ def _blank_fixed_form_comments(text: str) -> str:
         first = line[0]
         if first in '*!' or (first in 'cCdD' and (len(line) == 1 or not (line[1].isalnum() or line[1] == '_'))):
             lines[index] = ''
+            found.add(index + 1)
     return '\n'.join(lines)
 
 

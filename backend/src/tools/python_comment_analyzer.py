@@ -43,8 +43,6 @@ def analyze_comments(file_path):
         comment_lines = analyze_c_style_comments(content)
     elif ext == '.vue':
         comment_lines = analyze_vue_comments(content)
-    elif ext in ['.f', '.f90', '.f95', '.f03', '.f08']:
-        comment_lines = analyze_fortran_comments(content)
     elif ext in ['.erl', '.hrl']:
         comment_lines = analyze_erlang_comments(content)
     else:
@@ -61,17 +59,21 @@ def analyze_comments(file_path):
 # nested block comments and shell `$#` are never mistaken for comments.
 # Perl and Lua follow them: Perl's documentation (`=pod ... =cut`) is a comment like
 # Ruby's `=begin ... =end`, and a Lua `x = 1  -- why` counts as in every other language.
-LEXER_COMMENT_EXTENSIONS = ('.rs', '.dart', '.sh', '.bash', '.ps1', '.psm1', '.r', '.pl', '.pm', '.lua')
+# Fortran: in the fixed form of `.f` a `C` or a `*` in the first column is a comment, `!` everywhere.
+LEXER_COMMENT_EXTENSIONS = ('.rs', '.dart', '.sh', '.bash', '.ps1', '.psm1', '.r', '.pl', '.pm', '.lua',
+                            '.f', '.f90', '.f95', '.f03', '.f08')
 
 
 def analyze_lexer_comments(content, ext):
-    from code_metrics import language_for_extension
+    from dataclasses import replace
+
+    from code_metrics import FIXED_FORM_EXTENSIONS, language_for_extension
     from code_metrics.lexer import Lexer
 
     language = language_for_extension(ext)
     if language is None:
         return set()
-    lexer = Lexer(language.lexer)
+    lexer = Lexer(replace(language.lexer, fixed_form_comments=ext in FIXED_FORM_EXTENSIONS))
     lexer.tokenize(content)
     return set(lexer.comment_lines)
 
@@ -136,16 +138,6 @@ def analyze_hash_comments(content):
     for i, line in enumerate(content.split('\n'), 1):
         line_wo_strings = string_pattern.sub('', line)
         if re.search(r'#', line_wo_strings):
-            comment_lines.add(i)
-    return comment_lines
-
-
-def analyze_fortran_comments(content):
-    comment_lines = set()
-    string_pattern = re.compile(r'("(\\.|[^"\\])*"|\'(\\.|[^\'\\])*\')')
-    for i, line in enumerate(content.split('\n'), 1):
-        line_wo_strings = string_pattern.sub('', line)
-        if re.search(r'!', line_wo_strings):
             comment_lines.add(i)
     return comment_lines
 

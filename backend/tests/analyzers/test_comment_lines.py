@@ -1,4 +1,4 @@
-"""Lines that count as comments in Perl and Lua (holiday audit, round 2), counted by hand."""
+"""Lines that count as comments (holiday audit, rounds 2 and 22), counted by hand."""
 
 import sys
 import tempfile
@@ -30,6 +30,12 @@ class CommentLinesTest(unittest.TestCase):
         source = 'local a = 1  -- one\n-- two\nlocal s = "-- no"\n--[[ three\nfour ]]\nlocal t = [[\n-- no\n]]\n' \
                  '--[==[ five\n ]] six\n]==]\n'
         self.assertEqual(self.count('.lua', source), 7)
+
+    def test_fixed_form_fortran_has_its_comments_in_the_first_column(self):
+        source = '*> \\brief A thing\n*  =====\nC     Old\nc\n      SUBROUTINE S( A )\n!     new\n' \
+                 "      CALL T( 'a!b' )  ! two\n      cond = 1\n      END\n"
+        self.assertEqual(self.count('.f', source), 6)
+        self.assertEqual(self.count('.f90', 'call s()\n! one\nx = "!"\ny = 1 ! two\n'), 2)
 
 
 if __name__ == '__main__':
