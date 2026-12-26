@@ -694,6 +694,9 @@
 - **Drill-down**: a big folder that you open from the Code-XR scene takes about as long as its own analysis: Django from 29 s to 8 s. A change of branch with many files is also faster.
 - **Drill-down**: a folder with more than 5,000 source files opens with the same 5,000 as its own analysis, and the bar of Code-XR says it. It tried to draw them all.
 - **Agent Flow**: in a chat that wrote more than 40 files, the floors of all of them follow the changes. Code-XR updated only the first 40.
+- **Agent Flow**: the floors follow each file as soon as it changes on disk. In Code-XR the last file the agent wrote could stay without floors, or with the old ones, until the next save.
+- **Visualize Data**: boats of large numbers (populations, money, bytes) stay on the table. Code-XR drew them up to four times too wide, and they filled the room.
+- **Visualize Data**: a text such as "N/A" in a column of numbers no longer breaks the boats. Code-XR draws the other rows.
 
 #### Removed
 
