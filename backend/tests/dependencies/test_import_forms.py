@@ -556,6 +556,15 @@ class NameTests(ImportFormsCase):
         both = "(function () {\n  if (typeof module !== 'undefined') {\n    module.exports = draw;\n  }\n  slug(1);\n})();\n"
         self.assertEqual(self.named({"js/slug.js": "function slug(s) {}\n", "js/draw.js": both}), {("js/draw.js", "js/slug.js", "call")})
 
+    def test_a_whole_package_of_scala_from_outside_is_no_file_called_so(self):
+        """A hundred files of Gatling imported its Java.scala."""
+        edges, outside = self.graph({
+            "util/Java.scala": "package shop.util\nobject Java { def f = 1 }\n", "util/Text.scala": "package shop.util\nobject Text\n",
+            "web/Main.scala": "package shop.web\nimport java.{ util => ju }\nimport java.lang.{ Long => JLong }\nimport scala._\n"
+                              "import shop.util.{ Text }\nclass Main { val a = Text }\n"})
+        self.assertEqual((edges, outside), ({("web/Main.scala", "util/Text.scala"), ("web/Main.scala", "java"), ("web/Main.scala", "scala")},
+                                            {"java", "scala"}))
+
     def test_one_import_is_counted_once_in_the_graph_of_a_file(self):
         """Two of the patterns read `import a.b.C`: each import of Kotlin, Java or Swift counted as two."""
         with tempfile.TemporaryDirectory() as folder:

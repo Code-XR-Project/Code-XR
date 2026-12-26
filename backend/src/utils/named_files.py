@@ -95,6 +95,8 @@ class NamedFiles:
             paths, certain = self._declarations(reference.strip(), importer)
             if paths:
                 return [self._node_by_path[path] for path in paths], certain
+            if re.fullmatch(r"\w+\.[_*]?", reference.strip()):
+                return [], True     # `import java.{util => ju}` of Scala is a package from outside, not a Java.scala
         shared = self.shared(reference, importer)
         if shared:
             return [shared], True
