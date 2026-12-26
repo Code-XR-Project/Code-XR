@@ -20,6 +20,7 @@ from bisect import bisect_left
 from dataclasses import dataclass, field
 from functools import lru_cache
 
+from code_metrics.jsx import JsxReader
 from code_metrics.special_strings import STARTERS, heredoc_end, heredoc_opener, special_string_end
 
 
@@ -93,6 +94,7 @@ class LexerConfig:
     backtick_names: bool = False       # Kotlin, Swift, Scala: `a name` is one identifier
     digit_separator: str = ''          # C++ 14, C23: 1'000'000
     data_section: str = ''             # Perl, Ruby: what follows `__END__` is not code
+    jsx: bool = False                  # JavaScript, TypeScript: `<p>Don't</p>`
     shell_escapes: bool = False        # shell: a backslash quotes the next character outside strings too
     extra: dict = field(default_factory=dict)
 
@@ -191,8 +193,38 @@ class Lexer:
         line = 1
         line_start = 0
         heredocs: list[tuple[str, bool]] = []      # opened on this line, their bodies follow it
-        while i < n:
-            c = text[i]
+        jsx = JsxReader(text, cfg.label_words) if cfg.jsx else None
+        while i < n or jsx is not None and jsx.open:
+            c = text[i:i + 1]
+            if jsx is not None and (jsx.open or c == '<'):
+                if not jsx.open:
+                    jsx.start = (i, line, line_start, len(tokens), line in self.comment_lines,
+                                 len(self.comment_lines))
+                end, found = jsx.read(i, tokens[-1] if tokens else None)
+                if end < 0:
+                    i, line, line_start, count, commented, comments = jsx.reject(i)
+                    del tokens[count:]
+                    if len(self.comment_lines) > comments:
+                        self.comment_lines = {number for number in self.comment_lines if number < line + commented}
+                    continue
+                if end > i:
+                    for word, kind, start in found:
+                        newlines = text.count('\n', i, start)
+                        if newlines:
+                            line += newlines
+                            line_start = text.rfind('\n', 0, start) + 1
+                        inside = word.count('\n')
+                        tokens.append(Token(word, kind, line, line + inside, start - line_start))
+                        line += inside
+                        i = start + len(word)
+                        if inside:
+                            line_start = text.rfind('\n', 0, i) + 1
+                    newlines = text.count('\n', i, end)
+                    if newlines:
+                        line += newlines
+                        line_start = text.rfind('\n', 0, end) + 1
+                    i = end
+                    continue
             if c == '\n':
                 line += 1
                 line_start = i + 1

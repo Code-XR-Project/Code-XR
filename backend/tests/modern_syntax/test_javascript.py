@@ -99,5 +99,35 @@ class ClassTest(unittest.TestCase):
                           ('on', 10, 10, 1), ('off', 11, 11, 1)])
 
 
+class JsxTextTest(unittest.TestCase):
+    """What is between the tags is text: no string, no comment, no keyword. The code in `{...}` counts."""
+
+    def counted(self, source, extension='.tsx'):
+        return [(f.name, f.start_line, f.end_line, f.complexity) for f in measure(extension, source)]
+
+    def test_words_and_marks_of_the_text_are_not_code(self):
+        after = '\nfunction next() {\n  return 1;\n}\n'
+        for body, complexity in (
+                ("<p>Don't {a && b}</p>", 2), ('<p>Wait for it if you can, while it lasts</p>', 1),
+                ('<p>see http://x.y {a && b}</p>', 2), ('<p>Don`t (a {b}</p>', 1), ('<p><b>a</b>{a ? 1 : 2}</p>', 2),
+                ('<p>{a && <D v={b} />}</p>', 2), ('<ul>{a.map((i) => <D v={i} />)}</ul>', 1), ('<>a -> b {/* no */}</>', 1),
+                ('<Show if={a} for="b" title="it\'s">x</Show>', 1), ('<A.B<T> c-d=<i/> {...b}>if</A.B>', 1)):
+            for extension in ('.tsx', '.js'):
+                rows = [r for r in self.counted(f'function f() {{\n  return {body};\n}}' + after, extension) if r[0] != '(anonymous)']
+                self.assertEqual(rows, [('f', 1, 3, complexity), ('next', 4, 6, 1)], body)
+
+    def test_the_lines_of_the_text_are_lines_of_the_function(self):
+        source = "function f() {\n  return (\n    <p title='a\n b'>\n      It's\n\n      for {a}\n    </p>\n  );\n}\n"
+        self.assertEqual([(f.end_line, f.to_record()['nloc'], f.complexity) for f in measure('.tsx', source)], [(10, 9, 1)])
+
+    def test_what_only_looks_like_a_tag(self):
+        self.assertEqual(self.counted('const f = <T,>(a: T) => { return a ? 1 : 2; };\nconst g = <T extends A>(a: T) => { return a && 1; };\n'
+                                      'function h() { return <p/>; }\n')[2], ('h', 3, 3, 1))
+        self.assertEqual(self.counted('function f(a) {\n  const b = (<any>a).c || a < 1;\n  return "</any>" && <A>b;\n}\n'
+                                      'const g = <T>(a: T) => { return a && 1; };\n', '.ts')[0], ('f', 1, 4, 3))
+        # being written: the tag that is not closed is read as code, and what follows is measured
+        self.assertEqual(self.counted('function f() { return <p>a <b>c</p>; }\nfunction g() { return a && 1; }\n')[1], ('g', 2, 2, 2))
+
+
 if __name__ == '__main__':
     unittest.main()

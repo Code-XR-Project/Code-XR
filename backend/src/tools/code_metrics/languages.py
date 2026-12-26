@@ -91,7 +91,7 @@ PHP_LABELS = frozenset({'if', 'for', 'foreach', 'while', 'switch', 'case', 'catc
 SWIFT_LABELS = frozenset({'if', 'else', 'for', 'while', 'repeat', 'switch', 'guard', 'do', 'catch', 'case', 'func',
                           'class', 'struct', 'enum', 'protocol', 'extension', 'subscript', 'init'})
 
-JS_LEXER = dict(label_words=JS_LABELS, quotes=('"', "'"), template_literals=True, regex_literals=True,
+JS_LEXER = dict(jsx=True, label_words=JS_LABELS, quotes=('"', "'"), template_literals=True, regex_literals=True,
                 ident_extra_start='_$', ident_extra_part='_$')
 
 LANGUAGES: dict[str, Language] = {
