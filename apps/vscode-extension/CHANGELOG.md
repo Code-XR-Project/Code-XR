@@ -663,6 +663,9 @@
 - **Drill-down**: a folder that you opened shows what changed while auto-analysis of Code-XR was off, once it is on again.
 - **Dependency graph**: Code-XR finds the base classes and interfaces of a TypeScript class in the file it imports them from, also when the file is not named after the class (Angular and NestJS). It showed them as external packages that do not exist.
 - **Dependency graph**: the same for the base classes of Dart and C++ in files named with underscores.
+- **Dependency graph**: Code-XR draws an arrow to every base class and interface of a type, also in C#, Kotlin, Swift, Scala and Dart. The ones after the first, and the ones of an `enum`, an `object`, an `extension` or a declaration of several lines, were missing.
+- **Dependency graph**: a call goes to the file that declares the type or the function. Code-XR sent it to any file with the name of the method, such as `Font.swift` or `config/routes.rb`, which made false hubs and false cycles.
+- **PHP**: a one-word `use` no longer shows a trait as an external package in Code-XR's dependency graph, nor joins a class of PHP to a file with its name.
 - **LivePanel of a file**: Code-XR names each function in the dependency tables, which repeated the path of the file in every row.
 - **JavaScript**: a pattern that begins with a blank or an equals sign no longer joins half of a minified file into one function of enormous complexity.
 - **Go**: in a project with a file called `import.go`, `const.go` or the like, the words of the language no longer count as calls to it in Code-XR's dependency graph.
