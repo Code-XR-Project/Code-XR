@@ -5,6 +5,7 @@ import tempfile
 import time
 import unittest
 from pathlib import Path
+from unittest import mock
 
 UTILS = Path(__file__).resolve().parents[3] / "backend" / "src" / "utils"
 if str(UTILS) not in sys.path:
@@ -13,6 +14,7 @@ if str(UTILS) not in sys.path:
 import dependency_analysis_engine as engine  # noqa: E402
 from declared_names import DeclaredNames  # noqa: E402
 from project_texts import ProjectTexts  # noqa: E402
+import ruby_constants  # noqa: E402
 
 
 class TextNotCounted(str):
@@ -121,6 +123,18 @@ class LongChainTests(unittest.TestCase):
 
 
 class OddNameTests(unittest.TestCase):
+    def test_a_module_of_ruby_in_every_file_is_looked_for_once(self):
+        """Each of the 4,575 files of Spree asked which of the 3,500 with `module Spree` is its file: 30 s of 36."""
+        with tempfile.TemporaryDirectory() as folder:
+            for number in range(200):
+                Path(folder, f"part{number}.rb").write_text(
+                    f"module Shop\n  class Part{number}\n    def f = Shop.open(1)\n  end\nend\n", encoding="utf-8")
+            Path(folder, "shop.rb").write_text("module Shop\n  def self.open(a) = a\nend\n", encoding="utf-8")
+            with mock.patch.object(ruby_constants, "_is_called", wraps=ruby_constants._is_called) as compared:
+                result = engine.analyze_dependencies(folder, recursive=True)
+        self.assertEqual(200, sum(edge["kind"] == "call" for edge in result["edges"]))
+        self.assertLess(compared.call_count, 2_000)
+
     def test_a_name_that_is_not_utf8_does_not_cost_the_graph(self):
         with tempfile.TemporaryDirectory() as root:
             Path(root, "ok.py").write_text("import other\n", encoding="utf-8")

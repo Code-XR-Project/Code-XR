@@ -91,6 +91,7 @@ class RubyConstants:
         self._words: dict[str, set[str]] = {}
         self._defined: set[tuple[str, ...]] = set()
         self._root = texts.root
+        self._chosen: dict[tuple[str, ...], list[str]] = {}     # `module Spree` is in 3,500 files, and each one asks for it
         self._gems: dict[str, set[str]] = {}     # folder of an application -> its gems
         for path in paths:
             try:
@@ -124,6 +125,11 @@ class RubyConstants:
         return self._files_with(inside[0]) if len(inside) == 1 and wanted[0] not in _OF_GEMS else []
 
     def _files_with(self, whole: tuple[str, ...]) -> list[str]:
+        if whole not in self._chosen:
+            self._chosen[whole] = self._choose(whole)
+        return self._chosen[whole]
+
+    def _choose(self, whole: tuple[str, ...]) -> list[str]:
         """A module is opened again in each file that puts something in it: it is of the file with its name, or of the
         only one that has it, if that one defines it."""
         files = [path for path in self._files[whole] if not self._is_patch(path, whole)]
