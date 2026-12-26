@@ -38,6 +38,24 @@ class CFamilyTest(unittest.TestCase):
     def test_what_looks_like_old_parameters_but_is_not(self):
         self.assertEqual(found('.c', 'int f(size_t) NORETURN;\n{ }\nint g(a) = a;\n{ }\nint v; { }\nLIST(a, b);\n{ }\n'), [])
 
+    def test_a_reference_to_an_rvalue_is_not_a_condition(self):
+        for line in ('return g(static_cast<T&&>(x), std::forward<A &&>(y));', 'for (auto&& x : v) go(x);',
+                     'for (const auto &&x : v) go(x);', 'for (Row&& row : rows) go(row);', 'Foo&& x = g();',
+                     'ns::Foo<int> &&x = g();', 'const Foo &&x = g();', 'auto f = [](auto&& x, Foo&& y) { go(x); };',
+                     'auto f = [](Foo&& y, Bar&&... z) { go(y); };', 'using F = void (*)(int&&, T&&);', 'g<T&&, U&&...>();',
+                     'decltype(auto)&& x = g();', 'void *t[] = { &&one, &&two };'):
+            loops = line.startswith('for')
+            f = measure('.cpp', 'void f() {\n  ' + line + '\n}\n')[0]
+            self.assertEqual((f.complexity, f.cognitive_complexity), (1 + loops, int(loops)), line)
+
+    def test_a_condition_with_any_spacing_is_one(self):
+        for line in ('return a && b;', 'return a&&b;', 'if (a&& b) go();', 'if (a &&b) go();', 'x = f(a, b && c);',
+                     'x = f(a, b&& c);', 'return std::is_same_v<A, B> && c;', 'return is<A>&&is<B>;', 'return (a) && !b;',
+                     'return i++ && b;', 'return a[1] && b;', 'if (const auto x = g(); x && y) go();',
+                     'x = a &&\n b;', 'a && b();', 'return (args && ...);', 'return sizeof(int) && 1;', 'assert(a && "text");'):
+            f = measure('.cpp', 'void f() {\n  ' + line + '\n}\n')[0]
+            self.assertEqual(f.complexity, 2 + line.startswith('if'), line)
+
     def test_members_defined_outside_a_template_or_class(self):
         self.assertEqual([(f.name, f.start_line, f.end_line, parameter_count(f)) for f in measure(
             '.cpp', 'A::~A() {\n}\ntemplate <class K, class C>\nSkip<K, C>::Skip(C c) : c_{c} {\n}\n'

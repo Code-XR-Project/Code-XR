@@ -154,6 +154,79 @@ def is_binary_position(tokens: list[Token], index: int) -> bool:
     return prev.text in (')', ']', '}', '?')
 
 
+_REFERENCES = frozenset({'C', 'C++', 'Objective-C'})
+_AFTER_A_REFERENCE = frozenset({'>', '>>', ')', ',', ';', ']', '...'})
+_NOT_BEFORE_AND = frozenset({'(', '[', '{', ',', '=', ';', '&&', '||', '!', '?', ':'})
+_QUALIFIERS = frozenset({'auto', 'const', 'volatile', 'return', 'goto'})
+
+
+def _is_reference(tokens: list[Token], index: int) -> bool:
+    """C++: the `&&` of a type, `T&&` or `for (auto&& x : v)`, or GNU C's address of a label, `&&next`."""
+    token = tokens[index]
+    if index == 0 or index + 1 == len(tokens):
+        return True
+    prev, nxt = tokens[index - 1], tokens[index + 1]
+    if prev.kind == 'op' and prev.text in _NOT_BEFORE_AND or prev.kind == 'id' and prev.text in _QUALIFIERS:
+        return True
+    if nxt.text == '...' and _apart(prev, token):
+        return tokens[min(index + 2, len(tokens) - 1)].text != ')'      # `(args && ...)` is a condition
+    if nxt.kind == 'op':
+        return nxt.text in _AFTER_A_REFERENCE
+    if nxt.kind != 'id' or index + 2 == len(tokens) or prev.kind != 'id' and prev.text not in ('>', '>>', ')'):
+        return False
+    after = tokens[index + 2].text
+    if after not in ('=', ':', ',', ')', '{', '(', '...'):
+        return False
+    start = _start_of_type(tokens, index)
+    before = tokens[start - 1].text if start else ';'
+    glued = _apart(prev, token) != _apart(token, nxt)  # `Foo&& x` or `Foo &&x`; it is `ready && go()`
+    if before in (';', '{', '}'):
+        return after == '=' or after in ('{', '(') and glued            # `Foo&& x = g();`
+    if before == '(' and after == ':':
+        return True                                    # `for (Row&& row : rows)`
+    return before in ('(', ',') and glued and _in_lambda_parameters(tokens, start - 1)
+
+
+def _start_of_type(tokens: list[Token], index: int) -> int:
+    """The first token of the type that ends before index: `const ns::Foo<int>`."""
+    depth = 0
+    start = index
+    for start in range(index - 1, max(index - _LONGEST_TYPE, -1), -1):
+        token = tokens[start]
+        if token.kind == 'op':
+            if token.text in ('>', '>>', ')'):
+                depth += len(token.text)
+            elif token.text in ('<', '(') and depth:
+                depth -= 1
+            elif not depth and token.text != '::':
+                return start + 1
+    return start
+
+
+def _in_lambda_parameters(tokens: list[Token], index: int) -> bool:
+    depth = 0
+    for before in range(index, max(index - _LONGEST_TYPE, 0), -1):
+        text = tokens[before].text
+        if tokens[before].kind != 'op':
+            continue
+        if text == ')':
+            depth += 1
+        elif text == '(':
+            if depth == 0:
+                return tokens[before - 1].text == ']'
+            depth -= 1
+        elif text in (';', '{', '}'):
+            return False
+    return False
+
+
+def is_boolean(lang: Language, tokens: list[Token], index: int) -> bool:
+    """The operator at index, spelled like one of the boolean ones of the language, joins two conditions."""
+    if lang.prefix_bool_ops:
+        return is_binary_position(tokens, index)
+    return tokens[index].text != '&&' or lang.name not in _REFERENCES or not _is_reference(tokens, index)
+
+
 def is_decision(lang: Language, tokens: list[Token], index: int) -> bool:
     token = tokens[index]
     text = token.text
@@ -181,9 +254,9 @@ def is_decision(lang: Language, tokens: list[Token], index: int) -> bool:
             return True
         return False
     if token.kind == 'op':
-        if text in lang.bool_ops and lang.prefix_bool_ops and not is_binary_position(tokens, index):
-            return False
-        if text in lang.bool_ops or text in lang.coalesce_ops:
+        if text in lang.bool_ops:
+            return is_boolean(lang, tokens, index)
+        if text in lang.coalesce_ops:
             return True
         if text == '?' and lang.ternary:
             return is_ternary(lang, tokens, index)
