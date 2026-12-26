@@ -70,6 +70,21 @@ class CallsOfATypeTests(unittest.TestCase):
         }), {("src/Shop/Orders/Order.cs", "src/Shop/Utils/Guard.cs"), ("src/Shop/Orders/Order.cs", "src/Money/Price.cs"),
              ("src/Web/Page.cs", "src/Money/Price.cs")})
 
+    def test_a_type_of_csharp_inside_of_another_is_not_of_the_whole_namespace(self):
+        """`class Sdl {` of MonoGame, with a Rectangle and an Attribute inside, was the first of its Fan-In."""
+        files = {
+            "SDL2.cs": "internal static class Sdl\n{\n    public struct Rectangle { public int X; }\n    public enum Kind { A = '{' }\n"
+                       "    public class Attribute\n    {\n    }\n}\n",
+            "Shop.cs": "namespace Shop\n{\n    public record Line(int Id);\n    public partial class Cart\n    {\n        public class Item { }\n    }\n"
+                       "    public class Total { }\n}\n",
+            "Cart.cs": "namespace Shop;\npublic partial class Cart { object F() { return new Item(1); } }\n",
+            "Page.cs": "using System;\nusing System.Drawing;\nnamespace Shop;\nclass PageAttribute : Attribute { object F() { return new Rectangle(1, 2); } }\n",
+            "Text.cs": "namespace Shop;\nclass Text { object F() { return new Item(1); } }\n",
+            "Area.cs": "namespace Shop;\nclass Area { object F() { new Total(1); new Line(2); return new Sdl.Rectangle(1); } }\n",
+            "Fast.cs": "using static Sdl;\nclass Fast { object F() { return new Rectangle(1); } }\n",
+        }
+        self.assertEqual(self.calls(files), {("Cart.cs", "Shop.cs"), ("Area.cs", "Shop.cs"), ("Area.cs", "SDL2.cs"), ("Fast.cs", "SDL2.cs")})
+
     def test_a_partial_class_is_of_the_file_with_its_name(self):
         files = {
             "Shop/Policy.cs": "namespace Shop;\npublic abstract partial class Policy { }\n",

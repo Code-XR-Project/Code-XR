@@ -30,6 +30,7 @@ _KOTLIN = re.compile(rf"(?m)^({_MODIFIERS})(class|interface|object|typealias|fun
 _KOTLIN_MEMBER = re.compile(r"((?:[\w<>?, *.]|\[\])+?\.)?`?(\w+)`?[ \t]*(?:[(:=]|by\b|get\b|$)")
 _SCALA = re.compile(rf"(?m)^{_MODIFIERS}(?:class|object|trait|enum|type)[ \t]+(\w+)")
 _CSHARP = re.compile(r"(?m)^[ \t]*(?:\[[^\]\n]*\][ \t]*)*(?:[a-z]+[ \t]+)*(?:class|interface|struct|enum|record)[ \t]+(\w+)")
+_CSHARP_BRACE_OR_TYPE = re.compile(_CSHARP.pattern + r"|[{};]")
 _CSHARP_PARTIAL = re.compile(r"\bpartial[ \t]+(?:class|interface|struct|record(?:[ \t]+struct)?)[ \t]+(\w+)")
 _GLOBAL_USING = re.compile(r"(?m)^[ \t]*global[ \t]+using[ \t]+(?:static[ \t]+)?([\w.]+)[ \t]*;")
 _CSHARP_EXTENSION = re.compile(r"\b(\w+)(?:<[^()\n]{0,200}>)?\(\s*this\s")     # `static void AddCart(this IServices s)`
@@ -46,6 +47,7 @@ class _File(NamedTuple):
     extensions: frozenset[str]      # called after a dot
     all_functions: frozenset[str] = frozenset()     # of Kotlin, also the ones of a type and the private ones
     partial: frozenset[str] = frozenset()           # types of C# with a part in this file
+    inside: dict[str, frozenset[str]] = {}          # type of C# that is only inside of others -> those
 
 
 def without_comments(text: str) -> str:
@@ -63,10 +65,36 @@ def _after_generics(text: str) -> str:
     return text
 
 
+def _csharp_types(text: str) -> tuple[set[str], dict[str, frozenset[str]]]:
+    """All the types of a file, and the ones that are only inside of others -> those: `Rectangle` of `class Sdl {` is
+    `Sdl.Rectangle` for the rest of the project."""
+    outer: set[str] = set()
+    inside: dict[str, set[str]] = defaultdict(set)
+    around: list[str] = []      # for each open brace, the type that it is of, if any
+    waiting = ""                # a type whose brace has not come yet
+    for found in _CSHARP_BRACE_OR_TYPE.finditer(text):
+        if found.group(1):
+            waiting = found.group(1)
+            holders = {name for name in around if name}
+            if holders:
+                inside[waiting] |= holders
+            else:
+                outer.add(waiting)
+        elif found.group() == "}":
+            del around[-1:]
+            waiting = ""
+        else:
+            if found.group() == "{":
+                around.append(waiting)
+            waiting = ""        # `record Cart(int Id);` has no braces
+    return outer | set(inside), {name: frozenset(holders) for name, holders in inside.items() if name not in outer}
+
+
 def _declarations(path: str, text: str) -> _File:
     language = get_metric_language(path)
     packages = _PACKAGE.findall(text) if language == "Scala" else _PACKAGE.findall(text)[:1]
     package = ".".join(packages).replace("`", "")
+    inside: dict[str, frozenset[str]] = {}
     types, functions, extensions = {os.path.splitext(os.path.basename(path))[0]}, set(), set()
     if language == "Kotlin":
         types = set()
@@ -82,11 +110,11 @@ def _declarations(path: str, text: str) -> _File:
     elif language == "Scala":
         types.update(_SCALA.findall(text))
     elif language == "C#":
-        types = set(_CSHARP.findall(text))
+        types, inside = _csharp_types(text)
         extensions.update(_CSHARP_EXTENSION.findall(text))
     return _File(package, frozenset(types), frozenset(functions), frozenset(extensions),
                  frozenset(_KOTLIN_FUNCTION.findall(text)) if language == "Kotlin" else frozenset(),
-                 frozenset(_CSHARP_PARTIAL.findall(text)) if language == "C#" else frozenset())
+                 frozenset(_CSHARP_PARTIAL.findall(text)) if language == "C#" else frozenset(), inside)
 
 
 class DeclaredNames:
@@ -95,6 +123,7 @@ class DeclaredNames:
         self._files: dict[str, _File] = {}
         self._using: tuple[str, set[str], set[str], set[str], set[str]] | None = None
         self._imported: tuple[str, dict[str, str]] = ("", {})
+        self._words: tuple[str, set[str]] = ("", set())
         # family -> package -> name -> the files that declare it
         self._packages: dict[str, dict[str, dict[str, list[str]]]] = defaultdict(lambda: defaultdict(lambda: defaultdict(list)))
         # family -> name of a function -> how many packages have it
@@ -166,6 +195,8 @@ class DeclaredNames:
                 found = packages[inside].get(parts[length], []) if inside in packages else []
                 found = [path for path in found if parts[length] in self._files[path].types
                          or functions and parts[length] in self._files[path].functions]
+                if not length:
+                    found = [path for path in found if self._is_seen(name, path, importer)]
                 if found:
                     return found
         return self.named(name, importer) if len(parts) > 1 else []
@@ -185,10 +216,20 @@ class DeclaredNames:
         for name, paths in names[package].items():
             if name not in words or name in nearer or name in imported or importer in paths:
                 continue
-            declared = [path for path in paths if self._uses(name, path, calls, methods)]
+            declared = [path for path in paths if self._uses(name, path, calls, methods) and self._is_seen(name, path, importer)]
             if declared:
                 found[name] = declared
         return found
+
+    def _is_seen(self, name: str, path: str, importer: str) -> bool:
+        """Whether `importer` sees the type `name` of `path`: one that is inside of another, only a file that names that one,
+        as those of a partial class, of a class that extends it or with `using static` do."""
+        holders = self._files[path].inside.get(name)
+        if not holders or path == importer:
+            return True
+        if self._words[0] != importer:
+            self._words = (importer, set(_WORD.findall(self._read(importer))))
+        return not holders.isdisjoint(self._words[1])
 
     def has_function(self, path: str, name: str) -> bool:
         return path in self._files and name in self._files[path].all_functions
