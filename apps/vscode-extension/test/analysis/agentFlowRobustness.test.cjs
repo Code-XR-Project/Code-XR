@@ -271,6 +271,26 @@ test('a file that a sub-agent writes from nothing counts as created', () => {
     assert.deepEqual([byPath(dataset, 'src/new.ts').created, byPath(dataset, 'src/a.ts').created, dataset.metrics.filesCreated], [true, false, 1]);
 });
 
+test('the edits of a sub-agent count the lines that changed, without a patch to read them from', () => {
+    const file = `${ROOT}/src/a.ts`;
+    const lines = Array.from({ length: 40 }, (_, i) => `line ${i}`);
+    const text = (list) => `${list.join('\n')}\n`;
+    const rewritten = ['// new', ...lines.slice(0, 39), 'last'];
+    const updated = `The file ${file} has been updated successfully. (file state is current in your context)`;
+    const { dataset } = build(claude([
+        said('Go'),
+        called('t1', 'Edit', { file_path: file, old_string: 'a\nb\nc\nd', new_string: 'a\nb\nB2\nc\nd' }),
+        answered('t1', updated, false),
+        called('t2', 'Read', { file_path: file }),
+        answered('t2', text(lines).split('\n').map((line, i) => `${i + 1}\t${line}`).join('\n'), false),
+        called('t3', 'Write', { file_path: file, content: text(rewritten) }),
+        answered('t3', updated, false),
+        called('t4', 'Edit', { file_path: file, old_string: 'line', new_string: 'row', replace_all: true }),
+        answered('t4', updated, false),
+    ]), [metric('src/a.ts', 40)]);
+    assert.deepEqual(dataset.steps.filter((s) => s.kind === 'write').map((s) => [s.added, s.removed]), [[1, 0], [2, 1], [39, 39]]);
+});
+
 const rollout = (items) => parseCodexRollout(items.map(([type, payload], i) => JSON.stringify({ timestamp: new Date(1e12 + i * 1000).toISOString(), type, payload })).join('\n')).events;
 
 test('Codex says the exit code in words, and runs commands in a folder of its own', () => {
