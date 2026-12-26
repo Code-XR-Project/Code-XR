@@ -46,6 +46,8 @@ export async function writeExportPackage(context: vscode.ExtensionContext, sessi
     const capturedViewState = analysisRefreshCoordinator.getViewState(session.id);
     let transaction: ExportPackageTransaction | undefined;
     try {
+        // With another analysis on show, what was saved is not in data.json yet.
+        await analysisRefreshCoordinator.refreshMode(session.id, 'single');
         if (
             selection.dependencyGraph
             && capabilities.dependencyGraph

@@ -511,6 +511,16 @@ test('export: an XR scene gets fresh runtimes, a manifest and a README', async (
     assert.ok(Object.keys(files).some((name) => /readme/i.test(name)));
 });
 
+test('export: what was saved while the scene showed another analysis is measured before the copy', async () => {
+    const { files } = await runExportWrite({ answers: [onlyNormal], prepare: ({ folder, requireOut }) => {
+        const { analysisRefreshCoordinator } = requireOut(COORDINATOR_MODULE);
+        analysisRefreshCoordinator.registerHandler('sess', 'single', async () => fs.writeFileSync(path.join(folder, 'data.json'), '["as saved"]'));
+        analysisRefreshCoordinator.changeActiveMode('sess', 'dependency-graph');
+        analysisRefreshCoordinator.publishChanges('sess', { changedFiles: ['/somewhere/proj/a.ts'], addedFiles: [], removedFiles: [] });
+    } });
+    assert.deepEqual(JSON.parse(files['data.json']), ['as saved']);
+});
+
 test('export: a dependency graph that is missing is generated first; if it cannot be, nothing is published', async () => {
     const answers = [(items) => items.filter((item) => ['normal', 'dependency-graph'].includes(item.modeId))];
     const waited = [];
