@@ -219,8 +219,25 @@ export class AnalysisRefreshCoordinator {
         void this.runIfNeeded(sessionId, requestedMode, true);
     }
 
-    /** Brings the data of a mode up to date, waiting also for a run that is already making it. */
-    public async refreshMode(sessionId: string, mode: AnalysisRefreshMode): Promise<void> {
+    /** Brings the data of a mode up to date, waiting also for a run that is already making it; `timeoutMs`: rejects when that takes longer. */
+    public async refreshMode(sessionId: string, mode: AnalysisRefreshMode, timeoutMs?: number): Promise<void> {
+        const refreshed = this.bringUpToDate(sessionId, mode);
+        if (timeoutMs === undefined) {
+            return refreshed;
+        }
+        let timeout: NodeJS.Timeout | undefined;
+        try {
+            await Promise.race([refreshed, new Promise<never>((_resolve, reject) => {
+                timeout = setTimeout(() => reject(new Error(`Timed out waiting for the ${mode} data.`)), Math.max(1, timeoutMs));
+                // Who cancelled is not waiting for it.
+                timeout.unref();
+            })]);
+        } finally {
+            clearTimeout(timeout);
+        }
+    }
+
+    private async bringUpToDate(sessionId: string, mode: AnalysisRefreshMode): Promise<void> {
         const state = this.sessions.get(sessionId);
         const wanted = state?.sourceRevision ?? 0;
         while (state?.running[mode] && state.appliedRevision[mode] < wanted) {

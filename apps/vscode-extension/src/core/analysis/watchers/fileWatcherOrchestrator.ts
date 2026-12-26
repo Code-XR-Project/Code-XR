@@ -11,7 +11,7 @@ import { ReAnalysisManager } from './reAnalysisManager';
 import { DebounceManager } from './debounceManager';
 import { AnalysisConfigurationStorage } from '../configuration/analysisConfigurationStorage';
 import { loadAutoAnalysisDelay } from './configurationConverter';
-import { getFileStatSnapshot, MISSING_TARGET_RETRY_MS } from './directorySnapshot';
+import { getFileStatSnapshot, MISSING_TARGET_RETRY_MS, PAUSED_RETRY_MS } from './directorySnapshot';
 import { SHA256Generator } from '../utils/sha256Generator';
 import { AnalysisSourceChangeBatch, analysisRefreshCoordinator } from '../refresh/analysisRefreshCoordinator';
 import { getLogger } from '../../../platform/logging/sink';
@@ -36,6 +36,7 @@ export class FileWatcherOrchestrator {
     private stopped = false;
     /** Auto-analysis was switched off: what is saved until it is on again has nobody to look at it. */
     private paused = false;
+    private pauseTimer: NodeJS.Timeout | undefined;
     private parentTimer: NodeJS.Timeout | undefined;
     /** Refreshes of the views that share data.json, one after another. */
     private readonly refreshes = new SerialQueue();
@@ -129,9 +130,11 @@ export class FileWatcherOrchestrator {
 
     public async updateDebounceConfiguration(): Promise<void> {
         const newDelayMs = await loadAutoAnalysisDelay(this.configurationStorage);
+        if (this.stopped) {
+            return;
+        }
         if (newDelayMs === -1) {
-            this.debounceManager?.cancel();
-            this.paused = true;
+            this.pause();
             return;
         }
 
@@ -140,6 +143,18 @@ export class FileWatcherOrchestrator {
             this.paused = false;
             void this.executeReAnalysisIfNeeded();
         }
+    }
+
+    /**
+     * Auto-analysis is off. Another window may switch it on, and only its own
+     * analyses are told, so this one looks at the setting until then.
+     */
+    private pause(): void {
+        this.debounceManager?.cancel();
+        this.paused = true;
+        clearTimeout(this.pauseTimer);
+        this.pauseTimer = setTimeout(() => void this.updateDebounceConfiguration(), PAUSED_RETRY_MS);
+        this.pauseTimer.unref?.();
     }
 
     private async onFileChanged(eventType: string): Promise<void> {
@@ -151,12 +166,12 @@ export class FileWatcherOrchestrator {
         }
 
         const delayMs = await loadAutoAnalysisDelay(this.configurationStorage);
-        if (delayMs === -1) {
-            this.debounceManager?.cancel();
+        if (this.stopped) {
             return;
         }
 
-        if (this.stopped) {
+        if (delayMs === -1) {
+            this.pause();
             return;
         }
 
@@ -260,6 +275,7 @@ export class FileWatcherOrchestrator {
     stopWatching(): void {
         this.stopped = true;
         clearTimeout(this.parentTimer);
+        clearTimeout(this.pauseTimer);
         if (this.watcher) {
             this.watcher.close();
             this.watcher = null;

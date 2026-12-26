@@ -266,6 +266,14 @@ test('#1215: the scene\'s selection is kept only from this computer, inside the 
         await handleSceneSelectionMessage({ local: true }, { path: 'src/cart.ts', view: 'agent-flow' }, project, dir, 42);
         assert.deepEqual(JSON.parse(fs.readFileSync(file, 'utf8')), { path: 'src/cart.ts', view: 'agent-flow', at: 42 });
 
+        for (let round = 0; round < 40; round += 1) {
+            await Promise.all([
+                handleSceneSelectionMessage({ local: true }, { path: 'src/cart.ts', function: 'total'.repeat(9), line: 4 }, project, dir, round),
+                handleSceneSelectionMessage({ local: true }, { path: 'src' }, project, dir, round),
+            ]);
+            assert.deepEqual(JSON.parse(fs.readFileSync(file, 'utf8')), { path: 'src', kind: 'folder', view: 'city', at: round }, 'two clicks at once: the last one, whole');
+        }
+
         setScenePreferences({ agentData: { sceneSelection: false, agentTurns: true, metrics: true } });
         assert.equal(sceneSelectionAllowed(), false);
         await handleSceneSelectionMessage({ local: true }, { path: 'src/cart.ts' }, project, dir);

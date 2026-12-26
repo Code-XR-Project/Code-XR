@@ -546,6 +546,27 @@ test('export: a save that the watcher has not looked at yet, or that the depende
     assert.deepEqual(exportedGraph.nodes, ['as saved']);
 });
 
+test('export: Cancel works while a dependency graph that never ends is waited for, and each wait has a limit', async () => {
+    const waits = [];
+    const cancelled = await runExportWrite({ answers: [(items) => items.filter((item) => ['normal', 'dependency-graph'].includes(item.modeId))], prepare: ({ folder, requireOut }) => {
+        const { analysisRefreshCoordinator } = requireOut(COORDINATOR_MODULE);
+        fs.mkdirSync(path.join(folder, 'dependencies'), { recursive: true });
+        fs.writeFileSync(path.join(folder, 'dependencies', 'dependency-graph-1.json'), '{"nodes":[],"edges":[]}');
+        analysisRefreshCoordinator.registerHandler('sess', 'dependency-graph', () => new Promise(() => {}));
+        analysisRefreshCoordinator.setBackgroundRefresh('sess', 'dependency-graph', true);
+        analysisRefreshCoordinator.publishChanges('sess', { changedFiles: ['/somewhere/proj/a.ts'], addedFiles: [], removedFiles: [] });
+        const refreshMode = analysisRefreshCoordinator.refreshMode.bind(analysisRefreshCoordinator);
+        analysisRefreshCoordinator.refreshMode = (...args) => { waits.push(args.slice(1)); return refreshMode(...args); };
+        const { window } = require('vscode');
+        const { withProgress } = window;
+        window.withProgress = ({ title, cancellable }, task) => (/analyzing dependencies/.test(title)
+            ? task({ report() {} }, { isCancellationRequested: false, onCancellationRequested(cancel) { assert.ok(cancellable); setTimeout(cancel, 20); return { dispose() {} }; } })
+            : withProgress({ title }, task));
+    } });
+    assert.deepEqual([cancelled.last.step, cancelled.last.text, cancelled.entries], ['info', 'Analysis export cancelled. No partial folder was published.', []]);
+    assert.deepEqual(waits, [['single', 600_000], ['dependency-graph', 600_000]]);
+});
+
 test('export: a dependency graph that is missing is generated first; if it cannot be, nothing is published', async () => {
     const answers = [(items) => items.filter((item) => ['normal', 'dependency-graph'].includes(item.modeId))];
     const waited = [];

@@ -2,6 +2,8 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { isSameOrInside } from '../../common/containment';
 import { getScenePreferences } from '../../charts/scenePreferences';
+import { replaceFile } from '../../common/replaceFile';
+import { KeyedSerialQueue } from '../../common/serialTasks';
 import { SCENE_SELECTION_FILE, selectionDetails, type SceneSelection } from '../../agent-context/agentDataReports';
 import type { OpenInEditorSender } from './editorNavigation';
 import { getLogger } from '../../../platform/logging/sink';
@@ -69,6 +71,9 @@ export function selectionToKeep(analysedFolder: string, payload: unknown, now: n
         : { path: place.relative, view, at: now, ...detail };
 }
 
+/** Two clicks at once: the last one is the one that stays, whole. */
+const writes = new KeyedSerialQueue<string>();
+
 /** Answers a `scene-selection` room message: keeps it in `analysisDir`, or does nothing. Never replies. */
 export async function handleSceneSelectionMessage(
     sender: Pick<OpenInEditorSender, 'local'>,
@@ -82,14 +87,14 @@ export async function handleSceneSelectionMessage(
     }
     const file = path.join(analysisDir, SCENE_SELECTION_FILE);
     if (!sceneSelectionAllowed()) {
-        await fs.promises.rm(file, { force: true }).catch(() => undefined);
+        await writes.run(file, () => fs.promises.rm(file, { force: true })).catch(() => undefined);
         return true;
     }
     const selection = selectionToKeep(analysedFolder, payload, now);
     if (!selection) {
         return true;
     }
-    await fs.promises.writeFile(file, `${JSON.stringify(selection)}\n`).catch((error: unknown) => {
+    await writes.run(file, () => replaceFile(file, `${JSON.stringify(selection)}\n`)).catch((error: unknown) => {
         logger.warn('Could not keep the scene selection:', error);
     });
     return true;

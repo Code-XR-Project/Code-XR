@@ -37,6 +37,27 @@ class ExportCancelledError extends Error {
     }
 }
 
+/** A refresh that takes longer than this is given up, and the export with it. */
+const REFRESH_TIMEOUT_MS = 600_000;
+const DEPENDENCIES_TITLE = 'Code-XR: preparing export (analyzing dependencies)…';
+
+/** Waits for a refresh of the open scene, which goes on if the person cancels the export. */
+async function waitOrCancel(title: string, refresh: () => Promise<unknown>): Promise<void> {
+    await vscode.window.withProgress(
+        { location: vscode.ProgressLocation.Notification, title, cancellable: true },
+        async (_progress, token) => {
+            let listener: vscode.Disposable | undefined;
+            try {
+                await Promise.race([refresh(), new Promise<never>((_resolve, reject) => {
+                    listener = token.onCancellationRequested(() => reject(new ExportCancelledError()));
+                })]);
+            } finally {
+                listener?.dispose();
+            }
+        },
+    );
+}
+
 /**
  * Stage, post-process and atomically publish the copy, then report. Any
  * failure or cancellation aborts the transaction, so nothing partial is
@@ -48,7 +69,7 @@ export async function writeExportPackage(context: vscode.ExtensionContext, sessi
     let transaction: ExportPackageTransaction | undefined;
     try {
         // With another analysis on show, or during the delay of auto-analysis, what was saved is not in data.json yet.
-        await measureAgain(session.id, { force: false });
+        await waitOrCancel('Code-XR: preparing export (last saved files)…', () => measureAgain(session.id, { force: false, timeoutMs: REFRESH_TIMEOUT_MS }));
         if (
             selection.dependencyGraph
             && capabilities.dependencyGraph
@@ -63,7 +84,7 @@ export async function writeExportPackage(context: vscode.ExtensionContext, sessi
             }
         } else if (selection.dependencyGraph) {
             // The graph follows each save on its own, and may still be reading the last one.
-            await analysisRefreshCoordinator.refreshMode(session.id, 'dependency-graph');
+            await waitOrCancel(DEPENDENCIES_TITLE, () => analysisRefreshCoordinator.refreshMode(session.id, 'dependency-graph', REFRESH_TIMEOUT_MS));
         }
 
         transaction = await beginExportPackageTransaction(sourcePath, destinationPath);
@@ -212,22 +233,19 @@ async function pregenerateDependencyDataset(
     sourcePath: string,
 ): Promise<string | undefined> {
     try {
-        await vscode.window.withProgress(
-            {
-                location: vscode.ProgressLocation.Notification,
-                title: 'Code-XR: preparing export (analyzing dependencies)…',
-            },
-            () => analysisRefreshCoordinator.forceRefreshModeAndWait(
-                sessionId,
-                'dependency-graph',
-                600_000,
-            ),
-        );
+        await waitOrCancel(DEPENDENCIES_TITLE, () => analysisRefreshCoordinator.forceRefreshModeAndWait(
+            sessionId,
+            'dependency-graph',
+            REFRESH_TIMEOUT_MS,
+        ));
         if (!hasDependencyDataset(sourcePath)) {
             return 'The dependency analysis completed without producing an exportable dataset.';
         }
         return undefined;
     } catch (error) {
+        if (error instanceof ExportCancelledError) {
+            throw error;
+        }
         return `The dependency analysis failed during export: ${error instanceof Error ? error.message : String(error)}`;
     }
 }

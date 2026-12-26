@@ -174,3 +174,23 @@ test('runtime: a page whose address now serves another analysis loads again, ins
     sockets[2].greet(5, 'E1', { channel: 'analysis-of-bank' });
     assert.deepEqual([reloads, log.resyncs], [1, [5]]);
 });
+
+test('runtime: the same analysis never loads the page again: after a cut or a restarted server, a headset or a recording goes on', () => {
+    let reloads = 0;
+    const { runtime, sockets, timers } = loadRuntime(() => 100, () => { reloads += 1; });
+    const { log } = connect(runtime);
+    sockets[0].greet(4, 'E1', { channel: 'analysis-of-shop', updatedAgoMs: 20 });
+    const comesBack = (revision, epoch, payload) => {
+        const socket = sockets.at(-1);
+        socket.drop();
+        timers.fire(1000);
+        sockets.at(-1).greet(revision, epoch, payload);
+    };
+    comesBack(4, 'E1', { channel: 'analysis-of-shop' });
+    comesBack(0, 'E2', { channel: 'analysis-of-shop' });
+    comesBack(1, 'E3', { channel: 'analysis-of-shop', updatedAgoMs: 5 });
+    // A server that names no channel says nothing about which analysis it has.
+    comesBack(2, 'E4', { channel: undefined });
+    comesBack(3, 'E5', { channel: 'analysis-of-shop' });
+    assert.deepEqual([reloads, log.resyncs], [0, [4, 0, 1, 2, 3]]);
+});
