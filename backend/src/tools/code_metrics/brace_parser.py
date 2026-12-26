@@ -1397,6 +1397,8 @@ class BraceParser:
         if self.lang.name == 'Objective-C' and any(
                 self.text(i) == '^' for i in items if not isinstance(i, Group)) and self.current_function():
             return None                        # `^BOOL(id x) {`: a block, part of the method
+        if self.lang.name in _C_FAMILY and self.text(items[0]) == 'typedef':
+            return None                        # `typedef NS_ENUM(NSInteger, Status) {`
         if self.lang.name in _C_FAMILY and len(items) == 2 and self.block.kind != 'scope' and self.current_function():
             return None                        # `list_for_each_entry(p, head, list) {`: a loop, not a function
         for pos, item in enumerate(items):
@@ -1439,8 +1441,9 @@ class BraceParser:
                     continue                   # C#: `(int Min, int Max) Range(` returns a tuple
                 nullable = self.lang.name in ('Dart', 'C#') and self.text(prev) == '?'     # `int? f(`
                 if not isinstance(prev, Group) and not nullable:
-                    if self.text(prev) in DECLARATION_BLOCKERS:
-                        continue
+                    if self.text(prev) in DECLARATION_BLOCKERS and not (
+                            self.text(prev) == '&&' and self.lang.name == 'C++' and self.block.kind in ('root', 'scope')):
+                        continue               # else `T&& take() {`
                     if self.t[prev].kind != 'id' and self.text(prev) not in ('*', '&', '>', '>>', '**', '&&', ']',
                                                                                '^'):
                         continue
@@ -1508,7 +1511,7 @@ class BraceParser:
                 for between in items[k + 1:pos]:
                     if isinstance(between, Group):
                         parts.extend(t.text for t in self.t[between.open:between.close + 1])
-                    elif self.t[between].kind == 'op':
+                    elif self.t[between].kind == 'op' or self.text(between) in ('new', 'delete'):
                         parts.append(self.text(between))
                     else:
                         return None

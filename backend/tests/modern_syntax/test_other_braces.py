@@ -85,6 +85,17 @@ class CFamilyTest(unittest.TestCase):
         source = 'void f() {\n  struct Local {\n    Local() { }\n    void g() { }\n  };\n}\nBOOST_AUTO_TEST_CASE(x) {\n}\n'
         self.assertEqual([f.name.split('::')[-1] for f in measure('.cpp', source)], ['f', 'Local', 'g', 'BOOST_AUTO_TEST_CASE'])
 
+    def test_an_enum_of_objective_c_is_no_function(self):
+        source = ('typedef NS_ENUM(NSInteger, Status) {\n  StatusOne,\n};\ntypedef NS_OPTIONS(NSUInteger, Flags) {\n  FlagOne = 1 << 0,\n};\n'
+                  'static int f(int a) {\n  return a;\n}\n')
+        for extension in ('.h', '.m'):
+            self.assertEqual(found(extension, source), [('f', 7, 9, 1)])
+
+    def test_rvalue_references_and_operator_new_and_delete(self):
+        source = ('T&& take(T& a) {\n}\nstruct A {\n  A&& move() && { }\n  void* operator new(size_t n) { }\n};\n'
+                  'void operator delete[](void* p) noexcept {\n}\n')
+        self.assertEqual([f.name for f in measure('.cpp', source)], ['take', 'A::move', 'A::operator new', 'operator delete [ ]'])
+
     def test_objective_c_blocks_and_ivars_are_not_functions(self):
         self.assertEqual(found('.m', '@interface Cache () {\n  int size;\n}\n@end\n@implementation Cache\n- (void)go:(int)a {\n'
                                      '  run(^BOOL(id x) {\n    return YES;\n  });\n}\n@end\n'),
