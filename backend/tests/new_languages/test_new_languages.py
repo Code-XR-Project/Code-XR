@@ -205,6 +205,13 @@ class ShellRulesTests(unittest.TestCase):
         self.assertEqual(found, {'kube::log::status': (1, 3, 2), 'kube::log::usage': (4, 6, 1), 'a.b': (7, 9, 1),
                                  'py3.8': (10, 12, 1), 'x::y': (15, 18, 1)})
 
+    def test_what_opens_a_here_document(self):
+        source = ('mask() {\n  echo $((1 << bits))\n}\n# writes <<EOF\none() {\n  :\n}\n'
+                  'two() {\n  cat <<\\EOF\nit\'s } data\nEOF\n}\nthree() {\n  cat <<\'THE END\'\nit\'s } data\nTHE END\n}\n'
+                  'four() {\n  cat <<-EOF\n\tit\'s } data\n\tEOF\n}\n')
+        found = {name: (r['start_line'], r['end_line']) for name, r in functions('Shell', source).items()}
+        self.assertEqual(found, {'mask': (1, 3), 'one': (5, 7), 'two': (8, 12), 'three': (13, 17), 'four': (18, 22)})
+
 
 class PowerShellRulesTests(unittest.TestCase):
     def test_keywords_are_case_insensitive_and_names_keep_their_case(self):
