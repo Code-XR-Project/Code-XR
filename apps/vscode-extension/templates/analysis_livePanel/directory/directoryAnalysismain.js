@@ -350,9 +350,9 @@ function updateSummary() {
   document.getElementById('total-files').textContent = summary.totalFiles;
   document.getElementById('total-files-analyzed').textContent = summary.totalFilesAnalyzed;
   document.getElementById('total-files-not-analyzed').textContent = summary.totalFilesNotAnalyzed;
-  document.getElementById('total-lines').textContent = summary.totalLines.toLocaleString();
-  document.getElementById('total-comments').textContent = (summary.totalComments || 0).toLocaleString();
-  document.getElementById('total-blank-lines').textContent = (summary.totalBlankLines || 0).toLocaleString();
+  document.getElementById('total-lines').textContent = summary.totalLines.toLocaleString('en-US');
+  document.getElementById('total-comments').textContent = (summary.totalComments || 0).toLocaleString('en-US');
+  document.getElementById('total-blank-lines').textContent = (summary.totalBlankLines || 0).toLocaleString('en-US');
   document.getElementById('total-functions').textContent = summary.totalFunctions;
   document.getElementById('total-classes').textContent = summary.totalClasses;
   document.getElementById('avg-complexity').textContent = summary.averageComplexity.toFixed(1);
@@ -428,7 +428,7 @@ function updateLanguageDistribution() {
         return `
           <div class="stat-item">
             <div class="stat-label">${escapeHtml(lang)}</div>
-            <div class="stat-value">${stat.count} files, ${stat.lines.toLocaleString()} lines</div>
+            <div class="stat-value">${stat.count} files, ${stat.lines.toLocaleString('en-US')} lines</div>
           </div>
         `;
       }).join('');
@@ -585,7 +585,7 @@ function renderFileDetailsTable() {
       },
       { key: 'language', label: 'Language', align: 'center', value: file => file.language || 'Unknown' },
       numericColumn('fileSizeBytes', 'Size', { align: 'right', format: formatFileSize }),
-      numericColumn('totalLines', 'Lines', { align: 'right', format: value => value.toLocaleString() }),
+      numericColumn('totalLines', 'Lines', { align: 'right', format: value => value.toLocaleString('en-US') }),
       numericColumn('functionCount', 'Functions'),
       numericColumn('cyclomaticComplexityNumber', 'Avg CCN', { format: value => value.toFixed(1) }),
       numericColumn('maxComplexity', 'Max Fn CCN'),

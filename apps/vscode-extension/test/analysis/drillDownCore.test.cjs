@@ -628,6 +628,66 @@ test('a save while the table is drilled re-analyses in the background and refres
     }
 });
 
+test('a save is not covered by the old row of the session while its re-analysis runs', async () => {
+    const { wireDrillDown, releaseDrillDown } = out('server', 'analysis', 'drillDownHostWiring.js');
+    const { analysisRefreshCoordinator } = out('analysis', 'refresh', 'analysisRefreshCoordinator.js');
+    const { analysisUpdateEvents } = out('analysis', 'refresh', 'analysisUpdateEvents.js');
+    const project = makeProject();
+    const sessionId = `drill-stale-seed-${Date.now()}`;
+    const saved = path.join(project.root, '.saved');
+    const analyzer = sizeAnalyzer();
+    const files = ['src/a.ts', 'src/b.ts', 'src/util/c.ts'].map((name) => path.join(project.root, name));
+    const session = { targetType: 'directory', targetPath: project.root, isDeep: true, savedFilesPath: saved, filesToHash: [] };
+    // As the session's watcher does: the hashes first, data.json when Python ends.
+    const readHashes = async () => { session.filesToHash = await Promise.all(files.map(async (filePath) => ({ filePath, hash: await realIo.hash(filePath), ...await realIo.stat(filePath) }))); };
+    const writeRows = async () => fs.writeFileSync(path.join(saved, 'data.json'), JSON.stringify(await analyzer.analyzeFiles(files)));
+    fs.mkdirSync(saved, { recursive: true });
+    await readHashes();
+    await writeRows();
+    let python;
+    const disposables = [analysisRefreshCoordinator.registerHandler(sessionId, 'single', async () => {
+        await new Promise((resolve) => { python = resolve; });
+        await writeRows();
+        analysisUpdateEvents.emit({ sessionId, targetPath: project.root, updatedAt: new Date().toISOString() });
+    })];
+    const published = [];
+    try {
+        const slot = wireDrillDown({
+            enabled: true,
+            session,
+            sessionId,
+            staticRoot: path.join(project.root, '.static'),
+            context: { globalState: { get: (_key, fallback) => fallback, update: async () => undefined } },
+            publish: (entity) => published.push(entity),
+            activate: (mode) => { analysisRefreshCoordinator.changeActiveMode(sessionId, mode); },
+            disposables,
+            analyzer,
+            watchTarget: () => () => undefined,
+            resolveChart: async () => ({ chartId: 'boats', mapping: {} }),
+            workspaceFolders: [project.root],
+        });
+        const linesOfA = () => JSON.parse(fs.readFileSync(path.join(project.root, '.static', published.at(-1).datasetUrl), 'utf8')).find((row) => row.fileName === 'a.ts').totalLines;
+        await slot.service.open('src', 'directory');
+
+        const edited = project.write('src/a.ts', 'export const a = 1;\nexport const more = 2;\n');
+        await readHashes();
+        analysisRefreshCoordinator.publishChanges(sessionId, { changedFiles: [edited], addedFiles: [], removedFiles: [] });
+        // The drilled folder's own watcher does not wait for the session's Python.
+        await slot.service.handleSourcesChanged();
+        assert.equal(linesOfA(), fs.statSync(edited).size, 'the drilled folder shows the saved file');
+
+        python();
+        await new Promise((resolve) => setTimeout(resolve, 600));
+        assert.equal(linesOfA(), fs.statSync(edited).size, 'and still does once data.json is written');
+        assert.deepEqual(analysisRefreshCoordinator.getUnappliedFiles(sessionId, 'single'), []);
+        releaseDrillDown(slot);
+    } finally {
+        disposables.forEach((dispose) => dispose());
+        analysisRefreshCoordinator.disposeSession(sessionId);
+        project.cleanup();
+    }
+});
+
 test('the drilled target is watched itself: a save refreshes a drilled file without the session watcher, and an unchanged refresh publishes nothing', async () => {
     const { wireDrillDown, releaseDrillDown } = out('server', 'analysis', 'drillDownHostWiring.js');
     const { analysisRefreshCoordinator } = out('analysis', 'refresh', 'analysisRefreshCoordinator.js');

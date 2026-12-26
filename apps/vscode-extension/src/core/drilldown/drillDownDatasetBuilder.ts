@@ -25,6 +25,8 @@ export interface DrillAnalyzer {
 export interface DrillSessionSeed {
     readonly rows: readonly unknown[];
     readonly hashes: ReadonlyArray<{ filePath: string; hash: string; size?: number; mtimeMs?: number }>;
+    /** Saved files whose new hash is known and whose rows are still the old ones: their re-analysis has not ended. */
+    readonly outdated?: Iterable<string>;
 }
 
 /** A dataset ready to draw. */
@@ -182,6 +184,12 @@ export class DrillDatasetBuilder {
         }
     }
 
+    /** Without the saved files: the old row under the new hash would be taken for current from then on. */
+    private currentRows(seed: DrillSessionSeed): readonly unknown[] {
+        const outdated = new Set(Array.from(seed.outdated ?? [], (filePath) => this.fileRows.keyOf(filePath)));
+        return outdated.size ? seed.rows.filter((row) => !outdated.has(this.fileRows.keyOf(rowFilePath(row) ?? ''))) : seed.rows;
+    }
+
     private seedEntries(seed: DrillSessionSeed): Array<SeedEntry<unknown>> {
         const hashes = new Map<string, { hash: string; size?: number; mtimeMs?: number }>();
         for (const entry of seed.hashes ?? []) {
@@ -190,7 +198,7 @@ export class DrillDatasetBuilder {
             }
         }
         const entries: Array<SeedEntry<unknown>> = [];
-        for (const row of seed.rows) {
+        for (const row of this.currentRows(seed)) {
             const filePath = rowFilePath(row);
             if (filePath) {
                 const known = hashes.get(this.fileRows.keyOf(filePath));

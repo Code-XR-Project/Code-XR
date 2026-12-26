@@ -45,6 +45,8 @@ interface SessionRefreshState {
     pending: Record<AnalysisRefreshMode, Map<string, PathChangeKind>>;
     handlers: Partial<Record<AnalysisRefreshMode, RefreshHandler>>;
     running: Partial<Record<AnalysisRefreshMode, Promise<void>>>;
+    /** The changed files each running refresh took. */
+    inProgress: Partial<Record<AnalysisRefreshMode, Map<string, PathChangeKind>>>;
     rerunRequested: Set<AnalysisRefreshMode>;
     stateListeners: Set<(state: AnalysisViewState) => void>;
     exportWaiters: Set<() => void>;
@@ -287,6 +289,12 @@ export class AnalysisRefreshCoordinator {
         });
     }
 
+    /** The files that changed and that the data of this mode does not show yet. */
+    public getUnappliedFiles(sessionId: string, mode: AnalysisRefreshMode): string[] {
+        const state = this.sessions.get(sessionId);
+        return state ? [...state.pending[mode].keys(), ...(state.inProgress[mode]?.keys() ?? [])] : [];
+    }
+
     public setSnapshotAvailable(
         sessionId: string,
         mode: AnalysisRefreshMode,
@@ -405,6 +413,7 @@ export class AnalysisRefreshCoordinator {
                 pending: emptyPending(),
                 handlers: {},
                 running: {},
+                inProgress: {},
                 rerunRequested: new Set(),
                 stateListeners: new Set(),
                 exportWaiters: new Set(),
@@ -482,6 +491,7 @@ export class AnalysisRefreshCoordinator {
         pending.clear();
         const targetRevision = state.sourceRevision;
         const batch = this.toBatch(sessionId, targetRevision, consumed, force);
+        state.inProgress[mode] = consumed;
         const job = handler(batch);
         state.running[mode] = job;
         delete state.errors[mode];
@@ -503,6 +513,7 @@ export class AnalysisRefreshCoordinator {
             logger.error(`[CodeXR][RefreshCoordinator] ${mode} refresh failed:`, error);
         } finally {
             delete state.running[mode];
+            delete state.inProgress[mode];
             this.emitState(sessionId, state);
             const rerun = state.rerunRequested.delete(mode);
             // A failed run is not repeated by itself, but the changes that
