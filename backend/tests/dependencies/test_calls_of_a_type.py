@@ -56,6 +56,42 @@ class CallsOfATypeTests(unittest.TestCase):
             "Domain/Pay.cs": "namespace Shop.Domain;\nclass Pay { void F() { new Order(1); Read(2); } }\n",
         }), {("Domain/Pay.cs", "Domain/Orders.cs")})
 
+    def test_a_csharp_project_opens_namespaces_for_all_its_files(self):
+        self.assertEqual(self.calls({
+            "src/Shop/Shop.csproj": '<Project>\n  <ItemGroup>\n    <Using Include="Shop.Utils" />\n    <!-- <Using Include="Shop.Old" /> -->\n'
+                                    '    <Using Remove="Shop.Gone" />\n  </ItemGroup>\n</Project>\n',
+            "Directory.Build.props": '<Project>\n<ItemGroup><Using Static="false"\n  Include="Shop.Money;Shop.Text"/></ItemGroup>\n</Project>\n',
+            "src/Shop/Utils/Guard.cs": "namespace Shop.Utils;\nstatic class Guard { }\n",
+            "src/Shop/Old/Trace.cs": "namespace Shop.Old;\nstatic class Trace { }\n",
+            "src/Shop/Gone/Clock.cs": "namespace Shop.Gone;\nstatic class Clock { }\n",
+            "src/Money/Price.cs": "namespace Shop.Money;\nclass Price { }\n",
+            "src/Shop/Orders/Order.cs": "namespace Shop.Orders;\nclass Order { void F() { Guard.NotNull(1); new Price(2); Trace.Say(3); Clock.Now(4); } }\n",
+            "src/Web/Page.cs": "namespace Web;\nclass Page { void F() { Guard.NotNull(1); new Price(2); } }\n",
+        }), {("src/Shop/Orders/Order.cs", "src/Shop/Utils/Guard.cs"), ("src/Shop/Orders/Order.cs", "src/Money/Price.cs"),
+             ("src/Web/Page.cs", "src/Money/Price.cs")})
+
+    def test_a_partial_class_is_of_the_file_with_its_name(self):
+        files = {
+            "Shop/Policy.cs": "namespace Shop;\npublic abstract partial class Policy { }\n",
+            "Shop/Cache/CacheSyntax.cs": "namespace Shop;\npublic partial class Policy { }\n",
+            "Shop/Cache/CachePolicy.cs": "namespace Shop.Cache;\nclass CachePolicy { void F() { Policy.Wrap(1); } }\n",
+        }
+        self.assertEqual(self.calls(files), {("Shop/Cache/CachePolicy.cs", "Shop/Policy.cs")})
+        whole = {name: text.replace("partial ", "") for name, text in files.items()}     # two projects with the same names
+        self.assertEqual(self.calls(whole), {("Shop/Cache/CachePolicy.cs", "Shop/Cache/CacheSyntax.cs")})
+
+    def test_a_method_of_what_a_call_gives_is_no_function_nor_type(self):
+        self.assertEqual(self.calls({
+            "strings.h": "std::string ToString(int value);\nbool any_of(int value);\nint now();\n",
+            "strings.cpp": '#include "strings.h"\nstd::string ToString(int value) {\n}\nbool any_of(int value) {\n}\nint now() {\n}\n',
+            "main.cpp": '#include "strings.h"\nint main() { return hash(1).ToString() + std::any_of(2) + std::chrono::clock::now(); }\n',
+            "util.cpp": '#include "strings.h"\nint run() { return util::ToString(3); }\n',
+        }), {("util.cpp", "strings.cpp")})
+        self.assertEqual(self.calls({
+            "Retry.cs": "namespace Shop;\nclass Retry { }\n",
+            "Main.cs": "namespace Shop;\nclass Main { void F() { Handle(1).Retry(3); } }\n",
+        }), set())
+
     def test_kotlin_and_swift(self):
         self.assertEqual(self.calls({
             "ui/CartScreen.kt": "package ui\n@Composable\nfun CartScreen(a: Int) {}\n", "ui/Close.kt": "package ui\nclass Close\n",

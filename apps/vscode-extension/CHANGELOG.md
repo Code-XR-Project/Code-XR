@@ -670,6 +670,11 @@
 - **Dependency graph**: a C file with a table of tens of thousands of numbers no longer leaves the project without a graph. Code-XR draws the 4,921 files of FFmpeg in under half a minute.
 - **Dependency graph**: Code-XR keeps the links to a file that is away for a moment, as in a `git stash` or a rebase.
 - **Dependency graph**: in a project of thousands of files, the scene of Code-XR no longer says that the analysis did not respond while the graph is still being made.
+- **Dependency graph**: Code-XR links a C# file to the types of the namespaces that its project opens for all its files with `<Using Include>`, which it left out.
+- **Dependency graph**: Code-XR links a partial class of C# to the file with its name, and not to the first of its files.
+- **Dependency graph**: Code-XR no longer links a method of what a call returns, as in `list().size()`, to a function of the project with the same name.
+- **Dependency graph**: a source file that Code-XR may not read no longer delays each save by two seconds.
+- **XR scene**: Code-XR no longer leaves an error in the console of the browser when the logo goes before its entry ends.
 - **LivePanel of a file**: Code-XR names each function in the dependency tables, which repeated the path of the file in every row.
 - **JavaScript**: a pattern that begins with a blank or an equals sign no longer joins half of a minified file into one function of enormous complexity.
 - **Go**: in a project with a file called `import.go`, `const.go` or the like, the words of the language no longer count as calls to it in Code-XR's dependency graph.

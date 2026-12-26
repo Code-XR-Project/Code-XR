@@ -58,7 +58,8 @@ RELATIONS = ("import", "include", "require", "inheritance", "implementation", "c
 #     every base of a type and not the first one, also below its line, with the package it is imported from.
 # 14: `Cart::of(` of PHP and `Cart.all` of Ruby are calls, and so is `render {` of Kotlin and Swift; what a comment
 #     mentions is none.
-CACHE_VERSION = 14
+# 15: `hash(1).ToString()` and `std::any_of(` of C++ are no functions of the project, nor `Handle(1).Retry(3)` of C# a type.
+CACHE_VERSION = 15
 
 CAPABILITIES = {
     language: {
@@ -200,6 +201,7 @@ _PHP_COMMENT_OR_TEXT = re.compile(
 # `perfModule { ... }`: a call whose last argument is its block.
 _BLOCK_CALL = re.compile(r"(?m)(?:^[ \t]*|[{(=][ \t]*|\b(?:return|try|await)[ \t]+)([A-Za-z]\w*)[ \t]*\{")
 _PHP_STATIC = re.compile(r"([\w\\]+)::$")
+_OF_STD = re.compile(r"(?<![\w:])std::(?:\w+::)*$")
 # `def f(`, `function f(`, `fn f(`... are definitions, not calls.
 DEFINITION_PREFIX = re.compile(r'\b(?:def|function|func|fn|fun|sub|proc|method)\s+$')
 
@@ -397,6 +399,13 @@ def _iter_calls_of_others(text: str, language: str) -> Iterator[tuple[str, str, 
             yield "call", match.group(1), "ambiguous", match.start(1)
 
 
+def _is_of_a_value(text: str, start: int, name: str, language: str) -> bool:
+    """`hash(1).ToString(`, whose value nothing says: a method in C and C#, where Kotlin may have a function. And `std::move(`."""
+    if language not in {"C", "C++", "Objective-C", "C#"}:
+        return False
+    return text[start - 1:start] == "." and "." not in name or bool(_OF_STD.search(text, max(0, start - 100), start))
+
+
 def _iter_raw_targets(text: str, language: str = "", between_files: bool = False) -> Iterator[tuple[str, str, str, int]]:
     """Yield (kind, value, confidence, match offset) in source-pattern order. A call `between_files` is one that can be
     of another file: not `item->close(`, nor what a comment mentions."""
@@ -469,7 +478,7 @@ def _iter_raw_targets(text: str, language: str = "", between_files: bool = False
         if leaf.lower() in CALL_KEYWORDS and not made or value in _NO_CALLS.get(language, ()) or (head != value and head.lower() in {"this", "self", "super"}):
             continue
         start = match.start(1)
-        if between_files and text[max(0, start - 2):start] == "->":
+        if between_files and (text[max(0, start - 2):start] == "->" or _is_of_a_value(text, start, value, language)):
             continue
         if DEFINITION_PREFIX.search(text, max(0, start - 16), start):
             continue

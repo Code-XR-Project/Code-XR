@@ -107,6 +107,7 @@
         this.motionEnabled = true;
         this.elapsed = 0;
         this.hideTimer = null;
+        this.entryTimers = [];
         this.tableEl = null;
         this.unsubscribeBudget = null;
         this.onTableComponentChanged = this.handleTableComponentChanged.bind(this);
@@ -321,15 +322,21 @@
         if (!piece) {
           return;
         }
+        var duration = this.data.assembleMs;
+        var animate = function (autoplay) {
+          piece.el.setAttribute(ANIMATION_PREFIX + name, {
+            property: 'position',
+            from: fromX + ' 0 0',
+            to: '0 0 0',
+            dur: duration,
+            autoplay: autoplay,
+            easing: 'easeOutBack'
+          });
+        };
         piece.el.object3D.position.set(fromX, 0, 0);
-        piece.el.setAttribute(ANIMATION_PREFIX + name, {
-          property: 'position',
-          from: fromX + ' 0 0',
-          to: '0 0 0',
-          dur: this.data.assembleMs,
-          delay: delay,
-          easing: 'easeOutBack'
-        });
+        // Not A-Frame's own `delay`: its timer fails when the animation is removed before it.
+        animate(false);
+        this.entryTimers.push(setTimeout(function () { animate(true); }, delay));
       },
 
       animatePieceOut: function (name, toX, duration) {
@@ -403,6 +410,8 @@
       },
 
       clearAnimations: function () {
+        this.entryTimers.forEach(function (timer) { clearTimeout(timer); });
+        this.entryTimers = [];
         this.pieces.forEach(function (piece) {
           if (piece.el && piece.el.removeAttribute) {
             piece.el.removeAttribute(ANIMATION_PREFIX + piece.name);

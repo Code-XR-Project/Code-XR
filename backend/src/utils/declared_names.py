@@ -12,6 +12,7 @@ import re
 from collections import defaultdict
 from typing import NamedTuple
 
+from csharp_usings import CSharpUsings
 from metric_language_contract import get_metric_language
 from project_texts import ProjectTexts
 
@@ -29,6 +30,7 @@ _KOTLIN = re.compile(rf"(?m)^({_MODIFIERS})(class|interface|object|typealias|fun
 _KOTLIN_MEMBER = re.compile(r"((?:[\w<>?, *.]|\[\])+?\.)?`?(\w+)`?[ \t]*(?:[(:=]|by\b|get\b|$)")
 _SCALA = re.compile(rf"(?m)^{_MODIFIERS}(?:class|object|trait|enum|type)[ \t]+(\w+)")
 _CSHARP = re.compile(r"(?m)^[ \t]*(?:\[[^\]\n]*\][ \t]*)*(?:[a-z]+[ \t]+)*(?:class|interface|struct|enum|record)[ \t]+(\w+)")
+_CSHARP_PARTIAL = re.compile(r"\bpartial[ \t]+(?:class|interface|struct|record(?:[ \t]+struct)?)[ \t]+(\w+)")
 _GLOBAL_USING = re.compile(r"(?m)^[ \t]*global[ \t]+using[ \t]+(?:static[ \t]+)?([\w.]+)[ \t]*;")
 _CSHARP_EXTENSION = re.compile(r"\b(\w+)(?:<[^()\n]{0,200}>)?\(\s*this\s")     # `static void AddCart(this IServices s)`
 _KOTLIN_FUNCTION = re.compile(r"\bfun[ \t]+(?:<[^\n(]{0,200}>[ \t]*)?(?:[\w<>?, *]{1,200}\.)?`?(\w+)`?[ \t]*\(")
@@ -43,6 +45,7 @@ class _File(NamedTuple):
     functions: frozenset[str]       # called by their name alone
     extensions: frozenset[str]      # called after a dot
     all_functions: frozenset[str] = frozenset()     # of Kotlin, also the ones of a type and the private ones
+    partial: frozenset[str] = frozenset()           # types of C# with a part in this file
 
 
 def without_comments(text: str) -> str:
@@ -82,7 +85,8 @@ def _declarations(path: str, text: str) -> _File:
         types = set(_CSHARP.findall(text))
         extensions.update(_CSHARP_EXTENSION.findall(text))
     return _File(package, frozenset(types), frozenset(functions), frozenset(extensions),
-                 frozenset(_KOTLIN_FUNCTION.findall(text)) if language == "Kotlin" else frozenset())
+                 frozenset(_KOTLIN_FUNCTION.findall(text)) if language == "Kotlin" else frozenset(),
+                 frozenset(_CSHARP_PARTIAL.findall(text)) if language == "C#" else frozenset())
 
 
 class DeclaredNames:
@@ -96,6 +100,7 @@ class DeclaredNames:
         # family -> name of a function -> how many packages have it
         self._shared: dict[str, dict[str, set[str]]] = defaultdict(lambda: defaultdict(set))
         self._global_usings: list[str] = []
+        self._project_usings: CSharpUsings | None = None
         for path in sorted(paths):
             family = self.family(path)
             if not family:
@@ -108,6 +113,14 @@ class DeclaredNames:
                 self._packages[family][declared.package][name].append(path)
             for name in declared.functions:
                 self._shared[family][name].add(declared.package)
+
+    def _opened_for(self, importer: str) -> list[str]:
+        """The namespaces that a file of C# sees without a word about them."""
+        if self.family(importer) != "C#":
+            return []
+        if self._project_usings is None:
+            self._project_usings = CSharpUsings(self._texts, [path for path in self._files if self.family(path) == "C#"])
+        return [*self._global_usings, *self._project_usings.seen_by(importer)]
 
     @staticmethod
     def family(path: str) -> str:
@@ -146,7 +159,7 @@ class DeclaredNames:
         around = [own]
         while around[-1] and self.family(importer) == "C#" or get_metric_language(importer) == "Scala" and around[-1]:
             around.append(around[-1].rpartition(".")[0])     # `namespace Shop.Web` sees the types of Shop
-        visible = dict.fromkeys([*around, *imported, *(self._global_usings if self.family(importer) == "C#" else ())])
+        visible = dict.fromkeys([*around, *imported, *self._opened_for(importer)])
         for package in visible:
             for length in reversed(range(len(parts))):     # `Basket.Item`: a type of the package, or of one inside of it
                 inside = ".".join(filter(None, [package, *parts[:length]]))
@@ -179,6 +192,9 @@ class DeclaredNames:
 
     def has_function(self, path: str, name: str) -> bool:
         return path in self._files and name in self._files[path].all_functions
+
+    def is_partial(self, path: str, name: str) -> bool:
+        return path in self._files and name in self._files[path].partial
 
     def _names_in(self, importer: str) -> tuple[set[str], set[str], set[str], set[str]]:
         """(names it imports one by one, words, functions called, methods called)"""

@@ -237,6 +237,33 @@ test('the logo follows the table into and out of the empty selection state', () 
     assert.equal(component.getPiece('frame').el.getAttribute('animation__codexr_logo_frame'), null);
 });
 
+test('a letter that has not begun to move leaves nothing behind when the logo goes', () => {
+    // A-Frame keeps its own timer for an animation with a delay, and fails when the animation is gone by then.
+    const { component, logoEl, tableEl, timers, runTimers } = loadRuntime();
+    component.init();
+    const showMode = (mode) => {
+        tableEl.setAttribute('codexr-analysis-table', { mode });
+        tableEl.emit('componentchanged', { name: 'codexr-analysis-table' });
+    };
+    const moving = () => logoEl.children.flatMap((piece) => Object.keys(piece.attributes).filter((name) => name.startsWith('animation')));
+    showMode('selection');
+    for (const piece of logoEl.children) {
+        for (const name of Object.keys(piece.attributes).filter((candidate) => candidate.startsWith('animation'))) {
+            assert.equal(piece.attributes[name].delay, undefined, name);
+        }
+    }
+    showMode('dependency-graph');
+    assert.equal(timers.size, 1, 'only the end of the exit is waited for');
+    runTimers();
+    assert.deepEqual(moving(), []);
+
+    showMode('selection');
+    const letters = () => ['x', 'r'].map((name) => component.getPiece(name).el.getAttribute(`animation__codexr_logo_${name}`).autoplay);
+    assert.deepEqual(letters(), [false, false]);
+    runTimers();
+    assert.deepEqual(letters(), [true, true], 'each letter begins in its turn');
+});
+
 test('a scene that boots straight into selection shows the logo without animating it in', () => {
     const { component, logoEl } = loadRuntime({ initialMode: 'selection' });
     component.init();

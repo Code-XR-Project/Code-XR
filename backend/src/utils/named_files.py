@@ -125,7 +125,11 @@ class NamedFiles:
             paths = self._shared.types_called(name.split(".", 1)[0], importer)
         if importer in paths:
             return self._node_by_path[importer]
-        return self._node_by_path[_nearest(paths, importer, re.split(r"[.:\\]", name)[-1])] if paths else None
+        last = re.split(r"[.:\\]", name)[-1]
+        if language == "C#" and len(paths) > 1 and self._read_declared().is_partial(_nearest(paths, importer, last), last):
+            # One class in several files, and not one of each project: it is of the Policy.cs above a CacheSyntax.cs beside.
+            paths = [path for path in paths if _is_called(path, last)] or paths
+        return self._node_by_path[_nearest(paths, importer, last)] if paths else None
 
     def file_of_call(self, name: str, importer: str, imports: dict[str, list[str]]) -> str | None:
         """The node id of the file that declares the type that a call begins with, `Cart(1)`, `Cart.of(1)` or `Cart::of(1)` of
