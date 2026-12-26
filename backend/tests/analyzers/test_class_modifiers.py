@@ -58,6 +58,24 @@ class ClassModifiersTest(unittest.TestCase):
             self.assertEqual([(c['name'], c['line']) for c in analyze_classes(str(target))['classes']],
                              [('A', 1), ('an empty list', 3), ('x', 5)])
 
+    def test_a_name_of_a_c_type_is_no_type(self):
+        """A header of C names its types in fields, parameters and forward declarations far more often than it defines them."""
+        used = ('class Ahead;\nstruct ahead;\nenum Small : int;\nunion any;\ntypedef struct ahead ahead_t;\ntemplate <class T> class Later;\n'
+                'struct item *next(struct item *,\n    struct item *);\nstruct item make(int a) {\n  struct item it = { 1 };\n'
+                '  struct item other;\n}\n')
+        defined = ('struct item {\n  struct item *next;\n  struct other by_value;\n  union any u;\n  enum kind k;\n};\n'
+                   'class API_EXPORT Widget final : public Base<int, 2>, // the first\n                private Other\n{\n};\n'
+                   'struct alignas(16) Wide { };\ntemplate <class T> struct Of<T *> { };\nstruct A::Inner { };\nenum kind { ONE };\n'
+                   'class Plain /* { ; */\n#if NEW\n  : public New\n#endif\n{ };\ntypedef struct tag { int a; } tag_t;\nnamespace n { }\n')
+        with tempfile.TemporaryDirectory() as folder:
+            for extension in ('.h', '.hpp', '.cpp', '.cc', '.cxx'):
+                with self.subTest(extension=extension):
+                    target = Path(folder) / f'sample{extension}'
+                    target.write_text(used + defined, encoding='utf-8')
+                    first = used.count('\n')
+                    self.assertEqual(sorted(c['line'] - first for c in analyze_classes(str(target))['classes']),
+                                     [1, 7, 11, 12, 13, 14, 15, 20, 21])
+
 
 if __name__ == '__main__':
     unittest.main()

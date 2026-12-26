@@ -365,6 +365,51 @@ CLASS_PATTERNS_BY_EXTENSION: dict[str, tuple[list[tuple[str, str]], int]] = {
 }
 
 
+# What can stand between the name of a C or C++ type and its body: words (an export macro comes before the name),
+# the arguments of a macro or of `alignas`, `::`, the arguments of a template; then the bases, after one `:`.
+_CPP_GAP = re.compile(r'(?:[^\S\n]+|\\\n|//[^\n]*|/\*(?:[^*]|\*(?!/))*\*/|\n[ \t]*#[^\n]*|\n)')
+_CPP_WORD = re.compile(r'\w+|::|\[\[[^\]\n]*\]\]')
+_AFTER_PARAMETERS = frozenset(('const', 'noexcept', 'override', 'final', 'volatile'))
+_ANOTHER_CPP_DECLARATION = frozenset(('class', 'struct', 'union', 'enum', 'namespace', 'typedef', 'template'))
+_LONGEST_CPP_HEAD = 4000
+_DEEPEST_CPP_HEAD = 20
+
+
+def _defines_a_cpp_type(content: str, position: int) -> bool:
+    """Whether a `{` opens the body of the type whose name ends at `position`: `struct a;`, `struct a *f(struct a *)`
+    and the field `struct a b;` only name it."""
+    end = min(len(content), position + _LONGEST_CPP_HEAD)
+    depth = 0
+    bases = after_arguments = False
+    while position < end:
+        gap = _CPP_GAP.match(content, position, end)
+        if gap:
+            position = gap.end()
+            continue
+        char = content[position]
+        word = _CPP_WORD.match(content, position, end)
+        if char in '(<':
+            depth += 1
+            if depth > _DEEPEST_CPP_HEAD:
+                return False
+        elif char in ')>':
+            depth -= 1
+            if depth < 0:
+                return False
+            after_arguments = char == ')'
+        elif depth == 0 and char == '{':
+            return bases or not after_arguments  # `struct a f(int b) {` is a function
+        elif char in ';{}' or (depth == 0 and not bases and not word and char != ':'):
+            return False
+        elif depth == 0:
+            if word and word.group() in _ANOTHER_CPP_DECLARATION:
+                return False
+            bases = bases or (char == ':' and not word)
+            after_arguments = after_arguments and bool(word) and word.group() in _AFTER_PARAMETERS
+        position = word.end() if word else position + 1
+    return False
+
+
 def _scan(content: str, patterns: list[tuple[str, str]], flags: int) -> list[dict[str, Any]]:
     """Every match of every pattern, pattern by pattern, with its 1-based line."""
     newlines = [match.start() for match in re.finditer('\n', content)]
@@ -373,6 +418,8 @@ def _scan(content: str, patterns: list[tuple[str, str]], flags: int) -> list[dic
         # Only the blanks of its own line: with `\s*`, thousands of blank lines are read again from each of them.
         pattern = pattern.replace(r'^\s*', r'^[^\S\n]*', 1)
         for match in re.finditer(pattern, content, flags):
+            if patterns is _CPP_PATTERNS and class_type != 'namespace' and not _defines_a_cpp_type(content, match.end()):
+                continue
             class_name = match.group(1) if match.groups() else 'Unknown'
             start = match.end() - len(match.group().lstrip())
             class_details.append({
