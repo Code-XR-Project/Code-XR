@@ -107,7 +107,11 @@ export function wireAgentFlow(input: AgentFlowWiringInput): AgentFlowSlot {
             analysisRefreshCoordinator.setSnapshotAvailable(input.sessionId, 'agent-flow', typeof entity.datasetUrl === 'string');
             input.publish(entity);
         }),
-        analysisRefreshCoordinator.registerHandler(input.sessionId, 'agent-flow', async () => service.requestRefresh()),
+        analysisRefreshCoordinator.registerHandler(input.sessionId, 'agent-flow', async () => {
+            // Its dataset is made from data.json, which only the classic refresh writes.
+            await analysisRefreshCoordinator.refreshMode(input.sessionId, 'single');
+            service.requestRefresh();
+        }),
         followChatInPanel(service, () => input.chatRoom?.() ?? null),
         registerAgentFlowController({ service, activate: input.activate }),
     );

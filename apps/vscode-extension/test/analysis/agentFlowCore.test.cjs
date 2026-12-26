@@ -25,6 +25,9 @@ const { layoutCity } = out('agentFlowLayout.js');
 const { buildAgentFlowDataset, relativeToRoot } = out('agentFlowBuilder.js');
 const { AgentFlowService, readAnalysisMetrics, readDependencyEdges, openAgentFlowInScenes, replayAgentFlowInScenes, registerAgentFlowController } = out('agentFlowService.js');
 const { PushAgentTraceSource, registerLiveAgentTraceSource, listAgentTraceSources, discoverClaudeCodeSessions, discoverCodexSessions, coveredByLive, hideAgentTraceSessions, onLiveAgentTraceSourcesChanged } = out('agentTraceSources.js');
+// Loaded with the file, as every other module here: the suites share one process, and a later load may be another copy.
+const { analysisRefreshCoordinator } = require(path.join(projectRoot, 'out', 'core', 'analysis', 'refresh', 'analysisRefreshCoordinator.js'));
+const { wireAgentFlow } = require(path.join(projectRoot, 'out', 'core', 'server', 'analysis', 'agentFlowHostWiring.js'));
 const { sampleEvents, sampleBaseMetrics, EXT_ROOT, T0 } = require('../manual/agent-flow/sampleSession.cjs');
 
 const ROOT = '/work/demo';
@@ -751,6 +754,32 @@ test('the service follows a transcript as it grows and rewrites the dataset the 
     assert.equal(service.getEntity().datasetUrl, null);
     assert.throws(() => service.open('claude-code:missing'), /no longer available/);
     service.dispose();
+});
+
+test('a save while the scene shows Agent Flow is measured before its dataset is made again', async () => {
+    const root = tmpDir('codexr-af-save-root-');
+    const staticRoot = tmpDir('codexr-af-save-');
+    const measured = (codeLines) => fs.writeFileSync(path.join(staticRoot, 'data.json'), JSON.stringify([{ relativePath: 'a.ts', codeLines, cyclomaticComplexityNumber: 1 }]));
+    measured(10);
+    const disposables = [];
+    const { service } = wireAgentFlow({ enabled: true, target: { targetType: 'directory', targetPath: root }, sessionId: 'af-save', staticRoot, publish: () => undefined, activate: () => undefined, disposables });
+    disposables.push(analysisRefreshCoordinator.registerHandler('af-save', 'single', async () => measured(13)));
+    const source = new PushAgentTraceSource('ide-chat:save', 'ide-acp', 'Claude Code', 'Chat');
+    disposables.push(registerLiveAgentTraceSource(root, source));
+    try {
+        source.push([{ type: 'step', at: 1, id: 'a', kind: 'write', locations: [{ path: path.join(root, 'a.ts') }] }]);
+        service.open('ide-chat:save');
+        analysisRefreshCoordinator.changeActiveMode('af-save', 'agent-flow');
+        const delta = () => service.getDataset()?.files.find((file) => file.path === 'a.ts')?.delta?.codeLines;
+        for (let i = 0; i < 100 && delta() === undefined; i += 1) { await new Promise((resolve) => setTimeout(resolve, 20)); }
+        analysisRefreshCoordinator.publishChanges('af-save', { changedFiles: [path.join(root, 'a.ts')], addedFiles: [], removedFiles: [] });
+        for (let i = 0; i < 100 && delta() !== 3; i += 1) { await new Promise((resolve) => setTimeout(resolve, 20)); }
+        assert.equal(delta(), 3, JSON.stringify(service.getEntity()));
+    } finally {
+        disposables.forEach((dispose) => dispose());
+        service.dispose();
+        analysisRefreshCoordinator.disposeSession('af-save');
+    }
 });
 
 test('a host pushes a live chat: it is listed for its folder, followed, and "Watch in XR" opens it in that folder\'s scenes', async () => {
