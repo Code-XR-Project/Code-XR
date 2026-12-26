@@ -86,9 +86,41 @@ test('the folders above the project lose their names, as many as they were, and 
     // The repository above the project.
     assert.equal(windows.message({ repositoryRoot: 'C:\\Users\\Ana' }), '{"repositoryRoot":"C:\\\\-\\\\-"}');
     const view = new GuestView(() => '/home/ana/shop');
-    assert.equal(view.message({ repositoryRoot: '/home/ana', url: '/home', text: 'in /home/ana' }), '{"repositoryRoot":"/-/-","url":"/home","text":"in /home/ana"}');
-    assert.equal(view.document('{"a":"src/shop/x","b":"/home/ana/shop-old"}', '/x.json'), '{"a":"src/shop/x","b":"/home/ana/shop-old"}');
+    assert.equal(view.message({ repositoryRoot: '/home/ana', url: '/home', text: 'in /home/ana' }), '{"repositoryRoot":"/-/-","url":"/home","text":"in /-/-"}');
+    assert.equal(view.document('{"a":"src/shop/x","b":"/home/ana/shop-old"}', '/x.json'), '{"a":"src/shop/x","b":"/-/-/shop-old"}');
     assert.equal(view.document('body { a: 1 }', '/x.css'), 'body { a: 1 }');
+});
+
+test('#1492 no text of git or of the file system names a folder of this computer to a guest', () => {
+    const errors = (view, paths) => paths.map((text) => JSON.parse(view.document(JSON.stringify({ text }), '/api/historical/status')).text);
+    const linux = new GuestView(() => '/data/ana.perez/repo/app', false, '/home/José');
+    assert.deepEqual(errors(linux, [
+        'run: git config --global --add safe.directory /data/ana.perez/repo',
+        'git-command-failed: Command failed: git -C /data/ana.perez/repo status',
+        "EEXIST: file already exists, mkdir '/home/José/.config/Code/User/globalStorage/codexr/drilldown'",
+        'look in /home/José.', 'src/home/José is of the project', '/home/Josefa/x',
+    ]), [
+        'run: git config --global --add safe.directory /-/-/-',
+        'git-command-failed: Command failed: git -C /-/-/- status',
+        "EEXIST: file already exists, mkdir '/-/-/.config/Code/User/globalStorage/codexr/drilldown'",
+        'look in /-/-.', 'src/home/José is of the project', '/home/Josefa/x',
+    ]);
+    assert.equal(linux.document('{"a":"/home/Jos\\u00e9/x"}', '/x.json'), '{"a":"/-/-/x"}', 'as Python writes it');
+    const windows = new GuestView(() => 'D:\\work\\shop', false, 'C:\\Users\\Ana Lopez');
+    assert.deepEqual(errors(windows, ["EPERM: operation not permitted, mkdir 'C:\\Users\\Ana Lopez\\AppData\\x'", 'fatal: c:/users/ana lopez/x']),
+        ["EPERM: operation not permitted, mkdir 'C:\\-\\-\\AppData\\x'", 'fatal: c:\\-\\-/x']);
+});
+
+test('#1492 a project opened through a link does not say where the link leads', { skip: process.platform === 'win32' }, () => {
+    const folder = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'codexr-link-')));
+    try {
+        fs.mkdirSync(path.join(folder, 'ana.perez', 'shop'), { recursive: true });
+        fs.symlinkSync(path.join(folder, 'ana.perez', 'shop'), path.join(folder, 'link'));
+        const view = new GuestView(() => path.join(folder, 'link'));
+        assert.doesNotMatch(view.message({ repositoryRoot: path.join(folder, 'ana.perez', 'shop'), text: `in ${path.join(folder, 'ana.perez')}` }), /ana\.perez/);
+    } finally {
+        fs.rmSync(folder, { recursive: true, force: true });
+    }
 });
 
 const freePort = () => new Promise((resolve, reject) => {

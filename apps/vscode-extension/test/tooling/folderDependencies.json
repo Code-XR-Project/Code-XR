@@ -183,6 +183,7 @@
       "core/common",
       "core/dependencies",
       "core/drilldown",
+      "core/export",
       "core/forecast",
       "core/futures",
       "core/history",

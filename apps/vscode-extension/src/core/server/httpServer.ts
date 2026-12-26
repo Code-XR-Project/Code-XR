@@ -818,6 +818,7 @@ export class HttpServer {
         this.liveChannelEndpoint = attachLiveChannelEndpoint(server, {
             authorize: (request) => this.letIn(request),
             resolveChannel: () => fileToServerMap.findFileByPort(this.config.port) ?? null,
+            guestViewOf: (request) => this.viewOf(request),
         });
         const roomId = (): string => this.sessionApi.getCollaborationRoomId();
         this.collaborationRoomServer = new CollaborationRoomServer(server, ROOM_PATH, {
