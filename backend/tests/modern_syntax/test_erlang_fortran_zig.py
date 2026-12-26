@@ -55,6 +55,11 @@ class ErlangTest(unittest.TestCase):
 
 class FortranTest(unittest.TestCase):
 
+    def test_a_header_written_twice_for_the_preprocessor(self):
+        self.assertEqual(found('.f90', 'module m\ncontains\n#if A\nsubroutine s(a)\n#else\nsubroutine s(a, b)\n#endif\n'
+                                       '  if (a) then\n    b = 1\n  end if\nend subroutine\nsubroutine t\nend subroutine\nend module\n'),
+                         [('m::s', 4, 11, 1, 2), ('m::t', 12, 13, 0, 1)])
+
     def test_an_interface_inside_a_function_does_not_end_it(self):
         self.assertEqual(found('.f90', 'logical function is_file(path)\n  character(len=*), intent(in) :: path\n  interface\n'
                                        '    logical function c_is_file(path) bind(C)\n      character :: path(*)\n    end function c_is_file\n'

@@ -63,6 +63,7 @@ def parse_fortran(lang, tokens: list[Token]) -> list[Function]:
     functions: list[Function] = []
     stack: list[FBlock] = []
     in_interface = 0
+    first_branch: Function | None = None       # the unit open at the last `#else`
 
     def current_func() -> Function | None:
         for block in reversed(stack):
@@ -103,6 +104,8 @@ def parse_fortran(lang, tokens: list[Token]) -> list[Function]:
                 func.own(token, depth())
 
         head = words[0]
+        if head == '#' and len(words) > 1 and words[1] in ('else', 'elif'):
+            first_branch = stack[-1].func if stack else None
         # labelled DO loop terminated by this label (F77 `do 10 i = ...` / `10 continue`)
         if label:
             while stack and stack[-1].kind == 'do' and stack[-1].label == label:
@@ -138,6 +141,9 @@ def parse_fortran(lang, tokens: list[Token]) -> list[Function]:
                 and not (head == 'module' and len(words) > 1 and words[1] == 'procedure' and unit_pos > 2)):
             name_token = statement[unit_pos + 1]
             name = '::'.join(module_path() + [name_token.source])
+            if stack and first_branch is not None and stack[-1].func is first_branch \
+                    and first_branch.name.lower() == name.lower():
+                continue                       # the header again, in the `#else` of the first one
             new = Function(name, name_token.line)
             params: list[Token] = []
             if unit_pos + 2 < len(statement) and statement[unit_pos + 2].text == '(':
