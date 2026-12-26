@@ -33,11 +33,12 @@ export function openSceneOf(file?: string, analyses: readonly ActiveAnalysisSumm
 
 /** Measures an analysis again without waiting for its watcher; `force`: also when no file seems changed. */
 export async function measureAgain(sessionId: string, options: { readonly force: boolean; readonly timeoutMs?: number }): Promise<void> {
+    const timeoutMs = options.timeoutMs ?? 300_000;
     await SessionWatcherManager.reconcileSession(sessionId);
     if (options.force) {
-        await analysisRefreshCoordinator.forceRefreshModeAndWait(sessionId, 'single', options.timeoutMs ?? 300_000);
+        await analysisRefreshCoordinator.forceRefreshModeAndWait(sessionId, 'single', timeoutMs);
     } else {
-        await analysisRefreshCoordinator.refreshMode(sessionId, 'single');
+        await analysisRefreshCoordinator.refreshMode(sessionId, 'single', timeoutMs);
     }
 }
 

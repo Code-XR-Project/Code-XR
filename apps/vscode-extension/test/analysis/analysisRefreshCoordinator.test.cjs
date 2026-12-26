@@ -426,3 +426,16 @@ test('who asks for the data of a mode gets it also while its automatic refresh i
   coordinator.setRefreshEnabled('s1', 'historical-compare', true);
   assert.equal(batches.length, 1, 'nothing is left to refresh');
 });
+
+test('who waits for the data of a mode with a limit is told when a run hangs, instead of waiting for good', async () => {
+  const coordinator = new AnalysisRefreshCoordinator();
+  coordinator.registerHandler('s1', 'dependency-graph', () => new Promise(() => {}));
+  coordinator.setBackgroundRefresh('s1', 'dependency-graph', true);
+  coordinator.publishChanges('s1', { changedFiles: ['a.py'], addedFiles: [], removedFiles: [] });
+  const alive = setTimeout(() => {}, 5000);
+  await assert.rejects(coordinator.refreshMode('s1', 'dependency-graph', 20), /Timed out waiting for the dependency-graph data/);
+  clearTimeout(alive);
+  coordinator.registerHandler('s2', 'dependency-graph', async () => {});
+  coordinator.publishChanges('s2', { changedFiles: ['a.py'], addedFiles: [], removedFiles: [] });
+  await coordinator.refreshMode('s2', 'dependency-graph', 20);
+});
