@@ -345,6 +345,19 @@ A review of round 24, and the question of whether several views over one data fi
 - 100 series with the real Python on chi and fastify: 0 wrong, leaving out the heat (see "Seen and not fixed").
 - The 8 charts keep their place on the table in 48 checks.
 
+## Round 26
+
+A person's first week in a real VS Code, with listmonk (Go and Vue, 255 files) and paperless-ngx (Python and Angular, 925 files, 12,716 commits).
+
+| Issue | Area | Fixes |
+|---|---|---|
+| #1515 | Dependency graph, LivePanel, metrics, settings | 6 |
+
+- **The base classes of an Angular or NestJS project were external packages.** paperless-ngx had none of its 130 or so internal inheritances, and 24 of 190 external packages did not exist. The class was looked for by the name of the file, and now by its import. The same happened in Dart, and in C++ with names_with_underscores.
+- The first analysis, save, commit, pull, change of branch, rename, delete and undo, opened folders, comparisons, the movie and the export end equal to a clean analysis, except for style sheets (decision 4).
+- Functions against another parser: Go 1,179 of 1,179, Python 5,932 of 5,932, TypeScript 6,314 of 6,324. Lines are equal in every file.
+- Kubernetes at the limit of 5,000 files: a save is seen in 2.0 to 2.2 s, as before round 25.
+
 ## Numbers of round 1
 
 4 shared cores, Linux. Repositories: Django (3,037 source files), Kubernetes (18,487), TypeScript (70,138 files on disk).
@@ -415,6 +428,9 @@ To repeat a measurement: `python backend/src/main.py --mode xr --type directory 
 - The search of the LivePanel also looks at numbers that are not on screen.
 - Over 5,000 files, only the notification at the start says that some are left out: not the scene, its guests or the exports. Saving one of them brings it in.
 - The page for the headset tells to press the VR button also for a LivePanel, which has none.
+- Python inheritance never appears in the dependency graph.
+- All the third-party packages of Go that live in GitHub are one node, "github". A test keeps it so.
+- The time in the header of the LivePanel of a file is the date of the file, and it does not say so.
 - "Files by Language" also counts the files that are not supported.
 - For a file outside every scene, the message says that no folder scene is running, also when another folder has one.
 - A folder of more than 5,000 files cannot be compared by revision. The message says it.
@@ -425,7 +441,7 @@ To repeat a measurement: `python backend/src/main.py --mode xr --type directory 
 1. ANA-B8 and ANA-B11, from the cleanup, are still as they were.
 2. Blank lines inside comments are subtracted twice from the lines of code (1.2 % of them in Django). Fixing it changes published numbers.
 3. `//` inside a template string counts as a comment line, and a C++ `enum class` counts as two classes. Same reason.
-4. Saving a style sheet or a `.jsx` file brings it into a live folder analysis, and a new analysis does not include it. A test keeps it so as a decision of 1.3.0.
+4. Saving a style sheet or a `.jsx` file brings it into a live folder analysis, and a new analysis does not include it. A test keeps it so as a decision of 1.3.0. A pull or a change of branch does the same with every style sheet it touches: listmonk goes from 255 to 259 files and from 52,204 to 55,064 lines (5 %) until the next new analysis.
 5. With several folders open, Project Structure and Files by Language show only the first.
 6. A Python error blocks the whole side bar, Agent Flow included, which does not need Python.
 7. The theme chosen in the LivePanel is lost when the page is loaded again: the configured one wins.
