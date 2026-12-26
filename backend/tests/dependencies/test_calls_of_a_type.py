@@ -195,6 +195,19 @@ class CallsOfATypeTests(unittest.TestCase):
             "Sources/Save.swift": "/// The struct Options of the tests.\nfunc save() { Options(1) }\n",
         }), {("Sources/Save.swift", "Tests/ObserverTests.swift")})
 
+    def test_the_list_of_swiftui_is_not_the_one_of_another_module(self):
+        """The views of Ice Cubes, `List { ... }`, were calls of the model List: 23 files."""
+        self.assertEqual(self.calls({
+            "Packages/Models/Sources/Models/List.swift": "public struct List: Codable {\n}\n",
+            "Packages/Models/Sources/Models/Status.swift": "public struct Status: Codable {\n}\n",
+            "Packages/Models/Sources/Models/Read.swift": "func read() { let list = List(1) }\n",
+            "Packages/Lists/Sources/Lists/ListsView.swift": "import Models\nimport SwiftUI\nstruct ListsView: View {\n  var body: some View {\n"
+                                                            "    List {\n      List(items) { a in Status(1) }\n    }\n  }\n}\n",
+            "Packages/Lists/Sources/Lists/Load.swift": "import Models\nfunc load() { List.fetch(1) }\n",
+        }), {("Packages/Models/Sources/Models/Read.swift", "Packages/Models/Sources/Models/List.swift"),
+             ("Packages/Lists/Sources/Lists/ListsView.swift", "Packages/Models/Sources/Models/Status.swift"),
+             ("Packages/Lists/Sources/Lists/Load.swift", "Packages/Models/Sources/Models/List.swift")})
+
     def test_a_function_of_kotlin_and_swift_that_no_type_holds(self):
         self.assertEqual(self.calls({
             "shop/Prices.kt": "package shop\ninternal fun <T> priceOf(item: T) = 1\nfun close() {}\nprivate fun hide() {}\n",

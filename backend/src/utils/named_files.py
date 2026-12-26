@@ -33,6 +33,20 @@ _C_LIBRARY = {f"{name}.h" for name in (
     "stdint stdio stdlib string strings time unistd wchar").split()}
 
 
+# `List {` is of SwiftUI also in a file that sees the `struct List` that another module of the project has: only a call that
+# the module of the file itself can answer is not.
+_OF_SWIFTUI = set(
+    "Alert Animation Button Canvas Capsule Chart Circle Color Divider Font Form Gauge Grid Group Image Label Link List Map Menu Path Picker "
+    "Rectangle Section Slider Spacer Stepper Tab Table Text Toggle View".split())
+_SWIFT_MODULE = re.compile(r"(?:^|/)(?:Sources|Tests)/[^/]+/")
+
+
+def _swift_module(path: str) -> str:
+    """`Packages/Models/Sources/Models/` of a file there; '' out of a package."""
+    found = _SWIFT_MODULE.search(path)
+    return path[:found.end()] if found else ""
+
+
 def language_family(file_path: str) -> str:
     language = get_metric_language(file_path)
     return _FAMILIES.get(language, language)
@@ -127,6 +141,8 @@ class NamedFiles:
             paths = self._shared.types_called(name.split(".", 1)[0], importer)
         if importer in paths:
             return self._node_by_path[importer]
+        if language == "Swift" and functions and name.split(".", 1)[0] in _OF_SWIFTUI:
+            paths = [path for path in paths if _swift_module(path) == _swift_module(importer)]
         last = re.split(r"[.:\\]", name)[-1]
         if language == "C#" and len(paths) > 1 and self._read_declared().is_partial(_nearest(paths, importer, last), last):
             # One class in several files, and not one of each project: it is of the Policy.cs above a CacheSyntax.cs beside.
