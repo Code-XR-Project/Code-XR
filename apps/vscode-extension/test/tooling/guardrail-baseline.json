@@ -84,7 +84,7 @@
   },
   "informational": {
     "src.files": 610,
-    "src.lines": 105332,
+    "src.lines": 105329,
     "src.functions": 9642,
     "src.unreachableLines": 2803,
     "console.byFile": {
@@ -273,7 +273,7 @@
       },
       {
         "file": "src/core/analysis/refresh/analysisRefreshCoordinator.ts",
-        "lines": 654
+        "lines": 651
       },
       {
         "file": "src/core/remote-access/remoteSessionAuthority.ts",

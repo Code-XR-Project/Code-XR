@@ -657,6 +657,8 @@
 - In a big project, a branch switch that deletes hundreds of files no longer stops the VS Code window for two seconds while Code-XR takes their warnings away.
 - **Warnings and lenses** of Code-XR: files that a checkout brings and takes away again within a second or two leave none behind.
 - **Warnings and lenses** of Code-XR: saving a file in a folder that no analysis reads, such as `bin` or one that you excluded, adds none. They showed until the next analysis.
+- **Historical comparison and classic view**: files that a checkout brought, and that went away while the dependency graph or another view of Code-XR was open, no longer stay in the scene and in the comparison with the working copy.
+- **Big projects**: after a save, a Code-XR chart of thousands of files settles in less than half the time.
 - **Java**: Code-XR counts the methods with the name `record`.
 - The README no longer promises what Code-XR does not do, such as zoom with the wheel or filters by file type.
 - **Agent Kit**: `codexr export` no longer makes `codexr status`, `open` and `stop` forget the Code-XR scene that is open.
