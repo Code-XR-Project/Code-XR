@@ -37,7 +37,7 @@ from rust_imports import rust_imports
 from script_imports import NOT_THE_NEXT_IMPORT, SCRIPT_REEXPORT, names_taken
 from source_text import read_source_text
 from source_text import source_lines as split_lines
-from tree_sitter_parsers import grammar_for
+from tree_sitter_parsers import LONGEST_PARSED, grammar_for, with_deep_stack
 from tree_sitter_parsers import is_available as parser_available
 
 RELATIONS = ("import", "include", "require", "inheritance", "implementation", "call", "contains")
@@ -219,27 +219,33 @@ def _read_text(file_path: str) -> tuple[str, str | None]:
         return "", str(error)
 
 
+def _parse(text: str, grammar: str) -> object:
+    from tree_sitter_language_pack import ProcessConfig, process
+    return process(
+        text,
+        ProcessConfig(
+            language=grammar,
+            structure=False,
+            imports=True,
+            exports=False,
+            comments=False,
+            docstrings=False,
+            symbols=False,
+            diagnostics=False,
+        ),
+    )
+
+
 def _extract_structured_targets(language: str, text: str) -> tuple[bool, list[tuple[str, str, str]]]:
     # Only a parser already downloaded by the environment set-up is used:
     # asking the pack for any other would make it fetch one from GitHub.
     grammar = grammar_for(language)
     if not parser_available(grammar):
         return False, []
+    if len(text) > LONGEST_PARSED:
+        return True, []
     try:
-        from tree_sitter_language_pack import ProcessConfig, process
-        result = process(
-            text,
-            ProcessConfig(
-                language=grammar,
-                structure=False,
-                imports=True,
-                exports=False,
-                comments=False,
-                docstrings=False,
-                symbols=False,
-                diagnostics=False,
-            ),
-        )
+        result = with_deep_stack(lambda: _parse(text, grammar), len(text))
         structured: list[tuple[str, str, str]] = []
         for import_info in result.imports or []:
             source = str(getattr(import_info, "source", "") or "")
