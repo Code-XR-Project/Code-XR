@@ -7,6 +7,7 @@ import os
 import posixpath
 import re
 from collections import defaultdict
+from typing import Mapping
 
 from project_texts import ProjectTexts
 
@@ -19,6 +20,8 @@ _OF_RUBY = set(
 _INITIALIZERS = "config/initializers/"
 _GEM = re.compile(r"""(?m)^(?:    ([\w.-]+) \(|[ \t]*gem[ \t(]+['"]([\w.-]+)['"])""")     # of a Gemfile.lock, and of a Gemfile
 _OPENS = re.compile(r"(?m)^([ \t]*)(class|module)[ \t]+((?:::)?[A-Z]\w*(?:::[A-Z]\w*)*)([^\n]*)")
+# `UI = Core::UI`, where the modules around it call UI what is Core::UI.
+_IS_ANOTHER = re.compile(r"(?m)^([ \t]*)([A-Z]\w*)[ \t]*=[ \t]*((?:::)?[A-Z]\w*(?:::[A-Z]\w*)*)[ \t]*(?:#[^\n]*|\r)?$")
 _CLOSED = re.compile(r";[ \t]*end\b")
 # `include Jekyll`: the file sees the constants of Jekyll, and all of them do if it is of no module.
 _INCLUDE = re.compile(r"(?m)^([ \t]*)include[ \t(]+(?:::)?([A-Z]\w*(?:::[A-Z]\w*)*)")
@@ -44,22 +47,27 @@ def _is_only_around_others(text: str, blanks: str, start: int) -> bool:
     return not own.search(text, start, end.start() if end else len(text))
 
 
-def _constants(text: str) -> dict[tuple[str, ...], bool]:
+def _constants(text: str) -> tuple[dict[tuple[str, ...], bool], dict[tuple[str, ...], str]]:
     """The whole names of the classes and modules of a file, which its indentation tells, and whether it defines each: `module
-    Rails` just around the helpers of the console does not define what `Rails.env` is of."""
+    Rails` just around the helpers of the console does not define what `Rails.env` is of. And the ones that are another."""
     found: dict[tuple[str, ...], bool] = {}
     around: list[tuple[int, tuple[str, ...]]] = []
-    for opened in _OPENS.finditer(text):
-        blanks, kind, name, rest = opened.groups()
+    others: dict[tuple[str, ...], str] = {}
+    lines = [*_OPENS.finditer(text), *_IS_ANOTHER.finditer(text)]
+    for opened in sorted(lines, key=re.Match.start):
+        blanks, kind, name, *after = opened.groups()
         depth = len(blanks.expandtabs(2))
         while around and around[-1][0] >= depth:
             around.pop()
+        if not after:
+            others.setdefault((*(around[-1][1] if around else ()), kind), name)
+            continue
         whole = (*(() if name.startswith("::") or not around else around[-1][1]), *filter(None, name.split("::")))
-        is_closed = bool(_CLOSED.search(rest))
+        is_closed = bool(_CLOSED.search(after[0]))
         found[whole] = found.get(whole, False) or kind == "class" or is_closed or not _is_only_around_others(text, blanks, opened.end())
         if not is_closed:
             around.append((depth, whole))
-    return found
+    return found, others
 
 
 def _is_called(path: str, whole: tuple[str, ...]) -> int:
@@ -91,6 +99,7 @@ class RubyConstants:
         self._files: dict[tuple[str, ...], list[str]] = defaultdict(list)
         self._scopes: dict[str, list[tuple[str, ...]]] = {}     # file -> the modules around its code, the innermost first
         self._defined: set[tuple[str, ...]] = set()
+        self._others: dict[tuple[str, ...], str] = {}     # `UI = Core::UI` of `module Shop` -> Shop::UI: Core::UI
         self._methods: dict[str, set[str]] = {}     # file -> the methods of its types
         self._has_others: set[str] = set()     # files with a type that has more methods than its file says
         self._included: dict[str, list[tuple[str, ...]]] = defaultdict(list)     # file -> the modules that it includes
@@ -105,7 +114,9 @@ class RubyConstants:
                 text = texts.read(path)
             except OSError:
                 continue
-            names = _constants(text)
+            names, others = _constants(text)
+            for whole, other in others.items():
+                self._others.setdefault(whole, other)
             for blanks, module in _INCLUDE.findall(text):
                 self._included[path if blanks else ""].append(tuple(module.split("::")))
             if _HAS_OTHERS.search(text):
@@ -125,7 +136,7 @@ class RubyConstants:
         a `method` is called: it is one if LineItem has the method. If only its base class may have it, the file has to say that
         it has a `line_item`: the `page` of Capybara, that every test has, is no Page < ApplicationRecord."""
         if not name[0].islower():
-            return self._visible(tuple(filter(None, name.split("::"))), importer, name.startswith("::"))
+            return self._visible(tuple(filter(None, name.split("::"))), importer, name.startswith("::"), self._others)
         named, words = self._words_of(importer)
         is_named = name in named
         name = "".join(part[:1].upper() + part[1:] for part in name.split("_"))
@@ -145,13 +156,25 @@ class RubyConstants:
                            set(_CONSTANT.findall(text)))
         return self._words[1:]
 
-    def _visible(self, wanted: tuple[str, ...], importer: str, is_whole: bool) -> list[str]:
+    def _visible(self, wanted: tuple[str, ...], importer: str, is_whole: bool, others: Mapping[tuple[str, ...], str] = {}) -> list[str]:
         scopes = () if is_whole else self._scopes.get(importer, ())
         for scope in (*scopes, ()):
             if (*scope, *wanted) in self._files:
                 return [] if not scope and len(wanted) == 1 and wanted[0] in _OF_RUBY else self._files_with((*scope, *wanted))
+            for length in range(1, len(wanted) + 1):
+                other = others.get((*scope, *wanted[:length]))
+                if other:
+                    return self._behind((*scope, *wanted[:length - 1]), other, wanted[length:])
         included = () if is_whole else (*self._included.get(importer, ()), *self._included.get("", ()))
         return next((self._files_with((*module, *wanted)) for module in included if (*module, *wanted) in self._files), [])
+
+    def _behind(self, scope: tuple[str, ...], other: str, inside: tuple[str, ...]) -> list[str]:
+        """The files of `other`, or of what is `inside` of it, as the module `scope` sees it."""
+        whole = (*filter(None, other.split("::")), *inside)
+        for length in range(0 if other.startswith("::") else len(scope), -1, -1):
+            if (*scope[:length], *whole) in self._files:
+                return self._files_with((*scope[:length], *whole)) if length or len(whole) > 1 or whole[0] not in _OF_RUBY else []
+        return []
 
     def _files_with(self, whole: tuple[str, ...]) -> list[str]:
         if whole not in self._chosen:

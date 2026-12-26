@@ -35,6 +35,17 @@ class CallsOfATypeTests(unittest.TestCase):
         }), {("app/controllers/cart_controller.rb", target)
              for target in ("app/models/line_item.rb", "app/models/user.rb", "app/lib/pub/tags.rb")})
 
+    def test_a_constant_of_ruby_that_is_another_one(self):
+        """Fastlane says `UI = FastlaneCore::UI` once in each of its modules, and 300 files call `UI.message`."""
+        files = {
+            "core/ui.rb": "module Core\n  class UI\n    def self.message(a) = a\n  end\nend\n",
+            "lane/module.rb": "module Lane\n  UI = Core::UI # short\n  Client = Faraday\n  Loop = Loop\nend\n",
+            "lane/run.rb": "module Lane\n  class Run\n    def go\n      UI.message(1)\n      Client.new(1)\n      Loop.new(1)\n    end\n  end\nend\n",
+            "client.rb": "class Client\nend\n", "far.rb": "Lane::UI.message(1)\n",
+            "lane/text.rb": "module Lane\n  def f(ui)\n    ui.message(1)\n  end\nend\n", "other.rb": "module Other\n  UI.message(1)\nend\n",
+        }
+        self.assertEqual(self.calls(files), {("lane/run.rb", "core/ui.rb"), ("far.rb", "core/ui.rb")})
+
     def test_laravel(self):
         self.assertEqual(self.calls({
             "app/Models/View.php": "<?php\nnamespace App\\Models;\nclass View {}\n", "config/session.php": "<?php\nreturn [];\n",
