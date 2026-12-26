@@ -33,8 +33,6 @@ def analyze_comments(file_path):
 
     if ext == '.py':
         comment_lines = analyze_python_comments(content)
-    elif ext in ['.rb', '.rbw']:
-        comment_lines = analyze_ruby_comments(content)
     elif ext in LEXER_COMMENT_EXTENSIONS:
         comment_lines = analyze_lexer_comments(content, ext)
     elif ext == '.gd':
@@ -43,8 +41,6 @@ def analyze_comments(file_path):
         comment_lines = analyze_c_style_comments(content, ext)
     elif ext == '.vue':
         comment_lines = analyze_vue_comments(content)
-    elif ext in ['.erl', '.hrl']:
-        comment_lines = analyze_erlang_comments(content)
     else:
         print(json.dumps({"debug": f"Extension '{ext}' not supported"}), file=sys.stderr)
 
@@ -60,8 +56,9 @@ def analyze_comments(file_path):
 # Perl and Lua follow them: Perl's documentation (`=pod ... =cut`) is a comment like
 # Ruby's `=begin ... =end`, and a Lua `x = 1  -- why` counts as in every other language.
 # Fortran: in the fixed form of `.f` a `C` or a `*` in the first column is a comment, `!` everywhere.
+# Ruby and Erlang: the `#{...}` of a pattern or a here-document, `$"` and the texts of OTP 27.
 LEXER_COMMENT_EXTENSIONS = ('.rs', '.dart', '.sh', '.bash', '.ps1', '.psm1', '.r', '.pl', '.pm', '.lua',
-                            '.f', '.f90', '.f95', '.f03', '.f08')
+                            '.f', '.f90', '.f95', '.f03', '.f08', '.rb', '.rbw', '.erl', '.hrl')
 
 
 def analyze_lexer_comments(content, ext):
@@ -186,35 +183,6 @@ def analyze_hash_comments(content):
     return comment_lines
 
 
-def analyze_ruby_comments(content):
-    comment_lines = set()
-    in_multiline = False
-    string_pattern = re.compile(r'("(\\.|[^"\\])*"|\'(\\.|[^\'\\])*\')')
-
-    lines = content.split('\n')
-    for i, line in enumerate(lines, 1):
-        stripped = string_pattern.sub('', line.strip())
-
-        if not stripped:
-            continue
-
-        if in_multiline:
-            comment_lines.add(i)
-            if re.match(r'^\s*=end\b', stripped):
-                in_multiline = False
-            continue
-
-        if re.match(r'^\s*=begin\b', stripped):
-            in_multiline = True
-            comment_lines.add(i)
-            continue
-
-        if '#' in stripped:
-            comment_lines.add(i)
-
-    return comment_lines
-
-
 def analyze_vue_comments(content):
     comment_lines = set()
     string_pattern = re.compile(r'("(\\.|[^"\\])*"|\'(\\.|[^\'\\])*\')')
@@ -231,34 +199,6 @@ def analyze_vue_comments(content):
         script_start_line = content[:script_match.start('body')].count('\n') + 1
         for local_line in analyze_c_style_comments(script_match.group('body'), '.ts'):
             comment_lines.add(script_start_line + local_line - 1)
-
-    return comment_lines
-
-
-def analyze_erlang_comments(content):
-    comment_lines = set()
-    lines = content.split('\n')
-
-    for line_num, line in enumerate(lines, 1):
-        in_string = False
-        escape_next = False
-
-        for char in line:
-            if escape_next:
-                escape_next = False
-                continue
-
-            if char == '\\':
-                escape_next = True
-                continue
-
-            if char == '"' and not in_string:
-                in_string = True
-            elif char == '"' and in_string:
-                in_string = False
-            elif char == '%' and not in_string:
-                comment_lines.add(line_num)
-                break
 
     return comment_lines
 

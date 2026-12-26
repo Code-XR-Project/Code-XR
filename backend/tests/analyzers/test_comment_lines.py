@@ -54,6 +54,14 @@ class CommentLinesTest(unittest.TestCase):
         self.assertEqual(self.count('.go', 'package a\n\n// all of /api/*\nvar p = `/v1/*`\nvar q = 1\n/* two */\n'), 2)
         self.assertEqual(self.count('.kt', 'val a = \"\"\"\n /*, x\n\"\"\"\nval b = 1\n/* one */\n'), 1)
 
+    def test_ruby_interpolation_is_no_comment(self):
+        source = '# one\na = /\\A#{b}\\z/ # two\nsql = <<~SQL\n  SELECT #{c}\nSQL\nd = %w(#a b)\n=begin\nthree\n=end\ne = "#{f}"\n'
+        self.assertEqual(self.count('.rb', source), 5)
+
+    def test_erlang_characters_and_texts(self):
+        source = '-doc \"\"\"\n100 % sure\n\"\"\".\nf() -> $". % one\ng() -> $%. \n%% two\nh() -> \"%\".\n'
+        self.assertEqual(self.count('.erl', source), 2)
+
 
 if __name__ == '__main__':
     unittest.main()
