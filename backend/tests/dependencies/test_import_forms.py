@@ -445,6 +445,24 @@ class NameTests(ImportFormsCase):
             "lib/main.dart": "import 'package:shop/shop.dart';\nclass A extends Base {}\n",
         }), {("lib/main.dart", "lib/src/base.dart", "inheritance")})
 
+    def test_a_base_class_is_of_the_file_it_is_imported_from_whatever_its_name(self):
+        """As in Angular and NestJS: PageComponent is in page.component.ts, and OnInit is no package."""
+        files = {
+            "shared/page.component.ts": "export abstract class PageComponent {}\n", "shared/index.ts": "export class Rows {}\n",
+            "app.ts": ("import { OnInit } from '@angular/core'\nimport { PageComponent } from './shared/page.component'\n"
+                       "import { Rows as Base } from './shared'\nimport * as events from 'events'\n"
+                       "export class A extends PageComponent implements OnInit {}\nclass B extends Base {}\n"
+                       "class C extends events.EventEmitter {}\nclass D extends Error {}\n"),
+        }
+        self.assertEqual(self.named(files), {
+            ("app.ts", "shared/page.component.ts", "inheritance"), ("app.ts", "shared/index.ts", "inheritance"),
+            ("app.ts", "events", "inheritance"), ("app.ts", "Error", "inheritance")})
+        for name in ("", "app.ts"):
+            edges, externals = self.graph(files, *filter(None, [name]))
+            self.assertEqual(externals, {"@angular", "events", "Error"})
+            self.assertEqual({target for source, target in edges if source == "app.ts"},
+                             {"shared/page.component.ts", "shared/index.ts", *externals})
+
     def test_a_name_behind_a_package_is_the_file_and_of_that_package(self):
         """As in NestJS: server/index.ts beside server/server.ts, and two packages that both have a `module`."""
         self.assertEqual(self.named({

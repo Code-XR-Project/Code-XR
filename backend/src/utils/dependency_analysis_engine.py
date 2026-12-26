@@ -779,6 +779,7 @@ def _resolve_file_edge_counts(
             enclosing.setdefault(line, symbol_id)
     found = _extract_targets_with_lines(text, language)
     resolved = _resolve_targets(found, module_id, importer_relative, project, _names_by_family(local_paths))
+    packages = _packages_of_bases(found)
     for (relation, reference, confidence, line), (targets, beside_importer) in zip(found, resolved):
         if relation == _TAKEN_NAMES:
             continue
@@ -790,7 +791,8 @@ def _resolve_file_edge_counts(
             continue
         if targets and not beside_importer and confidence == "exact":
             confidence = "probable"
-        for target_id in targets or [_ensure_external_node(reference, external_nodes, nodes)]:
+        outside = [] if targets else [_ensure_external_node(_external_reference(relation, reference, packages), external_nodes, nodes)]
+        for target_id in targets or outside:
             if targets and target_id != module_id and target_id not in local_nodes:
                 local_relative = local_paths.get(target_id, reference)
                 local_nodes[target_id] = {
@@ -923,6 +925,16 @@ def _names_taken(targets: Sequence[tuple], imported: dict[str, tuple[list[str], 
             for name in names}
 
 
+def _packages_of_bases(targets: Sequence[tuple]) -> dict[str, str]:
+    """Each name that a script imports -> the module: `implements OnInit` is of @angular/core, not of a package OnInit."""
+    pairs = [value.split("\t", 1) for relation, value, *_rest in targets if relation == _TAKEN_NAMES]
+    return {name: reference for reference, names in pairs for name in names.split(" ") if name}
+
+
+def _external_reference(relation: str, reference: str, packages: dict[str, str]) -> str:
+    return reference if relation in _IMPORT_RELATIONS else packages.get(reference.split(".", 1)[0], reference)
+
+
 def _resolve_targets(
     targets: Sequence[tuple],
     source_id: str,
@@ -977,6 +989,9 @@ def _resolve_targets(
             behind = list(reached) if language == "Dart" else taken.get(name)
             if not target_id and behind:
                 target_id = project.passed_on(behind, source_id, _normalize_reference(reference))
+            if not target_id and relation != "call" and language != "Dart":
+                # `extends PageComponent`, taken from './page.component': its file, whatever the name.
+                target_id = next((node_id for node_id in taken.get(name, ()) if node_id != source_id), None)
             resolved.append(([target_id] if target_id else [], True))
     return resolved
 
@@ -1203,11 +1218,12 @@ def _resolve_edge_counts(
         targets_of_file = extracted_by_node[source_id]
         resolved = _resolve_targets(
             targets_of_file, source_id, project.path_by_node[source_id], project, names_by_family)
+        packages = _packages_of_bases(targets_of_file)
         for (relation, reference, confidence), (targets, beside_importer) in zip(targets_of_file, resolved):
             if relation == _TAKEN_NAMES:
                 continue
             if not targets and relation != "call":
-                targets = [_ensure_external_node(reference, external_nodes, nodes)]
+                targets = [_ensure_external_node(_external_reference(relation, reference, packages), external_nodes, nodes)]
             elif not beside_importer and confidence == "exact":
                 confidence = "probable"
             for target_id in targets:
