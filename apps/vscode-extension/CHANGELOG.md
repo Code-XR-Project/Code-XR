@@ -669,6 +669,7 @@
 - **Dependency graph**: calls between the files of C, Ruby, Kotlin, Swift and PHP projects reach the file that has the function or the class. In curl, Code-XR now draws 3,173 of its 3,180 links between `.c` files, instead of 39, so Fan-In and cycles count them.
 - **Dependency graph**: a C file with a table of tens of thousands of numbers no longer leaves the project without a graph. Code-XR draws the 4,921 files of FFmpeg in under half a minute.
 - **Dependency graph**: Code-XR keeps the links to a file that is away for a moment, as in a `git stash` or a rebase.
+- **Dependency graph**: in a project of thousands of files, the scene of Code-XR no longer says that the analysis did not respond while the graph is still being made.
 - **LivePanel of a file**: Code-XR names each function in the dependency tables, which repeated the path of the file in every row.
 - **JavaScript**: a pattern that begins with a blank or an equals sign no longer joins half of a minified file into one function of enormous complexity.
 - **Go**: in a project with a file called `import.go`, `const.go` or the like, the words of the language no longer count as calls to it in Code-XR's dependency graph.
