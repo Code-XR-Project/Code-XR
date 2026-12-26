@@ -80,6 +80,18 @@ class CallsOfATypeTests(unittest.TestCase):
         whole = {name: text.replace("partial ", "") for name, text in files.items()}     # two projects with the same names
         self.assertEqual(self.calls(whole), {("Shop/Cache/CachePolicy.cs", "Shop/Cache/CacheSyntax.cs")})
 
+    def test_a_method_of_what_a_call_gives_is_no_function_nor_type(self):
+        self.assertEqual(self.calls({
+            "strings.h": "std::string ToString(int value);\nbool any_of(int value);\nint now();\n",
+            "strings.cpp": '#include "strings.h"\nstd::string ToString(int value) {\n}\nbool any_of(int value) {\n}\nint now() {\n}\n',
+            "main.cpp": '#include "strings.h"\nint main() { return hash(1).ToString() + std::any_of(2) + std::chrono::clock::now(); }\n',
+            "util.cpp": '#include "strings.h"\nint run() { return util::ToString(3); }\n',
+        }), {("util.cpp", "strings.cpp")})
+        self.assertEqual(self.calls({
+            "Retry.cs": "namespace Shop;\nclass Retry { }\n",
+            "Main.cs": "namespace Shop;\nclass Main { void F() { Handle(1).Retry(3); } }\n",
+        }), set())
+
     def test_kotlin_and_swift(self):
         self.assertEqual(self.calls({
             "ui/CartScreen.kt": "package ui\n@Composable\nfun CartScreen(a: Int) {}\n", "ui/Close.kt": "package ui\nclass Close\n",
