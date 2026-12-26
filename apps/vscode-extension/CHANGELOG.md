@@ -626,6 +626,10 @@
 - Bars, cylinders, bubbles and pies of a folder or file opened from a Code-XR scene appear at once with the right rows. Before, each change showed every row for some seconds.
 - A folder opened from a Code-XR scene shows a file as you just saved it. In projects of about a hundred files or more it kept the previous numbers until the next save.
 - The LivePanel of Code-XR writes the lines of a folder as 4,365 in every language of the browser, not as 4.365 beside decimals such as 35.4%.
+- With Agent Flow on show, Code-XR updates the lines and the complexity of each file as an agent writes it. Before, they stayed at 0 until the scene went back to the classic view.
+- The last frame of a Project evolution movie, and an analysis that you export, have your latest saves also when the Code-XR scene shows the dependency graph, Project evolution or Agent Flow.
+- A file saved while Code-XR makes your first comparison with the working copy is in the comparison.
+- In VS Code, the warnings and the lines above each function of Code-XR follow the files that change or go away while the analysis measures them, and a file in which another program writes the first function.
 
 #### Removed
 
