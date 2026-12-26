@@ -21,20 +21,24 @@ from babia_path_utils import normalize_output_paths
 from directory_analysis_engine import add_file_heat
 from file_analysis_engine import build_file_snapshot
 from file_metric_summary import build_file_metric_summary
+from parallel_analysis import map_in_order
 
 
 def analyze_file_summary(file_path: str, relative_path: str | None = None) -> dict[str, Any]:
     return analyze_multiple_files([file_path], [relative_path] if relative_path else None)[0]
 
 
+def _file_entry(item: tuple[str, str | None]) -> dict[str, Any]:
+    """The row of one file and its relative path. At module level: a worker process imports it by name."""
+    file_path, relative_path = item
+    return build_file_metric_summary(build_file_snapshot(file_path), file_path, relative_path)
+
+
 def analyze_multiple_files(file_paths: list[str], relative_paths: list[str] | None = None) -> list[dict[str, Any]]:
     if relative_paths and len(relative_paths) != len(file_paths):
         raise ValueError('relative_paths length must match file_paths length')
 
-    entries: list[dict[str, Any]] = []
-    for index, file_path in enumerate(file_paths):
-        relative_path = relative_paths[index] if relative_paths else None
-        entries.append(build_file_metric_summary(build_file_snapshot(file_path), file_path, relative_path))
+    entries = list(map_in_order(_file_entry, list(zip(file_paths, relative_paths or [None] * len(file_paths)))))
 
     # As the full analysis does (#1233): without `recentCommits` a saved file
     # lost its heat. One git log for all of them; the host scales `heat` again

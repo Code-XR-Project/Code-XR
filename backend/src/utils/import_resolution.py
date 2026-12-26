@@ -14,13 +14,15 @@ import re
 from collections import defaultdict
 from pathlib import Path
 
-from named_files import NamedFiles
+from named_files import NamedFiles, language_family
+from project_texts import ProjectTexts
 from python_imports import PythonImports, python_imports
 from rust_imports import RustImports
 from script_imports import SCRIPT_REEXPORT, SCRIPT_SUFFIXES, ScriptImports
-from source_text import read_source_text     # in tools/, which the engine puts on the path
 
-_DART_EXPORT = re.compile(r'(?m)^[ \t]*export[ \t]+[\'"]([^\'"\n]+)[\'"]')
+# A `part` is a piece of the library that names it.
+_DART_EXPORT = re.compile(r'(?m)^[ \t]*(?:export|part)[ \t]+[\'"]([^\'"\n]+)[\'"]')
+_C_INCLUDE = re.compile(r'(?m)^[ \t]*#[ \t]*(?:include|import)[ \t]*[<"]([^>"\n]+)[>"]')
 _NUXT_CONFIG = re.compile(r'^(?:(.*)/)?nuxt\.config\.\w+$')
 # What Nuxt imports by itself in every file of the application, below its folder or its `app` or `src`.
 _NUXT_AUTOMATIC = re.compile(r'^(?:(.*?)/)??(?:(?:app|src)/)?(?:composables|utils|stores)/[^/]+$')
@@ -47,6 +49,15 @@ def names_of_path(relative_path: str) -> set[str]:
     }
 
 
+# After the name of a file without its `_` and `-`, which is another key than its name.
+SPELLED_TOGETHER = "_-"
+
+
+def spelled_together(relative_path: str) -> str:
+    """basepage of base_page.dart or base-page.ts, as the class BasePage is written."""
+    return re.sub(r"[_-]", "", Path(relative_path).stem.lower())
+
+
 def names_of_file(relative_path: str) -> set[str]:
     """What a script or a module that imports the file may call it: the last names of its path, or its folder."""
     names = names_of_path(relative_path)
@@ -58,8 +69,9 @@ def names_of_file(relative_path: str) -> set[str]:
 class ProjectImports:
     """Looks an import up among the project's files (node id -> path relative to `root`)."""
 
-    def __init__(self, root: str, path_by_node: dict[str, str]):
+    def __init__(self, root: str, path_by_node: dict[str, str], texts: ProjectTexts | None = None):
         self.root = os.path.abspath(root)
+        self._texts = texts or ProjectTexts(self.root)
         self.path_by_node = path_by_node
         self._go_modules: list[tuple[str, str]] | None = None
         self._go_packages: dict[str, str] = {}
@@ -69,6 +81,7 @@ class ProjectImports:
         self._named: NamedFiles | None = None
         self._reexports: dict[str, list[str]] = {}
         self._behind: dict[str, set[str]] = {}
+        self._included: tuple[str, set[str]] = ("", set())
         self._by_name: dict[str, list[str]] | None = None
         self._go_folders: dict[str, dict[str, str]] | None = None
         self._nuxt: dict[str, dict[str, str]] | None = None
@@ -98,9 +111,43 @@ class ProjectImports:
         """The file that declares the first name of `reference` for the whole project, as Godot's `class_name` does."""
         return self._named_files().shared(reference, importer)
 
+    def file_of_type(self, name: str, importer: str, imports: dict[str, list[str]]) -> str | None:
+        """The file that declares the base type `name` of `importer`, whatever the file is called."""
+        if importer.endswith(".dart"):
+            seen = {file for files in imports.values() for file in files}
+            seen.update(*[self._behind_of(file) for file in seen])
+            return self._named_files().type_among(name.rpartition(".")[2], importer, seen, "." not in name)
+        if language_family(importer) == "C":
+            parts = name.split("::")
+            files = self._includes_of(importer, imports)
+            named = (self._named_files().type_among(part, importer, files, len(parts) == 1) for part in reversed(parts))
+            return next(filter(None, named), None) if parts[0] != "std" else None
+        return self._named_files().file_of_type(name, importer, imports)
+
+    def file_of_call(self, name: str, importer: str, imports: dict[str, list[str]]) -> str | None:
+        """The file with the type `Cart` of `Cart(1)` or `Cart.of(1)`, or in C with the body of the function."""
+        if language_family(importer) != "C":
+            return self._named_files().file_of_call(name, importer, imports)
+        head = name.partition(".")[0]
+        included = self._includes_of(importer, imports)
+        return (self._named_files().type_among(head, importer, included, True) or (self._named_files().c_function(
+            name, importer, {self.path_by_node[node] for node in included}) if head == name else None))
+
+    def _includes_of(self, importer: str, imports: dict[str, list[str]]) -> set[str]:
+        """All that a file of C includes, itself or through others. Its base types are asked for one after another."""
+        if self._included[0] != importer:
+            seen = {file for files in imports.values() for file in files}
+            waiting = list(seen)
+            while waiting:
+                found = [node for node in self._reexports_of(waiting.pop()) if node not in seen]
+                seen.update(found)
+                waiting.extend(found)
+            self._included = (importer, seen)
+        return self._included[1]
+
     def _named_files(self) -> NamedFiles:
         if self._named is None:
-            self._named = NamedFiles(self.root, self._node_by_path())
+            self._named = NamedFiles(self.root, self._node_by_path(), self._texts)
         return self._named
 
     def used_without_import(self, importer: str, language: str) -> dict[str, str]:
@@ -116,7 +163,7 @@ class ProjectImports:
             self._by_name = defaultdict(list)
             # server/server.ts goes before server/index.ts, which has the name of its folder.
             for node, path in sorted(self.path_by_node.items(), key=lambda item: (Path(item[1]).stem in _FOLDER_FILES, item[1])):
-                for name in names_of_file(path):
+                for name in (*names_of_file(path), f"{spelled_together(path)}{SPELLED_TOGETHER}"):
                     self._by_name[name].append(node)
         return next((node for name in names for node in self._by_name.get(name, ()) if node != importer
                      and any(node in self._behind_of(file) for file in imported)), None)
@@ -137,12 +184,15 @@ class ProjectImports:
         if node not in self._reexports:
             path = self.path_by_node.get(node, "")
             references: list[str] = []
-            if path.endswith((*SCRIPT_SUFFIXES, ".dart", "/__init__.py")):
+            of_c = bool(path) and language_family(path) == "C"
+            if of_c or path.endswith((*SCRIPT_SUFFIXES, ".dart", "/__init__.py")):
                 try:
-                    text = read_source_text(os.path.join(self.root, path), "replace")
+                    text = self._texts.read(path)
                 except OSError:
                     text = ""
-                if path.endswith(".py"):
+                if of_c:
+                    references = _C_INCLUDE.findall(text)
+                elif path.endswith(".py"):
                     references = [reference for reference, _offset in python_imports(text)]
                 else:
                     references = (_DART_EXPORT if path.endswith(".dart") else SCRIPT_REEXPORT).findall(text)

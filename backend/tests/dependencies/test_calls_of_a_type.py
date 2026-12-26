@@ -1,0 +1,129 @@
+"""Where nothing is imported by file, a call goes to the file that declares what it names, and not to one that is called so."""
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+UTILS = Path(__file__).resolve().parents[3] / "backend" / "src" / "utils"
+if str(UTILS) not in sys.path:
+    sys.path.insert(0, str(UTILS))
+
+from dependency_analysis_engine import analyze_dependencies  # noqa: E402
+
+
+class CallsOfATypeTests(unittest.TestCase):
+    def calls(self, files):
+        with tempfile.TemporaryDirectory() as folder:
+            for name, text in files.items():
+                target = Path(folder, name)
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_text(text, encoding="utf-8")
+            result = analyze_dependencies(folder, recursive=True)
+        names = {node["id"]: node.get("relativePath") or node["label"] for node in result["nodes"]}
+        return {(names[edge["source"]], names[edge["target"]]) for edge in result["edges"] if edge["kind"] == "call"}
+
+    def test_rails(self):
+        self.assertEqual(self.calls({
+            "config/initializers/i18n.rb": "I18n.enforce_available_locales = true\n",
+            "app/models/user.rb": "class User < ApplicationRecord\nend\n",
+            "app/models/line_item.rb": "class LineItem\n  def cost(x) = x\nend\n",
+            "app/lib/tags.rb": "class Tags\nend\n", "app/lib/pub/tags.rb": "module Pub\n  class Tags\n  end\nend\n",
+            "app/lib/render/file.rb": "class Render\n  class File\n  end\nend\n",
+            "app/lib/pub.rb": "module Pub\nend\n",
+            "app/controllers/cart_controller.rb": "class CartController\n  def show\n    I18n.t('a')\n    LineItem.where(a: 1)\n    user.save(1)\n"
+                                                  "    Pub::Tags.new(1)\n    File.join('a')\n    Gem::Tags.new(1)\n  end\nend\n",
+        }), {("app/controllers/cart_controller.rb", target)
+             for target in ("app/models/line_item.rb", "app/models/user.rb", "app/lib/pub/tags.rb")})
+
+    def test_laravel(self):
+        self.assertEqual(self.calls({
+            "app/Models/View.php": "<?php\nnamespace App\\Models;\nclass View {}\n", "config/session.php": "<?php\nreturn [];\n",
+            "app/Models/User.php": "<?php\nnamespace App\\Models;\nclass User {}\n",
+            "app/Jobs/Send.php": "<?php\nnamespace App\\Jobs;\nclass Send {}\n",
+            "app/Http/CartController.php": "<?php\nnamespace App\\Http;\nuse App\\Models\\User;\nuse App\\Jobs;\nclass CartController {\n"
+                                           "  function show() { session('a'); $u = new User(); new Jobs\\Send(1); return view('cart'); }\n}\n",
+        }), {("app/Http/CartController.php", "app/Models/User.php"), ("app/Http/CartController.php", "app/Jobs/Send.php")})
+
+    def test_java_and_csharp_take_the_type_of_their_own_module(self):
+        self.assertEqual(self.calls({
+            "admin/Order.java": "package a.admin;\nclass Order {}\n", "portal/Order.java": "package a.portal;\nclass Order {}\n",
+            "portal/Config.java": "package a.portal;\nclass Config {}\n",
+            "portal/Cart.java": "package a.portal;\nclass Cart { Order order; void f() { order.pay(1); new Order(2); config.get(3); } }\n",
+        }), {("portal/Cart.java", "portal/Order.java")})
+        self.assertEqual(self.calls({
+            "App/Order.cs": "namespace Mobile;\nclass Order { }\n", "Domain/Orders.cs": "namespace Shop.Domain;\nclass Order { }\n",
+            "Domain/Read.cs": "namespace Shop.Samples;\nclass Read { }\n",
+            "Domain/Pay.cs": "namespace Shop.Domain;\nclass Pay { void F() { new Order(1); Read(2); } }\n",
+        }), {("Domain/Pay.cs", "Domain/Orders.cs")})
+
+    def test_kotlin_and_swift(self):
+        self.assertEqual(self.calls({
+            "ui/CartScreen.kt": "package ui\n@Composable\nfun CartScreen(a: Int) {}\n", "ui/Close.kt": "package ui\nclass Close\n",
+            "ui/Main.kt": "package ui\nfun main() {\n  CartScreen(1)\n  x.y().close(2)\n}\n",
+        }), {("ui/Main.kt", "ui/CartScreen.kt")})
+        self.assertEqual(self.calls({
+            "Font.swift": "extension Font {}\n", "Rows.swift": "struct CartRow {}\n",
+            "View.swift": "struct CartView { var body: some View { CartRow(1).font(.title) } }\n",
+        }), {("View.swift", "Rows.swift")})
+
+    def test_c(self):
+        self.assertEqual(self.calls({
+            "src/shop.c": '#include "shop_alloc.h"\nint main(void) { return malloc(shop_alloc(8)); }\n',
+            "src/shop_alloc.c": "void *shop_alloc(size_t size) {\n  return malloc(size);\n}\n", "src/shop_alloc.h": "void *shop_alloc(size_t);\n",
+            "test/malloc.c": "int main(void) { return 0; }\n", "test/main.c": "int main(void) { return 0; }\n",
+        }), {("src/shop.c", "src/shop_alloc.c")})
+        self.assertEqual(self.calls({
+            "a/Text.hpp": "class API Text\n{\n};\n", "demo/Text.cpp": "int main() {}\n",
+            "b/Label.cpp": '#include "a/Text.hpp"\nvoid f() { Text text(1); text.draw(2); }\n',
+        }), {("b/Label.cpp", "a/Text.hpp")})
+
+    def test_a_function_of_c_is_of_the_file_with_its_body(self):
+        self.assertEqual(self.calls({
+            "include/shop/cart.h": "/* total() */\n#ifdef __cplusplus\nextern \"C\" {\n#endif\nstruct cart;\nint cart_total(struct cart *);\n"
+                                   "  void cart_log(const char *format, ...) printf_like(1, 2);\nint cart_open(void);\n",
+            "src/basket.c": '#include "shop/cart.h"\n\nint\ncart_total(struct cart *cart)\n{\n  return size(cart);\n}\n'
+                            "static int size(struct cart *cart) { return 1; }\n",
+            "src/messages.c": '#include "shop/cart.h"\nvoid cart_log(const char *format, ...) {\n}\n',
+            "src/other.c": "int size(void) {\n  return 2;\n}\nint cart_open(void) {\n  return 3;\n}\n",
+            "src/main.c": '#include "shop/cart.h"\n/* see cart_open() */\nint main(void) {\n  cart_log("size(1)");\n  item->cart_open(1);\n'
+                          "  return cart_total(0) + size(1);\n}\n",
+            "test/mock.c": "static int cart_total(struct cart *cart) { return 0; }\nint run(void) { return cart_total(0); }\n",
+        }), {("src/main.c", "src/basket.c"), ("src/main.c", "src/messages.c")})
+
+    def test_the_constant_of_ruby_is_the_one_that_the_modules_around_see(self):
+        self.assertEqual(self.calls({
+            "app/models/user.rb": "class User < ApplicationRecord\nend\n",
+            "app/services/search/user.rb": "module Search\n  class User\n  end\nend\n",
+            "app/services/ai/result.rb": "module Ai\n  class Result\n  end\nend\n",
+            "app/services/orders/send.rb": "module Orders\n  class Send\n    def call\n      user.save(1)\n"
+                                           "      result.keep(1)\n    end\n  end\nend\n",
+            "app/services/search/all.rb": "module Search\n  class All\n    def call = User.first\n  end\nend\n",
+            "app/services/people.rb": "class People\n  def call = User.active.first\n  # Ai::Result.new\n  TEXT = 'Ai::Result.new'\nend\n",
+        }), {("app/services/orders/send.rb", "app/models/user.rb"), ("app/services/people.rb", "app/models/user.rb"),
+             ("app/services/search/all.rb", "app/services/search/user.rb")})
+
+    def test_a_function_of_kotlin_and_swift_that_no_type_holds(self):
+        self.assertEqual(self.calls({
+            "shop/Prices.kt": "package shop\ninternal fun <T> priceOf(item: T) = 1\nfun close() {}\nprivate fun hide() {}\n",
+            "shop/Dsl.kt": "package shop\nfun cart(block: () -> Unit) {}\n@Composable\nfun ShopTheme(content: () -> Unit) {}\n",
+            "other/Names.kt": "package other\nfun nameOf(a: Int) = 1\n",
+            "shop/Main.kt": "package shop\nclass Main {\n  fun close() {}\n  fun run() {\n    priceOf(1)\n    hide(2)\n    close()\n    nameOf(1)\n  }\n}\n",
+            "shop/Screen.kt": "package shop\nfun screen() {\n  ShopTheme {\n    cart {\n    }\n  }\n}\n",
+        }), {("shop/Main.kt", "shop/Prices.kt"), ("shop/Screen.kt", "shop/Dsl.kt")})
+        self.assertEqual(self.calls({
+            "Support/withApp.swift": "public func withApp(_ run: () -> Void) {}\nprivate func hide() {}\n",
+            "Fixtures.swift": "func fixturesPath() -> String { \"\" }\nextension App {\n  func start() {}\n}\n",
+            "CartTests.swift": "class CartTests {\n  func open() {\n    withApp { app in\n      app.fixturesPath()\n    }\n    start()\n    hide()\n  }\n}\n",
+            "ShopTests.swift": "class ShopTests {\n  func open() { let path = fixturesPath() }\n}\n",
+        }), {("CartTests.swift", "Support/withApp.swift"), ("ShopTests.swift", "Fixtures.swift")})
+
+    def test_a_static_method_of_php_is_of_its_class(self):
+        self.assertEqual(self.calls({
+            "app/Models/Cart.php": "<?php\nnamespace App\\Models;\nclass Cart { static function make() { return self::make(1) ?: parent::Find(1); } }\n",
+            "app/Models/Find.php": "<?php\nnamespace App\\Models;\nclass Find {}\n",
+            "app/Models/Order.php": "<?php\nnamespace App\\Models;\n/** @see Find::all() */\nclass Order { function cart() { $this->Find(1); return Cart::make(1); } }\n",
+        }), {("app/Models/Order.php", "app/Models/Cart.php")})
+
+
+if __name__ == "__main__":
+    unittest.main()

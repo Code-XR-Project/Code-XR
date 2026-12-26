@@ -385,8 +385,11 @@ class Lexer:
                 i = end
                 continue
             if cfg.regex_literals and c == '/' and i + 1 < n and self._regex_allowed(tokens):
-                certain = cfg.multiline_regex and bool(tokens) and tokens[-1].text in _REGEX_CERTAIN
-                end = self._scan_regex(text, i + 1, certain) if text[i + 1] not in (
+                certain = bool(tokens) and tokens[-1].text in _REGEX_CERTAIN
+                multiline = certain and cfg.multiline_regex
+                # `s.split(/ {/)`: in JavaScript the words of Perl (`split / 2`) may be names.
+                certain = certain and (cfg.multiline_regex or tokens[-1].kind != 'id' or tokens[-1].text == 'return')
+                end = self._scan_regex(text, i + 1, multiline) if text[i + 1] not in (
                     '/' if certain else ' =/*') else -1
                 if end > 0:
                     newlines = text.count('\n', i, end)

@@ -188,7 +188,7 @@ export function autoAnalysisEnabledSetting(storage: AnalysisConfigurationStorage
 const MAX_CUSTOM_DELAY_MS = 20000;
 
 const DELAYS: readonly (vscode.QuickPickItem & { value: AutoAnalysisDelay })[] = [
-    { label: 'Real Time (0s)', description: 'Instant analysis as you type', detail: 'No delay - immediate response', value: 'RealTime' },
+    { label: 'Real Time (0s)', description: 'Analysis as soon as you save', detail: 'No delay - immediate response', value: 'RealTime' },
     { label: '1 Second', description: 'Short delay for quick feedback', detail: '1000ms delay', value: '1s' },
     { label: '3 Seconds', description: 'Balanced delay for most users', detail: '3000ms delay', value: '3s' },
     { label: '5 Seconds', description: 'Longer delay for complex analysis', detail: '5000ms delay', value: '5s' },

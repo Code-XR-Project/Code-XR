@@ -67,6 +67,8 @@ function fakeAnalyzer() {
     return {
         calls,
         listFolderFiles: async (folder, deep) => listFiles(folder, deep),
+        measures: () => true,
+        scaleHeat: () => undefined,
         analyzeFiles: async (files) => {
             calls.files.push([...files]);
             return files.map((file) => ({ filePath: file, fileName: path.basename(file), functionCount: 1, totalLines: 1 }));
@@ -813,6 +815,131 @@ test('what changed in an opened folder while auto-analysis was off shows when it
         AnalysisConfigurationStorage.getInstance = getInstance;
         disposables.forEach((dispose) => dispose());
         analysisRefreshCoordinator.disposeSession(sessionId);
+        project.cleanup();
+    }
+});
+
+test('a folder opened from the scene has the files of its own analysis, and those that a save brought in', async () => {
+    const { createPythonDrillAnalyzer } = out('server', 'analysis', 'drillDownHostWiring.js');
+    const { DrillDatasetBuilder } = out('drilldown', 'drillDownDatasetBuilder.js');
+    const project = makeProject();
+    try {
+        const saved = project.write('src/saved.css', '.a {}\n');
+        ['src/styles.scss', 'src/App.jsx', 'src/theme.less'].forEach((name) => project.write(name, 'x\n'));
+        const analyzed = [];
+        const builder = new DrillDatasetBuilder({
+            analyzer: {
+                ...createPythonDrillAnalyzer({}),
+                analyzeFiles: async (files) => {
+                    analyzed.push(...files.map((file) => path.basename(file)));
+                    return files.map((filePath) => ({ filePath, relativePath: path.basename(filePath), totalLines: 1 }));
+                },
+            },
+            readSessionSeed: () => ({ rows: [{ filePath: saved, fileName: 'saved.css', relativePath: 'src/saved.css', totalLines: 1 }], hashes: [] }),
+            deep: true,
+            batchSize: 20,
+            caseInsensitive: false,
+            staticRoot: path.join(project.root, '.static'),
+        });
+        const { rows } = await builder.compute(path.join(project.root, 'src'), 'directory', new AbortController().signal);
+        assert.deepEqual(rows.map((row) => row.relativePath).sort(), ['a.ts', 'b.ts', 'saved.css', 'util/c.ts']);
+        assert.deepEqual(analyzed.filter((name) => !name.endsWith('.ts') && name !== 'saved.css'), [], 'nothing else is sent to Python');
+    } finally {
+        project.cleanup();
+    }
+});
+
+test('the heat of an opened folder has one scale, whatever is measured again', async () => {
+    const { createPythonDrillAnalyzer } = out('server', 'analysis', 'drillDownHostWiring.js');
+    const { DrillDatasetBuilder } = out('drilldown', 'drillDownDatasetBuilder.js');
+    const project = makeProject();
+    const commits = { 'a.ts': 1, 'b.ts': 4, 'c.ts': 2 };
+    let sessionRows = [];
+    const builder = () => new DrillDatasetBuilder({
+        analyzer: {
+            ...createPythonDrillAnalyzer({}),
+            // As Python answers: the heat is against the hottest file of what it was asked for.
+            analyzeFiles: async (files) => {
+                const recent = files.map((file) => commits[path.basename(file)]);
+                return files.map((filePath, index) => ({ filePath, fileName: path.basename(filePath), recentCommits: recent[index], heat: recent[index] / Math.max(...recent) }));
+            },
+        },
+        readSessionSeed: () => ({ rows: sessionRows, hashes: [] }),
+        deep: true, batchSize: 1, caseInsensitive: false, staticRoot: path.join(project.root, '.static'),
+    });
+    const heats = async () => Object.fromEntries((await builder().compute(path.join(project.root, 'src'), 'directory', new AbortController().signal)).rows.map((row) => [row.fileName, row.heat]));
+    try {
+        assert.deepEqual(await heats(), { 'a.ts': 0.25, 'b.ts': 1, 'c.ts': 0.5 });
+        sessionRows = [{ filePath: path.join(project.root, 'docs', 'readme.ts'), fileName: 'readme.ts', recentCommits: 8, heat: 1 }];
+        assert.deepEqual(await heats(), { 'a.ts': 0.125, 'b.ts': 0.5, 'c.ts': 0.25 }, 'the scale of the city it was opened from');
+    } finally {
+        project.cleanup();
+    }
+});
+
+/** A project that is only a list of files: nothing of it is on the disk. */
+function listedAnalyzer(root, names) {
+    const calls = [];
+    return {
+        ...fakeAnalyzer(),
+        batches: calls,
+        listFolderFiles: async () => names.map((name) => path.join(root, ...name.split('/'))),
+        analyzeFiles: async (files) => {
+            calls.push(files.length);
+            return files.map((filePath) => ({ filePath, fileName: path.basename(filePath), totalLines: 1 }));
+        },
+        io: { stat: async () => ({ size: 1, mtimeMs: 1, ctimeMs: 1 }), hash: async (file) => file },
+    };
+}
+
+test('a big folder opened from a file starts Python a few times, and keeps what was measured when it is stopped', async () => {
+    const project = makeProject();
+    try {
+        const names = Array.from({ length: 3037 }, (_, index) => `src/f${String(index).padStart(4, '0')}.ts`);
+        const analyzer = listedAnalyzer(project.root, names);
+        const { service, last } = makeService(project, { analyzer });
+        await service.open('src', 'directory');
+        assert.equal(last().rowCount, 3037);
+        assert.ok(analyzer.batches.length <= 4, `Python was started ${analyzer.batches.length} times`);
+
+        const stopped = listedAnalyzer(project.root, names);
+        const measure = stopped.analyzeFiles;
+        const second = makeService(project, { analyzer: stopped });
+        stopped.analyzeFiles = async (files, signal) => {
+            const rows = await measure(files, signal);
+            if (stopped.batches.length === 2) {
+                stopped.analyzeFiles = measure;
+                await second.service.goHome();
+                throw new Error('killed');
+            }
+            return rows;
+        };
+        await second.service.open('src', 'directory');
+        const [first] = stopped.batches;
+        stopped.batches.length = 0;
+        await second.service.open('src', 'directory');
+        assert.equal(second.last().rowCount, 3037);
+        assert.equal(second.last().reusedCount, first, 'the first group is not measured again');
+    } finally {
+        project.cleanup();
+    }
+});
+
+test('a folder over the limit opens with the files, and in the order, of its own analysis, and says it', async () => {
+    const project = makeProject();
+    try {
+        // As the folders are read: the files of `b` stand between those of the folder over it.
+        const inside = Array.from({ length: 5000 }, (_, index) => `src/b/f${String(index).padStart(4, '0')}.ts`);
+        const analyzer = listedAnalyzer(project.root, ['src/a.ts', ...inside, 'src/b-c/late.ts', 'src/b.ts', 'src/z.ts']);
+        const { service, staticRoot, last } = makeService(project, { analyzer });
+        await service.open('src', 'directory');
+        const rows = JSON.parse(fs.readFileSync(path.join(staticRoot, ...last().datasetUrl.split('/')), 'utf8'));
+        const names = rows.map((row) => row.relativePath);
+        assert.equal(names.length, 5000);
+        assert.deepEqual(names.filter((name) => !name.startsWith('b/')), ['a.ts', 'b.ts', 'z.ts'], 'the files of a folder go before its subfolders');
+        assert.deepEqual(names, [...names].sort());
+        assert.equal(last().message, '5,000 of 5,004 source files: the others are not shown. Open a subfolder to see them.');
+    } finally {
         project.cleanup();
     }
 });

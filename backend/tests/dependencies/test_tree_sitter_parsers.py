@@ -8,7 +8,9 @@ nothing here touches the network either.
 """
 import importlib
 import os
+import subprocess
 import sys
+import threading
 import types
 import unittest
 from pathlib import Path
@@ -145,6 +147,29 @@ class EngineUsesOnlyCachedParsersTest(unittest.TestCase):
         self.assertTrue(structured)
         self.assertEqual(pack.processed, ["python"])
         self.assertEqual(pack.downloads, [])
+
+    def test_a_long_text_is_parsed_with_a_stack_for_its_deepest_tree(self):
+        pack = FakePack(cached={"c"})
+        sys.modules["tree_sitter_language_pack"] = pack
+        threads = []
+        process = pack.process
+        pack.process = lambda *arguments: threads.append(threading.current_thread()) or process(*arguments)
+        self.engine._extract_structured_targets("C", "int a;\n")
+        self.engine._extract_structured_targets("C", "int a;\n" * 10_000)
+        self.engine._extract_structured_targets("C", "x" * (tree_sitter_parsers.LONGEST_PARSED + 1))
+        self.assertEqual([thread is threading.main_thread() for thread in threads], [True, False])
+        self.assertEqual(threading.stack_size(), 0)
+
+
+class DeepTreeTests(unittest.TestCase):
+    def test_a_table_behind_a_macro_does_not_end_the_process(self):
+        if not tree_sitter_parsers.is_available("c"):
+            self.skipTest("needs the parsers")
+        code = ("import dependency_analysis_engine as engine\n"
+                "text = 'DECLARE_ALIGNED(8, const int, table)[] = {' + '1,' * 200_000 + '};\\n#include \"a.h\"\\n'\n"
+                "print(engine._extract_structured_targets('C', text)[0])")
+        done = subprocess.run([sys.executable, "-c", code], cwd=UTILS, capture_output=True, text=True, timeout=120)
+        self.assertEqual((done.returncode, done.stdout.strip()), (0, "True"), done.stderr[-500:])
 
 
 if __name__ == "__main__":

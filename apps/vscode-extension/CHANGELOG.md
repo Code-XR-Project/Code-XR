@@ -661,6 +661,19 @@
 - **Dependency graph**: a file that was there only for the seconds in which Code-XR read the folder, as with a checkout there and back right after opening, no longer stays in the graph.
 - **Auto-analysis**: a folder that is moved and moved back while Code-XR reads it gets its new numbers. It could keep the old ones, or its files were missing from the graph, until the next save.
 - **Drill-down**: a folder that you opened shows what changed while auto-analysis of Code-XR was off, once it is on again.
+- **Dependency graph**: Code-XR finds the base classes and interfaces of a TypeScript class in the file it imports them from, also when the file is not named after the class (Angular and NestJS). It showed them as external packages that do not exist.
+- **Dependency graph**: the same for the base classes of Dart and C++ in files named with underscores.
+- **Dependency graph**: Code-XR draws an arrow to every base class and interface of a type, also in C#, Kotlin, Swift, Scala and Dart. The ones after the first, and the ones of an `enum`, an `object`, an `extension` or a declaration of several lines, were missing.
+- **Dependency graph**: a call goes to the file that declares the type or the function. Code-XR sent it to any file with the name of the method, such as `Font.swift` or `config/routes.rb`, which made false hubs and false cycles.
+- **PHP**: a one-word `use` no longer shows a trait as an external package in Code-XR's dependency graph, nor joins a class of PHP to a file with its name.
+- **Dependency graph**: calls between the files of C, Ruby, Kotlin, Swift and PHP projects reach the file that has the function or the class. In curl, Code-XR now draws 3,173 of its 3,180 links between `.c` files, instead of 39, so Fan-In and cycles count them.
+- **Dependency graph**: a C file with a table of tens of thousands of numbers no longer leaves the project without a graph. Code-XR draws the 4,921 files of FFmpeg in under half a minute.
+- **Dependency graph**: Code-XR keeps the links to a file that is away for a moment, as in a `git stash` or a rebase.
+- **Dependency graph**: in a project of thousands of files, the scene of Code-XR no longer says that the analysis did not respond while the graph is still being made.
+- **LivePanel of a file**: Code-XR names each function in the dependency tables, which repeated the path of the file in every row.
+- **JavaScript**: a pattern that begins with a blank or an equals sign no longer joins half of a minified file into one function of enormous complexity.
+- **Go**: in a project with a file called `import.go`, `const.go` or the like, the words of the language no longer count as calls to it in Code-XR's dependency graph.
+- **Settings**: the delay "Real Time" of Code-XR says that the analysis comes on save, not as you type.
 - **Big projects**: after a save, a Code-XR chart of thousands of files settles in less than half the time.
 - **Java**: Code-XR counts the methods with the name `record`.
 - The README no longer promises what Code-XR does not do, such as zoom with the wheel or filters by file type.
@@ -675,6 +688,12 @@
 - **JavaScript and TypeScript**: a quote in a pattern inside a template string no longer hides the functions of the rest of the file from Code-XR, nor does a tag such as `<App {...props} />`.
 - **Comment lines**: Code-XR counts the comments of fixed-form Fortran (`C` or `*` in the first column) and the `r"""` docstrings of Python. A glob such as `src/**/*.ts` in a string no longer begins a comment, nor does a `#` or `%` in a string of Ruby or Erlang, or a Scala name such as `*/*`. The `#` comments of PHP are counted.
 - **C++ and Objective-C**: a parameter with `&&` no longer adds cognitive complexity in Code-XR, and a block `{ }` inside an Objective-C method is not listed as a method.
+- **Drill-down**: a folder that you opened from the Code-XR scene has the same files and totals as its own analysis. Style sheets and `.jsx` files showed as extra buildings.
+- **Warnings and lenses** of Code-XR: those of a folder stay in the editor when you analyse another folder, as in a workspace with several folders.
+- **Drill-down**: the heat of a folder that you opened in Code-XR has the same scale for all its files, also after you save one.
+- **Drill-down**: a big folder that you open from the Code-XR scene takes about as long as its own analysis: Django from 29 s to 8 s. A change of branch with many files is also faster.
+- **Drill-down**: a folder with more than 5,000 source files opens with the same 5,000 as its own analysis, and the bar of Code-XR says it. It tried to draw them all.
+- **Agent Flow**: in a chat that wrote more than 40 files, the floors of all of them follow the changes. Code-XR updated only the first 40.
 
 #### Removed
 

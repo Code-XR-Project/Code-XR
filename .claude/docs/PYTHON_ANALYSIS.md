@@ -36,10 +36,14 @@ backend/src/
 ├── utils/                  engines and shared helpers
 │   ├── file_analysis_engine.py / directory_analysis_engine.py
 │   ├── dependency_analysis_engine.py      (dependency graph; tree-sitter-language-pack)
-│   ├── import_resolution.py               (which project file an import names, the files that a source uses without importing them; the rules of each language in the next four)
+│   ├── import_resolution.py               (which project file an import names, the files that a source uses without importing them; the rules of each language in the modules below)
 │   ├── python_imports.py, script_imports.py, rust_imports.py   (Python; JavaScript/TypeScript with tsconfig and workspaces; Rust)
 │   ├── named_files.py                     (imports that name a file: C includes, Ruby, Dart, Lua, and PHP or Kotlin by declared namespace)
 │   ├── declared_names.py                  (what each package of Java, Kotlin, Scala and C# declares: imports of a function or of a whole package)
+│   ├── base_types.py                      (every base type of a declaration, from its keyword to its body)
+│   ├── c_functions.py                     (which file of C has the body of a function that a header declares)
+│   ├── ruby_constants.py                  (the file of the constant that a Ruby call names, looked up as Ruby does)
+│   ├── project_texts.py                   (the texts of the project that the resolvers read, and which of them changed)
 │   ├── shared_names.py                    (names a file gives to the whole project: `class_name` of Godot, modules of Fortran and Erlang)
 │   ├── metric_language_contract.py        per-language metric capabilities
 │   ├── xr_field_schema.py                 ★ the field schema (see contract below)

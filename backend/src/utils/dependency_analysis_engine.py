@@ -25,18 +25,21 @@ TOOLS_DIR = Path(__file__).resolve().parent.parent / "tools"
 if str(TOOLS_DIR) not in sys.path:
     sys.path.insert(0, str(TOOLS_DIR))
 
+from base_types import base_types, reads_bases
+from declared_names import without_comments
 from directory_scan_utils import MAX_ANALYZED_FILES, is_analyzable_file_path, scan_directory_files_for_analysis
-from import_resolution import ProjectImports, go_package_name, names_of_file, names_of_path
+from import_resolution import SPELLED_TOGETHER, ProjectImports, go_package_name, names_of_file, names_of_path, spelled_together
 from metric_language_contract import get_metric_language, get_metric_language_names
 from named_files import is_file_name, language_family
 from parallel_analysis import map_in_order
 from progress_logger import emit_file_limit
+from project_texts import ProjectTexts, text_hash
 from python_imports import python_code, python_imports
 from rust_imports import rust_imports
 from script_imports import NOT_THE_NEXT_IMPORT, SCRIPT_REEXPORT, names_taken
 from source_text import read_source_text
 from source_text import source_lines as split_lines
-from tree_sitter_parsers import grammar_for
+from tree_sitter_parsers import LONGEST_PARSED, grammar_for, with_deep_stack
 from tree_sitter_parsers import is_available as parser_available
 
 RELATIONS = ("import", "include", "require", "inheritance", "implementation", "call", "contains")
@@ -50,7 +53,12 @@ RELATIONS = ("import", "include", "require", "inheritance", "implementation", "c
 # 9: `#import` of Objective-C, `mod:f()` of Erlang, `USE` of Fortran, and what a script of Godot loads.
 # 10: `# import "x"` is only an import in Objective-C, and a commented `preload(` in Godot is none.
 # 11: the `//` of "res://a.gd" comments nothing in Godot.
-CACHE_VERSION = 11
+# 12: `import (` and `string(b)` of Go are no calls.
+# 13: `owner.pets(` is `Owner.pets(` in a file that names that type. And
+#     every base of a type and not the first one, also below its line, with the package it is imported from.
+# 14: `Cart::of(` of PHP and `Cart.all` of Ruby are calls, and so is `render {` of Kotlin and Swift; what a comment
+#     mentions is none.
+CACHE_VERSION = 14
 
 CAPABILITIES = {
     language: {
@@ -122,6 +130,7 @@ _DECLARATION_START = (
     r'sealed|open|data|case|implicit|static|partial)[ \t]+)*'
 )
 
+# For the languages that base_types.py does not read: Objective-C, PowerShell, Solidity, and the scripts of Godot.
 INHERITANCE_PATTERNS = [
     # `class A extends B`, and `:` bases (C++, C#, Swift, Kotlin, Objective-C). The `:`
     # branch is off for Python and GDScript, where `class X: pass` opens a body.
@@ -131,7 +140,6 @@ INHERITANCE_PATTERNS = [
     ("inheritance", re.compile(
         _DECLARED + r'(?<!:):(?!:)[ \t]*(?:(?:public|protected|private|virtual)[ \t]+)*' + _TYPE_NAME
     )),
-    ("implementation", re.compile(r'\bimplements[ \t]+' + _TYPE_NAME)),
     # A mixin (`class A extends B with C`) only on a declaration line: a bare `with`
     # also matched Python's `with open(`, and "object with scheme" in a comment (#110).
     ("implementation", re.compile(
@@ -140,8 +148,6 @@ INHERITANCE_PATTERNS = [
     ("inheritance", re.compile(r'(?m)^[^\S\n]*extends\s+[\'"]?([^\'"\s]+)')),
 ]
 _COLON_BASE_PATTERN = INHERITANCE_PATTERNS[1][1]
-_IMPLEMENTS_PATTERN = INHERITANCE_PATTERNS[2][1]
-_IMPLEMENTS_LANGUAGES = {"Java", "TypeScript", "JavaScript", "Vue", "PHP", "Dart"}
 # What precedes a declaration on its line when it is only written about: "// Foo implements the Bar interface".
 _COMMENTED = re.compile(r'^\s*(?:/?\*|#(?!\[)|--|%)|//')
 # Godot: a `#` out of a string. The `//` of `[preload("res://a.gd"), preload("res://b.gd")]` is no comment.
@@ -165,10 +171,35 @@ CALL_KEYWORDS = {
     "library", "source", "requireNamespace",
 }
 # `address(token)` of Solidity is a conversion and not the Address.sol that many projects have, and `require(` of Lua
-# is no require.lua.
-_NO_CALLS = {"Solidity": {"address", "bytes", "string", "payable"}, "Lua": {"require"}}
+# is no require.lua. In Go every file has `import (`, `const (` or `string(b)`, and a package may have an import.go.
+_NO_CALLS = {
+    "Solidity": {"address", "bytes", "string", "payable"},
+    "Lua": {"require"},
+    **dict.fromkeys(("C", "C++", "Objective-C"), {"main"}),
+    "Go": {
+        "import", "const", "var", "type", "case", "range", "defer", "go", "interface", "struct", "chan", "map",
+        "append", "cap", "clear", "close", "complex", "copy", "imag", "len", "make", "max", "min", "panic", "println", "real", "recover",
+        "any", "bool", "byte", "error", "rune", "string", "uintptr",
+        *(f"{kind}{bits}" for kind in ("int", "uint") for bits in ("", 8, 16, 32, 64)), "float32", "float64", "complex64", "complex128",
+    },
+}
 # `cowboy_req:reply(`: the module is the file of that name.
 _ERLANG_REMOTE_CALL = re.compile(r"(?<![\w:?#@'])([a-z][\w@]*:)[a-z][\w@]*[ \t]*\(")
+# Languages where a file uses others without a word about it, so a call has to name what the other declares: `I18n.t(` of
+# Rails is not the config/initializers/i18n.rb, nor `view(` of Laravel the model View. But `owner.pets(` is of the
+# Owner.java, in a file that names the type `Owner`.
+_CALLS_WHAT_IS_DECLARED = {"Java", "Kotlin", "Scala", "C#", "PHP", "Swift", "Ruby", "C", "C++", "Objective-C"}
+_TYPE_WORD = re.compile(r'(?<!\w)[A-Z]\w*')
+_SPACES = {"PHP": re.compile(r'(?:[\w\\]*\\)?$'), "Ruby": re.compile(r'(?:\w+::)*$')}
+# `::Shop::Cart.all`, and not the text "Cart.all": Ruby calls without parentheses.
+_RUBY_CONSTANT_CALL = re.compile(r"""(?<![\w:.'"])((?:::)?[A-Z]\w*(?:::[A-Z]\w*)*\.[a-z_]\w*)""")
+_RUBY_COMMENT = re.compile(r"""(?m)^[ \t]*\#[^\n]*$|[ \t]\#(?!\{)[^\n"'}]*$""")
+# A comment of PHP, or a text, which stays: `'http://shop'`.
+_PHP_COMMENT_OR_TEXT = re.compile(
+    r"""/\*.*?(?:\*/|\Z)|(?m:^[ \t]*(?://|\#(?!\[)))[^\n]*|('(?:[^'\\]|\\.)*'|"(?:[^"\\]|\\.)*")""", re.S)
+# `perfModule { ... }`: a call whose last argument is its block.
+_BLOCK_CALL = re.compile(r"(?m)(?:^[ \t]*|[{(=][ \t]*|\b(?:return|try|await)[ \t]+)([A-Za-z]\w*)[ \t]*\{")
+_PHP_STATIC = re.compile(r"([\w\\]+)::$")
 # `def f(`, `function f(`, `fn f(`... are definitions, not calls.
 DEFINITION_PREFIX = re.compile(r'\b(?:def|function|func|fn|fun|sub|proc|method)\s+$')
 
@@ -200,27 +231,33 @@ def _read_text(file_path: str) -> tuple[str, str | None]:
         return "", str(error)
 
 
+def _parse(text: str, grammar: str) -> object:
+    from tree_sitter_language_pack import ProcessConfig, process
+    return process(
+        text,
+        ProcessConfig(
+            language=grammar,
+            structure=False,
+            imports=True,
+            exports=False,
+            comments=False,
+            docstrings=False,
+            symbols=False,
+            diagnostics=False,
+        ),
+    )
+
+
 def _extract_structured_targets(language: str, text: str) -> tuple[bool, list[tuple[str, str, str]]]:
     # Only a parser already downloaded by the environment set-up is used:
     # asking the pack for any other would make it fetch one from GitHub.
     grammar = grammar_for(language)
     if not parser_available(grammar):
         return False, []
+    if len(text) > LONGEST_PARSED:
+        return True, []
     try:
-        from tree_sitter_language_pack import ProcessConfig, process
-        result = process(
-            text,
-            ProcessConfig(
-                language=grammar,
-                structure=False,
-                imports=True,
-                exports=False,
-                comments=False,
-                docstrings=False,
-                symbols=False,
-                diagnostics=False,
-            ),
-        )
+        result = with_deep_stack(lambda: _parse(text, grammar), len(text))
         structured: list[tuple[str, str, str]] = []
         for import_info in result.imports or []:
             source = str(getattr(import_info, "source", "") or "")
@@ -254,7 +291,9 @@ _RUBY_RELATIVE = re.compile(r'(?m)^[ \t]*require_relative[ \t(]+[\'"]([^\'"\n]+)
 # `#import "Cart.h"`: a comment in Ruby, PHP, Shell, R...
 _OBJECTIVE_C_IMPORT = ("import", re.compile(r'(?m)^[^\S\n]*#\s*import\s*[<"]([^>"\n]+)[>"]'))
 _LANGUAGE_IMPORTS = {
-    **dict.fromkeys(("Objective-C", "C", "C++"), [_OBJECTIVE_C_IMPORT]),
+    "Objective-C": [_OBJECTIVE_C_IMPORT],
+    **dict.fromkeys(("C", "C++"), [_OBJECTIVE_C_IMPORT, ("inheritance", re.compile(     # a header of Objective-C
+        r'(?m)^[ \t]*@interface[ \t]+\w+[ \t]*:[ \t]*(\w+)'))]),
     "PHP": [
         # `require_once 'a.php'`, `include __DIR__ . '/a.php'`; a bare `require 'a.php'` is read for every language.
         ("require", re.compile(
@@ -278,6 +317,40 @@ _PHP_COMMENT = re.compile(r'(?://|#)[^\n]*|/\*.*?\*/', re.S)
 _GO_IMPORT_BLOCK = re.compile(r'(?ms)^import[ \t]*\((.*?)^[ \t]*\)')
 _GO_ONE_IMPORT = re.compile(r'(?m)^import[ \t]+(?:[\w.]+[ \t]+)?"([^"\n]+)"')
 _GO_IMPORT_LINE = re.compile(r'(?m)^[ \t]*(?:[\w.]+[ \t]+)?"([^"\n]+)"')
+
+
+# `import a.b.Cart as C`, `import a.b.Cart;`: what the file calls C or Cart is of that package.
+_JVM_IMPORT = re.compile(r'(?m)^[ \t]*import[ \t]+([\w.`]+\.`?(\w+)`?)[ \t]*(?:(?:as|=>)[ \t]+(\w+))?[ \t]*(?:;|//|\r?$)')
+_PHP_USE = re.compile(r'(?m)^[ \t]*use[ \t]+([^;(){}]+)(?:\{([^{}]*)\})?[ \t]*;')
+_PHP_USE_NAME = re.compile(r'\\?((?:\w+\\)*(\w+))(?:\s+as\s+(\w+))?\s*(?:,|$)')
+
+
+def _imported_types(text: str, language: str) -> dict[str, str]:
+    """The name of each type that a file of the JVM or of PHP imports by its name -> its whole name."""
+    if language in {"Java", "Kotlin", "Scala"}:
+        return {alias or name: whole.replace("`", "") for whole, name, alias in _JVM_IMPORT.findall(text)}
+    found: dict[str, str] = {}
+    for start, group in _PHP_USE.findall(text) if language == "PHP" else ():
+        for whole, name, alias in _PHP_USE_NAME.findall(_PHP_COMMENT.sub("", group or start)):
+            # A class says `use Loggable;` after `use App\\Loggable;`: the first one has the whole name.
+            found.setdefault(alias or name, "\\" + (start.strip().lstrip("\\") if group else "") + whole)
+    return found
+
+
+def _iter_bases(text: str, language: str, is_commented: Callable[[int], bool]) -> Iterator[tuple[str, str, str, int]]:
+    """Each base that is not of the file itself; of `import a.b.Store`, a.b.Store and not Store."""
+    own_types: set[str] | None = None
+    imported: dict[str, str] = {}
+    for relation, name, offset in base_types(text, language):
+        if is_commented(offset):
+            continue
+        if own_types is None:
+            own_types, imported = _declared_types(text), _imported_types(text, language)
+        head = re.split(r"[.:\\]", name, maxsplit=1)[0]
+        if head and head in imported:
+            yield relation, imported[head] + name[len(head):], "probable", offset
+        elif head not in own_types:
+            yield relation, name, "probable", offset
 
 
 def _iter_go_block_imports(text: str) -> Iterator[tuple[str, int]]:
@@ -315,8 +388,18 @@ def _declared_types(text: str) -> set[str]:
     return {match.group(1) for match in _DECLARED_TYPE.finditer(text) if not is_commented(match.start())}
 
 
-def _iter_raw_targets(text: str, language: str = "") -> Iterator[tuple[str, str, str, int]]:
-    """Yield (kind, value, confidence, match offset) in source-pattern order."""
+def _iter_calls_of_others(text: str, language: str) -> Iterator[tuple[str, str, str, int]]:
+    """The calls that only matter between files, as the file itself does not say more of them."""
+    for match in _RUBY_CONSTANT_CALL.finditer(text) if language == "Ruby" else ():
+        yield "call", match.group(1), "ambiguous", match.start(1)
+    for match in _BLOCK_CALL.finditer(text) if language in {"Kotlin", "Swift"} else ():
+        if match.group(1) not in CALL_KEYWORDS:
+            yield "call", match.group(1), "ambiguous", match.start(1)
+
+
+def _iter_raw_targets(text: str, language: str = "", between_files: bool = False) -> Iterator[tuple[str, str, str, int]]:
+    """Yield (kind, value, confidence, match offset) in source-pattern order. A call `between_files` is one that can be
+    of another file: not `item->close(`, nor what a comment mentions."""
     if language == "Go":
         for value, offset in _iter_go_block_imports(text):
             yield "import", value, "exact", offset
@@ -342,12 +425,11 @@ def _iter_raw_targets(text: str, language: str = "") -> Iterator[tuple[str, str,
             yield _TAKEN_NAMES, f"{match.group(1)}\t", "exact", match.start(1)
         for value, offset in _iter_php_group_uses(text) if language == "PHP" else ():
             yield "import", value, "exact", offset
+    named = _imported_types(text, language) if language == "PHP" else {}
     own_types: set[str] | None = None
     is_commented = _comment_finder(text, _GODOT_COMMENTED if language == "GDScript" else _COMMENTED)
-    for kind, pattern in imports + INHERITANCE_PATTERNS:
+    for kind, pattern in imports + ([] if reads_bases(language) else INHERITANCE_PATTERNS):
         if pattern is _COLON_BASE_PATTERN and language in _NO_COLON_BASES:
-            continue
-        if pattern is _IMPLEMENTS_PATTERN and language not in _IMPLEMENTS_LANGUAGES:
             continue
         is_base = kind in {"inheritance", "implementation"}
         for match in pattern.finditer(text):
@@ -362,25 +444,50 @@ def _iter_raw_targets(text: str, language: str = "") -> Iterator[tuple[str, str,
                 value = f"./{value}"     # the file beside this one, and not one of the load path
             for part in re.split(r"\s*,\s*", value):
                 normalized = re.split(r"[<({\[]" if is_base else "<", part.strip().strip("\"'"), maxsplit=1)[0]
-                if normalized and not (language == "PHP" and normalized.endswith("\\")):     # of `use A\{B, C}`
+                if language == "PHP" and (normalized.endswith("\\")     # of `use A\{B, C}`
+                                          or kind == "import" and named.get(normalized, f"\\{normalized}") != f"\\{normalized}"):
+                    continue     # the trait of a class, imported above
+                if normalized:
                     confidence = "exact" if kind in {"import", "include", "require"} else "probable"
                     yield kind, normalized, confidence, match.start()
+    if reads_bases(language):
+        yield from _iter_bases(text, language, is_commented)
     for match in _ERLANG_REMOTE_CALL.finditer(text) if language == "Erlang" else ():
         if not is_commented(match.start()):
             yield "call", match.group(1), "ambiguous", match.start()
+    between_files = between_files and language in _CALLS_WHAT_IS_DECLARED
+    if between_files:
+        text = (_RUBY_COMMENT.sub("", text) if language == "Ruby"
+                else _PHP_COMMENT_OR_TEXT.sub(lambda match: match.group(1) or " ", text) if language == "PHP"
+                else without_comments(text))
+        yield from _iter_calls_of_others(text, language)
+    types = set(_TYPE_WORD.findall(text)) if language in _CALLS_WHAT_IS_DECLARED else set()
     for match in CALL_PATTERN.finditer(text):
         value = match.group(1)
         head, leaf = value.split(".", 1)[0], value.rsplit(".", 1)[-1]
-        if leaf.lower() in CALL_KEYWORDS or value in _NO_CALLS.get(language, ()) or (head != value and head.lower() in {"this", "self", "super"}):
+        made = language == "Ruby" and leaf == "new" and head[0].isupper()     # `Cart.new(1)` is how Ruby makes one
+        if leaf.lower() in CALL_KEYWORDS and not made or value in _NO_CALLS.get(language, ()) or (head != value and head.lower() in {"this", "self", "super"}):
             continue
         start = match.start(1)
+        if between_files and text[max(0, start - 2):start] == "->":
+            continue
         if DEFINITION_PREFIX.search(text, max(0, start - 16), start):
             continue
+        if language in _CALLS_WHAT_IS_DECLARED and head != value and head[0].islower():
+            named = head[0].upper() + head[1:]
+            value = named + value[len(head):] if named in types and language != "Ruby" else value
+        elif between_files and language == "PHP" and text[max(0, start - 2):start] == "::":
+            owner = _PHP_STATIC.search(text, max(0, start - 200), start)
+            if not owner or owner.group(1) in {"self", "static", "parent"}:
+                continue
+            value = f"{owner.group(1)}::{value}"
+        elif text[start - 1:start] in ("\\", ":") and language in _SPACES:     # `new Command\Show(`, `Pub::Tags.of(`
+            value = _SPACES[language].search(text, max(0, start - 200), start).group() + value
         yield "call", value, "ambiguous", start
 
 
-def _extract_targets(text: str, language: str = "") -> list[tuple[str, str, str]]:
-    return [(kind, value, confidence) for kind, value, confidence, _offset in _iter_raw_targets(text, language)]
+def _extract_targets(text: str, language: str = "", between_files: bool = False) -> list[tuple[str, str, str]]:
+    return [(kind, value, confidence) for kind, value, confidence, _offset in _iter_raw_targets(text, language, between_files)]
 
 
 def _extract_targets_with_lines(text: str, language: str = "") -> list[tuple[str, str, str, int]]:
@@ -640,7 +747,8 @@ def _ensure_external_node(
 
     The node is appended to ``nodes`` the first time its (case-folded) name is seen.
     """
-    reference = re.sub(r"^package:", "", reference)     # Dart: `package:flutter/material.dart` is flutter
+    # Dart: `package:flutter/material.dart` is flutter. PHP: `\Exception`.
+    reference = re.sub(r"^(?:package:|\\)", "", reference)
     external_key = re.split(r"[/.:\\]", reference.strip())[0] or reference.strip().split(":", 1)[0]
     target_id = external_nodes.get(external_key.lower())
     if not target_id:
@@ -779,6 +887,7 @@ def _resolve_file_edge_counts(
             enclosing.setdefault(line, symbol_id)
     found = _extract_targets_with_lines(text, language)
     resolved = _resolve_targets(found, module_id, importer_relative, project, _names_by_family(local_paths))
+    packages = _packages_of_bases(found)
     for (relation, reference, confidence, line), (targets, beside_importer) in zip(found, resolved):
         if relation == _TAKEN_NAMES:
             continue
@@ -790,7 +899,8 @@ def _resolve_file_edge_counts(
             continue
         if targets and not beside_importer and confidence == "exact":
             confidence = "probable"
-        for target_id in targets or [_ensure_external_node(reference, external_nodes, nodes)]:
+        outside = [] if targets else [_ensure_external_node(_external_reference(relation, reference, packages), external_nodes, nodes)]
+        for target_id in targets or outside:
             if targets and target_id != module_id and target_id not in local_nodes:
                 local_relative = local_paths.get(target_id, reference)
                 local_nodes[target_id] = {
@@ -888,6 +998,8 @@ def _normalize_reference(reference: str) -> list[str]:
 _IMPORT_RELATIONS = {"import", "include", "require"}
 # Languages where a file only calls or extends what it imports by name.
 _IMPORTS_WHAT_IT_USES = {"Python", "JavaScript", "TypeScript", "Vue", "Go", "Rust", "Dart"}
+# Languages where the file that declares a base type is known, whatever its name.
+_DECLARES_TYPES = {"Java", "Kotlin", "Scala", "C#", "PHP", "Swift", "Dart", "C", "C++", "Objective-C"}
 # Not a relation: the names that a script takes from its imports, and the library that a piece of Dart is of.
 _TAKEN_NAMES = "names"
 
@@ -921,6 +1033,26 @@ def _names_taken(targets: Sequence[tuple], imported: dict[str, tuple[list[str], 
         listed = [(reference, names.split(" ")) for reference, names in pairs]
     return {name: imported[reference][0] for reference, names in listed if reference in imported and imported[reference][0]
             for name in names}
+
+
+def _packages_of_bases(targets: Sequence[tuple]) -> dict[str, str]:
+    """Each name that a script imports -> the module: `implements OnInit` is of @angular/core, not of a package OnInit."""
+    pairs = [value.split("\t", 1) for relation, value, *_rest in targets if relation == _TAKEN_NAMES]
+    return {name: reference for reference, names in pairs for name in names.split(" ") if name}
+
+
+def _external_reference(relation: str, reference: str, packages: dict[str, str]) -> str:
+    return reference if relation in _IMPORT_RELATIONS else packages.get(reference.split(".", 1)[0], reference)
+
+
+def _file_of_base(reference: str, source_id: str, taken: dict[str, list[str]], project: ProjectImports) -> str | None:
+    """The file of a base type that a script takes from another whose name is not that one: `PageComponent` from
+    './page.component'."""
+    files = [node_id for node_id in taken.get(reference.split(".", 1)[0], ()) if node_id != source_id]
+    spelled = re.split(r"[.:\\/]", reference)[-1].lower()
+    direct = next((node_id for node_id in files if spelled_together(project.path_by_node.get(node_id, "")) == spelled), None)
+    return (direct or project.passed_on(files, source_id, [f"{spelled}{SPELLED_TOGETHER}"])
+            or (files[0] if files else None))
 
 
 def _resolve_targets(
@@ -957,6 +1089,9 @@ def _resolve_targets(
     packages = {go_package_name(reference): files for reference, (files, _certain) in imported.items()} if language == "Go" else {}
     names.update({name: files[0] for name, files in packages.items() if files and files[0] != source_id})
     taken = _names_taken(targets, imported, language)
+    reached_by = {reference: files for reference, (files, _certain) in imported.items()}
+    if language == "Dart":
+        reached_by[""] = list(reached)
     resolved: list[tuple[list[str], bool]] = []
     for relation, reference, *_rest in targets:
         if relation in _IMPORT_RELATIONS:
@@ -965,6 +1100,15 @@ def _resolve_targets(
             resolved.append(project.files_of(reference, importer))
         elif language == "GDScript" and (relation != "call" or project.shared_name(reference, importer)):
             base = project.shared_name(reference, importer)     # none: `extends Control` is Godot's, not a control.gd
+            resolved.append(([base] if base else [], True))
+        elif relation == "call" and language in _CALLS_WHAT_IS_DECLARED:
+            called = project.file_of_call(reference, importer, reached_by)
+            resolved.append(([called] if called else [], True))
+        elif relation != "call" and language in _DECLARES_TYPES:
+            base = project.file_of_type(reference, importer, reached_by)
+            if not base and language == "Dart":
+                keys = _normalize_reference(reference)
+                base = _first_match(reference, names) or project.passed_on(list(reached), source_id, keys)
             resolved.append(([base] if base else [], True))
         elif language == "Erlang" and reference.endswith(":"):
             module = project.shared_name(reference[:-1], importer)
@@ -977,6 +1121,8 @@ def _resolve_targets(
             behind = list(reached) if language == "Dart" else taken.get(name)
             if not target_id and behind:
                 target_id = project.passed_on(behind, source_id, _normalize_reference(reference))
+            if not target_id and relation != "call":
+                target_id = _file_of_base(reference, source_id, taken, project)
             resolved.append(([target_id] if target_id else [], True))
     return resolved
 
@@ -1086,6 +1232,12 @@ def _wait_for_files(file_paths: list[str]) -> None:
         time.sleep(0.1)
 
 
+def _wait_for_texts(texts: ProjectTexts) -> None:
+    until = time.monotonic() + AWAY_SECONDS
+    while not texts.are_back() and time.monotonic() < until:
+        time.sleep(0.1)
+
+
 TargetTuple = Tuple[str, str, str]
 
 
@@ -1162,11 +1314,11 @@ def _extract_file_targets(source: tuple[str, str]) -> tuple[list[TargetTuple], b
     """
     file_path, language = source
     text, warning = _read_text(file_path)
-    content_hash = hashlib.sha256(text.encode("utf-8")).hexdigest()
+    content_hash = text_hash(text)
     parser_available, structured_targets = _extract_structured_targets(language, text)
     targets = sorted({
         target
-        for target in [*structured_targets, *_extract_targets(text, language)]
+        for target in [*structured_targets, *_extract_targets(text, language, between_files=True)]
     })
     total_lines = len(split_lines(text))
     return targets, parser_available, content_hash, total_lines, warning
@@ -1203,11 +1355,12 @@ def _resolve_edge_counts(
         targets_of_file = extracted_by_node[source_id]
         resolved = _resolve_targets(
             targets_of_file, source_id, project.path_by_node[source_id], project, names_by_family)
+        packages = _packages_of_bases(targets_of_file)
         for (relation, reference, confidence), (targets, beside_importer) in zip(targets_of_file, resolved):
             if relation == _TAKEN_NAMES:
                 continue
             if not targets and relation != "call":
-                targets = [_ensure_external_node(reference, external_nodes, nodes)]
+                targets = [_ensure_external_node(_external_reference(relation, reference, packages), external_nodes, nodes)]
             elif not beside_importer and confidence == "exact":
                 confidence = "probable"
             for target_id in targets:
@@ -1250,9 +1403,8 @@ def analyze_dependencies(
 ) -> dict[str, object]:
     root = os.path.realpath(directory_path)
     refresh = _load_refresh_request(root, refresh_request_path)
-    nodes: list[dict[str, object]] = []
+    file_nodes: dict[str, dict[str, object]] = {}
     warnings: list[str] = []
-    parsed: list[str] = []
     parser_availability: dict[str, bool] = {}
     cache = _load_cache(cache_path)
     cached_files = cache["files"] if cache.get("root") == root else {}
@@ -1274,18 +1426,10 @@ def analyze_dependencies(
         (file_path, language) for relative, file_path, language in files if cached_by_file[relative] is None
     ])
 
-    for relative, file_path, language in files:
+    def add_file(relative: str, language: str, extracted: Sequence) -> None:
         # The exact path: `Util.ts` and `util.ts` are two files (DEPGRAPH-10).
         node_id = _node_id("file", relative)
-        cached = cached_by_file[relative]
-        if cached is None:
-            *cached, warning = next(read_now)
-            if warning and not os.path.exists(file_path):
-                missing.add(relative)
-                cached = _cached_targets(cached_files.get(relative), language) or cached
-            elif warning:
-                warnings.append(f"{relative}: {warning}")
-        targets, parser_available, content_hash, total_lines = cached
+        targets, parser_available, content_hash, total_lines = extracted
         parser_availability.setdefault(language, parser_available)
         extracted_by_node[node_id] = targets
         next_cached_files[relative] = {
@@ -1295,13 +1439,37 @@ def analyze_dependencies(
             "targets": [list(item) for item in targets],
             "totalLines": total_lines,
         }
-        nodes.append(_file_node(node_id, relative, language, total_lines))
+        file_nodes[node_id] = _file_node(node_id, relative, language, total_lines)
         relative_by_node[node_id] = relative
-        parsed.append(node_id)
 
-    edges = _build_edges(_resolve_edge_counts(
-        parsed, extracted_by_node, nodes, ProjectImports(root, relative_by_node),
-    ))
+    for relative, file_path, language in files:
+        cached = cached_by_file[relative]
+        if cached is None:
+            *cached, warning = next(read_now)
+            if warning and not os.path.exists(file_path):
+                missing.add(relative)
+                cached = _cached_targets(cached_files.get(relative), language) or cached
+            elif warning:
+                warnings.append(f"{relative}: {warning}")
+        add_file(relative, language, cached)
+
+    for is_last in (False, True):
+        texts = ProjectTexts(root, {relative: str(entry["hash"]) for relative, entry in next_cached_files.items()})
+        nodes = list(file_nodes.values())
+        edge_counts = _resolve_edge_counts(
+            list(file_nodes), extracted_by_node, nodes, ProjectImports(root, relative_by_node, texts))
+        if is_last or not texts.others:
+            break
+        # They are away for a moment, or changed and the next request says it.
+        _wait_for_texts(texts)
+        for relative in sorted(texts.others):
+            file_path, language = files_by_relative[relative], get_metric_language(relative)
+            *extracted, _warning = _extract_file_targets((file_path, language))
+            if os.path.exists(file_path):
+                add_file(relative, language, extracted)
+            else:
+                missing.add(relative)
+    edges = _build_edges(edge_counts)
     _add_graph_metrics(nodes, edges)
 
     for language, available in parser_availability.items():

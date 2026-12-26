@@ -540,3 +540,35 @@ test('start: forceFull re-analyzes over a cached dataset', async () => {
         assert.deepEqual(coordinatorCalls, [['setSnapshotAvailable', 'sess-1', 'dependency-graph', true]]);
     });
 });
+
+test('refresh: a long analysis repeats its last progress, so that the scene does not say that it did not respond', async (t) => {
+    await withBridge(async ({ DependencyGraphBridge }) => {
+        t.mock.timers.enable({ apis: ['setInterval'] });
+        let finish;
+        const service = createService({
+            hasGeneratedDataset: () => false,
+            analyze(_request, onProgress) {
+                onProgress('Scanning project dependencies...');
+                return new Promise((resolve) => { finish = resolve; });
+            },
+        });
+        const host = createHost(service);
+        const said = [];
+        const room = {
+            getServerEntity: () => null,
+            upsertServerEntity() {},
+            broadcastServerMessage: (_room, message) => said.push([message.type, message.payload.message]),
+        };
+        new DependencyGraphBridge(host, { getRoom: () => room, getRoomId: () => 'room-1' });
+        const running = host.refreshHandler({ sourceRevision: 1, changedFiles: [], addedFiles: [], removedFiles: [], forceRefresh: true });
+        // The scene waits 20 seconds for an answer (setTransitionLocked).
+        for (let second = 0; second < 40; second += 1) { t.mock.timers.tick(1000); }
+        const progress = ['dependency-graph-progress', 'Scanning project dependencies...'];
+        assert.deepEqual(said, [...Array(6).fill(progress)]);
+
+        finish({ targetType: 'directory', revision: 1, sourceRevision: 1 });
+        await running;
+        t.mock.timers.tick(60_000);
+        assert.equal(said.length, 6, 'nothing more once it is ready');
+    });
+});
