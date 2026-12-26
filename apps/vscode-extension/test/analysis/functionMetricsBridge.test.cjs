@@ -233,6 +233,12 @@ test('in VS Code: a folder that is moved, and a new file, have their warnings an
             await settle();
             assert.deepEqual(problemFiles(), ['core/a.py', 'new.py']);
 
+            // The save of a file in a folder that no analysis reads.
+            write('bin/tool.py');
+            listeners.save({ uri: fake.vscode.Uri.file(path.join(root, 'bin/tool.py')) });
+            await settle();
+            assert.deepEqual(problemFiles(), ['core/a.py', 'new.py']);
+
             // A checkout brings hundreds of files, and each folder of them is told too: no reading of each file.
             const paths = ['big'];
             for (let index = 0; index < 400; index += 1) {
