@@ -54,6 +54,11 @@ class CommentLinesTest(unittest.TestCase):
         self.assertEqual(self.count('.go', 'package a\n\n// all of /api/*\nvar p = `/v1/*`\nvar q = 1\n/* two */\n'), 2)
         self.assertEqual(self.count('.kt', 'val a = \"\"\"\n /*, x\n\"\"\"\nval b = 1\n/* one */\n'), 1)
 
+    def test_a_name_between_backticks_opens_no_comment(self):
+        source = 'val a = List(MediaRanges.`*/*`)\nval b = 1\n\n/* one */\nval c = `x/*y`\nval d = 2 // two\n/** three */\n'
+        for extension in ('.scala', '.kt'):
+            self.assertEqual(self.count(extension, source), 3, extension)
+
     def test_ruby_interpolation_is_no_comment(self):
         source = '# one\na = /\\A#{b}\\z/ # two\nsql = <<~SQL\n  SELECT #{c}\nSQL\nd = %w(#a b)\n=begin\nthree\n=end\ne = "#{f}"\n'
         self.assertEqual(self.count('.rb', source), 5)

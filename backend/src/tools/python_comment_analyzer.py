@@ -123,7 +123,7 @@ _LINE_COMMENT = re.compile(r'//')
 
 
 def without_openers_in_strings(content, ext):
-    """The text without the `/*` that a template, a pattern or another string has and does not close.
+    """The text without the `/*` that a template, a pattern, another string or a name (`*/*` of Scala) has and does not close.
     One of them made a comment of everything up to the end of the next one."""
     from code_metrics import language_for_extension
     from code_metrics.lexer import Lexer
@@ -135,7 +135,7 @@ def without_openers_in_strings(content, ext):
     starts = [0, *(newline.end() for newline in re.finditer('\n', content))]
     pieces, done = [], 0
     for token in Lexer(language.lexer).tokenize(content):
-        if token.kind != 'str' or '/*' not in token.text:
+        if token.kind not in ('str', 'id') or '/*' not in token.text:
             continue
         opener = token.text.find('/*')
         while opener >= 0 and token.text.find('*/', opener + 2) >= 0:
