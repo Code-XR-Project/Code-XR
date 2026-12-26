@@ -292,3 +292,28 @@ test('a moved file keeps its new path\'s floors even when its old path answers [
     buildFloors(files, [], functions, new Map(), new Map([[0, 1]]));
     assert.deepEqual(files[0].floors.map((floor) => floor.name), ['one', 'two']);
 });
+
+test('the floors of all the files the agent wrote are read again, with one start of Python', async () => {
+    const { createPythonFunctionProvider } = require(path.join(projectRoot, 'out', 'core', 'server', 'analysis', 'agentFlowHostWiring.js'));
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'codexr-floors-'));
+    let runs = 0;
+    const measure = (files) => {
+        runs += 1;
+        return files.map((name) => ({
+            relativePath: path.relative(root, name).split(path.sep).join('/'), status: 'success',
+            functions: [{ functionName: 'f', lineStart: 1, lineEnd: 2 }],
+        }));
+    };
+    const python = { executeFunctionMetrics: async (target) => measure([target]), executeFunctionMetricsForFiles: async (_target, files) => measure(files) };
+    try {
+        const written = Array.from({ length: 60 }, (_, index) => `f${index}.ts`);
+        written.forEach((name) => fs.writeFileSync(path.join(root, name), 'function f() {\n}\n'));
+        const answer = await createPythonFunctionProvider(root, () => python)([...written, 'gone.ts']);
+        const floors = new Map(answer.map((entry) => [entry.path, entry.functions.length]));
+        assert.deepEqual(written.filter((name) => floors.get(name) !== 1), [], 'a chat that wrote sixty files has them all');
+        assert.equal(floors.get('gone.ts'), 0);
+        assert.equal(runs, 1);
+    } finally {
+        fs.rmSync(root, { recursive: true, force: true });
+    }
+});

@@ -48,7 +48,8 @@ function commandLineBatches(files: readonly string[]): string[][] {
     return batches;
 }
 
-async function runInBatches(root: string, files: readonly string[], run: FileSetMetricsRunner, signal?: AbortSignal): Promise<unknown> {
+/** The answers about these files together, from as few runs as their paths need. */
+export async function runInBatches(root: string, files: readonly string[], run: FileSetMetricsRunner, signal?: AbortSignal): Promise<unknown> {
     const entries: unknown[] = [];
     for (const batch of commandLineBatches(files)) {
         const payload = await run(root, batch, signal);
