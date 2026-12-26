@@ -1252,7 +1252,8 @@ class BraceParser:
             return None
         if self._is_function_type(before):
             return None
-        name = self._assigned_name(before) or '(anonymous)'
+        named = self._skip_generics(before, len(before) - 1)       # `const f = <T>(x: T) =>`
+        name = self._assigned_name(before[:named + 1]) or '(anonymous)'
         func = Function(name, self.t[start].line)
         func.params = split_params(inner)
         func.long_name = name if name == '(anonymous)' else f'{name}({join_tokens(inner)})'

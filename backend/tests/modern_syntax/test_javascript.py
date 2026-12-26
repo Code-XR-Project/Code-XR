@@ -20,6 +20,11 @@ def found(extension, source):
 
 class ArrowTest(unittest.TestCase):
 
+    def test_a_generic_arrow_has_the_name_it_is_given(self):
+        self.assertEqual(found('.ts', 'const f = <T>(x: T) => {\n  return x;\n};\nconst g = async <T extends A<B>>(x: T): Promise<T> => x;\n'
+                                      'class A { m = <T,>(x: T) => 1; }\ngo(<T>(x: T) => x);\n'),
+                         [('f', 1, 3, 1), ('g', 4, 4, 1), ('m', 5, 5, 1), ('(anonymous)', 6, 6, 1)])
+
     def test_an_arrow_ends_before_the_parenthesis_around_it(self):
         self.assertEqual(found('.tsx', 'const a = items.map((i) => (\n  i\n)\n)\n'), [('(anonymous)', 1, 3, 1)])
         self.assertEqual(found('.ts', 'a.then((r) =>\n  r\n)\n'), [('(anonymous)', 1, 2, 1)])
