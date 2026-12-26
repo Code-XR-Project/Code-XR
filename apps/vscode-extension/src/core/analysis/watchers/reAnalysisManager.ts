@@ -13,6 +13,7 @@ import { buildFileSummary, FILE_SUMMARY_FILE } from '../utils/fileSummary';
 import { fileExists } from '../utils/fileExists';
 import { replaceFile } from '../../common/replaceFile';
 import { SaveFiles } from '../utils/saveFiles';
+import { getFileStatSnapshot, isStillAsItWas } from './directorySnapshot';
 import { publishAnalysisData } from '../refresh/publishAnalysisData';
 import { ANALYSIS_STORAGE_FOLDERS } from '../launch/storageFolders';
 import { getLogger } from '../../../platform/logging/sink';
@@ -40,7 +41,11 @@ export class ReAnalysisManager {
                 throw new Error(`Target file does not exist: ${session.targetPath}`);
             }
 
+            const before = await getFileStatSnapshot(session.targetPath);
             const analysisData = await this.executePython.executeAnalysis(session, { silent: options.silent === true });
+            if (session.targetType === 'file' && analysisData?.length === 0 && !await isStillAsItWas(session.targetPath, before)) {
+                throw new Error(`The file was away while it was read: ${session.targetPath}`);
+            }
             const newDataJsonContent = JSON.stringify(analysisData, null, 2);
             const dataJsonPath = path.join(session.savedFilesPath, 'data.json');
 

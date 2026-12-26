@@ -1,5 +1,5 @@
 import { SerialQueue } from '../common/serialTasks';
-import { mergeFileMetrics, parseFunctionMetrics, type FileFunctionMetrics, type FunctionMetricsSnapshot } from './functionMetrics';
+import { foldersOf, mergeFileMetrics, parseFunctionMetrics, type FileFunctionMetrics, type FunctionMetricsSnapshot } from './functionMetrics';
 
 /**
  * Runs the backend's `functions` mode: over a folder (`directory`, recursive)
@@ -163,7 +163,8 @@ export class FunctionMetricsTracker {
         if (lost.length > 0) {
             void this.remeasure(root, lost.map((name) => ({ relativePath: name, absolutePath: name, deleted: true })));
         }
-        if (gone.some((name) => this.files.some((file) => file.path.startsWith(`${name}/`)))) {
+        const folders = foldersOf(gone.length > 0 ? this.files : []);
+        if (gone.some((name) => folders.has(name))) {
             // A folder that is not there now may be in one that nobody watches.
             this.analyseWhenFree(root);
         }
@@ -229,31 +230,32 @@ export class FunctionMetricsTracker {
             return null;
         }
         if (done.length > 0) {
-            done.forEach((entry) => this.applyFile(entry.path, entry.stamp, entry.fresh));
+            this.applyFiles(done);
             this.hooks.onChange(this.snapshot);
         }
         return this.snapshot;
     }
 
-    /** Puts one file's answer in, unless a run that started later has already answered. */
-    private applyFile(path: string, stamp: number, fresh: FileFunctionMetrics[]): boolean {
-        if (stamp < this.folderStamp || stamp < (this.measured.get(path)?.stamp ?? 0)) {
-            return false;
+    /** Puts these answers in, but none where a run that started later has already answered. */
+    private applyFiles(answers: readonly { readonly path: string; readonly stamp: number; readonly fresh: FileFunctionMetrics[] }[]): void {
+        const latest = new Map<string, FileFunctionMetrics[]>();
+        for (const { path, stamp, fresh } of answers) {
+            if (stamp >= this.folderStamp && stamp >= (this.measured.get(path)?.stamp ?? 0)) {
+                this.measured.set(path, { stamp, files: fresh });
+                latest.set(path, fresh);
+            }
         }
-        this.measured.set(path, { stamp, files: fresh });
-        this.files = mergeFileMetrics(this.files, fresh, [path]);
-        return true;
+        this.files = mergeFileMetrics(this.files, [...latest.values()].flat(), [...latest.keys()]);
     }
 
     /** A folder run ended: the files measured after it started keep their own answer. */
     private keepLaterFiles(stamp: number): void {
         for (const [path, answer] of this.measured) {
-            if (answer.stamp > stamp) {
-                this.files = mergeFileMetrics(this.files, answer.files, [path]);
-            } else {
+            if (answer.stamp < stamp) {
                 this.measured.delete(path);
             }
         }
+        this.files = mergeFileMetrics(this.files, [...this.measured.values()].flatMap((answer) => answer.files), [...this.measured.keys()]);
     }
 
     /** The folder changed (or went): the metrics describe nothing any more. */

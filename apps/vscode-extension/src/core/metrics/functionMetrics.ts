@@ -125,6 +125,21 @@ export function parseFunctionMetrics(payload: unknown): FileFunctionMetrics[] {
     return files;
 }
 
+/** Every folder that has some of these files under it. */
+export function foldersOf(files: readonly { readonly path: string }[]): Set<string> {
+    const folders = new Set<string>();
+    for (const file of files) {
+        for (let end = file.path.lastIndexOf('/'); end > 0; end = file.path.lastIndexOf('/', end - 1)) {
+            const folder = file.path.slice(0, end);
+            if (folders.has(folder)) {
+                break;
+            }
+            folders.add(folder);
+        }
+    }
+    return folders;
+}
+
 /** Puts one file's fresh metrics in place of its old ones (a file with no functions left is dropped). */
 export function mergeFileMetrics(files: readonly FileFunctionMetrics[], fresh: readonly FileFunctionMetrics[], removed: readonly string[] = []): FileFunctionMetrics[] {
     const replaced = new Set([...fresh.map((file) => file.path), ...removed]);

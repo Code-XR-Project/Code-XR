@@ -8,7 +8,7 @@ import * as path from 'path';
 import { UnifiedAnalysisSession } from '../session/analysisSession';
 import { ExecutePython } from '../python/executePython';
 import { SHA256Generator } from '../utils/sha256Generator';
-import { awayOrChangedSince } from './directorySnapshot';
+import { getFileStatSnapshot, isStillAsItWas } from './directorySnapshot';
 import { FileHashTracker } from './fileHashTracker';
 import {
     AnalysisFileEntry,
@@ -68,36 +68,29 @@ export class DirectoryReAnalyzer {
     }
 
     /**
-     * The new numbers of these files. `missed` are those that were away when
-     * they were read, as during a rebase: they keep the numbers they had until
-     * the next listing. When they come back as they were, it sees no change.
+     * The new numbers of these files, without those that were away when they
+     * were read, as during a rebase: they keep the numbers they had. Once they
+     * are back, the next listing takes them for changed (trackChanges).
      */
-    async analyseAgain(files: string[], rootPath: string): Promise<{ results: AnalysisFileEntry[]; missed: string[] }> {
-        const startedAt = Date.now();
-        const present: string[] = [];
-        const missed: string[] = [];
-        for (const filePath of files) {
-            (fs.existsSync(filePath) ? present : missed).push(filePath);
-        }
+    async analyseAgain(files: string[], rootPath: string): Promise<AnalysisFileEntry[]> {
+        const looks = await Promise.all(files.map((filePath) => getFileStatSnapshot(filePath)));
+        const present = looks.filter((look) => look !== null);
         const entries = present.length > 0
-            ? await this.reAnalyzeFiles(present, rootPath)
+            ? await this.reAnalyzeFiles(present.map(({ filePath }) => filePath), rootPath)
             : [];
-        if (entries === null) {
-            const away = await Promise.all(present.map((filePath) => awayOrChangedSince(filePath, startedAt)));
-            if (!away.includes(true)) {
-                throw new Error('Normal incremental analysis failed.');
-            }
-            return { results: [], missed: files };
-        }
         const results: AnalysisFileEntry[] = [];
-        for (const [index, entry] of entries.entries()) {
-            if (entry.status === 'error' && await awayOrChangedSince(present[index], startedAt)) {
-                missed.push(present[index]);
-            } else {
+        for (const [index, look] of present.entries()) {
+            const entry = entries?.[index];
+            if (entry && entry.status !== 'error') {
+                results.push(entry);
+            } else if (await isStillAsItWas(look.filePath, look)) {
+                if (!entry) {
+                    throw new Error('Normal incremental analysis failed.');
+                }
                 results.push(entry);
             }
         }
-        return { results, missed };
+        return results;
     }
 
     async applyIncrementalChanges(

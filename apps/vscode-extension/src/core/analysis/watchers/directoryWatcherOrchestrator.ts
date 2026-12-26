@@ -15,7 +15,7 @@ import { DirectoryReAnalyzer } from './directoryReAnalyzer';
 import { ReAnalysisManager } from './reAnalysisManager';
 import { isRelevantDirectoryEvent, shouldIgnoreDirectoryName } from './analysisFilePolicy';
 import { changedSince, DirectoryScopeSnapshot, FileStatSnapshot, MISSING_TARGET_RETRY_MS, PAUSED_RETRY_MS, scanDirectoryScope } from './directorySnapshot';
-import { AnalysisSourceChangeBatch, analysisRefreshCoordinator } from '../refresh/analysisRefreshCoordinator';
+import { AnalysisSourceChangeBatch, analysisRefreshCoordinator, type MayHaveMisread } from '../refresh/analysisRefreshCoordinator';
 import { getLogger } from '../../../platform/logging/sink';
 import { SerialQueue } from '../../common/serialTasks';
 import { getHost } from '../../host/hostRegistry';
@@ -36,6 +36,8 @@ export class DirectoryWatcherOrchestrator {
     private targetTimer: NodeJS.Timeout | undefined;
     private reconciling: Promise<boolean> | null = null;
     private nextReconcile: Promise<boolean> | null = null;
+    /** When the last listing of the folder began, for the refresh coordinator. */
+    private listedAt = 0;
     /** Refreshes of the views that share data.json, one after another. */
     private readonly refreshes = new SerialQueue();
     /** The change whose failed refresh the person was told of. */
@@ -189,25 +191,16 @@ export class DirectoryWatcherOrchestrator {
             return;
         }
 
-        if (fs.existsSync(fullPath)) {
-            try {
-                const stats = fs.statSync(fullPath);
-                if (stats.isDirectory()) {
-                    if (this.session.isDeep) {
-                        this.scheduleDebouncedReanalysis(`directory-${eventType}`);
-                    }
-                    return;
-                }
-            } catch {
-                // Ignore and let the generic path below decide.
+        if (this.isFolder(fullPath)) {
+            if (this.session.isDeep) {
+                this.scheduleDebouncedReanalysis(`directory-${eventType}`);
             }
-        }
-
-        if (!isRelevantDirectoryEvent(fullPath, this.sourceHashTracker.getTrackedPaths())) {
             return;
         }
 
-        this.scheduleDebouncedReanalysis(`file-${eventType}`);
+        if (isRelevantDirectoryEvent(fullPath, this.sourceHashTracker.getTrackedPaths())) {
+            this.scheduleDebouncedReanalysis(`file-${eventType}`);
+        }
     }
 
     /** Something appeared, went away or was replaced in a watched folder, or the folder itself did. */
@@ -284,6 +277,11 @@ export class DirectoryWatcherOrchestrator {
      */
     private waitForTarget(): void {
         this.forgetWatchersUnder(this.session.targetPath);
+        this.lookLater();
+    }
+
+    /** For what no event may tell: the target came back, or the system dropped a watcher. */
+    private lookLater(): void {
         clearTimeout(this.targetTimer);
         this.targetTimer = setTimeout(() => void this.reconcileSource(true), MISSING_TARGET_RETRY_MS);
         this.targetTimer.unref?.();
@@ -312,16 +310,19 @@ export class DirectoryWatcherOrchestrator {
                 return false;
             }
 
+            const startedAt = analysisRefreshCoordinator.now();
             const snapshot = await this.listTarget();
             if (!snapshot) {
                 return false;
             }
+            const mayHaveMisread = await analysisRefreshCoordinator.filesReadSince(this.session.id, this.listedAt);
+            this.listedAt = startedAt;
             if (await this.syncDirectoryWatchers(snapshot.watchedDirectories) > 0) {
                 // Something may have been saved there between the listing and its watcher.
                 this.scheduleDebouncedReanalysis('new-folders');
             }
 
-            const { changed, added, removed } = await this.trackChanges(snapshot);
+            const { changed, added, removed } = await this.trackChanges(snapshot, mayHaveMisread);
             if (this.stopped) {
                 return false;
             }
@@ -347,10 +348,10 @@ export class DirectoryWatcherOrchestrator {
     }
 
     /** What differs from the tracked files, which from here on are these. */
-    private async trackChanges(snapshot: DirectoryScopeSnapshot): Promise<{ changed: string[]; added: string[]; removed: string[] }> {
+    private async trackChanges(snapshot: DirectoryScopeSnapshot, mayHaveMisread: MayHaveMisread): Promise<{ changed: string[]; added: string[]; removed: string[] }> {
         const currentByPath = new Map(snapshot.files.map((entry) => [entry.filePath, entry]));
-        const diff = this.sourceHashTracker.diffAgainst(snapshot.files);
-        const changed = await this.sourceHashTracker.resolveActuallyChanged(diff.suspectedChanged, currentByPath);
+        const diff = this.sourceHashTracker.diffAgainst(snapshot.files, mayHaveMisread);
+        const changed = await this.sourceHashTracker.resolveActuallyChanged(diff.suspectedChanged, currentByPath, mayHaveMisread);
         // A new file has nothing to compare with: this only starts tracking it.
         await this.sourceHashTracker.resolveActuallyChanged(diff.added, currentByPath);
         diff.removed.forEach((filePath) => this.sourceHashTracker.untrackFile(filePath));
@@ -390,7 +391,7 @@ export class DirectoryWatcherOrchestrator {
         }
         // Changed and new files in one run. When it fails nothing is written and
         // the batch waits for the next refresh, instead of new files staying at zero.
-        const { results, missed } = await this.reAnalyzer.analyseAgain([...batch.changedFiles, ...batch.addedFiles], this.session.targetPath);
+        const results = await this.reAnalyzer.analyseAgain([...batch.changedFiles, ...batch.addedFiles], this.session.targetPath);
         if (this.stopped) {
             return;
         }
@@ -400,11 +401,6 @@ export class DirectoryWatcherOrchestrator {
             this.normalHashTracker,
             { notifyClients: this.session.analysisMode !== 'XR' },
         );
-        if (missed.length > 0) {
-            await this.reconciling; // it would track them again as they are
-            missed.forEach((filePath) => this.sourceHashTracker.forgetContent(filePath));
-            this.scheduleDebouncedReanalysis('files-away');
-        }
         this.normalHashTracker.replaceAll(this.sourceHashTracker.getTrackedFiles());
     }
 
@@ -455,6 +451,7 @@ export class DirectoryWatcherOrchestrator {
                     watcher.close();
                     if (this.watchers.get(dirPath) === watcher) {
                         this.watchers.delete(dirPath);
+                        this.lookLater();
                     }
                 });
                 this.watchers.set(dirPath, watcher);

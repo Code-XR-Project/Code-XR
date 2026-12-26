@@ -11,16 +11,24 @@ export interface ChangedSources {
     readonly gone: readonly string[];
 }
 
+/** Whether what is there has this name with other capitals: Windows and macOS find `button.ts` under its old name, `Button.ts`. */
+async function hasOtherCapitals(absolutePath: string): Promise<boolean> {
+    const name = path.basename(absolutePath);
+    const names = await fs.promises.readdir(path.dirname(absolutePath)).catch((): string[] => []);
+    return !names.includes(name) && names.some((other) => other.toLowerCase() === name.toLowerCase());
+}
+
 /** The files at a path of `root` that a full analysis would read, or null when nothing is there. */
 async function sourcesAt(absolutePath: string): Promise<{ files: string[]; folder: boolean } | null> {
-    const stats = await fs.promises.stat(absolutePath).catch(() => null);
+    const found = await fs.promises.stat(absolutePath).catch(() => null);
+    const stats = found && !await hasOtherCapitals(absolutePath) ? found : null;
     if (!stats?.isDirectory()) {
         return stats && { files: stats.isFile() && isMetricAnalysisFile(absolutePath) ? [absolutePath] : [], folder: false };
     }
     // A full analysis follows no link to a folder.
     const skipped = shouldIgnoreDirectoryName(path.basename(absolutePath)) || (await fs.promises.lstat(absolutePath)).isSymbolicLink();
-    const found = skipped ? [] : (await scanDirectoryScope(absolutePath, true)).files.map(({ filePath }) => filePath);
-    return { files: found.filter(isMetricAnalysisFile), folder: true };
+    const files = skipped ? [] : (await scanDirectoryScope(absolutePath, true)).files.map(({ filePath }) => filePath);
+    return { files: files.filter(isMetricAnalysisFile), folder: true };
 }
 
 /**

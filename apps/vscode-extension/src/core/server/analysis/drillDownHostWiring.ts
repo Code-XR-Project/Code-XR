@@ -18,6 +18,7 @@ import { analysisRefreshCoordinator } from '../../analysis/refresh/analysisRefre
 import { ExecutePython } from '../../analysis/python/executePython';
 import { getFileStatSnapshot, scanDirectoryScope } from '../../analysis/watchers/directorySnapshot';
 import { shouldIgnoreDirectoryName } from '../../analysis/watchers/analysisFilePolicy';
+import { watchFolder } from '../../analysis/watchers/folderWatch';
 import { ConfigurationConverter } from '../../analysis/watchers/configurationConverter';
 import { toAbsolute } from '../../drilldown/drillDownPaths';
 import { SHA256Generator } from '../../analysis/utils/sha256Generator';
@@ -171,7 +172,7 @@ export function watchDrillTarget(
     const fileName = kind === 'file' ? key(path.basename(absolutePath)) : '';
     const relevant = (name: string | null): boolean => {
         if (!name) {
-            return kind === 'directory';
+            return true; // which one is not known: the system lost count, or told only the folder
         }
         const full = key(path.join(folder, name));
         if (ignoredKeys.some((prefix) => full.startsWith(prefix))) {
@@ -180,34 +181,13 @@ export function watchDrillTarget(
         if (kind === 'file') {
             return key(path.basename(name)) === fileName && path.dirname(full) === key(folder);
         }
-        return !String(name).split(/[\\/]/).some((segment) => segment && shouldIgnoreDirectoryName(segment));
+        return !name.split(/[\\/]/).some((segment) => segment && shouldIgnoreDirectoryName(segment));
     };
-    let watcher: fs.FSWatcher | null = null;
-    const listener = (_event: string, name: string | Buffer | null): void => {
-        if (relevant(name === null ? null : String(name))) {
+    return watchFolder(folder, kind === 'directory', (name) => {
+        if (relevant(name)) {
             onChange();
         }
-    };
-    try {
-        watcher = fs.watch(folder, { recursive: kind === 'directory', persistent: false }, listener);
-    } catch {
-        try {
-            // Recursive watching is not available everywhere: the folder's own entries still are.
-            watcher = fs.watch(folder, { persistent: false }, listener);
-        } catch (error) {
-            logger.warn(`[CodeXR][DrillDown] Cannot watch ${folder}:`, error);
-            return () => undefined;
-        }
-    }
-    watcher.on('error', (error) => logger.warn(`[CodeXR][DrillDown] Watcher of ${folder} failed:`, error));
-    return () => {
-        try {
-            watcher?.close();
-        } catch {
-            // Already closed.
-        }
-        watcher = null;
-    };
+    });
 }
 
 /** One pending refresh of the drilled view at a time: the latest request wins. */

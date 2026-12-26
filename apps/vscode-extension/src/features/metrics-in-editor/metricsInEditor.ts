@@ -81,6 +81,8 @@ class MetricsInEditor implements vscode.CodeLensProvider, vscode.CodeActionProvi
     private readonly tracker: FunctionMetricsTracker;
     private snapshot: FunctionMetricsSnapshot | null = null;
     private watcher: vscode.FileSystemWatcher | undefined;
+    /** The paths that VS Code told as deleted in this turn. */
+    private readonly deletedNow: string[] = [];
     /** Measured files that were deleted (a branch without them), measured again if they come back. */
     private readonly gone = new Set<string>();
     /** The warnings in the Problems view, by file, as text to compare with. */
@@ -239,16 +241,27 @@ class MetricsInEditor implements vscode.CodeLensProvider, vscode.CodeActionProvi
         if (place) {
             this.tracker.pathChanged(place.root, place.relative);
         }
-        const gone = this.relativePath(uri);
-        const { root, files } = this.snapshot ?? {};
-        const measured = files?.filter(({ path: file }) => file === gone || file.startsWith(`${gone}/`)) ?? [];
-        if (root !== undefined && gone && measured.length > 0) {
-            measured.forEach((file) => this.gone.add(file.path));
-            void this.tracker.remeasure(root, measured.map((file) => ({ relativePath: file.path, absolutePath: uri.fsPath, deleted: true })));
-        } else if (this.tracker.measuringFolder && place) {
-            // The run over the folder may have read it already.
-            void this.tracker.remeasure(place.root, [{ relativePath: place.relative, absolutePath: uri.fsPath, deleted: true }]);
+        // A branch switch tells of hundreds, one after another: they go together.
+        if (place && this.deletedNow.push(place.relative) === 1) {
+            queueMicrotask(() => this.forget(place.root, new Set(this.deletedNow.splice(0))));
         }
+    }
+
+    /** Takes away what was measured of these files and folders. */
+    private forget(root: string, deleted: ReadonlySet<string>): void {
+        const under = (file: string): boolean => {
+            for (let end = file.length; end > 0; end = file.lastIndexOf('/', end - 1)) {
+                if (deleted.has(file.slice(0, end))) {
+                    return true;
+                }
+            }
+            return false;
+        };
+        const measured = (this.snapshot?.root === root ? this.snapshot.files : []).map((file) => file.path).filter(under);
+        measured.forEach((file) => this.gone.add(file));
+        // The run over the folder may have read them already.
+        const gone = this.tracker.measuringFolder ? new Set([...measured, ...deleted]) : measured;
+        void this.tracker.remeasure(root, [...gone].map((file) => ({ relativePath: file, absolutePath: file, deleted: true })));
     }
 
     /** A file that is new or back, or a moved folder (some systems tell only the folder). */

@@ -183,6 +183,69 @@ test('the analysis of one file follows it when a rebase takes it away while it i
     });
 });
 
+test('a saved file that has other content for a moment while it is read gets its numbers', async () => {
+    // As with git stash and git stash pop: every listing finds the content that was saved.
+    for (const target of ['', 'a.py']) {
+        await withLiveSession({ ...REBASE, target }, async ({ write, until, runs, sleep, settle, data }) => {
+            const before = runs().length;
+            write('a.py', LINE.repeat(3));
+            await until(() => runs().length > before);
+            write('a.py', LINE);
+            await sleep(700);
+            write('a.py', LINE.repeat(3));
+            await settle();
+            assert.equal(data()[0]?.totalLines, 3, target || 'folder');
+        });
+    }
+});
+
+test('the page of one file is not emptied while the file is away', async () => {
+    await withLiveSession({ ...REBASE, target: 'a.py' }, async (live) => {
+        let emptied = false;
+        const looking = setInterval(() => { emptied ||= live.data().length === 0; }, 10);
+        await saveAndRebase(live, ['a.py']);
+        await live.settle();
+        clearInterval(looking);
+        assert.equal(emptied, false);
+        assert.equal(live.data()[0]?.totalLines, 3);
+    });
+});
+
+test('a disk whose clock is ahead does not make the analysis run for ever', async () => {
+    for (const target of ['', 'a.py']) {
+        await withLiveSession({ files: { 'a.py': LINE, 'b.py': LINE }, target }, async ({ write, until, runs, sleep, data }) => {
+            const { now } = Date;
+            Date.now = () => now() - 3_600_000; // the files of a server that is an hour ahead
+            try {
+                write('a.py', LINE.repeat(2));
+                await until(() => data()[0]?.totalLines === 2);
+                await sleep(700);
+                const before = runs().length;
+                await sleep(1500);
+                assert.equal(runs().length, before, target || 'folder');
+            } finally {
+                Date.now = now;
+            }
+        });
+    }
+});
+
+test('a tool that writes the same text again and again does not make the analysis run each time', async () => {
+    for (const target of ['', 'a.py']) {
+        await withLiveSession({ files: { 'a.py': LINE, 'b.py': LINE }, target, delayMs: 0 }, async ({ write, settle, runs, sleep, data }) => {
+            write('a.py', LINE.repeat(2));
+            await settle();
+            const before = runs().length;
+            for (let time = 0; time < 8; time += 1) {
+                write('a.py', LINE.repeat(2));
+                await sleep(400);
+            }
+            assert.ok(runs().length - before <= 2, `${runs().length - before} runs for ${target || 'the folder'}`);
+            assert.equal(data()[0]?.totalLines, 2);
+        });
+    }
+});
+
 test('two comparisons with the disk never overlap: a new file is not taken for deleted by an older listing', async () => {
     await withLiveSession({ files: { 'a.py': LINE }, delayMs: 0 }, async ({ write, settle, rows, load }) => {
         const snapshots = load('core/analysis/watchers/directorySnapshot.js');

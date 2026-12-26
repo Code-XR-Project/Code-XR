@@ -361,3 +361,53 @@ test('files that change together (a branch switch) do not start a process each',
         tracker.dispose();
     }
 });
+
+test('in VS Code: a branch switch that deletes hundreds of files of a big project does not stop the window', async () => {
+    const path = require('node:path');
+    const listeners = {};
+    const on = (name) => (listener) => { listeners[name] = listener; return { dispose() {} }; };
+    const collection = { set() {}, delete() {}, dispose() {} };
+    const fake = createFakeVscode({
+        overrides: {
+            Range: class {}, Diagnostic: class {}, CodeActionKind: { QuickFix: 'quickfix' },
+            RelativePattern: class {}, DiagnosticSeverity: { Warning: 1 }, OverviewRulerLane: { Left: 1 },
+            languages: { createDiagnosticCollection: () => collection, registerCodeLensProvider: () => collection, registerCodeActionsProvider: () => collection },
+            window: { createTextEditorDecorationType: () => collection, visibleTextEditors: [], onDidChangeVisibleTextEditors: on('editors') },
+            workspace: {
+                createFileSystemWatcher: () => ({ onDidChange: on('disk'), onDidDelete: on('deleted'), onDidCreate: on('created'), dispose() {} }),
+                onDidSaveTextDocument: on('save'), onDidChangeTextDocument: on('edit'),
+            },
+        },
+    });
+    await withFakeVscode(fake, async ({ requireOut }) => {
+        const root = path.join(path.dirname(__dirname), 'not-there');
+        const names = Array.from({ length: 10_000 }, (_, index) => `pkg/area${index % 150}/some/folder/file_${index}.go`);
+        const functions = [{ functionName: 'f', lineStart: 1, lineEnd: 2, lineCount: 2, complexity: 1, parameters: 0 }];
+        const { ExecutePython } = requireOut('core/analysis/python/executePython.js');
+        let folderRuns = 0;
+        ExecutePython.prototype.executeFunctionMetrics = async () => { folderRuns += 1; return names.map((relativePath) => ({ relativePath, functions })); };
+        const { notifyAnalysisLaunched } = requireOut('core/analysis/analysisEvents.js');
+        const { registerMetricsInEditor, currentFunctionMetrics } = requireOut('features/metrics-in-editor/metricsInEditor.js');
+        const context = fakeExtensionContext();
+        registerMetricsInEditor(context);
+        const wait = (ms) => new Promise((done) => setTimeout(done, ms));
+        try {
+            notifyAnalysisLaunched({ targetPath: root, targetType: 'directory', analysisMode: 'XR', isDeep: true }, () => undefined);
+            await wait(300);
+            assert.equal(currentFunctionMetrics().snapshot.files.length, names.length);
+            let last = performance.now();
+            let stopped = 0;
+            const clock = setInterval(() => { const now = performance.now(); stopped = Math.max(stopped, now - last); last = now; }, 5);
+            const deleted = names.filter((_, index) => index % 10 === 0);
+            deleted.forEach((name) => listeners.deleted(fake.vscode.Uri.file(path.join(root, ...name.split('/')))));
+            await wait(100);
+            assert.equal(currentFunctionMetrics().snapshot.files.length, names.length - deleted.length);
+            await wait(900);
+            clearInterval(clock);
+            assert.ok(stopped < 1000, `the window stopped for ${Math.round(stopped)} ms`);
+            assert.equal(folderRuns, 1);
+        } finally {
+            context.subscriptions.forEach((item) => item.dispose());
+        }
+    });
+});

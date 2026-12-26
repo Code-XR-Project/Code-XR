@@ -1,5 +1,6 @@
 import { defaultControllerView } from './analysisViewModes';
 import { getLogger } from '../../../platform/logging/sink';
+import { getFileStatSnapshot, isUntouched, type FileStatSnapshot } from '../watchers/directorySnapshot';
 
 const logger = getLogger('ANALYSIS_REFRESH_COORDINATOR');
 
@@ -32,6 +33,22 @@ export interface AnalysisViewState {
 type RefreshHandler = (batch: AnalysisSourceChangeBatch) => Promise<void>;
 type PathChangeKind = 'changed' | 'added' | 'removed';
 
+type Looks = ReadonlyMap<string, FileStatSnapshot | null>;
+/** Whether what a refresh read of a file may not be what it had when `known` was taken of it. */
+export type MayHaveMisread = (filePath: string, known: Omit<FileStatSnapshot, 'filePath'> | null) => boolean;
+
+/** What a refresh read: the files as they were when it began and when it ended, or null for all of them. */
+interface RefreshRead {
+    before: Promise<Looks> | null;
+    after?: Promise<Looks>;
+    endedAt: number;
+}
+
+async function lookAt(filePaths: readonly string[]): Promise<Looks> {
+    const looks = filePaths.map(async (filePath) => [filePath, await getFileStatSnapshot(filePath)] as const);
+    return new Map(await Promise.all(looks));
+}
+
 interface SessionRefreshState {
     activeMode: AnalysisViewMode;
     controllerView: string;
@@ -47,6 +64,7 @@ interface SessionRefreshState {
     running: Partial<Record<AnalysisRefreshMode, Promise<void>>>;
     /** The changed files each running refresh took. */
     inProgress: Partial<Record<AnalysisRefreshMode, Map<string, PathChangeKind>>>;
+    reads: RefreshRead[];
     rerunRequested: Set<AnalysisRefreshMode>;
     stateListeners: Set<(state: AnalysisViewState) => void>;
     exportWaiters: Set<() => void>;
@@ -74,6 +92,8 @@ function emptyPending(): Record<AnalysisRefreshMode, Map<string, PathChangeKind>
 export class AnalysisRefreshCoordinator {
     private static readonly instance = new AnalysisRefreshCoordinator();
     private readonly sessions = new Map<string, SessionRefreshState>();
+    /** Counts what happens, in order: no clock goes back in it. */
+    private ticks = 0;
 
     public static getInstance(): AnalysisRefreshCoordinator {
         return AnalysisRefreshCoordinator.instance;
@@ -319,6 +339,38 @@ export class AnalysisRefreshCoordinator {
         return state ? [...state.pending[mode].keys(), ...(state.inProgress[mode]?.keys() ?? [])] : [];
     }
 
+    /** The moment in which a listing of the files begins, for `filesReadSince`. */
+    public now(): number {
+        return ++this.ticks;
+    }
+
+    /**
+     * What the refreshes of any mode read at `moment` or later. A file that was
+     * touched since a listing of its folder, and has the hash it had then, may
+     * have had other content, or been away, while one of them read it: only one
+     * that was as it was `known` when the refresh began and when it ended was
+     * read well. Older refreshes are forgotten.
+     */
+    public async filesReadSince(sessionId: string, moment: number): Promise<MayHaveMisread> {
+        const state = this.getOrCreateState(sessionId);
+        state.reads = state.reads.filter(({ endedAt }) => endedAt >= moment);
+        const reads = await Promise.all(state.reads.map(async ({ before, after }) => ({ before: await before, after: await after })));
+        return (filePath, known) => reads.some(({ before, after }) => before === null || (before.has(filePath)
+            && !(isUntouched(known, before.get(filePath) ?? null) && isUntouched(known, after?.get(filePath) ?? null))));
+    }
+
+    /** A refresh begins to read its files, or all of them when it is told none; returns what to call when it ends. */
+    private beginReading(state: SessionRefreshState, batch: AnalysisSourceChangeBatch): () => void {
+        const filePaths = [...batch.changedFiles, ...batch.addedFiles, ...batch.removedFiles];
+        const some = !batch.forceRefresh && filePaths.length > 0;
+        const read: RefreshRead = { before: some ? lookAt(filePaths) : null, endedAt: Infinity };
+        state.reads.push(read);
+        return () => {
+            read.endedAt = this.now();
+            read.after = some ? lookAt(filePaths) : undefined;
+        };
+    }
+
     public setSnapshotAvailable(
         sessionId: string,
         mode: AnalysisRefreshMode,
@@ -438,6 +490,7 @@ export class AnalysisRefreshCoordinator {
                 handlers: {},
                 running: {},
                 inProgress: {},
+                reads: [],
                 rerunRequested: new Set(),
                 stateListeners: new Set(),
                 exportWaiters: new Set(),
@@ -516,6 +569,7 @@ export class AnalysisRefreshCoordinator {
         const targetRevision = state.sourceRevision;
         const batch = this.toBatch(sessionId, targetRevision, consumed, force);
         state.inProgress[mode] = consumed;
+        const endReading = this.beginReading(state, batch);
         const job = handler(batch);
         state.running[mode] = job;
         delete state.errors[mode];
@@ -536,6 +590,7 @@ export class AnalysisRefreshCoordinator {
             state.errors[mode] = error instanceof Error ? error.message : String(error);
             logger.error(`[CodeXR][RefreshCoordinator] ${mode} refresh failed:`, error);
         } finally {
+            endReading();
             delete state.running[mode];
             delete state.inProgress[mode];
             this.emitState(sessionId, state);
