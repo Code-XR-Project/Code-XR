@@ -25,6 +25,19 @@ class CFamilyTest(unittest.TestCase):
                                        'int after() { return 1; }\n'),
                          [('pp', 1, 10, 1), ('after', 11, 11, 0)])
 
+    def test_parameters_declared_between_the_parentheses_and_the_body(self):
+        source = ('static int\nlcp_nakci(f, p, len)\n    fsm *f;\n    u_char *p, buf[MAX];\n    int len, (*cb)();\n{\n'
+                  '    return p && len;\n}\nint ZEXPORT deflate(strm)\n    z_streamp strm;\n{ return strm ? 1 : 0; }\n'
+                  'main(argc, argv) char **argv; { return 0; }\nint proto(int a, size_t b);\nstruct S { int a; } s;\n'
+                  'int now(int a) { return a; }\n')
+        functions = measure('.c', source)
+        self.assertEqual([(f.name, f.start_line, f.end_line, parameter_count(f), f.complexity) for f in functions],
+                         [('lcp_nakci', 2, 8, 3, 2), ('deflate', 9, 11, 1, 2), ('main', 12, 12, 2, 1),
+                          ('now', 15, 15, 1, 1)])
+
+    def test_what_looks_like_old_parameters_but_is_not(self):
+        self.assertEqual(found('.c', 'int f(size_t) NORETURN;\n{ }\nint g(a) = a;\n{ }\nint v; { }\nLIST(a, b);\n{ }\n'), [])
+
     def test_members_defined_outside_a_template_or_class(self):
         self.assertEqual([(f.name, f.start_line, f.end_line, parameter_count(f)) for f in measure(
             '.cpp', 'A::~A() {\n}\ntemplate <class K, class C>\nSkip<K, C>::Skip(C c) : c_{c} {\n}\n'

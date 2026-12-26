@@ -548,7 +548,7 @@ class BraceParser:
                 func.note_depth(depth + 1)
             return
 
-        result = self._classify(self._statement_items(), index)
+        result = self._classify(self._statement_items() or self._old_style_items(index), index)
         if result is None and self.block.kind == 'exprfunc' and self.lang.separate_closures \
                 and self.text(index - 1) in ('?', ':'):
             self._push(Block('block', depth, cdepth=cdepth, is_operand=True))
@@ -652,6 +652,44 @@ class BraceParser:
                 if not isinstance(item, Group) and tokens[item].text == ',':
                     return items[pos + 1:]
         return items
+
+    def _old_style_items(self, brace: int) -> list:
+        """C before 1989: `int f(a, b) int a; char *b; {`. The header of the function, for the `{` at brace."""
+        if self.lang.name != 'C' or self.level > 0 or self.current_function() is not None or self.text(brace - 1) != ';':
+            return []
+        closed: list[int] = []
+        last = brace - 1                       # the `;` of the declaration being read
+        for index in range(brace - 2, max(brace - _HEADER_LENGTH, -1), -1):
+            token = self.t[index]
+            if token.kind == 'op' and token.text in (')', ']'):
+                closed.append(index)
+            elif token.kind == 'op' and token.text in ('(', '['):
+                if not closed:
+                    return []
+                group = Group(index, closed.pop())
+                if not closed and self._names_what_follows(group, last):
+                    first = index - 1
+                    while first >= 0 and (self.t[first].kind == 'id' or self.text(first) in ('*', '**')):
+                        first -= 1
+                    return [*range(first + 1, index), group]
+            elif closed:
+                continue
+            elif token.text == ';':
+                last = index
+            elif token.kind not in ('id', 'num') and token.text not in ('*', '**', ','):
+                return []
+        return []
+
+    def _names_what_follows(self, group: Group, end: int) -> bool:
+        """`(a, b)` before `int a;`: names alone, and one of them declared before end."""
+        names = self.inner(group)
+        if self.text(group.open) != '(' or not names or any(
+                (token.kind == 'id') == bool(pos % 2) or pos % 2 and token.text != ',' for pos, token in enumerate(names)):
+            return False
+        declared = self.t[group.close + 1:end]
+        words = {token.text for token in names if token.kind == 'id'}
+        return len(declared) > 1 and declared[0].kind == 'id' and declared[1].text != '(' and any(
+            token.text in words for token in declared[1:])
 
     def _owned_since(self, start_index: int) -> set[int]:
         """The tokens (by id) of the functions that began after start_index, where they count apart."""
