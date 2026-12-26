@@ -28,6 +28,7 @@ import type { GitRevisionExportRequest } from '../../../../core/export/gitExport
 import type { GitExportOutcome } from '../../../../core/export/gitRevisionExportCore';
 import { exportGitRevisionData } from '../../../../core/export/gitRevisionExporter';
 import { hideLocalPaths } from '../../../../core/common/localPaths';
+import { measureAgain } from '../../../../core/server/analysis/openScene';
 import type { ExportPlan } from './exportAnalysisPlan';
 
 class ExportCancelledError extends Error {
@@ -46,8 +47,8 @@ export async function writeExportPackage(context: vscode.ExtensionContext, sessi
     const capturedViewState = analysisRefreshCoordinator.getViewState(session.id);
     let transaction: ExportPackageTransaction | undefined;
     try {
-        // With another analysis on show, what was saved is not in data.json yet.
-        await analysisRefreshCoordinator.refreshMode(session.id, 'single');
+        // With another analysis on show, or during the delay of auto-analysis, what was saved is not in data.json yet.
+        await measureAgain(session.id, { force: false });
         if (
             selection.dependencyGraph
             && capabilities.dependencyGraph
@@ -60,6 +61,9 @@ export async function writeExportPackage(context: vscode.ExtensionContext, sessi
             if (dependencyFailure) {
                 throw new Error(dependencyFailure);
             }
+        } else if (selection.dependencyGraph) {
+            // The graph follows each save on its own, and may still be reading the last one.
+            await analysisRefreshCoordinator.refreshMode(session.id, 'dependency-graph');
         }
 
         transaction = await beginExportPackageTransaction(sourcePath, destinationPath);

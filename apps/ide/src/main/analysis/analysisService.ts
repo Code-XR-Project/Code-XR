@@ -206,9 +206,10 @@ export class AnalysisService {
     /**
      * AF8: whether an open scene follows changes on disk (the core's
      * auto-analysis setting, shared with the extension; on by default). The
-     * core reads it on every change, so turning it off takes effect at once;
-     * turning it on reaches a scene launched while it was off only when that
-     * scene is analysed again (the core starts no watcher for it).
+     * core reads it on every change, so turning it off takes effect at once.
+     * On again, an open scene takes what was saved meanwhile; one launched while
+     * it was off follows only when it is analysed again (the core starts no
+     * watcher for it).
      */
     async followsChanges(): Promise<boolean> {
         return AnalysisConfigurationStorage.getInstance(this.context).getAutoAnalysisEnabled();
@@ -216,6 +217,7 @@ export class AnalysisService {
 
     async setFollowsChanges(enabled: boolean): Promise<boolean> {
         await AnalysisConfigurationStorage.getInstance(this.context).setAutoAnalysisEnabled(enabled);
+        await SessionWatcherManager.refreshActiveWatcherConfigurations();
         // O10 (#512): every scene header's freshness chip follows.
         for (const scene of this.scenes.values()) {
             scene.republish();

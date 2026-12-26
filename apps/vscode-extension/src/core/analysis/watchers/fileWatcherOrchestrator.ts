@@ -34,6 +34,8 @@ export class FileWatcherOrchestrator {
     private refreshDisposables: Array<() => void> = [];
     /** The session is over: a refresh that was running must not touch it again. */
     private stopped = false;
+    /** Auto-analysis was switched off: what is saved until it is on again has nobody to look at it. */
+    private paused = false;
     private parentTimer: NodeJS.Timeout | undefined;
     /** Refreshes of the views that share data.json, one after another. */
     private readonly refreshes = new SerialQueue();
@@ -129,10 +131,15 @@ export class FileWatcherOrchestrator {
         const newDelayMs = await loadAutoAnalysisDelay(this.configurationStorage);
         if (newDelayMs === -1) {
             this.debounceManager?.cancel();
+            this.paused = true;
             return;
         }
 
         this.debounceManager?.updateDelay(newDelayMs);
+        if (this.paused) {
+            this.paused = false;
+            void this.executeReAnalysisIfNeeded();
+        }
     }
 
     private async onFileChanged(eventType: string): Promise<void> {

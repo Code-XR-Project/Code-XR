@@ -630,6 +630,11 @@
 - The last frame of a Project evolution movie, and an analysis that you export, have your latest saves also when the Code-XR scene shows the dependency graph, Project evolution or Agent Flow.
 - A file saved while Code-XR makes your first comparison with the working copy is in the comparison.
 - In VS Code, the warnings and the lines above each function of Code-XR follow the files that change or go away while the analysis measures them, and a file in which another program writes the first function.
+- A browser tab left open from an earlier analysis shows the analysis that its address serves now, with its name and its saves. Before, after reloading the VS Code window, it could show another folder under the old name, or stop following the saves while it said that it was live.
+- When you turn auto-analysis of Code-XR on again, the open analyses take what you saved while it was off. In the Code-XR IDE and `/code-xr`, a new delay reaches the open analyses too.
+- An analysis that you export from Code-XR has the save you made just before, also in its dependency graph.
+- A Code-XR page that opens while the analysis updates shows the new numbers, not the ones from just before.
+- A comparison with the working copy made in Code-XR after one of two commits has your latest saves from the start.
 
 #### Removed
 

@@ -10,14 +10,15 @@ const { LIVE_CHANNEL_RUNTIME, createFakeWebSocketClass, createTimers, mathWithou
 
 const WATCHDOG_MS = 45000;
 
-function loadRuntime() {
+function loadRuntime(pageAge = () => 0, reload = () => {}) {
     const sockets = [];
     const timers = createTimers();
     const errors = [];
     const context = {
         console: { log() {}, warn() {}, error: (...args) => errors.push(args.join(' ')) },
         Math: mathWithoutJitter(),
-        location: { protocol: 'http:', host: 'localhost:3000' },
+        performance: { now: pageAge },
+        location: { protocol: 'http:', host: 'localhost:3000', reload },
         setTimeout: timers.setTimeout,
         clearTimeout: timers.clearTimeout,
         WebSocket: createFakeWebSocketClass(sockets),
@@ -139,4 +140,37 @@ test('runtime: a socket closed with 4001 (removed by the host) never reconnects'
     assert.equal(channel.getStatus(), 'disabled');
     assert.deepEqual(log.statuses.slice(-1), ['disabled']);
     assert.equal(sockets.length, 1);
+});
+
+test('runtime: data written between the start of the page and its first greeting is read again, once', () => {
+    const open = (pageAgeMs, updatedAgoMs) => {
+        const { runtime, sockets, timers } = loadRuntime(() => pageAgeMs);
+        const { log } = connect(runtime);
+        sockets[0].greet(3, 'E1', { updatedAgoMs });
+        return { log, sockets, timers };
+    };
+    const missed = open(700, 80);
+    assert.deepEqual(missed.log.resyncs, [3], 'the page may have read the data from before that update');
+    missed.sockets[0].drop();
+    missed.timers.fire(1000);
+    missed.sockets[1].greet(3, 'E1', { updatedAgoMs: 90 });
+    assert.deepEqual(missed.log.resyncs, [3], 'a reconnection compares the revisions, as always');
+    assert.deepEqual(open(700, 5000).log.resyncs, [], 'the update is older than the page');
+    assert.deepEqual(open(700, undefined).log.resyncs, [], 'nothing was published yet');
+});
+
+test('runtime: a page whose address now serves another analysis loads again, instead of showing its data under the old name', () => {
+    let reloads = 0;
+    const { runtime, sockets, timers } = loadRuntime(() => 0, () => { reloads += 1; });
+    const { log } = connect(runtime);
+    sockets[0].greet(2, 'E1', { channel: 'analysis-of-shop' });
+    sockets[0].drop();
+    timers.fire(1000);
+    sockets[1].greet(5, 'E1', { channel: 'analysis-of-shop' });
+    assert.deepEqual([reloads, log.resyncs], [0, [5]], 'the same analysis: only its data');
+    sockets[1].drop();
+    timers.fire(1000);
+    // Closed, and another one took the port: the same process, and by chance the same revision.
+    sockets[2].greet(5, 'E1', { channel: 'analysis-of-bank' });
+    assert.deepEqual([reloads, log.resyncs], [1, [5]]);
 });

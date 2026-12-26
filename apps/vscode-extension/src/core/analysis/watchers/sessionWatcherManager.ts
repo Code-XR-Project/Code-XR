@@ -58,6 +58,7 @@ export class SessionWatcherManager {
         }
     }
 
+    /** After a change of the auto-analysis setting: the open analyses take the new delay, and catch up when it is on again. */
     static async refreshActiveWatcherConfigurations(): Promise<number> {
         let updatedCount = 0;
 

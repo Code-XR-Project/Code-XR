@@ -410,3 +410,19 @@ test('who asks for the data of a mode waits for the run that is making it', asyn
   await asked;
   assert.deepEqual(coordinator.getUnappliedFiles('wait', 'single'), []);
 });
+
+test('who asks for the data of a mode gets it also while its automatic refresh is off', async () => {
+  const coordinator = new AnalysisRefreshCoordinator();
+  const batches = [];
+  coordinator.registerHandler('s1', 'historical-compare', async (batch) => { batches.push(batch.changedFiles); });
+  coordinator.changeActiveMode('s1', 'historical-compare');
+  // Two commits are on show: a save does not change them.
+  coordinator.setRefreshEnabled('s1', 'historical-compare', false);
+  coordinator.publishChanges('s1', { changedFiles: ['a.py'], addedFiles: [], removedFiles: [] });
+  assert.deepEqual(batches, []);
+  // The next comparison has the working copy.
+  await coordinator.refreshMode('s1', 'historical-compare');
+  assert.deepEqual(batches, [['a.py']]);
+  coordinator.setRefreshEnabled('s1', 'historical-compare', true);
+  assert.equal(batches.length, 1, 'nothing is left to refresh');
+});

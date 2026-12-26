@@ -134,3 +134,49 @@ test('a folder that Python cannot analyse again says so, as a file does, once fo
         assert.equal(told().length, 2, 'closed: nothing to tell');
     });
 });
+
+test('what was saved while auto-analysis was off reaches the open analyses when it is on again, without another save', async () => {
+    await withWatchers(async ({ context, folder, requireOut }) => {
+        const { AnalysisConfigurationStorage } = requireOut('core/analysis/configuration/analysisConfigurationStorage.js');
+        let enabled = true;
+        AnalysisConfigurationStorage.getInstance = () => ({
+            getAutoAnalysisEnabled: async () => enabled,
+            loadConfiguration: async () => ({ autoAnalysisDelay: { type: 'RealTime' } }),
+        });
+        const { UnifiedSessionRegistry } = requireOut('core/analysis/session/sessionRegistry.js');
+        const { analysisRefreshCoordinator } = requireOut('core/analysis/refresh/analysisRefreshCoordinator.js');
+        const { SHA256Generator } = requireOut('core/analysis/utils/sha256Generator.js');
+        const { SessionWatcherManager } = requireOut('core/analysis/watchers/sessionWatcherManager.js');
+        const file = path.join(folder, 'a.ts');
+        const hash256 = await SHA256Generator.generateFileHash(file);
+        const sessions = [
+            session(folder, { id: 'file', hash256 }),
+            session(folder, { id: 'folder', targetPath: folder, targetType: 'directory', isDeep: true, filesToHash: [{ filePath: file, hash: hash256, mtimeMs: fs.statSync(file).mtimeMs, size: fs.statSync(file).size }] }),
+        ];
+        UnifiedSessionRegistry.getInstance = () => ({ getSession: (id) => sessions.find((one) => one.id === id), updateSessionStatus() {} });
+        const published = [];
+        analysisRefreshCoordinator.publishChanges = (id, { changedFiles }) => { published.push([id, changedFiles.map((name) => path.basename(name))]); return 1; };
+        const manager = new SessionWatcherManager(context);
+        for (const one of sessions) {
+            assert.ok(await manager.startWatchingSession(one));
+        }
+        await new Promise((resolve) => setTimeout(resolve, 200));
+        published.length = 0;
+
+        enabled = false;
+        await SessionWatcherManager.refreshActiveWatcherConfigurations();
+        fs.writeFileSync(file, 'const a = 1;\nconst b = 2;\n');
+        await new Promise((resolve) => setTimeout(resolve, 200));
+        assert.deepEqual(published, [], 'off: nothing follows the file');
+
+        enabled = true;
+        await SessionWatcherManager.refreshActiveWatcherConfigurations();
+        for (let tries = 0; tries < 50 && published.length < 2; tries += 1) {
+            await new Promise((resolve) => setTimeout(resolve, 40));
+        }
+        assert.deepEqual(published.sort(), [['file', ['a.ts']], ['folder', ['a.ts']]]);
+        for (const one of sessions) {
+            await SessionWatcherManager.stopSession(one.id);
+        }
+    });
+});

@@ -531,8 +531,10 @@ export class AnalysisRefreshCoordinator {
     }
 
     /**
-     * A registered mode runs when its refresh is enabled and it is the active
-     * mode or a background one, unless the caller forces it or allows an inactive run.
+     * A registered mode runs by itself when its refresh is enabled and it is the
+     * active mode or a background one. A caller that asks for its data gets it in
+     * any case: the comparison of two commits stops the automatic refresh, and the
+     * next one can have the working copy.
      */
     private canRun(
         state: SessionRefreshState,
@@ -540,8 +542,8 @@ export class AnalysisRefreshCoordinator {
         force: boolean,
         allowInactive: boolean,
     ): boolean {
-        return !!state.refreshEnabled[mode]
-            && (force || allowInactive || state.activeMode === mode || state.backgroundModes.has(mode));
+        return allowInactive || (!!state.refreshEnabled[mode]
+            && (force || state.activeMode === mode || state.backgroundModes.has(mode)));
     }
 
     private needsRefresh(state: SessionRefreshState, mode: AnalysisRefreshMode): boolean {

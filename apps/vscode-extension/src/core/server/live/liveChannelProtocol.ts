@@ -47,7 +47,7 @@ export const LIVE_CLOSE_REMOVED = 4001;
 
 /** Every message type the server sends on the live channel. */
 export const LIVE_MESSAGE_TYPES = [
-    /** Greeting, first message of every socket: carries `revision` and `epoch` for resync. */
+    /** Greeting, first message of every socket: carries `revision`, `epoch` and `updatedAgoMs` for resync. */
     'connected',
     /** Application keep-alive the browser can observe (it cannot see WebSocket pings). */
     'heartbeat',
