@@ -69,6 +69,10 @@ export function describeHistoricalComparisonError(error: unknown): string {
     return `The analysis failed (${raw}).`;
 }
 
+function readsWorkingCopy(request: HistoricalComparisonRequest | null): boolean {
+    return request?.leftSourceId === 'working-copy' || request?.rightSourceId === 'working-copy';
+}
+
 export class HistoricalComparisonService {
     private readonly gitService: GitRepositoryService;
     private readonly analysis: GitAnalysisSessionContext;
@@ -216,12 +220,10 @@ export class HistoricalComparisonService {
         this.liveRefreshSuspended = true;
     }
 
+    /** Also for the comparison being made: it may have read the working copy before the save. */
     public hasLiveSource(): boolean {
-        if (this.liveRefreshSuspended) {
-            return false;
-        }
-        return this.activeRequest?.leftSourceId === 'working-copy'
-            || this.activeRequest?.rightSourceId === 'working-copy';
+        return readsWorkingCopy(this.jobs.currentRequest)
+            || (!this.liveRefreshSuspended && readsWorkingCopy(this.activeRequest));
     }
 
     public async refreshActiveComparison(

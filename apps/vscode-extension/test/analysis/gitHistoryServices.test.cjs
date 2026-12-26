@@ -806,6 +806,37 @@ test('historical refreshActiveComparison re-runs only a comparison with a live s
     });
 });
 
+test('a file saved while the first comparison is made reaches it', async () => {
+    const session = makeSession();
+    writeWorkingCopy(session, [{ filePath: 'main.js', totalLines: 1 }]);
+    await withServices({ sessions: [session] }, async ({ HistoricalComparisonService, context, analyzer, requireOut }) => {
+        const { analysisRefreshCoordinator } = requireOut('core/analysis/refresh/analysisRefreshCoordinator.js');
+        const { AnalysisFeatureHost } = requireOut('core/server/analysis/analysisFeatureHost.js');
+        const service = new HistoricalComparisonService(context, session.id, session.staticRoot, createCatalog());
+        const { bySha } = await sourcesBySha(service);
+        const config = {};
+        const host = new AnalysisFeatureHost(config, { getRoom: () => null, getRoomId: () => 'room' });
+        config.analysisSessionId = session.id;
+        analysisRefreshCoordinator.changeActiveMode(session.id, 'historical-compare');
+        host.historicalComparisonService = service;
+        let finish;
+        analyzer.respond = () => new Promise((resolve) => { finish = () => resolve([{ filePath: 'main.js', totalLines: 7 }]); });
+        // The working copy is the left side, as the pages propose: it is read before the revision is analysed.
+        const running = service.compare({ leftSourceId: 'working-copy', rightSourceId: bySha[fixture.shas.c1].id });
+        await waitFor(() => typeof finish === 'function');
+        writeWorkingCopy(session, [{ filePath: 'main.js', totalLines: 42 }]);
+        host.scheduleHistoricalComparisonRefresh();     // what the update event of the save does
+        finish();
+        const linesOf = (result) => readJson(path.join(session.staticRoot, result.left.url))[0].totalLines;
+        assert.equal(linesOf(await running), 1);
+        await waitFor(() => service.getComparisonStatus().revision === 2);
+        assert.equal(readJson(path.join(session.staticRoot, 'comparison', 'revision-2-left.json'))[0].totalLines, 42);
+        host.historicalComparisonService = null;
+        await service.dispose();
+        analysisRefreshCoordinator.disposeSession(session.id);
+    });
+});
+
 // ------------------------------------------------------------------ project evolution
 
 test('evolution generate (file): missing target cached and excluded per frame, plain function keys, artifacts and the frame bridge', async () => {

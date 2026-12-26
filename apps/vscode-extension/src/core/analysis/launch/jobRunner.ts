@@ -71,8 +71,9 @@ export interface JobRunnerOptions {
 
 const DEFAULT_GRACE_MS = 5_000;
 
-interface ActiveJob<TResult> {
+interface ActiveJob<TRequest, TResult> {
     status: JobStatus;
+    request: TRequest;
     controller: AbortController;
     timer: ReturnType<typeof setTimeout> | null;
     promise: Promise<TResult> | null;
@@ -89,7 +90,7 @@ function newJobId(): string {
 }
 
 export class JobRunner<TRequest extends object, TResult> {
-    private active: ActiveJob<TResult> | null = null;
+    private active: ActiveJob<TRequest, TResult> | null = null;
     private completedRequest: TRequest | null = null;
     private latestStatus: JobStatus | null = null;
     /** Settles when the active job's slot is released. */
@@ -111,6 +112,11 @@ export class JobRunner<TRequest extends object, TResult> {
         return this.completedRequest;
     }
 
+    /** The request of the job that holds the slot, or null. */
+    public get currentRequest(): TRequest | null {
+        return this.active?.request ?? null;
+    }
+
     public forgetLastRequest(): void {
         this.completedRequest = null;
     }
@@ -128,8 +134,9 @@ export class JobRunner<TRequest extends object, TResult> {
         if (this.active) {
             return null;
         }
-        const job: ActiveJob<TResult> = {
+        const job: ActiveJob<TRequest, TResult> = {
             status: { id: newJobId(), state: 'queued', startedAt: new Date().toISOString() },
+            request,
             controller: new AbortController(),
             timer: null,
             promise: null,
@@ -204,7 +211,7 @@ export class JobRunner<TRequest extends object, TResult> {
     }
 
     private async runJob(
-        job: ActiveJob<TResult>,
+        job: ActiveJob<TRequest, TResult>,
         request: TRequest,
         work: (signal: AbortSignal) => Promise<TResult>,
         free: () => void,
@@ -271,7 +278,7 @@ export class JobRunner<TRequest extends object, TResult> {
         );
     }
 
-    private finish(job: ActiveJob<TResult>, state: JobState, error?: string): void {
+    private finish(job: ActiveJob<TRequest, TResult>, state: JobState, error?: string): void {
         if (job.status.state === 'done' || job.status.state === 'failed' || job.status.state === 'cancelled') {
             return;
         }
