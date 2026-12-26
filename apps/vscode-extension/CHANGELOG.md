@@ -687,6 +687,10 @@
 - **Dependency graph**: a variable called `editor` in Dart, `import java.{util}` in Scala and the `List` of SwiftUI are no longer linked to files of the project with that name in Code-XR.
 - **Dependency graph**: two modules of Go with the same name in one folder no longer change their links from one analysis of Code-XR to the next.
 - **Dependency graph**: a file that another program holds for a moment while you save no longer stays in Code-XR with 0 lines and no links.
+- **Dependency graph**: Code-XR links a call or a base class to a file only if the source imports it or the file declares that name, and no longer because the file is called like it, or because a comment names it. In Lua, R, Perl, Go, Godot, Swift, PowerShell and the scripts of a page, that made centres and cycles that are not there.
+- **Dependency graph**: in Ruby, Code-XR no longer takes a variable such as `page` or `path` for a class of the project that has not the method called.
+- **Dependency graph**: Code-XR reads the imports of RequireJS (`define(['./cart'], ...)`).
+- **Dependency graph**: a C# type after an `#else` in its file keeps its links in Code-XR.
 - **XR scene**: Code-XR no longer leaves an error in the console of the browser when the logo goes before its entry ends.
 - **LivePanel of a file**: Code-XR names each function in the dependency tables, which repeated the path of the file in every row.
 - **JavaScript**: a pattern that begins with a blank or an equals sign no longer joins half of a minified file into one function of enormous complexity.
