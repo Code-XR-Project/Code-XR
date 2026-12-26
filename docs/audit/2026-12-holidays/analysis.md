@@ -281,6 +281,22 @@ The same comparison in every language: 69 projects not used before, some 400,000
 - LivePanel: totals, averages, bands, orders and searches equal an independent count over 288 files, odd ones included.
 - Each feature works right after the analysis opens and after ten minutes without use. Closing in the middle leaves nothing running.
 
+## Round 22
+
+The numbers that are not functions (lines, comments, classes, nesting, cognitive complexity) against scc and the parser of each language, a working day of a person in a real VS Code, the same steps from the three hosts, and projects at the limit of 5,000 files.
+
+| Issue | Area | Fixes |
+|---|---|---|
+| #1509 | Files away for a moment | 5 |
+| #1510 | Comments, classes, functions | 10 |
+
+- **A save and, seconds later, a rebase or a checkout there and back** left the file with its old numbers, or out of the dependency graph (412 of 438 files), or without its warnings, until each file was saved. Now 8 of 8 rebases and 28 of 28 checkouts end right.
+- **JavaScript and TypeScript**: a quote in a pattern inside a template hid the functions after it.
+- **Comments**: fixed-form Fortran had almost none (LAPACK 654 → 946,588 lines), and the `r"""` docstrings of Python counted as code. A route such as `'src/**/*.ts'` no longer begins a comment.
+- **Classes of C and C++**: each mention of a type counted as one: Telegram Desktop 25,328 → 16,916, tmux 1,018 → 311. The `typedef struct {` of C now counts.
+- Total lines equal those of scc in 2,848 files. Nesting and cognitive complexity equal an independent count in 15,500 functions, apart from forms that mix `&&` and `||`.
+- VS Code, `/code-xr` and the core of the IDE give the same after each of eleven steps. A project of 5,000 files opens in 6 s, and one of 5,010 says that it leaves files out, always the same ones.
+
 ## Numbers of round 1
 
 4 shared cores, Linux. Repositories: Django (3,037 source files), Kubernetes (18,487), TypeScript (70,138 files on disk).
@@ -349,6 +365,7 @@ To repeat a measurement: `python backend/src/main.py --mode xr --type directory 
 - Agent Flow: `rm -f` of a file that does not exist counts as deleted, and `git checkout -- file` is not shown.
 - The comparison picked in the first half second goes back to the normal view with a message. The second click works.
 - The search of the LivePanel also looks at numbers that are not on screen.
+- Over 5,000 files, only the notification at the start says that some are left out: not the scene, its guests or the exports. Saving one of them brings it in.
 - "Files by Language" also counts the files that are not supported.
 - For a file outside every scene, the message says that no folder scene is running, also when another folder has one.
 - A folder of more than 5,000 files cannot be compared by revision. The message says it.
