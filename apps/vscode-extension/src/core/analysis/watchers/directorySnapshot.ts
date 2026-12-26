@@ -48,6 +48,12 @@ export function changedSince(file: FileStatSnapshot, time: number | undefined): 
     return time !== undefined && file.ctimeMs !== undefined && file.ctimeMs >= time - CLOCK_MARGIN_MS;
 }
 
+/** Whether a file is away, or was written or put back since `time`: what was read of it then may not be what it has. */
+export async function awayOrChangedSince(filePath: string, time: number): Promise<boolean> {
+    const file = await getFileStatSnapshot(filePath);
+    return !file || changedSince(file, time);
+}
+
 export async function buildTrackedFileSnapshot(filePath: string, hash: string): Promise<FileHash | null> {
     const statSnapshot = await getFileStatSnapshot(filePath);
     if (!statSnapshot) {

@@ -11,7 +11,7 @@ import { ReAnalysisManager } from './reAnalysisManager';
 import { DebounceManager } from './debounceManager';
 import { AnalysisConfigurationStorage } from '../configuration/analysisConfigurationStorage';
 import { loadAutoAnalysisDelay } from './configurationConverter';
-import { getFileStatSnapshot, MISSING_TARGET_RETRY_MS, PAUSED_RETRY_MS } from './directorySnapshot';
+import { awayOrChangedSince, getFileStatSnapshot, MISSING_TARGET_RETRY_MS, PAUSED_RETRY_MS } from './directorySnapshot';
 import { SHA256Generator } from '../utils/sha256Generator';
 import { AnalysisSourceChangeBatch, analysisRefreshCoordinator } from '../refresh/analysisRefreshCoordinator';
 import { getLogger } from '../../../platform/logging/sink';
@@ -247,6 +247,7 @@ export class FileWatcherOrchestrator {
         if (this.stopped) {
             return;
         }
+        const startedAt = Date.now();
         const sessionRegistry = UnifiedSessionRegistry.getInstance(this.context);
         sessionRegistry.updateSessionStatus(this.session.id, 'analyzing', 50);
         const success = this.session.analysisMode === 'VisualizeDOM'
@@ -257,6 +258,14 @@ export class FileWatcherOrchestrator {
             );
         if (this.stopped) {
             return; // closed meanwhile, which also stops Python: neither an error nor a session to reopen
+        }
+        if (await awayOrChangedSince(this.session.targetPath, startedAt)) {
+            // As during a rebase: it may come back with the content that was not read.
+            this.lastDetectedHash = '';
+            this.lastKnownMtimeMs = undefined;
+            sessionRegistry.updateSessionStatus(this.session.id, 'monitoring', 100);
+            void this.onFileChanged('away-during-analysis');
+            return;
         }
         if (!success) {
             void getHost().notifier.notify('error', `Failed to update analysis for ${path.basename(this.session.targetPath)}`);

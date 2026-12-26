@@ -124,6 +124,7 @@ test('a folder that Python cannot analyse again says so, as a file does, once fo
         watcher.reAnalyzer.executePython.executeFileReanalysis = async () => { throw new Error('No module named tree_sitter'); };
         const batch = (sourceRevision) => ({ sourceRevision, changedFiles: [path.join(folder, 'a.ts')], addedFiles: [], removedFiles: [] });
         const told = () => fake.messages.map(({ kind, message }) => [kind, message]);
+        await new Promise((resolve) => setTimeout(resolve, 60)); // the file is older than the refresh
         await assert.rejects(refresh.single(batch(1)));
         await assert.rejects(refresh['historical-compare'](batch(1)));
         assert.deepEqual(told(), [['error', 'Failed to update analysis for project']]);

@@ -152,6 +152,37 @@ test('a save that arrives while a refresh is failing is not lost', async () => {
     });
 });
 
+/** A rebase right after a save: `a.py` is away while the backend reads it, and back as it was before a listing sees that. */
+async function saveAndRebase({ write, at, until, sleep, runs }, saved) {
+    const before = runs().length;
+    saved.forEach((file) => write(file, LINE.repeat(3)));
+    await until(() => runs().length > before); // the backend runs, and has not read the files yet
+    fs.rmSync(at('a.py'));
+    await sleep(700);
+    write('a.py', LINE.repeat(3));
+}
+const REBASE = { files: { 'a.py': LINE, 'b.py': LINE }, delayMs: 1000, control: { beforeReadMs: 400 } };
+
+test('a saved file that a rebase takes away while it is read gets its numbers', async () => {
+    for (const saved of [['a.py'], ['a.py', 'b.py']]) {
+        await withLiveSession(REBASE, async (live) => {
+            await saveAndRebase(live, saved);
+            await live.settle();
+            assert.deepEqual(live.rows(), { 'a.py': 3, 'b.py': saved.length > 1 ? 3 : 1 }, saved.join());
+            assert.deepEqual(live.fake.messages.filter(({ kind }) => kind === 'error'), []);
+        });
+    }
+});
+
+test('the analysis of one file follows it when a rebase takes it away while it is read', async () => {
+    await withLiveSession({ ...REBASE, target: 'a.py' }, async (live) => {
+        await saveAndRebase(live, ['a.py']);
+        await live.settle();
+        assert.equal(live.data()[0]?.totalLines, 3);
+        assert.deepEqual(live.fake.messages.filter(({ kind }) => kind === 'error'), []);
+    });
+});
+
 test('two comparisons with the disk never overlap: a new file is not taken for deleted by an older listing', async () => {
     await withLiveSession({ files: { 'a.py': LINE }, delayMs: 0 }, async ({ write, settle, rows, load }) => {
         const snapshots = load('core/analysis/watchers/directorySnapshot.js');
