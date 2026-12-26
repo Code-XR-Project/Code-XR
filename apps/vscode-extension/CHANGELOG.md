@@ -717,6 +717,12 @@
 - **Visualize Data**: a text such as "N/A" in a column of numbers no longer breaks the boats. Code-XR draws the other rows.
 - **Visualize Data**: numbers written with thousands separators or a decimal comma ("3,332,035", "3.332.035", "604,3") are read as numbers. Code-XR dropped the largest rows or drew them a thousand times too small.
 - **Visualize Data**: a text or a negative number in a field picked from the controller no longer breaks the boats until the page is reloaded. Code-XR draws those rows as the smallest building.
+- **Visualize Data**: "43 002", "43'002" and "4,30,020" are read as numbers too. In Code-XR only the values under a thousand were drawn.
+- **Sidebar**: the title of ACTIVE SERVERS counts the servers there are. In Code-XR it kept an old number after servers were opened or closed.
+- **Visualize Data**: boats draw data that has a field called "children". Code-XR left the chart empty when that field was a number, as in many lists of families.
+- **Command Palette**: the commands of the paused team tour are no longer offered. Code-XR offered Newcomer Tour, Team Ghosts and Replay the Team History, and nothing happened.
+- **Scenes**: a scene without internet says why it is empty. The Code-XR page stayed blank when the browser could not reach the 3D libraries.
+- **README**: it says how an HTML file is opened as DOM. It described a Code-XR behaviour that is not there.
 
 #### Removed
 
