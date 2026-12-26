@@ -4,7 +4,7 @@ import * as fs from 'fs';
 import { BabiaChartRegistry } from '../../../core/charts/chartRegistry';
 import { VisualizeDataStateManager, VisualizeDataState } from '../model/visualizeDataState';
 import { JsonFieldAnalyzer } from './jsonFieldAnalyzer';
-import { writeVisualizationScene } from './visualizationScene';
+import { measuredFields, writeVisualizationScene } from './visualizationScene';
 import { copyJsonAsUtf8, prepareRowsForScene } from './jsonText';
 import { DimensionMapping } from '../../../core/charts/chartModels';
 import { generateNonce } from '../../../shared/nonceGenerator';
@@ -425,7 +425,7 @@ export class VisualizationLauncher {
 
             const dataJsonPath = path.join(visualizationDir, 'data.json');
             copyJsonAsUtf8(state.selectedJsonPath, dataJsonPath);
-            prepareRowsForScene(dataJsonPath);
+            prepareRowsForScene(dataJsonPath, measuredFields(state.selectedChart, state.dimensionMappings));
             logger.debug('Copied data file to:', dataJsonPath);
 
             const error = await writeVisualizationScene(this.context, visualizationDir, {

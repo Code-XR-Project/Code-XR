@@ -16,6 +16,12 @@ export interface VisualizationDescription {
     title: string;
 }
 
+/** The fields that the chart draws as a number. */
+export function measuredFields(chart: ChartMetadata, mappings: readonly DimensionMapping[]): string[] {
+    const measures = new Set(chart.dimensions.filter(({ dataType }) => dataType !== 'any' && dataType !== 'text').map(({ name }) => name));
+    return mappings.filter(({ dimension }) => measures.has(dimension)).map(({ dataField }) => dataField);
+}
+
 /** Writes, beside the `data.json` of a visualization, its page and everything the page loads. Returns why it could not, if so. */
 export async function writeVisualizationScene(context: vscode.ExtensionContext, folder: string, description: VisualizationDescription): Promise<string | undefined> {
     const { chart, mappings, title } = description;
@@ -54,7 +60,7 @@ export async function completeStoredVisualization(context: vscode.ExtensionConte
         return dataField && fields.some((field) => field.name === dataField) ? [{ dimension: name, dataField }] : [];
     });
     if (chart?.dimensions.every(({ name, required }) => !required || mappings.some(({ dimension }) => dimension === name))) {
-        prepareRowsForScene(dataPath);
+        prepareRowsForScene(dataPath, measuredFields(chart, mappings));
         await writeVisualizationScene(context, folder, { chart, mappings, fields, title });
     }
 }
