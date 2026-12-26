@@ -11,9 +11,10 @@ const UNDER_A_THOUSAND = /^-?\d{1,3}(?:[.,]\d+)?$/;
 
 const isRow = (value: unknown): value is Row => typeof value === 'object' && value !== null && !Array.isArray(value);
 
-/** A telephone is written in the same way, so a column has to say that it counts: with a number under a thousand. */
+/** A telephone or a postcode is written in the same way, but all of a column have the same digits. */
 function hasSpaceGroups(numbers: readonly string[]): boolean {
-    return numbers.some((text) => SPACE_GROUPS.test(text)) && numbers.some((text) => UNDER_A_THOUSAND.test(text))
+    const digits = new Set(numbers.map((text) => text.replace(/[.,]\d+$/, '').replaceAll(/\D/g, '').length));
+    return digits.size > 1 && numbers.some((text) => SPACE_GROUPS.test(text))
         && numbers.every((text) => SPACE_GROUPS.test(text) || UNDER_A_THOUSAND.test(text));
 }
 

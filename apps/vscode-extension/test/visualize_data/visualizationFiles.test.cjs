@@ -134,6 +134,7 @@ test('the numbers that a spreadsheet wrote as people read them are drawn whole',
     assert.deepEqual(await drawn(['604,3', '18', '0,125']), [604.3, 18, 0.125]);
     // France, Poland and Sweden group with a space (Excel writes the narrow one), Switzerland with an apostrophe, India by two.
     assert.deepEqual(await drawn(['3 332 035', '190\u202f633,5', '78', 'N/A']), [3332035, 190633.5, 78, null]);
+    assert.deepEqual(await drawn(['32 500', '9 250', '1 041 200']), [32500, 9250, 1041200]);
     assert.deepEqual(await drawn(["3'332'035", '190’633', '78.5']), [3332035, 190633, 78.5]);
     assert.deepEqual(await drawn(['12,34,567', '1,20,300', '78']), [1234567, 120300, 78]);
 });
