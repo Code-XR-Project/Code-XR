@@ -197,6 +197,14 @@ class ShellRulesTests(unittest.TestCase):
         source = 'function a {\n  :\n}\nfunction b() {\n  :\n}\nc() (\n  :\n)\n'
         self.assertEqual(sorted(functions('Shell', source)), ['a', 'b', 'c'])
 
+    def test_names_with_a_namespace(self):
+        # What the Google style guide asks of a library, and what Kubernetes does.
+        source = ('kube::log::status() {\n  if a; then echo "$1"; fi\n}\nfunction kube::log::usage {\n  kube::log::status x\n}\n'
+                  'function a.b() {\n  :\n}\npy3.8() {\n  :\n}\nlist=()\nmore+=()\nx::y ()\n{\n  z\n}\n')
+        found = {name: (r['start_line'], r['end_line'], r['cyclomatic_complexity']) for name, r in functions('Shell', source).items()}
+        self.assertEqual(found, {'kube::log::status': (1, 3, 2), 'kube::log::usage': (4, 6, 1), 'a.b': (7, 9, 1),
+                                 'py3.8': (10, 12, 1), 'x::y': (15, 18, 1)})
+
 
 class PowerShellRulesTests(unittest.TestCase):
     def test_keywords_are_case_insensitive_and_names_keep_their_case(self):
