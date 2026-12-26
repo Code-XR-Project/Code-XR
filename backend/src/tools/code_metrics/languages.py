@@ -239,7 +239,7 @@ LANGUAGES: dict[str, Language] = {
                     decisions=frozenset({'if', 'elseif', 'for', 'while', 'until'}),
                     bool_ops=frozenset(WORD_BOOL), case_keywords=frozenset()),
     'Fortran': Language('Fortran', 'fortran', LexerConfig(line_comments=('!',), block_comments=(),
-                                                          case_insensitive=True),
+                                                          case_insensitive=True, special_strings='fortran'),
                         decisions=frozenset({'if', 'do', 'case'}),
                         bool_ops=frozenset({'.and.', '.or.'})),
     'Shell': Language('Shell', 'shell', LexerConfig(line_comments=('#',), block_comments=(), quotes=('"', "'"),

@@ -55,6 +55,12 @@ class ErlangTest(unittest.TestCase):
 
 class FortranTest(unittest.TestCase):
 
+    def test_a_text_counted_by_its_letters(self):
+        self.assertEqual(found('.f', '      subroutine a(x)\n      call w(\n     1  35h rwork is short (for subroutine odrv).,\n     1  1)\n'
+                                     "      if (x) write (6, 10)\n 10   format(1x, 7hdon't (, i3, 2H,')\n      end\n"
+                                     '      function b(y)\n      end\n'),
+                         [('a', 1, 7, 1, 2), ('b', 8, 9, 1, 1)])
+
     def test_a_header_written_twice_for_the_preprocessor(self):
         self.assertEqual(found('.f90', 'module m\ncontains\n#if A\nsubroutine s(a)\n#else\nsubroutine s(a, b)\n#endif\n'
                                        '  if (a) then\n    b = 1\n  end if\nend subroutine\nsubroutine t\nend subroutine\nend module\n'),

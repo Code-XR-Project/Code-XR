@@ -24,6 +24,7 @@ STARTERS = {
     'perl': frozenset('qmsty$`'),
     'ruby': frozenset('%?$`'),
     'erlang': frozenset('~"'),
+    'fortran': frozenset('0123456789'),
 }
 
 _CPP_RAW = re.compile(r'(?:u8|[uUL])?R"([^()\\\s"]{0,16})\(')
@@ -35,6 +36,7 @@ _PERL_QUOTE_LIKE = re.compile(r'(qq|qw|qr|qx|q|m|s|tr|y)(?![\w])(\s*)([^\w\s;)=]
 _RUBY_PERCENT = re.compile(r'%(?:([wWiIqQrxs])([(\[{<|!/^+\-%\'"~@#,:;*$&])|()([(\[{<|!]))')
 _ERLANG_TEXT = re.compile(r'~?[a-zA-Z]{0,2}("{3,20})[ \t]*\n')
 _ERLANG_SIGIL = re.compile(r'~([a-zA-Z]*)([(\[{</|\'"`#])')
+_FORTRAN_COUNTED = re.compile(r'(\d{1,3})[hH]')
 _FLAGS = re.compile(r'[a-zA-Z]*')
 
 HEREDOC_OPENERS = {
@@ -341,5 +343,14 @@ def _erlang(text, i, previous, missed):
     return _delimited(text, m.start(2), missed)
 
 
+def _fortran(text, i, previous, missed):
+    m = _FORTRAN_COUNTED.match(text, i)       # `5hhello`, the strings of FORTRAN 66
+    if not m:
+        return 0
+    end, newline = m.end() + int(m.group(1)), text.find('\n', i)
+    return min(end, len(text) if newline < 0 else newline)
+
+
 _SCANNERS = {'c': _c, 'csharp': _csharp, 'swift': _swift, 'zig': _zig, 'php': _php, 'lua': _lua,
-             'perl': _perl, 'ruby': _ruby, 'erlang': _erlang}
+             'perl': _perl, 'ruby': _ruby, 'erlang': _erlang,
+             'fortran': _fortran}
