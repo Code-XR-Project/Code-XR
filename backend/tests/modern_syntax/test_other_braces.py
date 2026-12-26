@@ -160,6 +160,10 @@ class CFamilyTest(unittest.TestCase):
 
 class GoRustPhpTest(unittest.TestCase):
 
+    def test_the_for_of_a_rust_impl_is_not_a_loop(self):
+        source = 'fn f() {\n  impl<K: A> T for X {}\n  impl T for Y<K> {}\n  let a = for x in y {};\n}\n'
+        self.assertEqual([f.complexity for f in measure('.rs', source)], [2])
+
     def test_functions_of_one_var_block_have_their_own_lines(self):
         self.assertEqual(found('.go', 'package a\nvar (\n\tone = func(a int) int {\n\t\treturn a\n\t}\n\tb = 1\n'
                                       '\ttwo = func() {\n\t\tgo1()\n\t}\n)\n'),
