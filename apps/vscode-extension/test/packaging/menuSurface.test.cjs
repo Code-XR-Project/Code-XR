@@ -236,3 +236,18 @@ test('a command carries an icon if and only if a menu renders it (inert icons ar
         'an exemption that no longer applies must leave INERT_ICON_EXEMPTIONS (the list only shrinks)',
     );
 });
+
+test('the menus offer the analysis of a file for every language that Code-XR measures, and for no other', () => {
+    const { SUPPORTED_LANGUAGES } = require('../../out/core/analysis/languages/supportedLanguages.js');
+    const measured = Object.entries(SUPPORTED_LANGUAGES).filter(([id]) => id !== 'html').flatMap(([, language]) => language.extensions);
+    const entries = Object.values(menus).flat().filter((entry) => /\.analyzeFile(XR)?$/.test(entry.command) && entry.when !== 'false');
+    assert.equal(entries.length, 6);
+    for (const { command, when } of entries) {
+        const [, source, flags] = /resourceExtname =~ \/(.+?)\/(\w*)(?= &&)/.exec(when);
+        const offered = new RegExp(source, flags);
+        assert.deepEqual(measured.filter((extension) => !offered.test(extension)), [], command);
+        // Most files of R end in a capital letter.
+        assert.ok(offered.test('.R'), command);
+        assert.deepEqual(['.md', '.json', '.html', '.jsx'].filter((extension) => offered.test(extension)), [], command);
+    }
+});
