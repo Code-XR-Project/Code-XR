@@ -213,7 +213,11 @@
     var liveMapping = mappingState.mappingContextId === MODE && mappingState.chartId === chartId
       ? (mappingState.lastKnownGoodMapping || mappingState.selectedByDimension || {})
       : {};
-    return Object.assign({}, defaultMapping, liveMapping);
+    var mapping = Object.assign({}, defaultMapping, liveMapping);
+    // BabiaXR keeps the first field of these two as the name of their axis: with
+    // another one chosen, the axis still said 'fileName'.
+    if (chartId === 'bars' || chartId === 'cyls') { mapping.index = mapping.x_axis; }
+    return mapping;
   }
 
   function syncActiveChartFromMapping() {

@@ -7,7 +7,7 @@ const projectRoot = path.resolve(__dirname, '..', '..');
 const { readAssembledRuntime } = require(path.join(projectRoot, 'test', 'helpers', 'runtimeAssembly.cjs'));
 const runtimeSource = readAssembledRuntime('project-evolution', 'projectEvolutionRuntime.js');
 
-function loadRuntime(config = null) {
+function loadRuntime(config = null, mappingUi = undefined) {
     const document = {
         readyState: 'loading',
         addEventListener() {},
@@ -30,6 +30,7 @@ function loadRuntime(config = null) {
         encodeURIComponent,
     };
     sandbox.window = sandbox;
+    sandbox.CodeXRMappingUiRuntime = mappingUi;
     vm.runInNewContext(runtimeSource, sandbox, { filename: 'projectEvolutionRuntime.js' });
     return sandbox.CodeXRProjectEvolutionRuntime;
 }
@@ -880,4 +881,21 @@ test('a frame somebody else asked for is titled with its own commit', async () =
         assert.equal(runtime.getState().frameIndex, frameIndex);
     }
     assert.deepEqual(plates, [4, 1]);
+});
+
+test('the axis of a movie is named by the field that was chosen for it', () => {
+    const runtime = loadRuntime({
+        chartId: 'bars',
+        defaultMappingsByChart: { bars: { x_axis: 'fileName', height: 'totalLines' } },
+    }, {
+        getState: () => ({
+            mappingContextId: 'project-evolution',
+            chartId: 'bars',
+            selectedByDimension: { x_axis: 'language', height: 'functionCount' },
+        }),
+    });
+
+    const mapping = runtime.__testing.getActiveMappingForChart('bars');
+
+    assert.deepEqual(JSON.parse(JSON.stringify(mapping)), { x_axis: 'language', height: 'functionCount', index: 'language' });
 });
