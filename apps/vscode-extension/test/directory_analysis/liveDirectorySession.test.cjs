@@ -336,3 +336,29 @@ test('data.json is replaced whole when the view is recomputed', async () => {
         assert.deepEqual(fs.readdirSync(session.savedFilesPath).filter((name) => name.endsWith('.tmp')), []);
     });
 });
+
+test('a file that was there only while the whole folder was read leaves the data', async () => {
+    await withLiveSession({ files: { 'a.py': LINE }, delayMs: 1000 }, async ({ write, at, tune, session, coordinator, rows, sleep, until }) => {
+        await sleep(300);
+        tune({ fullMs: 500 });
+        write('branch.py', LINE);
+        const refreshed = coordinator.forceRefreshMode(session.id, 'single');
+        await sleep(350);
+        fs.rmSync(at('branch.py'));
+        await refreshed;
+        await until(() => !('branch.py' in rows()));
+        await sleep(1200);
+        assert.deepEqual(rows(), { 'a.py': 1 });
+    });
+});
+
+test('a file of a full run that came after the listing waits for the next one', async () => {
+    await withLiveSession({ files: { 'a.py': LINE, 'late.py': LINE }, mode: 'XR' }, async ({ at, session, coordinator }) => {
+        coordinator.takeGoneUnseen(session.id, []);
+        coordinator.noteFullRead(session.id, [at('a.py'), at('late.py')]);
+        assert.deepEqual(coordinator.takeGoneUnseen(session.id, [at('a.py')]), [], 'it is there');
+        fs.rmSync(at('late.py'));
+        assert.deepEqual(coordinator.takeGoneUnseen(session.id, [at('a.py')]), [at('late.py')]);
+        assert.deepEqual(coordinator.takeGoneUnseen(session.id, [at('a.py')]), [], 'told once');
+    });
+});

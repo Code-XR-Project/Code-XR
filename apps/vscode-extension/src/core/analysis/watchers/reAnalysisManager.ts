@@ -13,7 +13,9 @@ import { buildFileSummary, FILE_SUMMARY_FILE } from '../utils/fileSummary';
 import { fileExists } from '../utils/fileExists';
 import { replaceFile } from '../../common/replaceFile';
 import { SaveFiles } from '../utils/saveFiles';
+import { filesOfData } from './directoryReanalysisData';
 import { getFileStatSnapshot, isStillAsItWas } from './directorySnapshot';
+import { analysisRefreshCoordinator } from '../refresh/analysisRefreshCoordinator';
 import { publishAnalysisData } from '../refresh/publishAnalysisData';
 import { ANALYSIS_STORAGE_FOLDERS } from '../launch/storageFolders';
 import { getLogger } from '../../../platform/logging/sink';
@@ -58,6 +60,9 @@ export class ReAnalysisManager {
             // Whole or not at all: an open page reads this file while it is written.
             await replaceFile(dataJsonPath, newDataJsonContent);
             publishAnalysisData(session, options);
+            if (session.targetType === 'directory') {
+                analysisRefreshCoordinator.noteFullRead(session.id, filesOfData(analysisData, session.targetPath));
+            }
 
             return true;
         } catch (error) {

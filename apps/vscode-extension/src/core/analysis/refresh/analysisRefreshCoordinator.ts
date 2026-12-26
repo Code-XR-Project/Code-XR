@@ -1,3 +1,4 @@
+import * as fs from 'fs';
 import { defaultControllerView } from './analysisViewModes';
 import { getLogger } from '../../../platform/logging/sink';
 import { getFileStatSnapshot, isUntouched, type FileStatSnapshot } from '../watchers/directorySnapshot';
@@ -65,6 +66,9 @@ interface SessionRefreshState {
     /** The changed files each running refresh took. */
     inProgress: Partial<Record<AnalysisRefreshMode, Map<string, PathChangeKind>>>;
     reads: RefreshRead[];
+    /** The files that runs over the whole folder found, until the watcher compares them with the disk. */
+    readInFull: string[];
+    fullReadListeners: Set<() => void>;
     rerunRequested: Set<AnalysisRefreshMode>;
     stateListeners: Set<(state: AnalysisViewState) => void>;
     exportWaiters: Set<() => void>;
@@ -359,6 +363,38 @@ export class AnalysisRefreshCoordinator {
             && !(isUntouched(known, before.get(filePath) ?? null) && isUntouched(known, after?.get(filePath) ?? null))));
     }
 
+    /**
+     * A run that listed the folder by itself, as the first dependency graph does,
+     * found these files. One that was there only for a moment is in its data and
+     * in no listing of the watcher: nobody would ever take it out.
+     */
+    public noteFullRead(sessionId: string, filePaths: readonly string[]): void {
+        const state = this.sessions.get(sessionId);
+        if (state) {
+            state.readInFull = [...new Set([...state.readInFull, ...filePaths])];
+            state.fullReadListeners.forEach((listener) => listener());
+        }
+    }
+
+    public onFullRead(sessionId: string, listener: () => void): () => void {
+        const state = this.getOrCreateState(sessionId);
+        state.fullReadListeners.add(listener);
+        return () => state.fullReadListeners.delete(listener);
+    }
+
+    /** The files of the full runs that are gone and that no listing had: `listed` are those of the last one. One that is there waits for the next. */
+    public takeGoneUnseen(sessionId: string, listed: readonly string[]): string[] {
+        const state = this.sessions.get(sessionId);
+        if (!state?.readInFull.length) {
+            return [];
+        }
+        const known = new Set(listed);
+        const unseen = state.readInFull.filter((filePath) => !known.has(filePath));
+        state.readInFull = unseen.filter((filePath) => fs.existsSync(filePath));
+        const waiting = new Set(state.readInFull);
+        return unseen.filter((filePath) => !waiting.has(filePath));
+    }
+
     /** A refresh begins to read its files, or all of them when it is told none; returns what to call when it ends. */
     private beginReading(state: SessionRefreshState, batch: AnalysisSourceChangeBatch): () => void {
         const filePaths = [...batch.changedFiles, ...batch.addedFiles, ...batch.removedFiles];
@@ -491,6 +527,8 @@ export class AnalysisRefreshCoordinator {
                 running: {},
                 inProgress: {},
                 reads: [],
+                readInFull: [],
+                fullReadListeners: new Set(),
                 rerunRequested: new Set(),
                 stateListeners: new Set(),
                 exportWaiters: new Set(),

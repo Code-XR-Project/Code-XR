@@ -63,6 +63,7 @@ export class DirectoryWatcherOrchestrator {
         this.refreshDisposables.push(
             analysisRefreshCoordinator.registerHandler(session.id, 'single', runNormalRefresh),
             analysisRefreshCoordinator.registerHandler(session.id, 'historical-compare', runNormalRefresh),
+            analysisRefreshCoordinator.onFullRead(session.id, () => void (this.isWatching && !this.paused && this.reconcileSource(true))),
         );
     }
 
@@ -327,6 +328,7 @@ export class DirectoryWatcherOrchestrator {
                 return false;
             }
             this.session.filesToHash = this.sourceHashTracker.getTrackedFiles();
+            removed.push(...analysisRefreshCoordinator.takeGoneUnseen(this.session.id, [...removed, ...snapshot.files.map(({ filePath }) => filePath)]));
 
             if (changed.length === 0 && added.length === 0 && removed.length === 0) {
                 logger.debug(() => `No actual changes detected for ${this.session.targetPath}`);

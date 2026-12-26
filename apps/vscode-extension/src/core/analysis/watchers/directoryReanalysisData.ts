@@ -248,6 +248,12 @@ export function resolveTrackedSystemPath(rootPath: string, entry: AnalysisFileEn
     return null;
 }
 
+/** The files that a whole result of the analysis is about. */
+export function filesOfData(data: unknown, rootPath: string): string[] {
+    const entries = isXRDataFormat(data) ? data : (data as LivePanelAnalysisData).files ?? [];
+    return entries.map((entry) => resolveTrackedSystemPath(rootPath, entry)).filter((filePath) => filePath !== null);
+}
+
 export function recalculateLivePanelSummary(data: LivePanelAnalysisData): void {
     if (!data.files || !Array.isArray(data.files)) {
         return;
