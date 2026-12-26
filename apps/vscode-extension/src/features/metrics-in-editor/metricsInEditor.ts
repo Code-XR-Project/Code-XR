@@ -1,9 +1,8 @@
 import * as path from 'path';
 import * as vscode from 'vscode';
-import { slashPathInside } from '../../core/common/containment';
+import { isBelow, isSameOrInside } from '../../core/common/containment';
 import { onAnalysisLaunched, type AnalysisLaunched } from '../../core/analysis/analysisEvents';
 import { ExecutePython } from '../../core/analysis/python/executePython';
-import { isMetricAnalysisFile } from '../../core/analysis/watchers/analysisFilePolicy';
 import { changedSources } from '../../core/analysis/watchers/changedSources';
 import {
     METRICS_SOURCE,
@@ -17,6 +16,7 @@ import {
 } from '../../core/metrics/functionMetrics';
 import { FunctionMetricsTracker } from '../../core/metrics/functionMetricsTracker';
 import { getLogger } from '../../platform/logging/sink';
+import { MeasuredFolder } from './measuredFolder';
 
 const logger = getLogger('METRICS_IN_EDITOR');
 
@@ -71,38 +71,22 @@ function diagnosticOf(problem: Problem): vscode.Diagnostic {
  *   in the overview ruler and a line at the left of their code.
  * A saved file, a measured file that changes on disk, and a new or moved one
  * are measured again.
- * The limits and the lenses are settings, applied without a new run.
+ * The limits and the lenses are settings, applied without a new run. Each folder
+ * keeps its own when another one is analysed.
  */
 class MetricsInEditor implements vscode.CodeLensProvider, vscode.CodeActionProvider {
     private readonly diagnostics = vscode.languages.createDiagnosticCollection('Code-XR');
     private readonly lensChanged = new vscode.EventEmitter<void>();
     private readonly decorations = { high: bandDecoration('editorWarning.foreground'), critical: bandDecoration('editorError.foreground') };
     private readonly staleDocuments = new Set<string>();
-    private readonly tracker: FunctionMetricsTracker;
-    private snapshot: FunctionMetricsSnapshot | null = null;
-    private watcher: vscode.FileSystemWatcher | undefined;
-    /** The paths that VS Code told as deleted in this turn. */
-    private readonly deletedNow: string[] = [];
-    /** Measured files that were deleted (a branch without them), measured again if they come back. */
-    private readonly gone = new Set<string>();
+    /** The analysed folders, the last one at the end. */
+    private folders: readonly MeasuredFolder[] = [];
     /** The warnings in the Problems view, by file, as text to compare with. */
     private readonly shown = new Map<string, string>();
 
     readonly onDidChangeCodeLenses = this.lensChanged.event;
 
-    constructor(executor: ExecutePython) {
-        this.tracker = new FunctionMetricsTracker(
-            (target, kind, root) => executor.executeFunctionMetrics(target, kind, root),
-            {
-                onChange: (next) => {
-                    this.snapshot = next;
-                    this.refresh();
-                },
-                readChanges: changedSources,
-                onLog: (level, message) => (level === 'warn' ? logger.warn(message) : logger.info(message)),
-            },
-        );
-    }
+    constructor(private readonly executor: ExecutePython) {}
 
     register(context: vscode.ExtensionContext): void {
         context.subscriptions.push(
@@ -110,7 +94,7 @@ class MetricsInEditor implements vscode.CodeLensProvider, vscode.CodeActionProvi
             this.lensChanged,
             this.decorations.high,
             this.decorations.critical,
-            { dispose: () => { this.tracker.dispose(); this.watcher?.dispose(); } },
+            { dispose: () => this.folders.forEach((folder) => folder.dispose()) },
             vscode.languages.registerCodeLensProvider({ scheme: 'file' }, this),
             vscode.languages.registerCodeActionsProvider({ scheme: 'file' }, this, { providedCodeActionKinds: [vscode.CodeActionKind.QuickFix] }),
             onAnalysisLaunched((event) => this.analysisLaunched(event)),
@@ -163,9 +147,10 @@ class MetricsInEditor implements vscode.CodeLensProvider, vscode.CodeActionProvi
         });
     }
 
-    /** The measured functions and the limits, for the AI AGENTS commands (#536). */
-    measured(): { readonly snapshot: FunctionMetricsSnapshot | null; readonly thresholds: MetricThresholds } {
-        return { snapshot: this.snapshot, thresholds: readSettings().thresholds };
+    /** The measured functions and the limits, for the AI AGENTS commands (#536): those of the folder with `file`, else of the last one analysed. */
+    measured(file: string | undefined): { readonly snapshot: FunctionMetricsSnapshot | null; readonly thresholds: MetricThresholds } {
+        const folder = (file === undefined ? undefined : this.folderOf(file)) ?? this.folders.filter((one) => one.snapshot).at(-1);
+        return { snapshot: folder?.snapshot ?? null, thresholds: readSettings().thresholds };
     }
 
     /** A folder's analysis ran: measure its functions (and follow its files on disk). */
@@ -173,15 +158,39 @@ class MetricsInEditor implements vscode.CodeLensProvider, vscode.CodeActionProvi
         if (event.targetType !== 'directory') {
             return;
         }
-        if (this.snapshot?.root !== event.targetPath) {
-            this.watcher?.dispose();
-            this.gone.clear();
-            this.watcher = vscode.workspace.createFileSystemWatcher(new vscode.RelativePattern(event.targetPath, '**/*'));
-            this.watcher.onDidChange((uri) => this.contentChanged(uri));
-            this.watcher.onDidCreate((uri) => this.created(uri));
-            this.watcher.onDidDelete((uri) => this.deleted(uri));
-        }
-        this.tracker.analyse(event.targetPath);
+        const root = event.targetPath;
+        const folder = this.folders.find((one) => one.root === root) ?? this.follow(root, this.folders.filter((one) => isBelow(root, one.root)));
+        this.folders = [...this.folders.filter((one) => one !== folder), folder];
+        folder.analyse();
+    }
+
+    /** `inside` are the folders in it that were analysed before: it has their files once it is measured. */
+    private follow(root: string, inside: readonly MeasuredFolder[]): MeasuredFolder {
+        const tracker = new FunctionMetricsTracker(
+            (target, kind, base) => this.executor.executeFunctionMetrics(target, kind, base),
+            {
+                onChange: (next) => {
+                    folder.snapshot = next;
+                    if (inside.length > 0) {
+                        inside.forEach((one) => one.dispose());
+                        this.folders = this.folders.filter((one) => !inside.includes(one));
+                        inside = [];
+                    }
+                    this.refresh();
+                },
+                readChanges: changedSources,
+                onLog: (level, message) => (level === 'warn' ? logger.warn(message) : logger.info(message)),
+            },
+        );
+        const folder = new MeasuredFolder(root, tracker);
+        return folder;
+    }
+
+    /** The measured folder a file is in, the nearest one when there is one in another. */
+    private folderOf(file: string): MeasuredFolder | undefined {
+        return this.folders
+            .filter((folder) => folder.snapshot && isSameOrInside(folder.root, file))
+            .reduce<MeasuredFolder | undefined>((nearest, folder) => (nearest && nearest.root.length > folder.root.length ? nearest : folder), undefined);
     }
 
     /** A document's lenses turn "out of date" with its first unsaved change, and back on undo. */
@@ -193,111 +202,48 @@ class MetricsInEditor implements vscode.CodeLensProvider, vscode.CodeActionProvi
         }
     }
 
-    private relativePath(uri: vscode.Uri): string | undefined {
-        if (!this.snapshot || uri.scheme !== 'file') {
-            return undefined;
-        }
-        return slashPathInside(this.snapshot.root, uri.fsPath) ?? undefined;
-    }
-
-    /** Where a file is in the folder being measured, which has no snapshot until its first run ends. */
-    private placeOf(uri: vscode.Uri): { readonly root: string; readonly relative: string } | undefined {
-        const root = this.tracker.snapshot?.root;
-        const relative = root !== undefined && uri.scheme === 'file' ? slashPathInside(root, uri.fsPath) : null;
-        return root !== undefined && relative ? { root, relative } : undefined;
-    }
-
     private saved(document: vscode.TextDocument): void {
         if (this.staleDocuments.delete(document.uri.toString())) {
             this.lensChanged.fire();
         }
-        this.contentChanged(document.uri);
-    }
-
-    private fileChanged(uri: vscode.Uri): void {
-        const place = this.placeOf(uri);
-        if (place) {
-            this.tracker.fileChanged(place.root, place.relative, uri.fsPath);
-        }
-    }
-
-    /**
-     * A file was saved, or written by another program: one that is not among the measured
-     * ones may have its first function now, or be in a folder that no analysis reads.
-     */
-    private contentChanged(uri: vscode.Uri): void {
-        const place = this.placeOf(uri);
-        if (place && this.tracker.knows(place.root, place.relative)) {
-            this.fileChanged(uri);
-        } else if (place && isMetricAnalysisFile(uri.fsPath)) {
-            this.tracker.pathChanged(place.root, place.relative);
-        }
-    }
-
-    /**
-     * A file or a folder is gone, and with it its warnings. After a checkout
-     * there and back it is on the disk again and VS Code only says that the
-     * folder over it changed: the disk is asked a moment later.
-     */
-    private deleted(uri: vscode.Uri): void {
-        const place = this.placeOf(uri);
-        if (place) {
-            this.tracker.pathChanged(place.root, place.relative);
-        }
-        // A branch switch tells of hundreds, one after another: they go together.
-        if (place && this.deletedNow.push(place.relative) === 1) {
-            queueMicrotask(() => this.forget(place.root, new Set(this.deletedNow.splice(0))));
-        }
-    }
-
-    /** Takes away what was measured of these files and folders. */
-    private forget(root: string, deleted: ReadonlySet<string>): void {
-        const under = (file: string): boolean => {
-            for (let end = file.length; end > 0; end = file.lastIndexOf('/', end - 1)) {
-                if (deleted.has(file.slice(0, end))) {
-                    return true;
-                }
-            }
-            return false;
-        };
-        const measured = (this.snapshot?.root === root ? this.snapshot.files : []).map((file) => file.path).filter(under);
-        measured.forEach((file) => this.gone.add(file));
-        // The run over the folder may have read them already.
-        const gone = this.tracker.measuringFolder ? new Set([...measured, ...deleted]) : measured;
-        void this.tracker.remeasure(root, [...gone].map((file) => ({ relativePath: file, absolutePath: file, deleted: true })));
-    }
-
-    /** A file that is new or back, or a moved folder (some systems tell only the folder). */
-    private created(uri: vscode.Uri): void {
-        const place = this.placeOf(uri);
-        if (place && this.gone.delete(place.relative)) {
-            this.fileChanged(uri);
-        } else if (place) {
-            this.tracker.pathChanged(place.root, place.relative);
-        }
+        this.folders.forEach((folder) => folder.contentChanged(document.uri));
     }
 
     private functionsOf(document: vscode.TextDocument): readonly FunctionMetric[] {
-        const relative = this.relativePath(document.uri);
-        return relative === undefined ? [] : this.snapshot?.files.find((file) => file.path === relative)?.functions ?? [];
+        const folder = document.uri.scheme === 'file' ? this.folderOf(document.uri.fsPath) : undefined;
+        const relative = folder?.relativePath(document.uri);
+        return folder && relative ? folder.functionsOf(relative) : [];
     }
 
     private refresh(): void {
         this.showProblems();
         // #536: the editor menu offers "Ask agent about this function" once something was measured.
-        void vscode.commands.executeCommand('setContext', 'codeXR.metrics.measured', this.snapshot !== null);
+        void vscode.commands.executeCommand('setContext', 'codeXR.metrics.measured', this.folders.some((folder) => folder.snapshot));
         vscode.window.visibleTextEditors.forEach((editor) => this.decorate(editor));
         this.lensChanged.fire();
     }
 
+    /** The warnings of all the analysed folders, a file's from the nearest one. */
+    private problemsByFile(): Map<string, Problem[]> {
+        const byFile = new Map<string, Problem[]>();
+        const { thresholds } = readSettings();
+        for (const folder of this.folders) {
+            const nested = this.folders.some((one) => isBelow(folder.root, one.root));
+            for (const problem of metricProblems(folder.snapshot?.files ?? [], thresholds)) {
+                const file = path.join(folder.root, ...problem.path.split('/'));
+                if (nested && this.folderOf(file) !== folder) {
+                    continue; // The folder in this one says it.
+                }
+                const list = byFile.get(file);
+                if (list) { list.push(problem); } else { byFile.set(file, [problem]); }
+            }
+        }
+        return byFile;
+    }
+
     /** Sends the files whose warnings changed: all of them after each save stopped the window of a big project. */
     private showProblems(): void {
-        const byFile = new Map<string, Problem[]>();
-        for (const problem of this.snapshot ? metricProblems(this.snapshot.files, readSettings().thresholds) : []) {
-            const file = path.join(this.snapshot?.root ?? '', ...problem.path.split('/'));
-            const list = byFile.get(file);
-            if (list) { list.push(problem); } else { byFile.set(file, [problem]); }
-        }
+        const byFile = this.problemsByFile();
         for (const file of this.shown.keys()) {
             if (!byFile.has(file)) {
                 this.shown.delete(file);
@@ -333,8 +279,8 @@ let active: MetricsInEditor | undefined;
  * #536: what the metric checks measured, read lazily by the AI AGENTS
  * commands ("Ask agent", the prompt library). Nothing before activation.
  */
-export function currentFunctionMetrics(): { readonly snapshot: FunctionMetricsSnapshot | null; readonly thresholds: MetricThresholds } {
-    return active?.measured() ?? { snapshot: null, thresholds: readSettings().thresholds };
+export function currentFunctionMetrics(file?: string): { readonly snapshot: FunctionMetricsSnapshot | null; readonly thresholds: MetricThresholds } {
+    return active?.measured(file) ?? { snapshot: null, thresholds: readSettings().thresholds };
 }
 
 export function registerMetricsInEditor(context: vscode.ExtensionContext): void {

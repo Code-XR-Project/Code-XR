@@ -17,7 +17,8 @@ import { analysisUpdateEvents } from '../../analysis/refresh/analysisUpdateEvent
 import { analysisRefreshCoordinator } from '../../analysis/refresh/analysisRefreshCoordinator';
 import { ExecutePython } from '../../analysis/python/executePython';
 import { getFileStatSnapshot, scanDirectoryScope, PAUSED_RETRY_MS } from '../../analysis/watchers/directorySnapshot';
-import { shouldIgnoreDirectoryName } from '../../analysis/watchers/analysisFilePolicy';
+import { isMetricAnalysisFile, shouldIgnoreDirectoryName } from '../../analysis/watchers/analysisFilePolicy';
+import { renormalizeHeat, type AnalysisFileEntry } from '../../analysis/watchers/directoryReanalysisData';
 import { watchFolder } from '../../analysis/watchers/folderWatch';
 import { ConfigurationConverter } from '../../analysis/watchers/configurationConverter';
 import { toAbsolute } from '../../drilldown/drillDownPaths';
@@ -69,12 +70,13 @@ export interface DrillDownWiringInput {
 /**
  * The managed Python runner, cancellable through the signal: per-file
  * summaries for folders (the incremental re-analysis' coordinator), the XR
- * file analysis for one file, and the analyzer's own file policy to list a
+ * file analysis for one file, and the scan of the watcher to list a
  * folder.
  */
 export function createPythonDrillAnalyzer(context: CoreContext): DrillAnalyzer {
     return {
         listFolderFiles: async (folder, deep) => (await scanDirectoryScope(folder, deep)).files.map((file) => file.filePath),
+        measures: isMetricAnalysisFile,
         analyzeFiles: async (files, signal) => {
             if (!files.length) {
                 return [];
@@ -82,6 +84,7 @@ export function createPythonDrillAnalyzer(context: CoreContext): DrillAnalyzer {
             const rows = await runWithLaunchSignal(signal, () => new ExecutePython(context).executeFileReanalysis([...files]));
             return Array.isArray(rows) ? rows : [];
         },
+        scaleHeat: (rows) => renormalizeHeat(rows as AnalysisFileEntry[]),
         analyzeFunctions: async (absolutePath, signal) => {
             // ExecutePython only reads these four fields; this is not a registered session.
             const pseudoSession = {

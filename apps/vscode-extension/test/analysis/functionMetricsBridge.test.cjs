@@ -417,3 +417,73 @@ test('in VS Code: a branch switch that deletes hundreds of files of a big projec
         }
     });
 });
+
+test('in VS Code: the warnings and lenses of one folder stay when another one, or a folder in it, is analysed', async () => {
+    const path = require('node:path');
+    class Range { constructor(line) { this.start = { line }; } }
+    const diagnostics = new Map();
+    const saves = [];
+    let provider;
+    const nothing = () => ({ dispose() {} });
+    const fake = createFakeVscode({
+        config: { 'codeXR.problems.metrics.maxComplexity': 10 },
+        overrides: {
+            Range, CodeLens: class { constructor(range, command) { Object.assign(this, { range, command }); } },
+            Diagnostic: class { constructor(range, message) { Object.assign(this, { range, message }); } },
+            CodeActionKind: { QuickFix: 'quickfix' }, RelativePattern: class {}, DiagnosticSeverity: { Warning: 1 }, OverviewRulerLane: { Left: 1 },
+            languages: {
+                createDiagnosticCollection: () => ({
+                    set: (uri, list) => diagnostics.set(uri.fsPath, list), delete: (uri) => diagnostics.delete(uri.fsPath), dispose() {},
+                }),
+                registerCodeLensProvider: (_selector, value) => { provider = value; return { dispose() {} }; }, registerCodeActionsProvider: nothing,
+            },
+            window: { createTextEditorDecorationType: nothing, visibleTextEditors: [], onDidChangeVisibleTextEditors: nothing },
+            workspace: {
+                createFileSystemWatcher: () => ({ onDidChange: nothing, onDidDelete: nothing, onDidCreate: nothing, dispose() {} }),
+                onDidSaveTextDocument: (listener) => { saves.push(listener); return { dispose() {} }; }, onDidChangeTextDocument: nothing,
+            },
+        },
+    });
+    await withFakeVscode(fake, async ({ requireOut }) => {
+        const [api, web] = [path.resolve('/w/api'), path.resolve('/w/web')];
+        const complexity = { [path.join(api, 'src', 'a.py')]: 11, [path.join(api, 'b.py')]: 12, [path.join(web, 'c.ts')]: 13 };
+        const { ExecutePython } = requireOut('core/analysis/python/executePython.js');
+        ExecutePython.prototype.executeFunctionMetrics = async (target, _kind, root) => Object.entries(complexity)
+            .filter(([file]) => file === target || file.startsWith(target + path.sep))
+            .map(([file, value]) => ({ relativePath: path.relative(root, file).split(path.sep).join('/'), functions: [{ functionName: 'f', lineStart: 1, lineEnd: 2, lineCount: 2, complexity: value, parameters: 0 }] }));
+        const { notifyAnalysisLaunched } = requireOut('core/analysis/analysisEvents.js');
+        const { registerMetricsInEditor, currentFunctionMetrics } = requireOut('features/metrics-in-editor/metricsInEditor.js');
+        const context = fakeExtensionContext();
+        registerMetricsInEditor(context);
+        const analyse = async (targetPath) => {
+            notifyAnalysisLaunched({ targetPath, targetType: 'directory', analysisMode: 'XR', isDeep: true }, assert.fail);
+            await new Promise((done) => setTimeout(done, 10));
+        };
+        const all = Object.keys(complexity).sort();
+        const lenses = (file) => provider.provideCodeLenses({ uri: fake.vscode.Uri.file(file), isDirty: false, lineCount: 5 }).length;
+
+        await analyse(api);
+        await analyse(web);
+        assert.deepEqual([...diagnostics.keys()].sort(), all, 'both folders have their warnings');
+        assert.deepEqual(all.map(lenses), [2, 2, 2]);
+        assert.equal(currentFunctionMetrics(path.join(api, 'b.py')).snapshot.root, api, 'a file is asked about in its own folder');
+        assert.equal(currentFunctionMetrics().snapshot.root, web, 'without a file, the last one analysed');
+
+        await analyse(path.join(api, 'src'));
+        assert.deepEqual([...diagnostics.keys()].sort(), all, 'also when a folder in one of them is analysed');
+        assert.deepEqual([...diagnostics.values()].map((list) => list.length), [1, 1, 1]);
+
+        // A save in a folder that is not the last one.
+        complexity[all[0]] = 3;
+        complexity[all[1]] = 2;
+        saves.forEach((save) => { save({ uri: fake.vscode.Uri.file(all[1]) }); save({ uri: fake.vscode.Uri.file(all[0]) }); });
+        await new Promise((done) => setTimeout(done, 700));
+        assert.deepEqual([...diagnostics.keys()], [path.join(web, 'c.ts')]);
+
+        // The folder over them all takes their place.
+        await analyse(path.resolve('/w'));
+        assert.equal(currentFunctionMetrics(path.join(web, 'c.ts')).snapshot.root, path.resolve('/w'));
+        assert.deepEqual([...diagnostics.keys()], [path.join(web, 'c.ts')]);
+        context.subscriptions.forEach((item) => item.dispose());
+    });
+});

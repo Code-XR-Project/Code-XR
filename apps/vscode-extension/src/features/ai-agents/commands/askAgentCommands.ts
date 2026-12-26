@@ -23,8 +23,8 @@ export const ASK_ABOUT_TOP_HOTSPOT_COMMAND = 'codeXR.agents.askAboutTopHotspot';
 export const INSERT_LIBRARY_PROMPT_COMMAND = 'codeXR.agents.insertLibraryPrompt';
 export const SUGGEST_NEXT_PROMPTS_COMMAND = 'codeXR.agents.suggestNextPrompts';
 
-/** What a host passes in: the metric checks' measured functions (metrics-in-editor owns them). */
-export type MeasuredFunctionsSource = () => MeasuredFunctions;
+/** What a host passes in: the metric checks' measured functions (metrics-in-editor owns them), of the analysed folder with `file` or of the last one. */
+export type MeasuredFunctionsSource = (file?: string) => MeasuredFunctions;
 
 const INTENT_LABELS: Readonly<Record<HotspotIntent, { readonly label: string; readonly detail: string }>> = {
     refactor: { label: 'Refactor to reduce complexity', detail: 'Split it up and simplify it, keeping its behaviour' },
@@ -70,7 +70,8 @@ async function draftWithIntent(
  */
 export async function askAboutFunction(measured: MeasuredFunctionsSource, args: readonly unknown[]): Promise<void> {
     const parsed = parseAskAboutFunctionArgs(args);
-    const current = measured();
+    const file = (parsed.uri ? vscode.Uri.parse(parsed.uri) : vscode.window.activeTextEditor?.document.uri)?.fsPath;
+    const current = measured(file);
     if (!current.snapshot) {
         void vscode.window.showInformationMessage(NO_ANALYSIS);
         return;
@@ -81,7 +82,7 @@ export async function askAboutFunction(measured: MeasuredFunctionsSource, args: 
         void vscode.window.showInformationMessage('No function measured by Code-XR is here. Put the cursor inside a function of the analysed folder.');
         return;
     }
-    await draftWithIntent(parsed.intent, probe.target.name, (intent) => draftForLine(measured(), where.relative, where.line, intent));
+    await draftWithIntent(parsed.intent, probe.target.name, (intent) => draftForLine(measured(file), where.relative, where.line, intent));
 }
 
 /** The file (relative to the analysed root) and line asked about: the arguments', else the active editor's cursor. */
@@ -114,12 +115,12 @@ export async function askAboutTopHotspot(measured: MeasuredFunctionsSource, inte
  * drafted like "Ask agent"; nothing is sent.
  */
 export async function suggestNextPrompts(measured: MeasuredFunctionsSource): Promise<void> {
-    const current = measured();
+    const uri = vscode.window.activeTextEditor?.document.uri;
+    const current = measured(uri?.fsPath);
     if (!current.snapshot) {
         void vscode.window.showInformationMessage(NO_ANALYSIS);
         return;
     }
-    const uri = vscode.window.activeTextEditor?.document.uri;
     const active = uri && uri.scheme === 'file' ? relativeToRoot(current.snapshot.root, uri.fsPath) : null;
     const drafts = nextPromptDrafts(current, active);
     if (drafts.length === 0) {
