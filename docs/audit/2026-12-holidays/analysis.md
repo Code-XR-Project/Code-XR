@@ -297,6 +297,16 @@ The numbers that are not functions (lines, comments, classes, nesting, cognitive
 - Total lines equal those of scc in 2,848 files. Nesting and cognitive complexity equal an independent count in 15,500 functions, apart from forms that mix `&&` and `||`.
 - VS Code, `/code-xr` and the core of the IDE give the same after each of eleven steps. A project of 5,000 files opens in 6 s, and one of 5,010 says that it leaves files out, always the same ones.
 
+## Round 23, metrics
+
+A review of the metrics of round 22 on 74,940 files of 41 repositories, Halstead and maintainability against an independent count, encodings, and the same files through each mode.
+
+- No important bug, and five small ones (#1510): a `/` after a value in a template, a few C++ types, the `#` comments of PHP, a name between backticks in Scala, and files that were read twice.
+- 256 files of every kind have the same numbers in the scene, the LivePanel, alone, after a save and in a revision. 1,231 files give the same in UTF-8, UTF-16 and any line end.
+- Halstead: the median ratio to the independent count is 0.97 to 1.00 in Python, JavaScript, TypeScript, C, C++, Go and Ruby. It is 0.86 in Java and C# and 0.79 in PHP, where the count starts at the name of the function and leaves out its modifiers.
+
+The time of the analysis before round 19 and now (processor, best of three): redis 10.1 → 10.7 s, git 12.2 → 12.0 s. Memory stays between 81 and 127 MB.
+
 ## Numbers of round 1
 
 4 shared cores, Linux. Repositories: Django (3,037 source files), Kubernetes (18,487), TypeScript (70,138 files on disk).
