@@ -269,8 +269,8 @@ test('a Claude Code transcript becomes turns and steps, tool results completing 
     assert.equal(events[0].prompt, 'Fix the parser');
     assert.deepEqual(events[2].locations.map((l) => l.path), [`${ROOT}/src/parser.ts`, `${ROOT}/src/lexer.ts`], 'grep hits come from toolUseResult');
     assert.deepEqual(events[3].locations, [{ path: `${ROOT}/src/parser.ts`, line: 10 }]);
-    assert.equal(events[5].added, 3);
-    assert.equal(events[5].removed, 2);
+    assert.equal(events[5].added, 1, 'a and b are context: one line is new');
+    assert.equal(events[5].removed, 0);
     assert.equal(events[7].command, 'npm test');
 });
 

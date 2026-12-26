@@ -22,6 +22,8 @@ export interface ToolUse {
     cwd?: string;
     /** The file it names, for a Read, Edit or Write. */
     path?: string;
+    /** What it was given. */
+    input?: Json;
 }
 
 function str(value: unknown): string | undefined {

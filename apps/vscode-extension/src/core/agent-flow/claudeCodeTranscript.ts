@@ -11,6 +11,7 @@
 import { MAIN_ACTOR_ID, type AgentStepKind, type AgentTraceEvent, type AgentTraceLocation } from './agentFlowModels';
 import { endedCommands, wasStopped } from './backgroundCommands';
 import { applyResultText, applyToolResult, isInBackground, type StepEvent, type ToolUse } from './claudeToolResults';
+import { FileTexts, editedLineCounts, type LineCounts } from './fileTexts';
 import { classifyShellCommand } from './shellCommandClassifier';
 import { lineCount } from './lineTouches';
 import { mcpServersOfToolNames, parseMcpToolName } from './mcpServers';
@@ -105,22 +106,10 @@ function blocksOf(message: Json, type: string): Json[] {
 
 /** Lines an Edit, MultiEdit or Write adds and removes, when the input says. */
 function editLineCounts(name: string, input: Json): { added?: number; removed?: number } {
-    if (name === 'Edit') {
-        return { added: lineCount(input.new_string), removed: lineCount(input.old_string) };
-    }
-    if (name === 'MultiEdit' && Array.isArray(input.edits)) {
-        let added = 0;
-        let removed = 0;
-        for (const edit of input.edits) {
-            added += lineCount(asRecord(edit)?.new_string);
-            removed += lineCount(asRecord(edit)?.old_string);
-        }
-        return { added, removed };
-    }
     if (name === 'Write') {
         return { added: lineCount(input.content) };
     }
-    return {};
+    return editedLineCounts(name, input) ?? {};
 }
 
 /** A tool call as the step starts: its verb, the files it names, its label. */
@@ -197,6 +186,8 @@ export interface ClaudeCodeParserOptions {
 
 export class ClaudeCodeTranscriptParser {
     private readonly tools = new Map<string, ToolUse>();
+    /** The files as a sub-agent read and left them: its answers have no patch. */
+    private readonly texts = new FileTexts();
     private turnOpen = false;
     private lastAt = 0;
     /** When the agent last did something: a turn that nobody closed ended there, not at the next prompt. */
@@ -379,14 +370,22 @@ export class ClaudeCodeTranscriptParser {
             type: 'step', at, id, kind: tool.kind, tool: tool.name, status: failed ? 'failed' : 'done', subagent,
         };
         if (tool.cwd) { update.cwd = tool.cwd; }
-        applyResultText(update, tool, promptText(block.content) ?? '', result);
+        const text = promptText(block.content) ?? '';
+        applyResultText(update, tool, text, result);
         if (result) {
             applyToolResult(update, tool, result);
             this.rememberAgent(id, tool, result);
+        } else if (!failed) {
+            Object.assign(update, this.changedLines(tool, text));
         }
         if (isInBackground(tool, result)) { this.background.set(id, tool); }
         this.tools.delete(id);
         return update;
+    }
+
+    /** A result without a record: the lines it changed, from the texts of the calls. */
+    private changedLines({ name, path, input }: ToolUse, answer: string): LineCounts | null {
+        return path && input ? this.texts.done(name, path, input, answer) : null;
     }
 
     /** The result of an Agent call says the id its sub-agent writes under. */
@@ -429,8 +428,9 @@ export class ClaudeCodeTranscriptParser {
         const id = str(block.id);
         if (!id) { return null; }
         const name = str(block.name) ?? 'tool';
-        const step = this.toolStep(id, name, asRecord(block.input) ?? {}, at, subagent, cwd);
-        this.tools.set(id, { name, kind: step.kind, command: step.command, cwd, path: step.locations?.[0]?.path });
+        const input = asRecord(block.input) ?? {};
+        const step = this.toolStep(id, name, input, at, subagent, cwd);
+        this.tools.set(id, { name, kind: step.kind, command: step.command, cwd, path: step.locations?.[0]?.path, input });
         if (cwd) { step.cwd = cwd; }
         return step;
     }
