@@ -22,6 +22,8 @@
   var DATA_ID = 'codexrDrillDownData';
   var TREE_ID = 'codexrDrillDownTree';
   var CHART_ID = 'codexrDrillDownChart';
+  // Looks for the list of the largest rows, one each 25 ms (10 s); a chart of every row after that.
+  var LIST_ATTEMPTS = 400;
   // Boats ids its buildings and districts after the tree uids; the hidden
   // classic chart has the same paths, so the drilled tree is namespaced.
   var UID_NAMESPACE = 'drill-down';

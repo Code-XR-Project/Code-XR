@@ -565,3 +565,28 @@ test('the open cards follow the data: new numbers when the project is analysed a
     assert.deepEqual(metrics('drill-down inspector'), ['totalLines (height): 8']);
     assert.equal(t.cardsBehind(), false);
 });
+
+test('the bars of an opened folder wait for the list of its largest rows, and never draw all of them', () => {
+    const timers = manualTimers();
+    const dom = fakeDocument();
+    const live = (rows) => ({ 'babia-queryjson': { notiBuffer: { data: rows } } });
+    const list = { id: 'list', components: null };
+    const built = [];
+    let producer = null;
+    const runtime = loadRuntime({ timers, document: dom.document, mappingUi: {
+        getState: () => ({ chartId: 'bars' }),
+        prepareChartDataSlice: () => (producer?.components ? list : null),
+        buildDeclarativeChartEntity: (options) => { built.push(options); return dom.document.createElement('a-entity'); },
+    } });
+    const t = runtime.__testing;
+    t.renderView({ datasetUrl: 'data.json', revision: 1, chartId: 'bars', mapping: { x_axis: 'fileName' }, target: { kind: 'directory', relativePath: 'src' } });
+    producer = t.refs.data;
+    assert.equal(built.length, 0, 'the rows are not in the page yet');
+    timers.fire();
+    producer.components = live([{ fileName: 'a' }]);
+    timers.fire();
+    assert.equal(built.length, 0, 'the list is not live yet');
+    list.components = live([{ fileName: 'a' }]);
+    timers.fire();
+    assert.deepEqual(built.map((options) => options.sourceId), ['list']);
+});

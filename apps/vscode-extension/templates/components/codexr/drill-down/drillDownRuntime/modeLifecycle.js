@@ -247,6 +247,7 @@
       HOVER: { open: HOVER_OPEN_MS, swap: HOVER_SWAP_MS, close: HOVER_CLOSE_MS, hold: HOVER_HOLD_MS, maxPinned: MAX_PINNED },
       faceYaw: faceYaw,
       drillChartSpec: drillChartSpec,
+      renderView: renderView,
       controllerSchemaFor: controllerSchemaFor,
       tableScope: tableScope,
       compactMiddle: compactMiddle,

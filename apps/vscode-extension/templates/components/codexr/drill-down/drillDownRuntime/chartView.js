@@ -169,7 +169,7 @@
   function renderView(entityState) {
     if (!entityState?.datasetUrl) { return false; }
     claimController(entityState);
-    var spec = drillChartSpec(entityState);
+    var spec = Object.assign({ title: chartTitle(entityState) }, drillChartSpec(entityState));
     var key = [entityState.target?.kind, entityState.target?.relativePath, spec.chartId, entityState.treeField,
       JSON.stringify(spec.mapping)].join('|');
     if (refs.viewRoot && refs.viewRoot.isConnected !== false && state.viewKey === key && refs.data) {
@@ -191,39 +191,57 @@
     setDeclarative(refs.data, 'babia-queryjson', serialize({ url: entityState.datasetUrl }));
     viewRoot.appendChild(refs.data);
 
-    var sourceId = DATA_ID;
-    if (isHierarchical(chartId)) {
-      refs.tree = builders?.buildDeclarativeTreeEntity?.({
-        entityId: TREE_ID, sourceId: DATA_ID, field: entityState.treeField || 'filePath', splitBy: '/'
-      }) || null;
-      if (refs.tree) {
-        refs.tree.setAttribute('data-codexr-role', 'drill-down treebuilder');
-        viewRoot.appendChild(refs.tree);
-        scopeTreeOutput(refs.tree, generation, 0);
-        sourceId = TREE_ID;
-      }
-    } else {
-      // Flat charts read the row-budgeted slice, like the classic analysis.
-      var slice = builders?.prepareChartDataSlice?.(DATA_ID, chartId, spec.mapping);
-      if (slice?.id) { sourceId = slice.id; }
+    if (!isHierarchical(chartId)) { mountListedChart(spec, generation, 0); return true; }
+    refs.tree = builders?.buildDeclarativeTreeEntity?.({
+      entityId: TREE_ID, sourceId: DATA_ID, field: entityState.treeField || 'filePath', splitBy: '/'
+    }) || null;
+    if (refs.tree) {
+      refs.tree.setAttribute('data-codexr-role', 'drill-down treebuilder');
+      viewRoot.appendChild(refs.tree);
+      scopeTreeOutput(refs.tree, generation, 0);
     }
+    return mountChart(spec, refs.tree ? TREE_ID : DATA_ID);
+  }
 
-    refs.chart = builders?.buildDeclarativeChartEntity?.({
+  function hasRows(source) { return !!source?.components?.['babia-queryjson']?.notiBuffer?.data; }
+
+  /**
+   * Flat charts read the list of the largest rows, like the classic analysis,
+   * and wait for it: a chart begun without it drew every row of the folder,
+   * was hidden, and came back seconds later with the right ones.
+   */
+  function mountListedChart(spec, generation, attempt) {
+    if (generation !== state.buildGeneration) { return; }
+    var prepare = mappingRuntime()?.prepareChartDataSlice;
+    var slice = prepare?.(DATA_ID, spec.chartId, spec.mapping);
+    if (prepare && !(hasRows(refs.data) && hasRows(slice)) && attempt < LIST_ATTEMPTS) {
+      root.setTimeout?.(function () { mountListedChart(spec, generation, attempt + 1); }, 25);
+      return;
+    }
+    if (!mountChart(spec, slice?.id || DATA_ID)) { return; }
+    // Once it reads the list, the panel can say what the chart leaves out.
+    refs.chart.addEventListener?.('loaded', function () {
+      if (generation === state.buildGeneration) { prepare?.(DATA_ID, spec.chartId, spec.mapping); }
+    });
+  }
+
+  function mountChart(spec, sourceId) {
+    refs.chart = mappingRuntime()?.buildDeclarativeChartEntity?.({
       entityId: CHART_ID,
-      chartId: chartId,
+      chartId: spec.chartId,
       sourceId: sourceId,
       mapping: Object.assign({}, spec.mapping, { legend_scale: MUTED_LEGEND_SCALE }),
-      title: chartTitle(entityState),
+      title: spec.title,
       containmentProfile: containmentProfile(),
       role: 'drill-down chart',
       applyTransform: true,
       applyInitialScale: true
     }) || null;
     if (!refs.chart) {
-      showError('This scene cannot draw a ' + chartId + ' chart for the drill-down.');
+      showError('This scene cannot draw a ' + spec.chartId + ' chart for the drill-down.');
       return false;
     }
-    viewRoot.appendChild(refs.chart);
+    refs.viewRoot.appendChild(refs.chart);
     return true;
   }
 
