@@ -455,7 +455,7 @@
 - **Sharing a DOM visualization**: the question before opening it to the internet says that guests receive the page's HTML, with its scripts and comments.
 - **Sharing a local server**: the question before opening a server of your own page or data to the internet says that guests can get any file of its folder, except hidden ones.
 - **Mute with two windows open**: muting the AI's voice in one window of the scene mutes it in the others of the same browser.
-- **What an internet guest receives**: no longer the signatures of the functions, which carry default values, nor the storage folder of Code-XR in the evolution of a single file.
+- **What an internet guest receives**: no longer the signatures of the functions, which carry default values, nor the storage folder of Code-XR in the evolution of a single file, nor the folders of the host's computer in an error, in a project opened through a link or in the LivePanel's live messages.
 - **Mute of a guest with two tabs**: muting in one tab mutes the other.
 - **Sound after a phone call**: on an iPhone or iPad, the voices of the room, the AI, the microphone and a shared screen sound again after a call, Siri or another app took the sound. Before, the page stayed silent until it was loaded again.
 - **Names with `$`** in files and projects are written as they are in the scene (#1241).

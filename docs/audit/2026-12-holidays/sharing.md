@@ -292,6 +292,20 @@ Left: a window that reloads while the AI thinks does not read the answer aloud. 
 
 Found sound: the pages stayed equal in LivePanel and DOM whatever happened to the file; another page takes the movie over in 12 to 16 seconds when its driver goes; both tabs of an expelled guest leave; four analyses opened, closed and turned off while their links start leave no tunnel behind; no e-mails of authors reach a guest.
 
+## Round 21
+
+Every byte an internet guest receives in each analysis, in 18 file types and in errors, against the question before sharing; the fixes of rounds 17 to 20; and one meeting of three people through every analysis.
+
+| Issue | What the person saw | Test |
+|---|---|---|
+| #1492 | A guest could read where the project or the storage of Code-XR is on the host's computer, with the name of the user: in git's advice to trust a repository of another user, in the real folder of a project opened through a link, in the errors of git and of the file system, and in the whole live channel of the LivePanel, which did not go through the guests' view | `servers/remoteGuestView`, `servers/liveChannelHub` |
+
+A row of an analysis with a field that nobody looked at for the guests now fails `xr_schema/test_xr_schema.py`. The dependency graph has its golden files, and Agent Flow without the chat names what it lets through.
+
+Left: a guest who was offline while the host made the movie comes back to the same buildings and frame, with "Ready to generate" in the status line (seen once). A JavaScript method with a computed name shows its expression, which is its name. A folder of data kept outside the home and the temporary folder is named as it is.
+
+Found sound: signatures in defaults, decorators, lambdas and templates; Agent Flow without the chat (prompts, commands, MCP names, files of other projects); error pages, headers and status answers; e-mails of authors; odd names of files, branches and commits; mute across tabs on both networks; the three pages equal after each step of the meeting.
+
 ## Checked with real browsers
 
 Host, a visitor of the local network and guests through a stand-in for Cloudflare, each with a browser of their own: shared screen with sound, and the people panel complete (codes, names, administrator, expulsion, and that whoever was expelled does not come back with the same link, a new one or by reloading).
