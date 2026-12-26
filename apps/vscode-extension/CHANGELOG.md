@@ -620,6 +620,7 @@
 - In a movie of Code-XR, the X axis of bars and cylinders has the name of the field you chose. Before, it kept the first one.
 - In a project of one language, the cylinder map of Code-XR writes the language beside its cylinders, not far off the table.
 - Folders and files opened from a Code-XR scene keep the note that says only the largest rows are drawn when you change a field.
+- Changing the chart of a Code-XR scene and then a field right away no longer leaves "Chart changed to..." on the panel for good.
 
 #### Removed
 
