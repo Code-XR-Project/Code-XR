@@ -1167,7 +1167,8 @@ def _resolve_targets(
                 target_id = _first_match(reference, automatic)
             behind = list(reached) if language == "Dart" else taken.get(name)
             if not target_id and behind:
-                target_id = project.passed_on(behind, source_id, _normalize_reference(reference))
+                target_id = project.passed_on(
+                    behind, source_id, _normalize_reference(reference), name if language == "Dart" and relation == "call" else "")
             if not target_id and relation != "call":
                 target_id = _file_of_base(reference, source_id, taken, project)
             resolved.append(([target_id] if target_id else [], True))

@@ -156,6 +156,9 @@ class NamedFiles:
                 self._called[importer, name] = self.file_of_type(head, importer, imports, functions=head == name)
         return self._called[importer, name]
 
+    def files_with_type(self, name: str, importer: str) -> list[str]:
+        return self._shared.types_called(name, importer)
+
     def c_function(self, name: str, importer: str, included: set[str], owner: str | None = None) -> str | None:
         """The node id of the file with the body of the function `name`, which one of the files `included` declares. The
         `Global::get(` of C++ is a method, and not a function `get`, unless Global is a namespace of that file."""

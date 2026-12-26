@@ -556,6 +556,15 @@ class NameTests(ImportFormsCase):
         both = "(function () {\n  if (typeof module !== 'undefined') {\n    module.exports = draw;\n  }\n  slug(1);\n})();\n"
         self.assertEqual(self.named({"js/slug.js": "function slug(s) {}\n", "js/draw.js": both}), {("js/draw.js", "js/slug.js", "call")})
 
+    def test_a_variable_of_dart_is_no_file_that_a_library_exports(self):
+        """The editor.dart of AppFlowy Editor, which only exports others, had the calls of 93 tests to `editor.pressKey(`."""
+        self.assertEqual({edge for edge in self.named({
+            "lib/shop.dart": "export 'src/editor.dart';\nexport 'src/cart.dart';\nexport 'src/slug.dart';\nexport 'src/text.dart';\n",
+            "lib/src/editor.dart": "export 'cart.dart';\n", "lib/src/text.dart": "class Label {}\n",
+            "lib/src/cart.dart": "class Cart {}\n", "lib/src/slug.dart": "Slug<T> slug<T>(T a) => a;\n",
+            "test/cart_test.dart": "import '../lib/shop.dart';\nvoid main() { editor.pressKey(1); Text('a'); cart.add(1); slug('a'); }\n",
+        }) if edge[2] == "call"}, {("test/cart_test.dart", "lib/src/cart.dart", "call"), ("test/cart_test.dart", "lib/src/slug.dart", "call")})
+
     def test_a_whole_package_of_scala_from_outside_is_no_file_called_so(self):
         """A hundred files of Gatling imported its Java.scala."""
         edges, outside = self.graph({

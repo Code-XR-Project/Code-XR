@@ -157,9 +157,9 @@ class ProjectImports:
             return self._go_neighbours(posixpath.dirname(importer))
         return self._nuxt_files(importer) if language in _SCRIPTS else {}
 
-    def passed_on(self, imported: list[str], importer: str, names: list[str]) -> str | None:
+    def passed_on(self, imported: list[str], importer: str, names: list[str], declared: str = "") -> str | None:
         """The file with one of `names` that an imported one exports again: `import { Cart } from './shop'` takes it
-        from the cart.ts that shop/index.ts names in `export * from './cart'`."""
+        from the cart.ts that shop/index.ts names in `export * from './cart'`. With `declared`, only one that has it."""
         if self._by_name is None:
             self._by_name = defaultdict(list)
             # server/server.ts goes before server/index.ts, which has the name of its folder.
@@ -167,7 +167,19 @@ class ProjectImports:
                 for name in (*names_of_file(path), f"{spelled_together(path)}{SPELLED_TOGETHER}"):
                     self._by_name[name].append(node)
         return next((node for name in names for node in self._by_name.get(name, ()) if node != importer
-                     and any(node in self._behind_of(file) for file in imported)), None)
+                     and any(node in self._behind_of(file) for file in imported) and (not declared or self._declares(node, declared))), None)
+
+    def _declares(self, node: str, name: str) -> bool:
+        """Whether a file of Dart has the type of `Cart(1)` or `cart.add(1)`, or the function `cart`. An import of a whole
+        library says nothing of its names: `editor.pressKey(` is not of an editor.dart that only exports others."""
+        path = self.path_by_node[node]
+        type_name = name[0].upper() + name[1:]
+        if path in self._named_files().files_with_type(type_name, path):
+            return True
+        try:
+            return bool(re.search(rf"(?m)^[A-Za-z][^\n]*\b(?:{name}|{type_name})\b(?:<[^\n(]*>)?[ \t]*[(=;]", self._texts.read(path)))
+        except OSError:
+            return False
 
     def _behind_of(self, file: str) -> set[str]:
         """All that `file` exports again, itself or through others."""
