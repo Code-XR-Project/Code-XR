@@ -106,7 +106,8 @@ class RubyConstants:
         self._root = texts.root
         self._chosen: dict[tuple[str, ...], list[str]] = {}     # `module Spree` is in 3,500 files, and each one asks for it
         self._texts = texts
-        self._words: tuple[str, set[str], set[str]] = ("", set(), set())     # the last importer, what it calls something, its constants
+        self._named: tuple[str, set[str]] = ("", set())     # the last importer, and what it calls something
+        self._words: tuple[str, set[str]] = ("", set())     # the last one, and its constants
         self._by_last: dict[str, list[tuple[str, ...]]] = defaultdict(list)
         self._gems: dict[str, set[str]] = {}     # folder of an application -> its gems
         for path in paths:
@@ -137,24 +138,29 @@ class RubyConstants:
         it has a `line_item`: the `page` of Capybara, that every test has, is no Page < ApplicationRecord."""
         if not name[0].islower():
             return self._visible(tuple(filter(None, name.split("::"))), importer, name.startswith("::"), self._others)
-        named, words = self._words_of(importer)
-        is_named = name in named
-        name = "".join(part[:1].upper() + part[1:] for part in name.split("_"))
+        variable, name = name, "".join(part[:1].upper() + part[1:] for part in name.split("_"))
         files = self._visible((name,), importer, False)
-        if not files:     # an `order` may be a Spree::Order anywhere, if the file says Spree and there is no other Order
-            inside = [whole for whole in self._by_last.get(name, ()) if words.issuperset(whole[:-1])]
+        if not files and name in self._by_last:     # an `order` may be a Spree::Order anywhere, if the file says Spree and there is no other Order
+            inside = [whole for whole in self._by_last[name] if self._constants_of(importer).issuperset(whole[:-1])]
             files = self._files_with(inside[0]) if len(inside) == 1 else []
-        return [path for path in files if method in self._methods[path] or is_named and path in self._has_others]
+        return [path for path in files if method in self._methods[path] or path in self._has_others and variable in self._named_in(importer)]
 
-    def _words_of(self, importer: str) -> tuple[set[str], set[str]]:
+    def _read(self, path: str) -> str:
+        try:
+            return self._texts.read(path)
+        except OSError:
+            return ""
+
+    def _named_in(self, importer: str) -> set[str]:
+        if self._named[0] != importer:
+            self._named = (importer, {word for found in _NAMED.finditer(self._read(importer))
+                                      for part in found.groups() if part for word in _WORD.findall(part)})
+        return self._named[1]
+
+    def _constants_of(self, importer: str) -> set[str]:
         if self._words[0] != importer:
-            try:
-                text = self._texts.read(importer)
-            except OSError:
-                text = ""
-            self._words = (importer, {word for found in _NAMED.finditer(text) for part in found.groups() if part for word in _WORD.findall(part)},
-                           set(_CONSTANT.findall(text)))
-        return self._words[1:]
+            self._words = (importer, set(_CONSTANT.findall(self._read(importer))))
+        return self._words[1]
 
     def _visible(self, wanted: tuple[str, ...], importer: str, is_whole: bool, others: Mapping[tuple[str, ...], str] = {}) -> list[str]:
         scopes = () if is_whole else self._scopes.get(importer, ())

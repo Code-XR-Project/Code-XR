@@ -85,6 +85,9 @@ class NamedFiles:
         self._texts = texts
         self._node_by_path = node_by_path
         self._by_lower_path: dict[str, str] = {}
+        self._extensions: dict[str, list[str]] = defaultdict(list)     # family -> those of its languages
+        for extension in EXTENSION_LANGUAGE_MAP:
+            self._extensions[language_family(f"a{extension}")].append(extension)
         self._by_name: dict[str, list[str]] = defaultdict(list)
         self._by_stem: dict[tuple[str, str], list[str]] = defaultdict(list)
         for path in sorted(node_by_path):
@@ -264,11 +267,9 @@ class NamedFiles:
         if path in self._node_by_path:
             return path
         lowered = path.lower()
-        family = language_family(importer)
-        for candidate in (lowered, *(lowered + extension for extension in EXTENSION_LANGUAGE_MAP)):
-            found = self._by_lower_path.get(candidate)
-            if found and (candidate == lowered or language_family(found) == family):
-                return found
+        for candidate in (lowered, *(lowered + extension for extension in self._extensions[language_family(importer)])):
+            if candidate in self._by_lower_path:
+                return self._by_lower_path[candidate]
         return None
 
     def _beside(self, value: str, importer: str) -> str | None:
