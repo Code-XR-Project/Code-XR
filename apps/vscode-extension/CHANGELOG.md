@@ -638,6 +638,8 @@
 - An export of Code-XR no longer waits without end for a dependency graph that never finishes: it stops with a message, and in VS Code you can cancel the wait.
 - With two VS Code windows on Code-XR, auto-analysis switched on again in one of them also reaches the analyses that are open in the other.
 - The dependency graph file of Code-XR is always whole for a program that reads it while you save.
+- **Code-XR dependency graph:** the arrows of C# files whose `using` is inside the `namespace`, of Ruby constants that are another name of a class (`UI = FastlaneCore::UI`), and of Objective-C and Perl classes to their base are drawn. In Perl, a file no longer collects the arrows of all the modules whose name begins like its own.
+- The Code-XR dependency graph of a project with Qt translations (`.ts` files that are XML) no longer spends its time on them: Mumble takes 2 s instead of 29.
 - Two selections made at almost the same time in a Code-XR scene leave the last one for the AI agents, not a broken file.
 - **The headers of a C++ project** (`.h`) are measured as C++: Code-XR left out their operators, so a header full of them showed 5 functions of 31.
 - **Project Evolution** no longer waits for good, nor refuses to generate, while Code-XR makes its own movie in the background just after an analysis opens.
