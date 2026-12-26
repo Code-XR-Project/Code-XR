@@ -40,7 +40,7 @@ def analyze_comments(file_path):
     elif ext == '.gd':
         comment_lines = analyze_hash_comments(content)
     elif ext in ['.js', '.mjs', '.cjs', '.ts', '.jsx', '.tsx', '.c', '.cpp', '.cc', '.cxx', '.h', '.hpp', '.hh', '.hxx', '.cs', '.java', '.sol', '.m', '.mm', '.zig', '.ttcn', '.ttcn3', '.go', '.kt', '.kts', '.php', '.scala', '.sc', '.swift']:
-        comment_lines = analyze_c_style_comments(content)
+        comment_lines = analyze_c_style_comments(content, ext)
     elif ext == '.vue':
         comment_lines = analyze_vue_comments(content)
     elif ext in ['.erl', '.hrl']:
@@ -119,24 +119,61 @@ def lines_of_matches(pattern, content):
     return lines
 
 
-def analyze_c_style_comments(content):
+# In a glob or a route `/*` comes right after one of these: `**/*{js,ts}`, `/api/*`, `/\\/*$/`.
+_NOT_AFTER_A_SPACE = re.compile(r'[^\s(,;={}\[)]/\*')
+_COMMENT_OPENER = re.compile(r'//|/\*')
+_LINE_COMMENT = re.compile(r'//')
+
+
+def without_openers_in_strings(content, ext):
+    """The text without the `/*` that a template, a pattern or another string has and does not close.
+    One of them made a comment of everything up to the end of the next one."""
+    from code_metrics import language_for_extension
+    from code_metrics.lexer import Lexer
+
+    language = language_for_extension('.js' if ext == '.jsx' else ext)
+    if language is None or '/*' not in content or not (
+            _NOT_AFTER_A_SPACE.search(content) or '"""' in content):       # the usual file is not read twice
+        return content
+    starts = [0, *(newline.end() for newline in re.finditer('\n', content))]
+    pieces, done = [], 0
+    for token in Lexer(language.lexer).tokenize(content):
+        if token.kind != 'str' or '/*' not in token.text:
+            continue
+        opener = token.text.find('/*')
+        while opener >= 0 and token.text.find('*/', opener + 2) >= 0:
+            opener = token.text.find('/*', token.text.find('*/', opener + 2) + 2)
+        start = starts[token.line - 1] + token.col
+        if opener >= 0 and start >= done and content.startswith(token.text, start):
+            pieces += [content[done:start + opener], token.text[opener:].replace('/*', '  ')]
+            done = start + len(token.text)
+    return ''.join(pieces) + content[done:]
+
+
+def analyze_c_style_comments(content, ext=''):
     comment_lines = set()
     string_pattern = re.compile(r'("(\\.|[^"\\])*"|\'(\\.|[^\'\\])*\')')
     content_wo_strings = []
-    for line in content.split('\n'):
+    for line in without_openers_in_strings(content, ext).split('\n'):
         content_wo_strings.append(string_pattern.sub('', line))
     content_wo_strings = '\n'.join(content_wo_strings)
 
-    multiline_pattern = re.compile(r'/\*.*?\*/', re.DOTALL)
-    comment_lines.update(lines_of_matches(multiline_pattern, content_wo_strings))
-
-    content_no_multiline = multiline_pattern.sub(lambda m: '\n' * m.group(0).count('\n'), content_wo_strings)
-
-    for i, line in enumerate(content_no_multiline.split('\n'), 1):
-        if re.search(r'//', line):
-            comment_lines.add(i)
-
-    return comment_lines
+    # In order: a `/*` after `//` opens nothing (`// every /api/* route`), and a `//` in a block neither.
+    line, counted_to, at, closes = 1, 0, 0, True
+    while True:
+        opener = (_COMMENT_OPENER if closes else _LINE_COMMENT).search(content_wo_strings, at)
+        if opener is None:
+            return comment_lines
+        start = opener.start()
+        end = content_wo_strings.find('\n' if opener.group() == '//' else '*/', opener.end())
+        if end < 0 and opener.group() == '/*':
+            closes, at = False, opener.end()      # and no other one after it
+            continue
+        end = len(content_wo_strings) if end < 0 else end
+        line += content_wo_strings.count('\n', counted_to, start)
+        counted_to = start
+        comment_lines.update(range(line, line + content_wo_strings.count('\n', start, end) + 1))
+        at = end if opener.group() == '//' else end + 2
 
 
 def analyze_hash_comments(content):
@@ -192,7 +229,7 @@ def analyze_vue_comments(content):
     script_match = find_vue_script(content)
     if script_match:
         script_start_line = content[:script_match.start('body')].count('\n') + 1
-        for local_line in analyze_c_style_comments(script_match.group('body')):
+        for local_line in analyze_c_style_comments(script_match.group('body'), '.ts'):
             comment_lines.add(script_start_line + local_line - 1)
 
     return comment_lines

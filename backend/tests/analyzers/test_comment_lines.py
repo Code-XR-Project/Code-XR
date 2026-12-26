@@ -43,6 +43,17 @@ class CommentLinesTest(unittest.TestCase):
             self.assertEqual(self.count('.py', source.replace('r\"', prefix + '\"')), 5, prefix)
         self.assertEqual(self.count('.py', 'r\"\"\"One\nTwo\"\"\"\nimport re\nA = re.compile(r\"\"\"\na\n\"\"\", re.X)\n'), 2)
 
+    def test_a_block_comment_does_not_begin_in_a_string_or_in_a_line_comment(self):
+        rest = '\nconst a = 1;\nconst b = 2;\n/** three */\nconst c = 3; /* four\n five */\n'
+        for line, comments in (('// every /peer/* route', 1), ('const g = `**/*{${ext}}`;', 0), ("app.get(`${base}/v1/*`, go);", 0),
+                               ("x = y.replace(/\\/*$/, '');", 0), ('const s = `\n  see /a/*\n`;', 0), ('// http://a.b/*', 1),
+                               ("app.get('/v1/*', go);", 0), ('const css = `\n/* one */\n`;', 1)):
+            for extension in ('.ts', '.js', '.jsx', '.mjs'):
+                self.assertEqual(self.count(extension, line + rest), comments + 3, line)
+        self.assertEqual(self.count('.vue', '<script>\n// a /b/* c' + rest + '</script>\n'), 4)
+        self.assertEqual(self.count('.go', 'package a\n\n// all of /api/*\nvar p = `/v1/*`\nvar q = 1\n/* two */\n'), 2)
+        self.assertEqual(self.count('.kt', 'val a = \"\"\"\n /*, x\n\"\"\"\nval b = 1\n/* one */\n'), 1)
+
 
 if __name__ == '__main__':
     unittest.main()
