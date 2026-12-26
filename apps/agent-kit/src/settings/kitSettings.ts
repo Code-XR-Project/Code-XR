@@ -107,8 +107,12 @@ const valueNames = (preference: Extract<(typeof SCENE_PREFERENCES)[number], { ty
 const isAboutTheAi = (key: string): boolean => key.startsWith('voice.') || key.startsWith('agentFlow.ai');
 const groupOf = (key: string): string => (key.startsWith('agentData.') ? 'Data for Claude' : isAboutTheAi(key) ? 'Your AI' : 'Agent Flow');
 
-/** #1215: in Claude Code the AI chat is Claude, and turning one on reaches it in the next chat. */
+/** #1215: in Claude Code the AI chat is Claude, and turning one on reaches it in the next chat. The voice's leaves out the Code-XR IDE (#1532). */
 const CLAUDE_WORDING: Readonly<Record<string, { readonly title: string; readonly description: string }>> = {
+    'voice.enabled': {
+        title: 'Talk to your AI chat',
+        description: 'Talk to the AI chat you have open from XR scenes: the microphone button and the typed box send what you say to that chat, and its answer comes back to the scene. They only appear while such a chat is open for the project. Off hides them; nothing is ever recorded until you press the button or hold V.',
+    },
     'agentData.sceneSelection': {
         title: 'Claude Sees What You Select',
         description: 'Claude may ask Code-XR which building, function or record you last clicked in the scene, so "this one" means the same to both of you. Off, the scene keeps your clicks to itself. Turning it on reaches Claude in the next chat.',
