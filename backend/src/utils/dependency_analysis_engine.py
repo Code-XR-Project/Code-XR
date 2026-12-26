@@ -25,6 +25,7 @@ TOOLS_DIR = Path(__file__).resolve().parent.parent / "tools"
 if str(TOOLS_DIR) not in sys.path:
     sys.path.insert(0, str(TOOLS_DIR))
 
+from base_types import base_types, reads_bases
 from directory_scan_utils import MAX_ANALYZED_FILES, is_analyzable_file_path, scan_directory_files_for_analysis
 from import_resolution import SPELLED_TOGETHER, ProjectImports, go_package_name, names_of_file, names_of_path, spelled_together
 from metric_language_contract import get_metric_language, get_metric_language_names
@@ -51,7 +52,9 @@ RELATIONS = ("import", "include", "require", "inheritance", "implementation", "c
 # 10: `# import "x"` is only an import in Objective-C, and a commented `preload(` in Godot is none.
 # 11: the `//` of "res://a.gd" comments nothing in Godot.
 # 12: `import (` and `string(b)` of Go are no calls.
-CACHE_VERSION = 12
+# 13: `owner.pets(` is `Owner.pets(` in a file that names that type. And
+#     every base of a type and not the first one, also below its line, with the package it is imported from.
+CACHE_VERSION = 13
 
 CAPABILITIES = {
     language: {
@@ -123,6 +126,7 @@ _DECLARATION_START = (
     r'sealed|open|data|case|implicit|static|partial)[ \t]+)*'
 )
 
+# For the languages that base_types.py does not read: Objective-C, PowerShell, Solidity, and the scripts of Godot.
 INHERITANCE_PATTERNS = [
     # `class A extends B`, and `:` bases (C++, C#, Swift, Kotlin, Objective-C). The `:`
     # branch is off for Python and GDScript, where `class X: pass` opens a body.
@@ -132,7 +136,6 @@ INHERITANCE_PATTERNS = [
     ("inheritance", re.compile(
         _DECLARED + r'(?<!:):(?!:)[ \t]*(?:(?:public|protected|private|virtual)[ \t]+)*' + _TYPE_NAME
     )),
-    ("implementation", re.compile(r'\bimplements[ \t]+' + _TYPE_NAME)),
     # A mixin (`class A extends B with C`) only on a declaration line: a bare `with`
     # also matched Python's `with open(`, and "object with scheme" in a comment (#110).
     ("implementation", re.compile(
@@ -141,8 +144,6 @@ INHERITANCE_PATTERNS = [
     ("inheritance", re.compile(r'(?m)^[^\S\n]*extends\s+[\'"]?([^\'"\s]+)')),
 ]
 _COLON_BASE_PATTERN = INHERITANCE_PATTERNS[1][1]
-_IMPLEMENTS_PATTERN = INHERITANCE_PATTERNS[2][1]
-_IMPLEMENTS_LANGUAGES = {"Java", "TypeScript", "JavaScript", "Vue", "PHP", "Dart"}
 # What precedes a declaration on its line when it is only written about: "// Foo implements the Bar interface".
 _COMMENTED = re.compile(r'^\s*(?:/?\*|#(?!\[)|--|%)|//')
 # Godot: a `#` out of a string. The `//` of `[preload("res://a.gd"), preload("res://b.gd")]` is no comment.
@@ -170,6 +171,7 @@ CALL_KEYWORDS = {
 _NO_CALLS = {
     "Solidity": {"address", "bytes", "string", "payable"},
     "Lua": {"require"},
+    **dict.fromkeys(("C", "C++", "Objective-C"), {"main"}),
     "Go": {
         "import", "const", "var", "type", "case", "range", "defer", "go", "interface", "struct", "chan", "map",
         "append", "cap", "clear", "close", "complex", "copy", "imag", "len", "make", "max", "min", "panic", "println", "real", "recover",
@@ -179,6 +181,13 @@ _NO_CALLS = {
 }
 # `cowboy_req:reply(`: the module is the file of that name.
 _ERLANG_REMOTE_CALL = re.compile(r"(?<![\w:?#@'])([a-z][\w@]*:)[a-z][\w@]*[ \t]*\(")
+# Languages where a file uses others without a word about it, so a call has to name what the other declares: `I18n.t(` of
+# Rails is not the config/initializers/i18n.rb, nor `view(` of Laravel the model View. But `owner.pets(` is of the
+# Owner.java, in a file that names the type `Owner`.
+_CALLS_WHAT_IS_DECLARED = {"Java", "Kotlin", "Scala", "C#", "PHP", "Swift", "Ruby", "C", "C++", "Objective-C"}
+_TYPE_WORD = re.compile(r'(?<!\w)[A-Z]\w*')
+_SPACES = {"PHP": re.compile(r'(?:[\w\\]*\\)?$'), "Ruby": re.compile(r'(?:\w+::)*$')}
+_SNAKE = re.compile(r'_([a-z0-9])')
 # `def f(`, `function f(`, `fn f(`... are definitions, not calls.
 DEFINITION_PREFIX = re.compile(r'\b(?:def|function|func|fn|fun|sub|proc|method)\s+$')
 
@@ -264,7 +273,9 @@ _RUBY_RELATIVE = re.compile(r'(?m)^[ \t]*require_relative[ \t(]+[\'"]([^\'"\n]+)
 # `#import "Cart.h"`: a comment in Ruby, PHP, Shell, R...
 _OBJECTIVE_C_IMPORT = ("import", re.compile(r'(?m)^[^\S\n]*#\s*import\s*[<"]([^>"\n]+)[>"]'))
 _LANGUAGE_IMPORTS = {
-    **dict.fromkeys(("Objective-C", "C", "C++"), [_OBJECTIVE_C_IMPORT]),
+    "Objective-C": [_OBJECTIVE_C_IMPORT],
+    **dict.fromkeys(("C", "C++"), [_OBJECTIVE_C_IMPORT, ("inheritance", re.compile(     # a header of Objective-C
+        r'(?m)^[ \t]*@interface[ \t]+\w+[ \t]*:[ \t]*(\w+)'))]),
     "PHP": [
         # `require_once 'a.php'`, `include __DIR__ . '/a.php'`; a bare `require 'a.php'` is read for every language.
         ("require", re.compile(
@@ -288,6 +299,40 @@ _PHP_COMMENT = re.compile(r'(?://|#)[^\n]*|/\*.*?\*/', re.S)
 _GO_IMPORT_BLOCK = re.compile(r'(?ms)^import[ \t]*\((.*?)^[ \t]*\)')
 _GO_ONE_IMPORT = re.compile(r'(?m)^import[ \t]+(?:[\w.]+[ \t]+)?"([^"\n]+)"')
 _GO_IMPORT_LINE = re.compile(r'(?m)^[ \t]*(?:[\w.]+[ \t]+)?"([^"\n]+)"')
+
+
+# `import a.b.Cart as C`, `import a.b.Cart;`: what the file calls C or Cart is of that package.
+_JVM_IMPORT = re.compile(r'(?m)^[ \t]*import[ \t]+([\w.`]+\.`?(\w+)`?)[ \t]*(?:(?:as|=>)[ \t]+(\w+))?[ \t]*(?:;|//|\r?$)')
+_PHP_USE = re.compile(r'(?m)^[ \t]*use[ \t]+([^;(){}]+)(?:\{([^{}]*)\})?[ \t]*;')
+_PHP_USE_NAME = re.compile(r'\\?((?:\w+\\)*(\w+))(?:\s+as\s+(\w+))?\s*(?:,|$)')
+
+
+def _imported_types(text: str, language: str) -> dict[str, str]:
+    """The name of each type that a file of the JVM or of PHP imports by its name -> its whole name."""
+    if language in {"Java", "Kotlin", "Scala"}:
+        return {alias or name: whole.replace("`", "") for whole, name, alias in _JVM_IMPORT.findall(text)}
+    found: dict[str, str] = {}
+    for start, group in _PHP_USE.findall(text) if language == "PHP" else ():
+        for whole, name, alias in _PHP_USE_NAME.findall(_PHP_COMMENT.sub("", group or start)):
+            # A class says `use Loggable;` after `use App\\Loggable;`: the first one has the whole name.
+            found.setdefault(alias or name, "\\" + (start.strip().lstrip("\\") if group else "") + whole)
+    return found
+
+
+def _iter_bases(text: str, language: str, is_commented: Callable[[int], bool]) -> Iterator[tuple[str, str, str, int]]:
+    """Each base that is not of the file itself; of `import a.b.Store`, a.b.Store and not Store."""
+    own_types: set[str] | None = None
+    imported: dict[str, str] = {}
+    for relation, name, offset in base_types(text, language):
+        if is_commented(offset):
+            continue
+        if own_types is None:
+            own_types, imported = _declared_types(text), _imported_types(text, language)
+        head = re.split(r"[.:\\]", name, maxsplit=1)[0]
+        if head and head in imported:
+            yield relation, imported[head] + name[len(head):], "probable", offset
+        elif head not in own_types:
+            yield relation, name, "probable", offset
 
 
 def _iter_go_block_imports(text: str) -> Iterator[tuple[str, int]]:
@@ -352,12 +397,11 @@ def _iter_raw_targets(text: str, language: str = "") -> Iterator[tuple[str, str,
             yield _TAKEN_NAMES, f"{match.group(1)}\t", "exact", match.start(1)
         for value, offset in _iter_php_group_uses(text) if language == "PHP" else ():
             yield "import", value, "exact", offset
+    named = _imported_types(text, language) if language == "PHP" else {}
     own_types: set[str] | None = None
     is_commented = _comment_finder(text, _GODOT_COMMENTED if language == "GDScript" else _COMMENTED)
-    for kind, pattern in imports + INHERITANCE_PATTERNS:
+    for kind, pattern in imports + ([] if reads_bases(language) else INHERITANCE_PATTERNS):
         if pattern is _COLON_BASE_PATTERN and language in _NO_COLON_BASES:
-            continue
-        if pattern is _IMPLEMENTS_PATTERN and language not in _IMPLEMENTS_LANGUAGES:
             continue
         is_base = kind in {"inheritance", "implementation"}
         for match in pattern.finditer(text):
@@ -372,20 +416,33 @@ def _iter_raw_targets(text: str, language: str = "") -> Iterator[tuple[str, str,
                 value = f"./{value}"     # the file beside this one, and not one of the load path
             for part in re.split(r"\s*,\s*", value):
                 normalized = re.split(r"[<({\[]" if is_base else "<", part.strip().strip("\"'"), maxsplit=1)[0]
-                if normalized and not (language == "PHP" and normalized.endswith("\\")):     # of `use A\{B, C}`
+                if language == "PHP" and (normalized.endswith("\\")     # of `use A\{B, C}`
+                                          or kind == "import" and named.get(normalized, f"\\{normalized}") != f"\\{normalized}"):
+                    continue     # the trait of a class, imported above
+                if normalized:
                     confidence = "exact" if kind in {"import", "include", "require"} else "probable"
                     yield kind, normalized, confidence, match.start()
+    if reads_bases(language):
+        yield from _iter_bases(text, language, is_commented)
     for match in _ERLANG_REMOTE_CALL.finditer(text) if language == "Erlang" else ():
         if not is_commented(match.start()):
             yield "call", match.group(1), "ambiguous", match.start()
+    types = set(_TYPE_WORD.findall(text)) if language in _CALLS_WHAT_IS_DECLARED else set()
     for match in CALL_PATTERN.finditer(text):
         value = match.group(1)
         head, leaf = value.split(".", 1)[0], value.rsplit(".", 1)[-1]
-        if leaf.lower() in CALL_KEYWORDS or value in _NO_CALLS.get(language, ()) or (head != value and head.lower() in {"this", "self", "super"}):
+        made = language == "Ruby" and leaf == "new" and head[0].isupper()     # `Cart.new(1)` is how Ruby makes one
+        if leaf.lower() in CALL_KEYWORDS and not made or value in _NO_CALLS.get(language, ()) or (head != value and head.lower() in {"this", "self", "super"}):
             continue
         start = match.start(1)
         if DEFINITION_PREFIX.search(text, max(0, start - 16), start):
             continue
+        if language in _CALLS_WHAT_IS_DECLARED and head != value and head[0].islower():
+            named = head[0].upper() + (_SNAKE.sub(lambda found: found.group(1).upper(), head[1:]) if language == "Ruby" else head[1:])
+            # Ruby names no type: `site.pages(` is of the Site of the project, if it has one.
+            value = named + value[len(head):] if language == "Ruby" or named in types else value
+        elif text[start - 1:start] in ("\\", ":") and language in _SPACES:     # `new Command\Show(`, `Pub::Tags.of(`
+            value = _SPACES[language].search(text, max(0, start - 200), start).group() + value
         yield "call", value, "ambiguous", start
 
 
@@ -650,7 +707,8 @@ def _ensure_external_node(
 
     The node is appended to ``nodes`` the first time its (case-folded) name is seen.
     """
-    reference = re.sub(r"^package:", "", reference)     # Dart: `package:flutter/material.dart` is flutter
+    # Dart: `package:flutter/material.dart` is flutter. PHP: `\Exception`.
+    reference = re.sub(r"^(?:package:|\\)", "", reference)
     external_key = re.split(r"[/.:\\]", reference.strip())[0] or reference.strip().split(":", 1)[0]
     target_id = external_nodes.get(external_key.lower())
     if not target_id:
@@ -900,6 +958,8 @@ def _normalize_reference(reference: str) -> list[str]:
 _IMPORT_RELATIONS = {"import", "include", "require"}
 # Languages where a file only calls or extends what it imports by name.
 _IMPORTS_WHAT_IT_USES = {"Python", "JavaScript", "TypeScript", "Vue", "Go", "Rust", "Dart"}
+# Languages where the file that declares a base type is known, whatever its name.
+_DECLARES_TYPES = {"Java", "Kotlin", "Scala", "C#", "PHP", "Swift", "Dart", "C", "C++", "Objective-C"}
 # Not a relation: the names that a script takes from its imports, and the library that a piece of Dart is of.
 _TAKEN_NAMES = "names"
 
@@ -945,22 +1005,14 @@ def _external_reference(relation: str, reference: str, packages: dict[str, str])
     return reference if relation in _IMPORT_RELATIONS else packages.get(reference.split(".", 1)[0], reference)
 
 
-def _file_of_base(
-    reference: str,
-    source_id: str,
-    imported: dict[str, tuple[list[str], bool]],
-    taken: dict[str, list[str]],
-    project: ProjectImports,
-) -> str | None:
-    """The file of a base type that no file is called like: `BasePage` of an imported base_page.dart, or
-    `PageComponent` taken from './page.component'."""
-    given = taken.get(reference.split(".", 1)[0], ())
-    files = [node_id for node_id in given or dict.fromkeys(file for found, _certain in imported.values() for file in found)
-             if node_id != source_id]
+def _file_of_base(reference: str, source_id: str, taken: dict[str, list[str]], project: ProjectImports) -> str | None:
+    """The file of a base type that a script takes from another whose name is not that one: `PageComponent` from
+    './page.component'."""
+    files = [node_id for node_id in taken.get(reference.split(".", 1)[0], ()) if node_id != source_id]
     spelled = re.split(r"[.:\\/]", reference)[-1].lower()
     direct = next((node_id for node_id in files if spelled_together(project.path_by_node.get(node_id, "")) == spelled), None)
     return (direct or project.passed_on(files, source_id, [f"{spelled}{SPELLED_TOGETHER}"])
-            or (files[0] if given and files else None))
+            or (files[0] if files else None))
 
 
 def _resolve_targets(
@@ -997,6 +1049,9 @@ def _resolve_targets(
     packages = {go_package_name(reference): files for reference, (files, _certain) in imported.items()} if language == "Go" else {}
     names.update({name: files[0] for name, files in packages.items() if files and files[0] != source_id})
     taken = _names_taken(targets, imported, language)
+    reached_by = {reference: files for reference, (files, _certain) in imported.items()}
+    if language == "Dart":
+        reached_by[""] = list(reached)
     resolved: list[tuple[list[str], bool]] = []
     for relation, reference, *_rest in targets:
         if relation in _IMPORT_RELATIONS:
@@ -1005,6 +1060,15 @@ def _resolve_targets(
             resolved.append(project.files_of(reference, importer))
         elif language == "GDScript" and (relation != "call" or project.shared_name(reference, importer)):
             base = project.shared_name(reference, importer)     # none: `extends Control` is Godot's, not a control.gd
+            resolved.append(([base] if base else [], True))
+        elif relation == "call" and language in _CALLS_WHAT_IS_DECLARED:
+            called = project.file_of_call(reference, importer, reached_by)
+            resolved.append(([called] if called else [], True))
+        elif relation != "call" and language in _DECLARES_TYPES:
+            base = project.file_of_type(reference, importer, reached_by)
+            if not base and language == "Dart":
+                keys = _normalize_reference(reference)
+                base = _first_match(reference, names) or project.passed_on(list(reached), source_id, keys)
             resolved.append(([base] if base else [], True))
         elif language == "Erlang" and reference.endswith(":"):
             module = project.shared_name(reference[:-1], importer)
@@ -1018,7 +1082,7 @@ def _resolve_targets(
             if not target_id and behind:
                 target_id = project.passed_on(behind, source_id, _normalize_reference(reference))
             if not target_id and relation != "call":
-                target_id = _file_of_base(reference, source_id, imported, taken, project)
+                target_id = _file_of_base(reference, source_id, taken, project)
             resolved.append(([target_id] if target_id else [], True))
     return resolved
 

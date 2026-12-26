@@ -14,13 +14,15 @@ import re
 from collections import defaultdict
 from pathlib import Path
 
-from named_files import NamedFiles
+from named_files import NamedFiles, language_family
 from python_imports import PythonImports, python_imports
 from rust_imports import RustImports
 from script_imports import SCRIPT_REEXPORT, SCRIPT_SUFFIXES, ScriptImports
 from source_text import read_source_text     # in tools/, which the engine puts on the path
 
-_DART_EXPORT = re.compile(r'(?m)^[ \t]*export[ \t]+[\'"]([^\'"\n]+)[\'"]')
+# A `part` is a piece of the library that names it.
+_DART_EXPORT = re.compile(r'(?m)^[ \t]*(?:export|part)[ \t]+[\'"]([^\'"\n]+)[\'"]')
+_C_INCLUDE = re.compile(r'(?m)^[ \t]*#[ \t]*(?:include|import)[ \t]*[<"]([^>"\n]+)[>"]')
 _NUXT_CONFIG = re.compile(r'^(?:(.*)/)?nuxt\.config\.\w+$')
 # What Nuxt imports by itself in every file of the application, below its folder or its `app` or `src`.
 _NUXT_AUTOMATIC = re.compile(r'^(?:(.*?)/)??(?:(?:app|src)/)?(?:composables|utils|stores)/[^/]+$')
@@ -78,6 +80,7 @@ class ProjectImports:
         self._named: NamedFiles | None = None
         self._reexports: dict[str, list[str]] = {}
         self._behind: dict[str, set[str]] = {}
+        self._included: tuple[str, set[str]] = ("", set())
         self._by_name: dict[str, list[str]] | None = None
         self._go_folders: dict[str, dict[str, str]] | None = None
         self._nuxt: dict[str, dict[str, str]] | None = None
@@ -106,6 +109,39 @@ class ProjectImports:
     def shared_name(self, reference: str, importer: str) -> str | None:
         """The file that declares the first name of `reference` for the whole project, as Godot's `class_name` does."""
         return self._named_files().shared(reference, importer)
+
+    def file_of_type(self, name: str, importer: str, imports: dict[str, list[str]]) -> str | None:
+        """The file that declares the base type `name` of `importer`, whatever the file is called."""
+        if importer.endswith(".dart"):
+            seen = {file for files in imports.values() for file in files}
+            seen.update(*[self._behind_of(file) for file in seen])
+            return self._named_files().type_among(name.rpartition(".")[2], importer, seen, "." not in name)
+        if language_family(importer) == "C":
+            parts = name.split("::")
+            files = self._includes_of(importer, imports)
+            named = (self._named_files().type_among(part, importer, files, len(parts) == 1) for part in reversed(parts))
+            return next(filter(None, named), None) if parts[0] != "std" else None
+        return self._named_files().file_of_type(name, importer, imports)
+
+    def file_of_call(self, name: str, importer: str, imports: dict[str, list[str]]) -> str | None:
+        """The file with the type `Cart` of `Cart(1)` or `Cart.of(1)`, or in C with the function that it is called like."""
+        if language_family(importer) != "C":
+            return self._named_files().file_of_call(name, importer, imports)
+        head = name.partition(".")[0]
+        return (self._named_files().type_among(head, importer, self._includes_of(importer, imports), True)
+                or (self._named_files().c_function(name, importer) if head == name else None))
+
+    def _includes_of(self, importer: str, imports: dict[str, list[str]]) -> set[str]:
+        """All that a file of C includes, itself or through others. Its base types are asked for one after another."""
+        if self._included[0] != importer:
+            seen = {file for files in imports.values() for file in files}
+            waiting = list(seen)
+            while waiting:
+                found = [node for node in self._reexports_of(waiting.pop()) if node not in seen]
+                seen.update(found)
+                waiting.extend(found)
+            self._included = (importer, seen)
+        return self._included[1]
 
     def _named_files(self) -> NamedFiles:
         if self._named is None:
@@ -146,12 +182,15 @@ class ProjectImports:
         if node not in self._reexports:
             path = self.path_by_node.get(node, "")
             references: list[str] = []
-            if path.endswith((*SCRIPT_SUFFIXES, ".dart", "/__init__.py")):
+            of_c = bool(path) and language_family(path) == "C"
+            if of_c or path.endswith((*SCRIPT_SUFFIXES, ".dart", "/__init__.py")):
                 try:
                     text = read_source_text(os.path.join(self.root, path), "replace")
                 except OSError:
                     text = ""
-                if path.endswith(".py"):
+                if of_c:
+                    references = _C_INCLUDE.findall(text)
+                elif path.endswith(".py"):
                     references = [reference for reference, _offset in python_imports(text)]
                 else:
                     references = (_DART_EXPORT if path.endswith(".dart") else SCRIPT_REEXPORT).findall(text)

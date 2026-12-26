@@ -632,6 +632,24 @@ class WholePackageTests(ImportFormsCase):
         }, "App/Program.cs"), {"Models/All.cs", "Setup/Extensions.cs", "Shop"})      # Shop.Web is not in the folder
 
 
+class PhpGlobalNameTests(ImportFormsCase):
+    def test_a_class_of_php_is_no_file_of_another_namespace(self):
+        self.assertEqual(self.graph({
+            "app/Errors/Exception.php": "<?php\nnamespace App\\Errors;\nclass Exception {}\n",
+            "app/Models/Loggable.php": "<?php\nnamespace App\\Models;\ntrait Loggable {}\n",
+            "app/Models/Cart.php": "<?php\nnamespace App\\Models;\nuse Exception;\nclass Cart {\n    use Loggable;\n}\n",
+            "old/helper.php": "<?php\nclass Helper {}\n", "old/a.php": "<?php\nuse Helper;\n",
+        }), ({("app/Models/Cart.php", "Exception"), ("app/Models/Cart.php", "app/Models/Loggable.php"),
+              ("old/a.php", "old/helper.php")}, {"Exception"}))
+
+    def test_a_trait_that_a_class_uses_is_the_one_imported_above(self):
+        self.assertEqual(self.graph({
+            "app/Concerns/Rated.php": "<?php\nnamespace App\\Concerns;\ntrait Rated {}\n",
+            "app/Models/Song.php": "<?php\nnamespace App\\Models;\nuse App\\Concerns\\Rated;\nuse Laravel\\Scout\\Searchable as Found;\n"
+                                   "class Song {\n    use Found;\n    use Rated;\n}\n",
+        }), ({("app/Models/Song.php", "app/Concerns/Rated.php"), ("app/Models/Song.php", "Laravel")}, {"Laravel"}))
+
+
 class OtherLanguagesTests(ImportFormsCase):
     """How Objective-C, Erlang, Godot, Fortran, Scala and Solidity name other files."""
 
