@@ -17,6 +17,8 @@ export interface DrillAnalyzer {
     measures(absolutePath: string): boolean;
     /** Per-file summary rows (the directory analysis' row shape) for these files. */
     analyzeFiles(absolutePaths: readonly string[], signal: AbortSignal): Promise<unknown[]>;
+    /** Writes in these rows the heat of each one against the hottest of them. */
+    scaleHeat(rows: unknown[]): void;
     /** Function rows of one file (the file analysis). */
     analyzeFunctions(absolutePath: string, signal: AbortSignal): Promise<unknown[]>;
     /** Stat and SHA-256 of a file, for the cache. */
@@ -65,6 +67,8 @@ export class DrillDatasetBuilder {
     private seeded = false;
     /** The files in the rows of the session: a save may bring one in that a new analysis leaves out. */
     private sessionFiles: ReadonlySet<string> = new Set();
+    /** Of its hottest file: the heat of a folder is on the scale of the city it was opened from. */
+    private sessionPeak = 0;
     private datasetRevision = 0;
     /** The datasets a page may be reading, the one on the table last. */
     private readonly served: string[] = [];
@@ -134,8 +138,11 @@ export class DrillDatasetBuilder {
         const files = watched.filter((file) => this.options.analyzer.measures(file) || this.sessionFiles.has(this.fileRows.keyOf(file)));
         const report = await this.fileRows.check(files);
         const fresh = await this.analyzeStale(report.stale, signal);
+        const rows = assembleFolderRows(absolutePath, files, fresh, report);
+        // Each batch comes with a heat of its own scale.
+        this.options.analyzer.scaleHeat([...rows, { recentCommits: this.sessionPeak }]);
         return {
-            rows: assembleFolderRows(absolutePath, files, fresh, report),
+            rows,
             source: report.stale.length ? 'analysis' : 'cache',
             analyzed: report.stale.length,
             reused: report.reused.size,
@@ -186,6 +193,7 @@ export class DrillDatasetBuilder {
         const seed = this.options.readSessionSeed?.();
         if (seed && Array.isArray(seed.rows) && isDirectoryRows(seed.rows)) {
             this.sessionFiles = new Set(seed.rows.map((row) => this.fileRows.keyOf(rowFilePath(row) ?? '')));
+            this.sessionPeak = seed.rows.reduce<number>((peak, row) => Math.max(peak, Number((row as { recentCommits?: unknown } | null)?.recentCommits) || 0), 0);
             this.fileRows.seed(this.seedEntries(seed));
         }
     }

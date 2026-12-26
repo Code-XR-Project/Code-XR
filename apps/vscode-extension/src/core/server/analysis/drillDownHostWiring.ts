@@ -18,6 +18,7 @@ import { analysisRefreshCoordinator } from '../../analysis/refresh/analysisRefre
 import { ExecutePython } from '../../analysis/python/executePython';
 import { getFileStatSnapshot, scanDirectoryScope, PAUSED_RETRY_MS } from '../../analysis/watchers/directorySnapshot';
 import { isMetricAnalysisFile, shouldIgnoreDirectoryName } from '../../analysis/watchers/analysisFilePolicy';
+import { renormalizeHeat, type AnalysisFileEntry } from '../../analysis/watchers/directoryReanalysisData';
 import { watchFolder } from '../../analysis/watchers/folderWatch';
 import { ConfigurationConverter } from '../../analysis/watchers/configurationConverter';
 import { toAbsolute } from '../../drilldown/drillDownPaths';
@@ -83,6 +84,7 @@ export function createPythonDrillAnalyzer(context: CoreContext): DrillAnalyzer {
             const rows = await runWithLaunchSignal(signal, () => new ExecutePython(context).executeFileReanalysis([...files]));
             return Array.isArray(rows) ? rows : [];
         },
+        scaleHeat: (rows) => renormalizeHeat(rows as AnalysisFileEntry[]),
         analyzeFunctions: async (absolutePath, signal) => {
             // ExecutePython only reads these four fields; this is not a registered session.
             const pseudoSession = {
