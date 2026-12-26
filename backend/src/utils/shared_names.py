@@ -30,6 +30,8 @@ _TYPES = {
 # Not indented, and so of no type.
 _SWIFT_FUNCTIONS = re.compile(rf"(?m)^(?!(?:file)?private\b){_WORDS}func[ \t]+(\w+)")
 _SWIFT_FUNCTION = re.compile(r"\bfunc[ \t]+(\w+)")
+# `typealias Parent = Scan<Element>` inside of a class, or a `private struct Options`: of this file alone.
+_SWIFT_TYPE = re.compile(rf"(?m)^[ \t]*{_WORDS}(?:class|struct|enum|protocol|actor|typealias|associatedtype)[ \t]+(\w+)")
 _ONE_LANGUAGE = {"C": "C++", "Objective-C": "C++"}
 
 
@@ -40,7 +42,7 @@ class SharedNames:
         self._files: dict[str, dict[str, list[str]]] = {}     # language -> name -> the files that declare it
         self._types: dict[str, dict[str, list[str]]] = {}
         self._swift: dict[str, list[str]] | None = None     # name -> the files with a function so called that no type holds
-        self._own: tuple[str, set[str]] = ("", set())       # of the last importer, all its functions
+        self._own: tuple[str, set[str], set[str]] = ("", set(), set())     # of the last importer, all its functions and types
 
     def declared_in(self, name: str, importer: str) -> list[str]:
         """The files that declare `name`, in the language of `importer`. Fortran does not tell capitals apart."""
@@ -57,20 +59,26 @@ class SharedNames:
         language = _ONE_LANGUAGE.get(language, language)
         if language not in self._types:
             self._types[language] = self._read(language, _TYPES[language])
-        return self._types[language].get(name, [])
+        paths = self._types[language].get(name, [])
+        if paths and language == "Swift" and importer not in paths and name in self._own_names(importer)[1]:
+            return [importer]
+        return paths
 
     def functions_called(self, name: str, importer: str) -> list[str]:
         """The files of Swift with the function `name`; none if `importer` has one, which may be of a type."""
         if self._swift is None:
             self._swift = self._read("Swift", _SWIFT_FUNCTIONS)
-        if name not in self._swift:
-            return []
+        return [] if name not in self._swift or name in self._own_names(importer)[0] else self._swift[name]
+
+    def _own_names(self, importer: str) -> tuple[set[str], set[str]]:
+        """The functions and the types of a file of Swift, also the ones inside of others."""
         if self._own[0] != importer:
             try:
-                self._own = (importer, set(_SWIFT_FUNCTION.findall(self._texts.read(importer))))
+                text = self._texts.read(importer)
             except OSError:
-                self._own = (importer, set())
-        return [] if name in self._own[1] else self._swift[name]
+                text = ""
+            self._own = (importer, set(_SWIFT_FUNCTION.findall(text)), set(_SWIFT_TYPE.findall(text)))
+        return self._own[1:]
 
     def _read(self, language: str, declares: re.Pattern[str]) -> dict[str, list[str]]:
         found: dict[str, list[str]] = defaultdict(list)

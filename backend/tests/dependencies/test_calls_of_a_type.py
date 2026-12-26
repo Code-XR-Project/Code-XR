@@ -150,6 +150,15 @@ class CallsOfATypeTests(unittest.TestCase):
         }), {("app/models/user.rb", "lib/setup.rb"), ("app/models/user.rb", "lib/tools.rb"),
              ("app/models/user.rb", "config/initializers/console.rb")})
 
+    def test_a_type_inside_of_another_of_swift_is_of_its_file(self):
+        self.assertEqual(self.calls({
+            "Tests/ObserverTests.swift": "final class Parent {\n  func start() {}\n}\nstruct Options {\n}\n",
+            "Sources/Scan.swift": "final class ScanSink<Element> {\n  typealias Parent = Scan<Element>\n  private let parent: Parent\n"
+                                  "  func run() { parent.start(1) }\n}\n",
+            "Sources/Load.swift": "private struct Options {\n}\nfunc load() { Options(1) }\n",
+            "Sources/Save.swift": "/// The struct Options of the tests.\nfunc save() { Options(1) }\n",
+        }), {("Sources/Save.swift", "Tests/ObserverTests.swift")})
+
     def test_a_function_of_kotlin_and_swift_that_no_type_holds(self):
         self.assertEqual(self.calls({
             "shop/Prices.kt": "package shop\ninternal fun <T> priceOf(item: T) = 1\nfun close() {}\nprivate fun hide() {}\n",
