@@ -14,22 +14,36 @@ _OF_RUBY = set(
     "Array BasicObject Class Comparable Data Date DateTime Dir ENV Encoding Enumerator Etc Exception FileUtils File Float GC Hash IO "
     "Integer JSON Kernel Logger Math Method Module Object Process Proc Queue Random Range Rational Regexp Set Signal StandardError "
     "String StringIO Struct Symbol Tempfile Thread Time URI YAML Zlib".split())
-_OPENS = re.compile(r"(?m)^([ \t]*)(?:class|module)[ \t]+((?:::)?[A-Z]\w*(?:::[A-Z]\w*)*)([^\n]*)")
+_OPENS = re.compile(r"(?m)^([ \t]*)(class|module)[ \t]+((?:::)?[A-Z]\w*(?:::[A-Z]\w*)*)([^\n]*)")
 _CONSTANT = re.compile(r"\b[A-Z]\w*")
 _CLOSED = re.compile(r";[ \t]*end\b")
+_FIRST_INSIDE = re.compile(r"\n([ \t]*)(?=[^\s#])")
 
 
-def _constants(text: str) -> list[tuple[str, ...]]:
-    """The whole names of the classes and modules of a file, which its indentation tells."""
-    found: list[tuple[str, ...]] = []
+def _is_only_around_others(text: str, blanks: str, start: int) -> bool:
+    """Whether the module opened before `start` has nothing but classes and modules in it."""
+    first = _FIRST_INSIDE.search(text, start)
+    if not first or len(first.group(1).expandtabs(2)) <= len(blanks.expandtabs(2)):
+        return False
+    end = re.compile(rf"(?m)^{blanks}end\b").search(text, start)
+    own = re.compile(rf"(?m)^{first.group(1)}(?!\s|#|end\b|module\b|class[ \t]+(?!<<))")
+    return not own.search(text, start, end.start() if end else len(text))
+
+
+def _constants(text: str) -> dict[tuple[str, ...], bool]:
+    """The whole names of the classes and modules of a file, which its indentation tells, and whether it defines each: `module
+    Rails` just around the helpers of the console does not define what `Rails.env` is of."""
+    found: dict[tuple[str, ...], bool] = {}
     around: list[tuple[int, tuple[str, ...]]] = []
-    for blanks, name, rest in _OPENS.findall(text):
+    for opened in _OPENS.finditer(text):
+        blanks, kind, name, rest = opened.groups()
         depth = len(blanks.expandtabs(2))
         while around and around[-1][0] >= depth:
             around.pop()
         whole = (*(() if name.startswith("::") or not around else around[-1][1]), *filter(None, name.split("::")))
-        found.append(whole)
-        if not _CLOSED.search(rest):
+        is_closed = bool(_CLOSED.search(rest))
+        found[whole] = found.get(whole, False) or kind == "class" or is_closed or not _is_only_around_others(text, blanks, opened.end())
+        if not is_closed:
             around.append((depth, whole))
     return found
 
@@ -51,6 +65,7 @@ class RubyConstants:
         self._scopes: dict[str, list[tuple[str, ...]]] = {}     # file -> the modules around its code, the innermost first
         self._by_last: dict[str, list[tuple[str, ...]]] = defaultdict(list)
         self._words: dict[str, set[str]] = {}
+        self._defined: set[tuple[str, ...]] = set()
         for path in paths:
             try:
                 text = texts.read(path)
@@ -58,9 +73,11 @@ class RubyConstants:
                 continue
             names = _constants(text)
             self._words[path] = set(_CONSTANT.findall(text))
-            for name in dict.fromkeys(names):
+            for name, is_defined in names.items():
                 self._files[name].append(path)
-            self._scopes[path] = sorted(dict.fromkeys(names), key=lambda name: (-len(name), name))
+                if is_defined:
+                    self._defined.add(name)
+            self._scopes[path] = sorted(names, key=lambda name: (-len(name), name))
 
         for name in self._files:
             self._by_last[name[-1]].append(name)
@@ -82,7 +99,7 @@ class RubyConstants:
 
     def _files_with(self, whole: tuple[str, ...]) -> list[str]:
         """A module is opened again in each file that puts something in it: it is of the file with its name, or of the
-        only one that has it."""
+        only one that has it, if that one defines it."""
         files = self._files[whole]
         most = max(_is_called(path, whole) for path in files)
-        return [path for path in files if _is_called(path, whole) == most] if most or len(files) == 1 else []
+        return [path for path in files if _is_called(path, whole) == most] if most or len(files) == 1 and whole in self._defined else []

@@ -138,6 +138,18 @@ class CallsOfATypeTests(unittest.TestCase):
         }), {("app/services/orders/send.rb", "app/models/user.rb"), ("app/services/people.rb", "app/models/user.rb"),
              ("app/services/search/all.rb", "app/services/search/user.rb")})
 
+    def test_a_module_of_ruby_opened_only_around_others_is_of_nobody(self):
+        self.assertEqual(self.calls({
+            "config/initializers/console.rb": "module Rails\n  # For the console.\n  module ConsoleMethods\n    def admin = 1\n  end\n\n"
+                                              "  class Prompt\n  end\nend\n",
+            "lib/setup.rb": "module Shop\n  class Error < StandardError; end\n\n  def self.setup(a) = a\nend\n",
+            "lib/tools.rb": "module Kit\n  class << self\n    def call(a) = a\n  end\nend\n",
+            "app/models/user.rb": "class User\n  def f\n    Rails.env.production?\n    Rails.logger.info('a')\n    Rails::Prompt.new\n"
+                                  "    Shop.setup(1)\n    Kit.call(1)\n  end\nend\n",
+            "app/models/cart.rb": "class Cart\n  def f = Rails.cache.fetch('a')\nend\n",
+        }), {("app/models/user.rb", "lib/setup.rb"), ("app/models/user.rb", "lib/tools.rb"),
+             ("app/models/user.rb", "config/initializers/console.rb")})
+
     def test_a_function_of_kotlin_and_swift_that_no_type_holds(self):
         self.assertEqual(self.calls({
             "shop/Prices.kt": "package shop\ninternal fun <T> priceOf(item: T) = 1\nfun close() {}\nprivate fun hide() {}\n",
