@@ -210,6 +210,7 @@ export class AnalysisFeatureHost {
         }
         try {
             if ((await service.getAvailability()).enabled) {
+                await analysisRefreshCoordinator.refreshMode(this.config.analysisSessionId ?? '', 'single');
                 await service.generate({ mode: 'auto' }, () => undefined);
             }
         } catch (error) {

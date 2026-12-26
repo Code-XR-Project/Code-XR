@@ -1352,6 +1352,7 @@ test('evolution bridge start: request normalization, view, progress, shared resu
             ['update', 'project-evolution', 9, 'project-evolution'],
         ]);
         assert.deepEqual(coordinatorCalls.slice(0, 1), [['setRefreshEnabled', 'sess-1', 'project-evolution', false]]);
+        assert.deepEqual(coordinatorCalls.find(([call]) => call === 'refreshMode'), ['refreshMode', 'sess-1', 'single'], 'the last frame is the working copy: its data is brought up to date first');
         assert.deepEqual(messageContext.log, [
             ['broadcast', { type: 'project-evolution-progress', payload: { state: 'analyzing', message: 'frame' } }],
             ['upsert', { entityKind: 'project-evolution', entityId: 'main', mode: 'project-evolution', result: { revision: 3 } }],

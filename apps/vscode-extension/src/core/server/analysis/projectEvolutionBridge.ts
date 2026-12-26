@@ -215,6 +215,8 @@ export class ProjectEvolutionBridge {
                 await SessionWatcherManager.reconcileSession(
                     this.host.sessionId,
                 );
+                // The last frame is the working copy, read from data.json.
+                await analysisRefreshCoordinator.refreshMode(this.host.sessionId, 'single');
             } catch (error) {
                 ticket.release();
                 throw error;

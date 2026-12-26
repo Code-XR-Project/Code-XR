@@ -389,3 +389,24 @@ test('an export of a mode that is not on show ends when its data comes', async (
   coordinator.setSnapshotAvailable('session', 'dependency-graph', true);
   assert.equal((await exported).mode, 'single');
 });
+
+test('who asks for the data of a mode waits for the run that is making it', async () => {
+  const coordinator = new AnalysisRefreshCoordinator();
+  const finish = [];
+  coordinator.registerHandler('wait', 'single', () => new Promise(resolve => finish.push(resolve)));
+  coordinator.changeActiveMode('wait', 'single');
+  coordinator.publishChanges('wait', { changedFiles: ['a.ts'], addedFiles: [], removedFiles: [] });
+  coordinator.changeActiveMode('wait', 'project-evolution');
+  coordinator.publishChanges('wait', { changedFiles: ['b.ts'], addedFiles: [], removedFiles: [] });
+  let done = false;
+  const asked = coordinator.refreshMode('wait', 'single').then(() => { done = true; });
+  await flush();
+  assert.equal(done, false, 'a.ts is still being measured');
+  finish[0]();
+  await flush();
+  assert.equal(finish.length, 2, 'b.ts gets its run, with another mode on show');
+  assert.equal(done, false);
+  finish[1]();
+  await asked;
+  assert.deepEqual(coordinator.getUnappliedFiles('wait', 'single'), []);
+});

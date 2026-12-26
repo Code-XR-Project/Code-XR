@@ -219,7 +219,13 @@ export class AnalysisRefreshCoordinator {
         void this.runIfNeeded(sessionId, requestedMode, true);
     }
 
+    /** Brings the data of a mode up to date, waiting also for a run that is already making it. */
     public async refreshMode(sessionId: string, mode: AnalysisRefreshMode): Promise<void> {
+        const state = this.sessions.get(sessionId);
+        const wanted = state?.sourceRevision ?? 0;
+        while (state?.running[mode] && state.appliedRevision[mode] < wanted) {
+            await state.running[mode].catch(() => undefined);
+        }
         await this.runIfNeeded(sessionId, mode, false, true);
     }
 
