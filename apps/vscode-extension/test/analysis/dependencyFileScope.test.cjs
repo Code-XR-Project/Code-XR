@@ -51,7 +51,7 @@ async function withService(sessionOf, callback) {
             const written = () => fs.existsSync(path.join(staticRoot, 'dependencies'))
                 ? fs.readdirSync(path.join(staticRoot, 'dependencies')).sort()
                 : [];
-            return await callback({ run, root, pythonCalls, progress, written, setResponse: (fn) => { respond = fn; } });
+            return await callback({ service, staticRoot, run, root, pythonCalls, progress, written, setResponse: (fn) => { respond = fn; } });
         });
     } finally {
         context.cleanup();
@@ -266,5 +266,30 @@ test('a file graph that was being made while the project changed is not kept', a
         finish();
         assert.equal((await early).nodes[0].id, 'external:b');
         assert.equal((await service.analyzeFileScope('a.py')).nodes[0].id, 'file:b.py');
+    });
+});
+
+test('who reads dependency-graph.json while the next graph is written finds the one before, whole', async () => {
+    await withService(directorySession, async ({ service, staticRoot }) => {
+        await service.analyze();
+        const file = path.join(staticRoot, 'dependency-graph.json');
+        const { writeFile } = fs.promises;
+        const found = [];
+        fs.promises.writeFile = async (target, text, options) => {
+            // As a big file: a part of it is on the disk first.
+            await writeFile(target, String(text).slice(0, 10), options);
+            found.push(fs.readFileSync(file, 'utf8'));
+            await writeFile(target, text, options);
+        };
+        try {
+            await service.analyze({ sourceRevision: 1, changedFiles: ['a.py'], addedFiles: [], removedFiles: [], forceFullScan: false });
+        } finally {
+            fs.promises.writeFile = writeFile;
+        }
+        assert.ok(found.length > 1);
+        for (const text of found) {
+            assert.equal(JSON.parse(text).revision, 1);
+        }
+        assert.equal(JSON.parse(fs.readFileSync(file, 'utf8')).revision, 2);
     });
 });

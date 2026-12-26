@@ -2,6 +2,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import * as crypto from 'crypto';
 import { isSameOrInside, relativeInside } from '../common/containment';
+import { replaceFile } from '../common/replaceFile';
 import { UnifiedSessionRegistry } from '../analysis/session/sessionRegistry';
 import { ExecutePython } from '../analysis/python/executePython';
 import { DependencyGraphDataset, DependencyRefreshRequest } from './dependencyGraphModels';
@@ -246,7 +247,8 @@ export class DependencyGraphService {
         const fileName = `dependency-graph-${dataset.revision}.json`;
         const serialized = JSON.stringify(dataset);
         await fs.promises.writeFile(path.join(outputDirectory, fileName), serialized, 'utf8');
-        await fs.promises.writeFile(path.join(this.staticRoot, 'dependency-graph.json'), serialized, 'utf8');
+        // Agents and the LivePanel read this one while it is written.
+        await replaceFile(path.join(this.staticRoot, 'dependency-graph.json'), serialized);
         await pruneDatasetRevisions(outputDirectory, 'dependency-graph-');
         onProgress?.('Dependency graph ready.');
         return dataset;
