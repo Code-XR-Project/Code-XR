@@ -1454,6 +1454,22 @@ test('pid helper advances scale progressively instead of jumping straight to the
     assert.ok(step.nextValue < 2);
 });
 
+test('a chart that needs a very small scale is still brought to it (areas in the millions)', () => {
+    const { runtime, componentDefinition: definition } = loadRuntimeSandbox();
+    const helpers = runtime.__testing;
+    // As boats over a population: some 60 km of buildings for a table of 5 m.
+    const scale = { x: 0.0003, y: 0.0003, z: 0.0003, set(x, y, z) { Object.assign(this, { x, y, z }); } };
+    const component = { ...definition, el: { object3D: { scale, updateMatrixWorld() {} } }, data: { yScaleMin: 0.0001, yScaleMax: 60 } };
+    assert.equal(component.applyScaleFactors(0.75, 1, 0.75), true);
+    assert.ok(Math.abs(scale.x - 0.000225) < 1e-9);
+
+    const step = helpers.stepPidAxis(helpers.createPidAxisState(), 0.0003, 0.0001, 0.05, helpers.PID_PROFILE.planar);
+    assert.equal(step.stable, false);
+    assert.equal(step.changed, true);
+    // The dead zone of the ordinary boats scale stays as it was.
+    assert.equal(helpers.stepPidAxis(helpers.createPidAxisState(), 0.01, 0.0114, 0.05, helpers.PID_PROFILE.planar).stable, true);
+});
+
 test('runtime scale commands update planar and vertical policy independently', () => {
     const { runtime, sandbox } = loadRuntimeSandbox();
 
