@@ -4,7 +4,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 
-const { hideLocalPaths, localPathsOf, withoutLocalPaths } = require('../../out/core/export/localPaths.js');
+const { hideLocalPaths, localPathsOf, withoutLocalPaths } = require('../../out/core/common/localPaths.js');
 
 /** #1232: an export says nothing of where the project is on the computer that made it. */
 

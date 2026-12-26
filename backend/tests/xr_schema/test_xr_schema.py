@@ -69,6 +69,28 @@ class XRSchemaContractTests(unittest.TestCase):
         for field_id in FILE_METRIC_FIELD_IDS:
             self.assertIn(field_id, directory_ids)
 
+    def test_guests_receive_no_field_that_nobody_looked_at(self):
+        """Every field of a row reaches the guests of a shared scene, who are told that they do not see the code.
+
+        One that is missing here is new: if it carries source text or a path of this computer, take it away in
+        core/server/remote/guestView.ts, and then add it to its list.
+        """
+        shared = {'timestamp', 'modifiedAtMs', 'modifiedAtIso', 'language', 'status', 'totalLines', 'codeLines', 'commentLines',
+                  'blankLines', 'commentRatio', 'codeRatio', 'blankRatio', 'classCount', 'functionCount', 'maxComplexity',
+                  'cyclomaticComplexityNumber', 'cyclomaticComplexityDensity', 'highComplexityFunctions',
+                  'criticalComplexityFunctions', 'averageFunctionParameters', 'maxFunctionParameters', 'averageFunctionLines',
+                  'maxFunctionLines', 'averageFunctionNestingDepth', 'maxFunctionNestingDepth', 'fileSizeBytes'}
+        # Blanked for the guests (#1488).
+        blanked = {'qualifiedName'}
+        looked_at = {'file': shared | blanked | set(FILE_METRIC_FIELD_IDS), 'directory': shared}
+        with tempfile.TemporaryDirectory() as folder:
+            target = Path(folder) / 'sample.py'
+            target.write_text('def sample(value="x"):\n    return value\n', encoding='utf-8')
+            for kind, place in (('file', target), ('directory', Path(folder))):
+                known = {field['id'] for field in execute_schema_request(kind)['fields']} | looked_at[kind]
+                rows = run_code_analysis('xr', kind, str(place))
+                self.assertEqual({name for row in rows for name in row} - known, set(), kind)
+
     def test_file_livepanel_and_xr_payloads_match(self):
         with tempfile.NamedTemporaryFile(mode='w', suffix='.py', delete=False) as handle:
             handle.write(

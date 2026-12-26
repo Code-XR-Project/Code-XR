@@ -278,6 +278,36 @@ The README said that a removed guest comes back with a new invitation and a new 
 
 Found sound: a guest from the internet gets no code of an analysed folder in the classic city, dependencies, evolution, comparison and Agent Flow (looked for with markers in comments, strings and default values); the names that the join page promises; five wrong codes in a row; the answers of `/code-xr share` against the state of the server.
 
+## Round 20
+
+LivePanel and DOM visualization shared, with every control pressed by guests and the file broken, emptied, deleted and restored; guests with two tabs; movies led and recorded from several windows; and the internet link with every analysis. What reached the guest was searched for planted secrets.
+
+| Issue | What the person saw | Test |
+|---|---|---|
+| #1488 | A guest from the internet got the signature of every function of a file, with its default values, though the question before sharing says that they do not see the code | `servers/remoteGuestView` |
+| #1489 | The evolution of a single file told the guest the folder of Code-XR's storage on the host's computer, which is in the home of the user | `analysis/gitHistoryServices` |
+| #1490 | Small: a guest with two tabs who muted one was still heard from the other | `servers/voiceRelay` |
+
+Left: a window that reloads while the AI thinks does not read the answer aloud. Its text is in the chat panel.
+
+Found sound: the pages stayed equal in LivePanel and DOM whatever happened to the file; another page takes the movie over in 12 to 16 seconds when its driver goes; both tabs of an expelled guest leave; four analyses opened, closed and turned off while their links start leave no tunnel behind; no e-mails of authors reach a guest.
+
+## Round 21
+
+Every byte an internet guest receives in each analysis, in 18 file types and in errors, against the question before sharing; the fixes of rounds 17 to 20; and one meeting of three people through every analysis.
+
+| Issue | What the person saw | Test |
+|---|---|---|
+| #1492 | A guest could read where the project or the storage of Code-XR is on the host's computer, with the name of the user: in git's advice to trust a repository of another user, in the real folder of a project opened through a link, in the errors of git and of the file system, and in the whole live channel of the LivePanel, which did not go through the guests' view | `servers/remoteGuestView`, `servers/liveChannelHub` |
+
+Joining it, the new hiding of paths cost 37 µs for each message of a room and each guest, instead of 2.3, and a room of 60 people sends tens of thousands a second. The patterns are now made once and a message without a separator is let by: 2.8 µs. `localPaths.ts` moved to `core/common`, as exports, `/code-xr` and guests use it.
+
+A row of an analysis with a field that nobody looked at for the guests now fails `xr_schema/test_xr_schema.py`. The dependency graph has its golden files, and Agent Flow without the chat names what it lets through.
+
+Left: a guest who was offline while the host made the movie comes back to the same buildings and frame, with "Ready to generate" in the status line (seen once). A JavaScript method with a computed name shows its expression, which is its name. A folder of data kept outside the home and the temporary folder is named as it is.
+
+Found sound: signatures in defaults, decorators, lambdas and templates; Agent Flow without the chat (prompts, commands, MCP names, files of other projects); error pages, headers and status answers; e-mails of authors; odd names of files, branches and commits; mute across tabs on both networks; the three pages equal after each step of the meeting.
+
 ## Checked with real browsers
 
 Host, a visitor of the local network and guests through a stand-in for Cloudflare, each with a browser of their own: shared screen with sound, and the people panel complete (codes, names, administrator, expulsion, and that whoever was expelled does not come back with the same link, a new one or by reloading).

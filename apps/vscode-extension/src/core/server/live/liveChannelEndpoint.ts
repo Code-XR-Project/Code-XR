@@ -2,7 +2,7 @@ import * as http from 'http';
 import type { WebSocket } from 'ws';
 import { getLogger } from '../../../platform/logging/sink';
 import { attachWebSocketEndpoint, type WebSocketEndpoint } from '../ws/webSocketEndpoint';
-import { liveChannelHub, type LiveChannelHub } from './liveChannelHub';
+import { liveChannelHub, type LiveChannelHub, type LiveSocket } from './liveChannelHub';
 import { LIVE_CHANNEL_PATH, LIVE_CLOSE_NO_ANALYSIS } from './liveChannelProtocol';
 
 const logger = getLogger('LIVE_CHANNEL');
@@ -13,6 +13,20 @@ export interface LiveChannelEndpointOptions {
     /** The channel of the analysis this server serves, or null when it serves none. */
     resolveChannel: () => string | null;
     hub?: LiveChannelHub;
+    /** What somebody on another device gets of each message (remote/guestView.ts); undefined on this computer. */
+    guestViewOf?: (request: http.IncomingMessage) => { document(text: string, url: string): string } | undefined;
+}
+
+/** The socket of a guest, whose messages say what every other answer says to them. */
+function seenThrough(view: { document(text: string, url: string): string }, socket: WebSocket): LiveSocket {
+    return {
+        get readyState() { return socket.readyState; },
+        send: (data) => socket.send(view.document(data, LIVE_CHANNEL_PATH)),
+        ping: () => socket.ping(),
+        terminate: () => socket.terminate(),
+        close: (code, reason) => socket.close(code, reason),
+        on: (event, listener) => socket.on(event, listener),
+    };
 }
 
 /**
@@ -32,14 +46,15 @@ export function attachLiveChannelEndpoint(server: http.Server, options: LiveChan
     const hub = options.hub ?? liveChannelHub;
     const endpoint: WebSocketEndpoint = attachWebSocketEndpoint(server, LIVE_CHANNEL_PATH, {
         authorize: options.authorize,
-        onConnection: (socket: WebSocket) => {
+        onConnection: (socket: WebSocket, request) => {
             const channel = options.resolveChannel();
             if (!channel) {
                 logger.warn('Live socket refused: this server serves no analysis');
                 socket.close(LIVE_CLOSE_NO_ANALYSIS, 'no analysis on this server');
                 return;
             }
-            hub.attach(channel, socket);
+            const view = options.guestViewOf?.(request);
+            hub.attach(channel, view ? seenThrough(view, socket) : socket);
         },
     });
     return {

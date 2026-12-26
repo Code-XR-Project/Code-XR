@@ -126,7 +126,7 @@ function createAnalyzer() {
                 { functionName: 'run', parameters: 1, ccn: 1 },
                 { functionName: '  Spaced  ', parameters: 0, ccn: 1 },
                 { name: 'NamedOnly', ccn: 1 },
-            ];
+            ].map((row) => ({ ...row, filePath: session.targetPath }));
         },
     };
     return analyzer;
@@ -841,13 +841,14 @@ test('evolution generate (file): missing target cached and excluded per frame, p
 
         const directory = path.join(session.staticRoot, 'evolution', 'revision-1');
         assert.deepEqual(fs.readdirSync(directory).sort(), ['data1.json', 'data2.json', 'data3.json', 'manifest.json']);
+        // The analysed file, never the snapshot in the storage of this computer (#1489).
         assert.deepEqual(readJson(path.join(directory, 'data1.json')), [
-            { functionName: 'run', parameters: 1, ccn: 2, evolutionKey: 'function:run' },
-            { functionName: 'run', parameters: 1, ccn: 1, evolutionKey: 'function:run' },
-            { functionName: '  Spaced  ', parameters: 0, ccn: 1, evolutionKey: 'function:  spaced  ' },
-            { name: 'NamedOnly', ccn: 1, evolutionKey: 'function:namedonly' },
+            { functionName: 'run', parameters: 1, ccn: 2, filePath: fixture.feature, evolutionKey: 'function:run' },
+            { functionName: 'run', parameters: 1, ccn: 1, filePath: fixture.feature, evolutionKey: 'function:run' },
+            { functionName: '  Spaced  ', parameters: 0, ccn: 1, filePath: fixture.feature, evolutionKey: 'function:  spaced  ' },
+            { name: 'NamedOnly', ccn: 1, filePath: fixture.feature, evolutionKey: 'function:namedonly' },
         ]);
-        assert.deepEqual(readJson(path.join(directory, 'data3.json')), [{ functionName: 'Live', parameters: 0, evolutionKey: 'function:live' }]);
+        assert.deepEqual(readJson(path.join(directory, 'data3.json')), [{ functionName: 'Live', parameters: 0, filePath: fixture.feature, evolutionKey: 'function:live' }]);
         assert.deepEqual(readJson(path.join(directory, 'manifest.json')), JSON.parse(JSON.stringify(result)));
 
         assert.equal(progress[0].message, 'Resolving project timeline...');

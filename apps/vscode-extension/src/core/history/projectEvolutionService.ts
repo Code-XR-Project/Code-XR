@@ -414,6 +414,8 @@ export class ProjectEvolutionService {
         }
         return payload.map((entry) => ({
             ...entry,
+            // The analysed file, not its snapshot in the storage of Code-XR, which is in the home of the user (#1489).
+            filePath: session.targetPath,
             evolutionKey: `function:${String(entry.functionName || entry.name || 'unknown').toLocaleLowerCase()}`,
         }));
     }

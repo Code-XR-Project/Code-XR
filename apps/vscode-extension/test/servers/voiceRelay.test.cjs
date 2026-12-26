@@ -156,6 +156,25 @@ test('#1458 a person with two views has one microphone: opening one closes the o
     assert.deepEqual([closed(second), guest.told(first.id)], [1, ['on', 'off']]);
 });
 
+test('#1490 a guest with two tabs has one microphone, and another guest keeps theirs', async (t) => {
+    const { enter } = await room(t, { resolveSession: (request) => request.headers['x-session'] ? { sessionId: request.headers['x-session'], remote: true, profile: {} } : null });
+    const [first, second, other, host] = [await enter({ 'x-session': 'tom' }), await enter({ 'x-session': 'tom' }), await enter({ 'x-session': 'eva' }), await enter()];
+    const closed = (view) => view.messages.filter((message) => message.type === 'microphone-elsewhere').length;
+    other.say('microphone', { state: 'on' });
+    first.say('microphone', { state: 'on' });
+    await settle();
+    second.say('microphone', { state: 'on' });
+    await settle();
+    assert.deepEqual([closed(first), closed(second), closed(other)], [1, 0, 0]);
+    first.say('microphone', { state: 'off' });
+    await settle();
+    second.socket.send(frame(1));
+    other.socket.send(frame(2));
+    await settle();
+    assert.deepEqual(host.voices.map((voice) => voice.frame), [frame(2)], 'muted in one tab, muted');
+    assert.deepEqual([host.told(first.id).at(-1), host.told(second.id).at(-1), host.told(other.id).at(-1)], ['off', 'off', 'on']);
+});
+
 test('#1459 who a person silences is told to their other views and to nobody else', async (t) => {
     const { enter } = await room(t, { isLocalRequest: (request) => request.headers['x-local'] === '1' });
     const [first, second, guest] = [await enter({ 'x-local': '1' }), await enter({ 'x-local': '1' }), await enter()];

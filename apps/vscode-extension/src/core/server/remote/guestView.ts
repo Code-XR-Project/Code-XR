@@ -1,5 +1,8 @@
+import * as fs from 'fs';
 import type * as http from 'http';
+import * as os from 'os';
 import { guestDataset, guestEntity, guestSources, isAgentFlowDataset } from '../../agent-flow/agentFlowGuestView';
+import { withoutLocalPaths, type LocalPathReplacement } from '../../common/localPaths';
 import { withoutConversation } from '../analysis/agentChatLog';
 import { sendErrorResponse } from '../http/httpRespond';
 
@@ -10,7 +13,11 @@ import { sendErrorResponse } from '../http/httpRespond';
  * - where the project is on this computer (the folders above it, a Windows
  *   user name among them) never leaves it: `C:\Users\Ana\shop\src` reads
  *   `C:\-\-\shop\src`. As many folders as before, so the city is laid out the
- *   same for everyone; a guest's own messages are read back the other way;
+ *   same for everyone; a guest's own messages are read back the other way.
+ *   The same for the folder a link leads to, the folders above and the home of the user, wherever a text
+ *   names them: git and the file system write them in their errors (#1492);
+ * - the signature of a function is code, with its default values (`connect(host="...")`): no page shows it, and
+ *   guests are told they do not see the code (#1488);
  * - without the chat (`chatVisible: false`, how it starts), Agent Flow is the reduced one of
  *   agentFlowGuestView.ts;
  * - the conversation of the panel beside the shared screen (#1202) is empty
@@ -23,6 +30,13 @@ type Json = Record<string, unknown>;
 interface Rewrite {
     readonly from: RegExp;
     readonly to: string;
+}
+
+interface Rewrites {
+    readonly toGuest: readonly Rewrite[];
+    readonly fromGuest: readonly Rewrite[];
+    /** What else names a folder of this computer; not read back. */
+    readonly hidden: readonly LocalPathReplacement[];
 }
 
 const escapeRegExp = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -43,9 +57,35 @@ function foldersAbove(root: string): string[] {
     return ends.slice(1).map((end) => root.slice(0, end));
 }
 
-function rewrites(root: string): { toGuest: Rewrite[]; fromGuest: Rewrite[] } {
-    // Without the drive letter: some of what a scene gets has none (`normalizeBabiaPath`), and the rest matches as well.
-    const clean = root.replace(/[\\/]+$/, '').replace(/^[a-z]:(?=[\\/])/i, '');
+/** Without the drive letter: some of what a scene gets has none (`normalizeBabiaPath`), and the rest matches as well. */
+const withoutDrive = (folder: string): string => folder.replace(/[\\/]+$/, '').replace(/^[a-z]:(?=[\\/])/i, '');
+
+const nameless = (folder: string): string => folder.replace(/[^\\/]+/g, '-');
+
+/** The folder a link leads to; the same one when it is not there. */
+function realFolder(folder: string): string {
+    try {
+        return fs.realpathSync.native(folder);
+    } catch {
+        return folder;
+    }
+}
+
+function hiddenFolders(root: string, home: string): LocalPathReplacement[] {
+    const to = new Map<string, string>();
+    for (const folder of [root, realFolder(root)].map(withoutDrive)) {
+        to.set(folder, guestRoot(folder));
+        foldersAbove(folder).forEach((above) => to.set(above, nameless(above)));
+    }
+    // With a name at its end: the home and the temporary folder, which Windows has inside it with a short name.
+    for (const folder of [home, realFolder(home), os.tmpdir()].map(withoutDrive)) {
+        foldersAbove(`${folder}/`).filter((above) => !to.has(above)).forEach((above) => to.set(above, nameless(above)));
+    }
+    return Array.from(to, ([from, alias]) => ({ from, to: alias, anyCase: true })).sort((a, b) => b.from.length - a.from.length);
+}
+
+function rewrites(root: string, home: string): Rewrites {
+    const clean = withoutDrive(root);
     const toGuest: Rewrite[] = [];
     const fromGuest: Rewrite[] = [];
     for (const shape of new Set([clean, clean.replace(/\\/g, '/')])) {
@@ -57,13 +97,13 @@ function rewrites(root: string): { toGuest: Rewrite[]; fromGuest: Rewrite[] } {
         const whole = (text: string): RegExp => new RegExp(`${escapeRegExp(inJson(text))}(?![\\w.-])`, 'gi');
         toGuest.push({ from: whole(shape), to: inJson(alias) });
         fromGuest.push({ from: whole(alias), to: inJson(shape) });
-        // A folder above the project by itself (the repository it is in).
-        for (const above of foldersAbove(shape)) {
-            toGuest.push({ from: new RegExp(`(?<="(?:[a-z]:)?)${escapeRegExp(inJson(above))}(?=")`, 'gi'), to: inJson(above.replace(/[^\\/]+/g, '-')) });
-        }
     }
-    return { toGuest, fromGuest };
+    return { toGuest, fromGuest, hidden: hiddenFolders(root, home) };
 }
+
+/** Between real quotes only: inside a string of the document they are escaped. */
+const SIGNATURES = /"qualifiedName"\s*:\s*"(?:[^"\\]|\\.)*"/g;
+const withoutSignatures = (text: string): string => text.replace(SIGNATURES, '"qualifiedName":""');
 
 const apply = (text: string, list: readonly Rewrite[]): string => list.reduce((done, { from, to }) => done.replace(from, () => to), text);
 
@@ -75,28 +115,37 @@ export class GuestView {
     public chatVisible: boolean;
     /** Whether they read what is said to the chat from the scene, and its answers. */
     public conversationVisible: boolean;
-    private cached: { root: string; toGuest: Rewrite[]; fromGuest: Rewrite[] } | null = null;
+    private cached: (Rewrites & { root: string }) | null = null;
 
     /** `getRoot`: the folder of the project, once it is known. `fromNetwork`: people of the local network, who read the chat always. Guests from another network never do until the host says so (#1219). */
-    constructor(private readonly getRoot: () => string | null, fromNetwork = false) {
+    constructor(private readonly getRoot: () => string | null, fromNetwork = false, private readonly home = os.homedir()) {
         this.chatVisible = this.conversationVisible = fromNetwork;
     }
 
-    private paths(): { toGuest: Rewrite[]; fromGuest: Rewrite[] } {
+    private paths(): Rewrites {
         const root = this.getRoot();
         if (!root) {
-            return { toGuest: [], fromGuest: [] };
+            return { toGuest: [], fromGuest: [], hidden: [] };
         }
         if (this.cached?.root !== root) {
-            this.cached = { root, ...rewrites(root) };
+            this.cached = { root, ...rewrites(root, this.home) };
         }
         return this.cached;
+    }
+
+    private withoutPaths(text: string): string {
+        // No path without a separator, as itself or in a URL: where people are, most of what a room says, goes by.
+        if (!/[\\/%]/.test(text)) {
+            return text;
+        }
+        const { toGuest, hidden } = this.paths();
+        return withoutLocalPaths(apply(text, toGuest), hidden);
     }
 
     /** A room message as a guest gets it. */
     public message(payload: Json): string {
         const seen = this.conversationVisible ? payload : withoutTheConversation(payload);
-        return apply(JSON.stringify(this.chatVisible ? seen : withoutChat(seen)), this.paths().toGuest);
+        return this.withoutPaths(JSON.stringify(this.chatVisible ? seen : withoutChat(seen)));
     }
 
     /** The text of a guest's room message, with this computer's paths again. */
@@ -109,7 +158,7 @@ export class GuestView {
         if (!/^\s*[[{]/.test(text)) {
             return text;
         }
-        return apply(this.chatVisible ? text : withoutChatDocument(text, url), this.paths().toGuest);
+        return this.withoutPaths(withoutSignatures(this.chatVisible ? text : withoutChatDocument(text, url)));
     }
 
     /** Makes every JSON body `response` ends with pass through `document`; false when the request was refused here. */

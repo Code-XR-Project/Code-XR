@@ -191,6 +191,25 @@ function nextMessage(socket) {
     });
 }
 
+test('#1492 a guest gets the live messages through the same view as every other answer', async () => {
+    const server = http.createServer();
+    const hub = new LiveChannelHub({ epoch: 'E' });
+    const view = { document: (text) => text.replaceAll('/home/ana', '/-/-') };
+    const endpoint = attachLiveChannelEndpoint(server, { authorize: () => true, resolveChannel: () => 'session-1', hub, guestViewOf: (request) => (request.headers['x-guest'] ? view : undefined) });
+    const port = await listen(server);
+    try {
+        const pages = [{ 'x-guest': '1' }, {}].map((headers) => new WebSocket(`ws://127.0.0.1:${port}/codexr-live`, { headers }));
+        await Promise.all(pages.map(nextMessage));
+        const told = Promise.all(pages.map(nextMessage));
+        hub.publish('session-1', 'historical-progress', { message: "mkdir '/home/ana/x'" });
+        assert.deepEqual((await told).map(({ payload, message }) => (payload ?? { message }).message), ["mkdir '/-/-/x'", "mkdir '/home/ana/x'"]);
+    } finally {
+        endpoint.dispose();
+        hub.dispose();
+        await new Promise((resolve) => server.close(resolve));
+    }
+});
+
 test('endpoint: /codexr-live joins the served channel, refuses unauthorised upgrades, closes with no analysis', async () => {
     const server = http.createServer((_req, res) => { res.writeHead(404); res.end(); });
     const hub = new LiveChannelHub({ epoch: 'E' });
