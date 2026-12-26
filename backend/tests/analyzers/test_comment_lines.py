@@ -59,6 +59,11 @@ class CommentLinesTest(unittest.TestCase):
         for extension in ('.scala', '.kt'):
             self.assertEqual(self.count(extension, source), 3, extension)
 
+    def test_php_comments(self):
+        source = '<?php\n# one\n#[Attribute]\nclass A { # two\n}\n$a = "# no"; $b = \'// no\';\n$c = <<<SQL\n  -- https://a.b # no\n  /* no\nSQL;\n' \
+                 '/* three\n # four */\n$d = 1; // five\n?>\n<a href=https://a.b>#</a>\n'
+        self.assertEqual(self.count('.php', source), 5)
+
     def test_ruby_interpolation_is_no_comment(self):
         source = '# one\na = /\\A#{b}\\z/ # two\nsql = <<~SQL\n  SELECT #{c}\nSQL\nd = %w(#a b)\n=begin\nthree\n=end\ne = "#{f}"\n'
         self.assertEqual(self.count('.rb', source), 5)

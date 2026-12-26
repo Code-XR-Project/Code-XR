@@ -37,7 +37,7 @@ def analyze_comments(file_path):
         comment_lines = analyze_lexer_comments(content, ext)
     elif ext == '.gd':
         comment_lines = analyze_hash_comments(content)
-    elif ext in ['.js', '.mjs', '.cjs', '.ts', '.jsx', '.tsx', '.c', '.cpp', '.cc', '.cxx', '.h', '.hpp', '.hh', '.hxx', '.cs', '.java', '.sol', '.m', '.mm', '.zig', '.ttcn', '.ttcn3', '.go', '.kt', '.kts', '.php', '.scala', '.sc', '.swift']:
+    elif ext in ['.js', '.mjs', '.cjs', '.ts', '.jsx', '.tsx', '.c', '.cpp', '.cc', '.cxx', '.h', '.hpp', '.hh', '.hxx', '.cs', '.java', '.sol', '.m', '.mm', '.zig', '.ttcn', '.ttcn3', '.go', '.kt', '.kts', '.scala', '.sc', '.swift']:
         comment_lines = analyze_c_style_comments(content, ext)
     elif ext == '.vue':
         comment_lines = analyze_vue_comments(content)
@@ -57,8 +57,9 @@ def analyze_comments(file_path):
 # Ruby's `=begin ... =end`, and a Lua `x = 1  -- why` counts as in every other language.
 # Fortran: in the fixed form of `.f` a `C` or a `*` in the first column is a comment, `!` everywhere.
 # Ruby and Erlang: the `#{...}` of a pattern or a here-document, `$"` and the texts of OTP 27.
+# PHP: `#` begins a comment, `#[` an attribute, and nothing in a here-document or outside its tags.
 LEXER_COMMENT_EXTENSIONS = ('.rs', '.dart', '.sh', '.bash', '.ps1', '.psm1', '.r', '.pl', '.pm', '.lua',
-                            '.f', '.f90', '.f95', '.f03', '.f08', '.rb', '.rbw', '.erl', '.hrl')
+                            '.f', '.f90', '.f95', '.f03', '.f08', '.rb', '.rbw', '.erl', '.hrl', '.php')
 
 
 def analyze_lexer_comments(content, ext):
