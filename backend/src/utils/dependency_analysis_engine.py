@@ -26,7 +26,7 @@ if str(TOOLS_DIR) not in sys.path:
     sys.path.insert(0, str(TOOLS_DIR))
 
 from directory_scan_utils import MAX_ANALYZED_FILES, is_analyzable_file_path, scan_directory_files_for_analysis
-from import_resolution import ProjectImports, go_package_name, names_of_file, names_of_path
+from import_resolution import SPELLED_TOGETHER, ProjectImports, go_package_name, names_of_file, names_of_path, spelled_together
 from metric_language_contract import get_metric_language, get_metric_language_names
 from named_files import is_file_name, language_family
 from parallel_analysis import map_in_order
@@ -935,6 +935,24 @@ def _external_reference(relation: str, reference: str, packages: dict[str, str])
     return reference if relation in _IMPORT_RELATIONS else packages.get(reference.split(".", 1)[0], reference)
 
 
+def _file_of_base(
+    reference: str,
+    source_id: str,
+    imported: dict[str, tuple[list[str], bool]],
+    taken: dict[str, list[str]],
+    project: ProjectImports,
+) -> str | None:
+    """The file of a base type that no file is called like: `BasePage` of an imported base_page.dart, or
+    `PageComponent` taken from './page.component'."""
+    given = taken.get(reference.split(".", 1)[0], ())
+    files = [node_id for node_id in given or dict.fromkeys(file for found, _certain in imported.values() for file in found)
+             if node_id != source_id]
+    spelled = re.split(r"[.:\\/]", reference)[-1].lower()
+    direct = next((node_id for node_id in files if spelled_together(project.path_by_node.get(node_id, "")) == spelled), None)
+    return (direct or project.passed_on(files, source_id, [f"{spelled}{SPELLED_TOGETHER}"])
+            or (files[0] if given and files else None))
+
+
 def _resolve_targets(
     targets: Sequence[tuple],
     source_id: str,
@@ -989,9 +1007,8 @@ def _resolve_targets(
             behind = list(reached) if language == "Dart" else taken.get(name)
             if not target_id and behind:
                 target_id = project.passed_on(behind, source_id, _normalize_reference(reference))
-            if not target_id and relation != "call" and language != "Dart":
-                # `extends PageComponent`, taken from './page.component': its file, whatever the name.
-                target_id = next((node_id for node_id in taken.get(name, ()) if node_id != source_id), None)
+            if not target_id and relation != "call":
+                target_id = _file_of_base(reference, source_id, imported, taken, project)
             resolved.append(([target_id] if target_id else [], True))
     return resolved
 

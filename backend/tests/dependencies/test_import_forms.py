@@ -463,6 +463,19 @@ class NameTests(ImportFormsCase):
             self.assertEqual({target for source, target in edges if source == "app.ts"},
                              {"shared/page.component.ts", "shared/index.ts", *externals})
 
+    def test_a_base_class_of_a_file_named_with_underscores(self):
+        """Dart always names them so, and most of C++: BasePage is in base_page.dart."""
+        self.assertEqual(self.named({
+            "pubspec.yaml": "name: shop\n", "lib/base_page.dart": "class BasePage {}\n", "lib/src/rows_view.dart": "class RowsView {}\n",
+            "lib/widgets.dart": "export 'src/rows_view.dart';\n",
+            "lib/home.dart": ("import 'package:shop/base_page.dart';\nimport 'widgets.dart';\n"
+                              "class Home extends BasePage {}\nclass List extends RowsView {}\n"),
+        }), {("lib/home.dart", "lib/base_page.dart", "inheritance"), ("lib/home.dart", "lib/src/rows_view.dart", "inheritance")})
+        self.assertEqual(self.named({
+            "util/base_thing.h": "class BaseThing {};\n", "other/far_thing.h": "class FarThing {};\n",
+            "a.cc": '#include "util/base_thing.h"\nclass A : public BaseThing {};\nclass B : public FarThing {};\n',
+        }), {("a.cc", "util/base_thing.h", "inheritance"), ("a.cc", "FarThing", "inheritance")})
+
     def test_a_name_behind_a_package_is_the_file_and_of_that_package(self):
         """As in NestJS: server/index.ts beside server/server.ts, and two packages that both have a `module`."""
         self.assertEqual(self.named({
