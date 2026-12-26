@@ -648,6 +648,7 @@
 - **Agent Flow** counts a file that a sub-agent writes from nothing as created, not as edited.
 - **Agent Flow** counts the lines that a sub-agent really changed. Code-XR counted the text around each edit too, and a file written again as if all its lines were new. Deleting lines adds none.
 - **Dependency graph**: a rebase, or a checkout there and back, right after a save no longer takes files out of the graph of Code-XR. They were missing, with their relations, until the analysis was opened again.
+- **Auto-analysis**: a file saved right before a rebase, or a checkout there and back, gets its new numbers in Code-XR. It could keep the old ones, or zeros, until the next save.
 - **Warnings and lenses** of Code-XR in the editor come back after a rebase or a checkout there and back. The files kept none until each one was saved.
 - **Agent Kit**: `codexr export` no longer makes `codexr status`, `open` and `stop` forget the Code-XR scene that is open.
 - The guide of a Code-XR scene says 28 languages, and no longer promises that a comparison includes unsaved edits.
