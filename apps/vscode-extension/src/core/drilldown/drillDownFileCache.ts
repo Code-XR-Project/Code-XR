@@ -15,6 +15,7 @@ import { normalizeBabiaPath } from './drillDownDataset';
 export interface FileStat {
     readonly size: number;
     readonly mtimeMs: number;
+    readonly ctimeMs?: number;
 }
 
 export interface FileCacheIo {
@@ -27,6 +28,7 @@ export interface FileMark {
     hash: string | null;
     size: number | null;
     mtimeMs: number | null;
+    ctimeMs?: number;
 }
 
 interface Entry<T> extends FileMark {
@@ -140,21 +142,31 @@ export class DrillFileCache<T> {
         for (const file of files) {
             const stat = await this.io.stat(file);
             const hash = await this.io.hash(file).catch(() => null);
-            marks.set(this.keyOf(file), { hash, size: stat?.size ?? null, mtimeMs: stat?.mtimeMs ?? null });
+            marks.set(this.keyOf(file), { hash, size: stat?.size ?? null, mtimeMs: stat?.mtimeMs ?? null, ctimeMs: stat?.ctimeMs });
         }
         return marks;
     }
 
-    /** Stores fresh results with the marks taken before they were computed (read now when none are given). */
+    /**
+     * Stores fresh results with the marks taken before they were computed (read
+     * now when none are given). A file that was touched since its mark, or went
+     * away, keeps none: its result may be of what it had for a moment.
+     */
     public async store(results: readonly { filePath: string; value: T }[], marks?: ReadonlyMap<string, FileMark>): Promise<void> {
         const known = marks ?? await this.mark(results.map((result) => result.filePath));
         for (const result of results) {
             const key = this.keyOf(result.filePath);
-            const mark = known.get(key) ?? { hash: null, size: null, mtimeMs: null };
+            const taken = known.get(key);
+            const mark = taken && await this.isStillMarked(result.filePath, taken) ? taken : { hash: null, size: null, mtimeMs: null };
             this.entries.delete(key);
             this.entries.set(key, { ...mark, value: result.value });
         }
         this.trim();
+    }
+
+    private async isStillMarked(filePath: string, mark: FileMark): Promise<boolean> {
+        const stat = await this.io.stat(filePath);
+        return stat?.size === mark.size && stat.mtimeMs === mark.mtimeMs && stat.ctimeMs === mark.ctimeMs;
     }
 
     public get(absolutePath: string): T | undefined {

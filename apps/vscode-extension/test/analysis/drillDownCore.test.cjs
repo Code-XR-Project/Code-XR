@@ -308,6 +308,24 @@ test('a file saved while it is being analysed is analysed again, not served from
     }
 });
 
+test('a file that has other content for a moment while it is analysed keeps no result of it', async () => {
+    const project = makeProject();
+    try {
+        const file = path.join(project.root, 'src', 'a.ts');
+        const cache = new DrillFileCache(realIo);
+        const marks = await cache.mark([file]);
+        const text = fs.readFileSync(file, 'utf8');
+        project.write('src/a.ts', 'export {};\n'); // as git stash does, and git stash pop undoes
+        const value = fs.readFileSync(file, 'utf8');
+        await new Promise((resolve) => setTimeout(resolve, 20));
+        project.write('src/a.ts', text);
+        await cache.store([{ filePath: file, value }], marks);
+        assert.deepEqual((await cache.check([file])).stale, [file]);
+    } finally {
+        project.cleanup();
+    }
+});
+
 test('a save during a jump is shown when the jump ends', async () => {
     const project = makeProject();
     try {

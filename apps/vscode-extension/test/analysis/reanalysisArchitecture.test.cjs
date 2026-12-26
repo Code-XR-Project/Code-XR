@@ -31,15 +31,15 @@ test('file and directory watchers use the hybrid stat-plus-hash reanalysis gate'
     const directoryReAnalyzer = readProjectFile('src', 'core', 'analysis', 'watchers', 'directoryReAnalyzer.ts');
     const executePython = readProjectFile('src', 'core', 'analysis', 'python', 'executePython.ts');
 
-    assert.match(fileWatcher, /this\.lastKnownMtimeMs === statSnapshot\.mtimeMs && this\.lastKnownSize === statSnapshot\.size/);
+    assert.match(fileWatcher, /isUntouched\(this\.lastKnown, statSnapshot\)/);
     assert.match(fileWatcher, /currentHash === this\.lastDetectedHash/);
     assert.match(fileWatcher, /executeVisualizeDOMRegeneration/);
     assert.match(fileWatcher, /analysisRefreshCoordinator\.publishChanges/);
     assert.match(fileWatcher, /registerHandler\(session\.id, 'historical-compare'/);
 
     assert.match(directoryWatcher, /scanDirectoryScope\(this\.session\.targetPath, this\.session\.isDeep\)/);
-    assert.match(directoryWatcher, /diffAgainst\(snapshot\.files\)/);
-    assert.match(directoryWatcher, /resolveActuallyChanged\(diff\.suspectedChanged, currentByPath\)/);
+    assert.match(directoryWatcher, /diffAgainst\(snapshot\.files, mayHaveMisread\)/);
+    assert.match(directoryWatcher, /resolveActuallyChanged\(diff\.suspectedChanged, currentByPath, mayHaveMisread\)/);
     assert.match(directoryWatcher, /session\.filesToHash = this\.sourceHashTracker\.getTrackedFiles\(\)/);
     assert.match(directoryWatcher, /analysisRefreshCoordinator\.publishChanges/);
     assert.match(directoryWatcher, /registerHandler\(session\.id, 'single'/);

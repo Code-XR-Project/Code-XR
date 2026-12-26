@@ -11,4 +11,5 @@ export interface FileHash {
     hash: string;
     size?: number;
     mtimeMs?: number;
+    ctimeMs?: number;
 }

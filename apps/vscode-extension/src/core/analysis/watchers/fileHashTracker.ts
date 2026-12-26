@@ -6,8 +6,9 @@
 import * as path from 'path';
 import { FileHash } from '../utils/fileHashCalculator';
 import { SHA256Generator } from '../utils/sha256Generator';
-import { buildTrackedFileSnapshot, FileStatSnapshot } from './directorySnapshot';
+import { buildTrackedFileSnapshot, FileStatSnapshot, isUntouched } from './directorySnapshot';
 import { shouldIgnoreFileName } from './analysisFilePolicy';
+import type { MayHaveMisread } from '../refresh/analysisRefreshCoordinator';
 
 export interface SnapshotDiff {
     added: string[];
@@ -16,6 +17,9 @@ export interface SnapshotDiff {
 }
 
 const leftOutKey = (file: FileStatSnapshot): string => `${path.basename(file.filePath)}|${file.size}|${file.mtimeMs}`;
+
+const lookOf = ({ size, mtimeMs, ctimeMs }: FileHash): Omit<FileStatSnapshot, 'filePath'> | null =>
+    (size === undefined || mtimeMs === undefined ? null : { size, mtimeMs, ctimeMs });
 
 export class FileHashTracker {
     private trackedFiles: Map<string, FileHash> = new Map();
@@ -54,7 +58,12 @@ export class FileHashTracker {
         return shouldIgnoreFileName(filename);
     }
 
-    diffAgainst(currentFiles: FileStatSnapshot[]): SnapshotDiff {
+    /**
+     * `mayHaveMisread`: whether an analysis may have found other content in a
+     * file for a moment since the last listing, as with git stash and git stash
+     * pop. If the file was touched, having the hash it had proves nothing then.
+     */
+    diffAgainst(currentFiles: FileStatSnapshot[], mayHaveMisread: MayHaveMisread = () => false): SnapshotDiff {
         const currentByPath = new Map(currentFiles.map((entry) => [entry.filePath, entry]));
         const added: string[] = [];
         const suspectedChanged: string[] = [];
@@ -68,7 +77,8 @@ export class FileHashTracker {
                 continue;
             }
 
-            if (previousEntry.size !== currentEntry.size || previousEntry.mtimeMs !== currentEntry.mtimeMs) {
+            if (previousEntry.size !== currentEntry.size || previousEntry.mtimeMs !== currentEntry.mtimeMs
+                || (mayHaveMisread(filePath, lookOf(previousEntry)) && !isUntouched(lookOf(previousEntry), currentEntry))) {
                 suspectedChanged.push(filePath);
             }
         }
@@ -81,6 +91,7 @@ export class FileHashTracker {
     async resolveActuallyChanged(
         candidatePaths: string[],
         currentFilesByPath: Map<string, FileStatSnapshot>,
+        mayHaveMisread: MayHaveMisread = () => false,
     ): Promise<string[]> {
         const changed: string[] = [];
 
@@ -93,7 +104,7 @@ export class FileHashTracker {
 
             try {
                 const currentHash = await SHA256Generator.generateFileHash(filePath);
-                if (!previousEntry || previousEntry.hash !== currentHash) {
+                if (!previousEntry || previousEntry.hash !== currentHash || mayHaveMisread(filePath, lookOf(previousEntry))) {
                     changed.push(filePath);
                 }
 
@@ -102,6 +113,7 @@ export class FileHashTracker {
                     hash: currentHash,
                     size: currentEntry.size,
                     mtimeMs: currentEntry.mtimeMs,
+                    ctimeMs: currentEntry.ctimeMs,
                 });
             } catch {
                 changed.push(filePath);
@@ -126,13 +138,6 @@ export class FileHashTracker {
 
     untrackFile(filePath: string): void {
         this.trackedFiles.delete(filePath);
-    }
-
-    /** The next listing takes this file for changed, also when it has the content it had. */
-    forgetContent(filePath: string): void {
-        if (this.trackedFiles.has(filePath)) {
-            this.trackedFiles.set(filePath, { filePath, hash: '', size: -1 });
-        }
     }
 
     replaceAll(snapshot: FileHash[]): void {

@@ -5,6 +5,7 @@ import { ExecutePython } from '../python/executePython';
 import { LivePanelParser } from '../parsers/livePanelParser';
 import { VisualizeDOMParser } from '../parsers/visualizeDOMParser';
 import { buildXRSceneFiles } from '../parsers/xrSceneParser';
+import type { FileHash } from '../utils/fileHashCalculator';
 import { SHA256Generator } from '../utils/sha256Generator';
 import { changedSince, getFileStatSnapshot } from '../watchers/directorySnapshot';
 import { resolveTrackedSystemPath } from '../watchers/directoryReanalysisData';
@@ -122,8 +123,8 @@ export class AnalysisBootstrap {
     private async buildTrackedFiles(
         session: UnifiedAnalysisSession,
         payload: any[],
-    ): Promise<{ filePath: string; hash: string; size?: number; mtimeMs?: number }[]> {
-        const trackedFiles: { filePath: string; hash: string; size?: number; mtimeMs?: number }[] = [];
+    ): Promise<FileHash[]> {
+        const trackedFiles: FileHash[] = [];
 
         for (const entry of payload) {
             const trackedPath = resolveTrackedSystemPath(session.targetPath, entry);
@@ -140,7 +141,7 @@ export class AnalysisBootstrap {
                     continue;
                 }
                 const hash = await SHA256Generator.generateFileHash(trackedPath);
-                trackedFiles.push({ filePath: trackedPath, hash, size: stat.size, mtimeMs: stat.mtimeMs });
+                trackedFiles.push({ filePath: trackedPath, hash, size: stat.size, mtimeMs: stat.mtimeMs, ctimeMs: stat.ctimeMs });
             } catch (error) {
                 logger.error(`Error generating hash for ${trackedPath}:`, error);
                 trackedFiles.push({ filePath: trackedPath, hash: '' });

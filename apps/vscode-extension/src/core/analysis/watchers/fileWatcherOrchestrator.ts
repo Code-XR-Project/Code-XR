@@ -11,7 +11,7 @@ import { ReAnalysisManager } from './reAnalysisManager';
 import { DebounceManager } from './debounceManager';
 import { AnalysisConfigurationStorage } from '../configuration/analysisConfigurationStorage';
 import { loadAutoAnalysisDelay } from './configurationConverter';
-import { awayOrChangedSince, getFileStatSnapshot, MISSING_TARGET_RETRY_MS, PAUSED_RETRY_MS } from './directorySnapshot';
+import { FileStatSnapshot, getFileStatSnapshot, isStillAsItWas, isUntouched, MISSING_TARGET_RETRY_MS, PAUSED_RETRY_MS } from './directorySnapshot';
 import { SHA256Generator } from '../utils/sha256Generator';
 import { AnalysisSourceChangeBatch, analysisRefreshCoordinator } from '../refresh/analysisRefreshCoordinator';
 import { getLogger } from '../../../platform/logging/sink';
@@ -28,8 +28,9 @@ export class FileWatcherOrchestrator {
     private watcherId: string | null = null;
     private isWatching = false;
     private configurationStorage: AnalysisConfigurationStorage;
-    private lastKnownMtimeMs?: number;
-    private lastKnownSize?: number;
+    private lastKnown: FileStatSnapshot | null = null;
+    /** When the watcher last looked at the file, for the refresh coordinator. */
+    private lookedAt = 0;
     private lastDetectedHash: string;
     private refreshDisposables: Array<() => void> = [];
     /** The session is over: a refresh that was running must not touch it again. */
@@ -82,8 +83,7 @@ export class FileWatcherOrchestrator {
             // Saved while the analysis ran, before anything watched it.
             void this.onFileChanged('changed-during-analysis');
         } else if (initialSnapshot) {
-            this.lastKnownMtimeMs = initialSnapshot.mtimeMs;
-            this.lastKnownSize = initialSnapshot.size;
+            this.lastKnown = initialSnapshot;
         }
         return this.watcherId;
     }
@@ -202,13 +202,14 @@ export class FileWatcherOrchestrator {
             return false;
         }
 
+        const startedAt = analysisRefreshCoordinator.now();
         const statSnapshot = await getFileStatSnapshot(this.session.targetPath);
         if (!statSnapshot) {
             logger.warn(`Target file is not accessible yet: ${this.session.targetPath}`);
             return false;
         }
 
-        if (this.lastKnownMtimeMs === statSnapshot.mtimeMs && this.lastKnownSize === statSnapshot.size) {
+        if (isUntouched(this.lastKnown, statSnapshot)) {
             logger.debug(() => `Ignoring duplicate event for ${this.session.targetPath}`);
             return false;
         }
@@ -221,9 +222,12 @@ export class FileWatcherOrchestrator {
             return false;
         }
 
-        if (currentHash === this.lastDetectedHash) {
-            this.lastKnownMtimeMs = statSnapshot.mtimeMs;
-            this.lastKnownSize = statSnapshot.size;
+        // Touched while an analysis read it: that one may have found something else, or nothing.
+        const mayHaveMisread = await analysisRefreshCoordinator.filesReadSince(this.session.id, this.lookedAt);
+        const misread = mayHaveMisread(this.session.targetPath, this.lastKnown);
+        this.lookedAt = startedAt;
+        this.lastKnown = statSnapshot;
+        if (currentHash === this.lastDetectedHash && !misread) {
             this.session.metadata.lastModified = new Date(statSnapshot.mtimeMs);
             this.session.metadata.targetSize = statSnapshot.size;
             logger.debug(() => `Skipping re-analysis because hash did not change for ${this.session.targetPath}`);
@@ -231,8 +235,6 @@ export class FileWatcherOrchestrator {
         }
 
         this.lastDetectedHash = currentHash;
-        this.lastKnownMtimeMs = statSnapshot.mtimeMs;
-        this.lastKnownSize = statSnapshot.size;
         this.session.metadata.lastModified = new Date(statSnapshot.mtimeMs);
         this.session.metadata.targetSize = statSnapshot.size;
         analysisRefreshCoordinator.publishChanges(this.session.id, {
@@ -247,7 +249,7 @@ export class FileWatcherOrchestrator {
         if (this.stopped) {
             return;
         }
-        const startedAt = Date.now();
+        const before = await getFileStatSnapshot(this.session.targetPath);
         const sessionRegistry = UnifiedSessionRegistry.getInstance(this.context);
         sessionRegistry.updateSessionStatus(this.session.id, 'analyzing', 50);
         const success = this.session.analysisMode === 'VisualizeDOM'
@@ -259,12 +261,9 @@ export class FileWatcherOrchestrator {
         if (this.stopped) {
             return; // closed meanwhile, which also stops Python: neither an error nor a session to reopen
         }
-        if (await awayOrChangedSince(this.session.targetPath, startedAt)) {
-            // As during a rebase: it may come back with the content that was not read.
-            this.lastDetectedHash = '';
-            this.lastKnownMtimeMs = undefined;
+        if (!success && !await isStillAsItWas(this.session.targetPath, before)) {
+            // Away for a moment, as during a rebase: it is analysed again once it is back.
             sessionRegistry.updateSessionStatus(this.session.id, 'monitoring', 100);
-            void this.onFileChanged('away-during-analysis');
             return;
         }
         if (!success) {

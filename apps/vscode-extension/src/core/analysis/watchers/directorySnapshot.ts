@@ -48,10 +48,15 @@ export function changedSince(file: FileStatSnapshot, time: number | undefined): 
     return time !== undefined && file.ctimeMs !== undefined && file.ctimeMs >= time - CLOCK_MARGIN_MS;
 }
 
-/** Whether a file is away, or was written or put back since `time`: what was read of it then may not be what it has. */
-export async function awayOrChangedSince(filePath: string, time: number): Promise<boolean> {
-    const file = await getFileStatSnapshot(filePath);
-    return !file || changedSince(file, time);
+/** Whether nobody wrote, moved or replaced a file between two looks at it. Two dates of one disk, never the clock of this computer: that of a network disk may be another. */
+export function isUntouched(before: Omit<FileStatSnapshot, 'filePath'> | null, now: Omit<FileStatSnapshot, 'filePath'> | null): boolean {
+    return !!before && !!now && before.size === now.size && before.mtimeMs === now.mtimeMs
+        && (before.ctimeMs === undefined || before.ctimeMs === now.ctimeMs);
+}
+
+/** Whether a file is there as it was in an earlier look: otherwise what was read of it meanwhile may not be what it has. */
+export async function isStillAsItWas(filePath: string, before: FileStatSnapshot | null): Promise<boolean> {
+    return isUntouched(before, await getFileStatSnapshot(filePath));
 }
 
 export async function buildTrackedFileSnapshot(filePath: string, hash: string): Promise<FileHash | null> {
@@ -65,6 +70,7 @@ export async function buildTrackedFileSnapshot(filePath: string, hash: string): 
         hash,
         size: statSnapshot.size,
         mtimeMs: statSnapshot.mtimeMs,
+        ctimeMs: statSnapshot.ctimeMs,
     };
 }
 

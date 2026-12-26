@@ -1,5 +1,9 @@
 const assert = require('node:assert/strict');
 const test = require('node:test');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const { getFileStatSnapshot } = require('../../out/core/analysis/watchers/directorySnapshot.js');
 
 const {
   AnalysisRefreshCoordinator,
@@ -447,4 +451,37 @@ test('who asks for new data with a limit is told also when the run that it start
     coordinator.forceRefreshModeAndWait('s1', 'dependency-graph', 20),
     new Promise((resolve) => { setTimeout(resolve, 2000); }),
   ]), /Timed out waiting for dependency-graph export data/);
+});
+
+test('the coordinator says which files a refresh of any mode may have misread since a moment', async (t) => {
+  const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'codexr-misread-')), 'a.ts');
+  t.after(() => fs.rmSync(path.dirname(file), { recursive: true, force: true }));
+  fs.writeFileSync(file, 'saved');
+  const known = await getFileStatSnapshot(file);
+  const coordinator = new AnalysisRefreshCoordinator();
+  let finish;
+  coordinator.registerHandler('s', 'dependency-graph', () => new Promise((resolve) => { finish = resolve; }));
+  coordinator.changeActiveMode('s', 'dependency-graph');
+  const misread = async (moment, name = file) => (await coordinator.filesReadSince('s', moment))(name, known);
+  const saved = () => coordinator.publishChanges('s', { changedFiles: [file], addedFiles: [], removedFiles: [] });
+  assert.equal(await misread(0), false);
+
+  saved();
+  const during = coordinator.now();
+  assert.deepEqual([await misread(during), await misread(during, 'b.ts')], [true, false], 'while it runs nobody knows');
+  finish();
+  await flush();
+  assert.equal(await misread(during), false, 'nobody touched it');
+
+  saved();
+  await flush();
+  fs.writeFileSync(file, 'something else');
+  finish();
+  await flush();
+  assert.equal(await misread(during), true);
+  assert.equal(await misread(coordinator.now()), false, 'a listing after that one has told of it');
+
+  void coordinator.forceRefreshMode('s', 'dependency-graph');
+  assert.equal(await misread(during, 'b.ts'), true, 'one that is forced reads every file');
+  finish();
 });
