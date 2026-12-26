@@ -214,6 +214,10 @@ class ShellRulesTests(unittest.TestCase):
 
 
 class PowerShellRulesTests(unittest.TestCase):
+    def test_a_parameter_called_filter_declares_nothing(self):
+        functions, _ = analyze_source('Get-ChildItem -Filter name | ForEach-Object {\n  $_\n}\nfilter Up {\n  $_\n}\n', LANGUAGES['PowerShell'])
+        self.assertEqual([(f.name, f.start_line, f.end_line) for f in functions], [('Up', 4, 6)])
+
     def test_keywords_are_case_insensitive_and_names_keep_their_case(self):
         source = 'Function Get-Thing {\n    Param($A, $B)\n    IF ($A -AND $B) { 1 } ElseIf ($A) { 2 }\n}\n'
         record = functions('PowerShell', source)['Get-Thing']

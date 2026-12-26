@@ -1084,6 +1084,8 @@ class BraceParser:
             word = self.text(item)
             if word not in lang.function_keywords or self.text(item - 1) in ('.', '::'):
                 continue
+            if lang.name == 'PowerShell' and self.text(item - 1) == '-' and self._glued(item):
+                continue                       # `Get-ChildItem -Filter name`
             rest = items[pos + 1:]
             if lang.name == 'Go' and pos and (isinstance(items[pos - 1], Group) or self.text(items[pos - 1]) in (
                     'map', '*', 'chan', '<-')):
