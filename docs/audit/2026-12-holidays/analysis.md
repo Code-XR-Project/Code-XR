@@ -441,6 +441,22 @@ Rounds 31, 33, 34 and 36 went on with the dependency graph, on about 170 more re
 - The title of ACTIVE SERVERS kept an old count, also in 1.2.1. It is the only stale number that round 37 found.
 - The analyses of code had no wrong number in the working sessions of rounds 32, 35 and 37: umami (29 minutes, 176 checks), monica (13,876 files), petclinic, handson-ml3, healthchecks and FluentValidation. Memory, handles and watchers go back to where they were when the analyses close.
 
+## Round 38, the last one
+
+A review of the rule of round 36 on 50 more repositories.
+
+| Issue | Area | Fixes |
+|---|---|---|
+| #1531 | Dependency graph | 8 |
+
+- The rule had lost true links in four cases: C# with `using` inside of the namespace, a Ruby constant that is another one, Objective-C with a prefix header, and `extends` of Perl.
+- False centres that went away: `bootstrap/app.php` of Firefly III (521), `Config.php` of Pixelfed (645). Files in cycles: PrismLauncher 561 to 2, libgit2 317 to 38.
+- The graph of Mumble takes 1.8 s, and took 27 s: its Qt translations end in `.ts` and were read as TypeScript.
+- 65 random series end equal to a graph made from zero.
+- Not looked at in this round: the graph drawn in the scene and in the LivePanel.
+
+**The audit stops here by decision of the maintainer, and not because the graph had two rounds without an important bug.** The analyses, the sessions and the views did reach that point, with the count of a side bar title aside. For the graph, more cases like these are likely in languages and frameworks that are used less.
+
 ### The dependency graph against the published 1.2.1
 
 Links between files of the project, measured with both versions on the same copy.
@@ -535,6 +551,7 @@ To repeat a measurement: `python backend/src/main.py --mode xr --type directory 
 - Agent Flow shows 0 lines for an edit of a notebook.
 - DOM visualization: white text on the dark background of its parent appears as a white blank.
 - C# files with two namespaces, constructors with their full name (`new A.B.Cart(`) and `<Using>` of a `.props` file imported by its path give no link.
+- Kotlin extensions called without a dot from their own package, and Ruby constants reached through a base class, can give no link. In libgit2, 143 calls that are macros on Unix go to `posix_w32.c`.
 - Perl with a table of 30,000 elements takes 35 s to parse.
 - The own types of TypeScript (`Omit`, `Record`) appear as external packages.
 - When the Python environment breaks with VS Code open, the message gives no next step. Verify in the side bar repairs it.
