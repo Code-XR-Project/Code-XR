@@ -706,6 +706,8 @@
 - **Agent Flow**: the floors follow each file as soon as it changes on disk. In Code-XR the last file the agent wrote could stay without floors, or with the old ones, until the next save.
 - **Visualize Data**: boats of large numbers (populations, money, bytes) stay on the table. Code-XR drew them up to four times too wide, and they filled the room.
 - **Visualize Data**: a text such as "N/A" in a column of numbers no longer breaks the boats. Code-XR draws the other rows.
+- **Visualize Data**: numbers written with thousands separators or a decimal comma ("3,332,035", "3.332.035", "604,3") are read as numbers. Code-XR dropped the largest rows or drew them a thousand times too small.
+- **Visualize Data**: a text or a negative number in a field picked from the controller no longer breaks the boats until the page is reloaded. Code-XR draws those rows as the smallest building.
 
 #### Removed
 
