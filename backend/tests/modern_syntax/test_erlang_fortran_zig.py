@@ -69,6 +69,11 @@ class FortranTest(unittest.TestCase):
 
 class ZigTest(unittest.TestCase):
 
+    def test_a_field_with_a_function_type_before_the_first_method(self):
+        self.assertEqual(found('.zig', 'const S = struct {\n    f: *const fn (*anyopaque, u8) void,\n    fn go(a: u8) void {\n'
+                                       '        x(a);\n    }\n};\nfn d(a: u8) enum { up, down } {\n    return .up;\n}\n'),
+                         [('go', 3, 5, 1, 1), ('d', 7, 9, 1, 1)])
+
     def test_error_sets_and_types_in_the_result(self):
         self.assertEqual(found('.zig', 'fn dupe(a: u8, b: u8) error{ OutOfMemory, Bad }!void {\n    if (a > b) {\n        go();\n    }\n}\n'
                                        'fn pair() struct { u8, u8 } {\n    return .{ 1, 2 };\n}\nfn maybe() ?struct { a: u8 } {\n    return null;\n}\n'),

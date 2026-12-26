@@ -262,6 +262,8 @@ class BraceParser:
                     self._close_expression_function()
                     self.header.append(index)
                     continue
+                if text == ',' and lang.name == 'Zig' and self.level == 0 and block.kind in ('block', 'scope'):
+                    self.header.clear()        # `f: *const fn (u8) void,`: a field
                 if text == ',' and self.virtuals and (self.level or (lang.name in _COMMA_IN_BRACES and self.pending is None)):
                     self._drop_virtuals(len(self.blocks) - 1, self.level)
                 if text == ':' and self.level == 0 and self.text(index - 1) in ACCESS_LABELS \
@@ -582,7 +584,7 @@ class BraceParser:
         header = self.header
         if name == 'Zig':
             # `fn f() error{OutOfMemory}!void {`, `fn f() struct { a: u8 } {`
-            return 'type' if prev in ('error', 'struct') and any(isinstance(i, Group) for i in header) and any(
+            return 'type' if prev in ('error', 'struct', 'enum', 'union') and any(isinstance(i, Group) for i in header) and any(
                 not isinstance(i, Group) and self.text(i) == 'fn' for i in header) else ''
         if name == 'Go':
             # `func f() struct{} {`, `chan interface{}`
