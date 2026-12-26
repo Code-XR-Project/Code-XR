@@ -284,7 +284,11 @@ export function wireDrillDown(input: DrillDownWiringInput): DrillDownSlot {
         try {
             const rows = JSON.parse(fs.readFileSync(sessionDataPath, 'utf8'));
             const live = UnifiedSessionRegistry.getInstance(input.context).getSession(input.sessionId);
-            return { rows: Array.isArray(rows) ? rows : [], hashes: live?.filesToHash ?? session.filesToHash ?? [] };
+            return {
+                rows: Array.isArray(rows) ? rows : [],
+                hashes: live?.filesToHash ?? session.filesToHash ?? [],
+                outdated: analysisRefreshCoordinator.getUnappliedFiles(input.sessionId, 'single'),
+            };
         } catch {
             return null;
         }
