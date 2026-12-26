@@ -23,11 +23,19 @@ export const LEGACY_ANALYSIS_STORAGE_FOLDER = 'analysis';
  */
 export const HISTORICAL_COMPARISON_STORAGE_FOLDER = 'historical-comparisons';
 
-/** Every root startup cleanup sweeps. */
+/** Per-session caches of the other modes (`<root>/<session>/...`), left behind the same way. */
+export const DEPENDENCY_GRAPH_STORAGE_FOLDER = 'dependency-graphs';
+export const PROJECT_EVOLUTION_STORAGE_FOLDER = 'project-evolution';
+export const GIT_EXPORT_STORAGE_FOLDER = 'export-git';
+
+/** Every root startup cleanup sweeps, and closing an analysis empties of its own files. */
 export function getSweptStorageFolders(): string[] {
     return [
         ...Object.values(ANALYSIS_STORAGE_FOLDERS),
         LEGACY_ANALYSIS_STORAGE_FOLDER,
         HISTORICAL_COMPARISON_STORAGE_FOLDER,
+        DEPENDENCY_GRAPH_STORAGE_FOLDER,
+        PROJECT_EVOLUTION_STORAGE_FOLDER,
+        GIT_EXPORT_STORAGE_FOLDER,
     ];
 }

@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import { replaceFile } from '@codexr/core/common/replaceFile';
 import { storedForkable } from '../../shared/sessionFork.ts';
 import { summarize, type AgentSessionState, type ProjectSessions, type SessionSummary, type SessionWorktree, type ChatSyncState } from '../../shared/agentSession.ts';
 
@@ -27,19 +28,18 @@ interface ProjectEntry {
     readonly lastUsed: string;
 }
 
+/** A chat of the list, with the session its agent keeps of it. */
+export interface StoredChat {
+    readonly summary: SessionSummary;
+    readonly agentSessionId: string | null;
+}
+
 export function projectKey(root: string): string {
     return createHash('sha256').update(root).digest('hex').slice(0, 24);
 }
 
 export function isSessionId(value: unknown): value is string {
     return typeof value === 'string' && SESSION_ID.test(value);
-}
-
-async function writeAtomic(file: string, text: string): Promise<void> {
-    await fs.promises.mkdir(path.dirname(file), { recursive: true });
-    const temporary = `${file}.${process.pid}.${Math.random().toString(36).slice(2)}.tmp`;
-    await fs.promises.writeFile(temporary, text, 'utf8');
-    await fs.promises.rename(temporary, file);
 }
 
 /** A stored chat as it should look once loaded: nothing can still be running. */
@@ -97,7 +97,7 @@ function syncOf(value: unknown): ChatSyncState | undefined {
 function normalize(state: AgentSessionState): AgentSessionState {
     // #587: subagents end with the agent's process, so a stored list is dropped.
     // #586: suggested prompts are never history (an older build may have stored some).
-    const { worktree: storedWorktree, sync: storedSync, historyPending: _history, forkable: storedForkableIds, forkedFrom: storedForkedFrom, subagents: _subagents, promptSuggestions: _suggestions, ...rest } = state;
+    const { worktree: storedWorktree, sync: storedSync, historyPending: _history, forkable: storedForkableIds, forkedFrom: storedForkedFrom, subagents: _subagents, promptSuggestions: _suggestions, connection: _connection, ...rest } = state;
     const worktree = worktreeOf(storedWorktree);
     const sync = syncOf(storedSync);
     // #531: cursors die with the agent, so only the latest message stays forkable.
@@ -134,6 +134,8 @@ export class SessionStore {
     private readonly pending = new Map<string, { state: AgentSessionState; timer: ReturnType<typeof setTimeout> }>();
     private writing: Promise<void> = Promise.resolve();
     private projectsCache: ProjectEntry[] | null = null;
+    /** What the chat list shows of each stored chat, by file: a chat is read again only when its file changed. */
+    private readonly summaries = new Map<string, { readonly mtimeMs: number; readonly size: number; readonly chat: StoredChat }>();
 
     constructor(dir: string, options: { readonly debounceMs?: number } = {}) {
         this.dir = dir;
@@ -192,10 +194,12 @@ export class SessionStore {
             return Promise.resolve();
         }
         // #586: the agent's suggested prompts are live only, never history.
-        const { promptSuggestions: _live, ...stored } = state;
+        const { promptSuggestions: _live, connection: _connection, ...stored } = state;
         const text = `${JSON.stringify(stored)}\n`;
         this.writing = this.writing.catch(() => undefined).then(async () => {
-            await writeAtomic(this.fileOf(root, state.id), text);
+            const file = this.fileOf(root, state.id);
+            await replaceFile(file, text);
+            this.summaries.delete(file);
             await this.touchProject(root, state.updatedAt);
         });
         return this.writing;
@@ -237,7 +241,9 @@ export class SessionStore {
             this.pending.delete(id);
         }
         await this.writing.catch(() => undefined);
-        await fs.promises.rm(this.fileOf(root, id), { force: true });
+        const file = this.fileOf(root, id);
+        await fs.promises.rm(file, { force: true });
+        this.summaries.delete(file);
     }
 
     /** The ids of one project's chats: its files, and the chats not written yet. */
@@ -259,11 +265,31 @@ export class SessionStore {
 
     /** The chats of one project, newest first. */
     async list(root: string): Promise<SessionSummary[]> {
-        const states = await Promise.all([...await this.idsOf(root)].map((id) => this.load(root, id)));
-        return states
-            .filter((state): state is AgentSessionState => state !== null)
-            .map(summarize)
+        return (await this.chats(root))
+            .map((chat) => chat.summary)
             .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+    }
+
+    /** The chats of one project, in no particular order, without keeping their transcripts in memory. */
+    async chats(root: string): Promise<StoredChat[]> {
+        const chats = await Promise.all([...await this.idsOf(root)].map((id) => this.chatOf(root, id)));
+        return chats.filter((chat): chat is StoredChat => chat !== null);
+    }
+
+    private async chatOf(root: string, id: string): Promise<StoredChat | null> {
+        const file = this.fileOf(root, id);
+        const stat = this.pending.has(id) ? null : await fs.promises.stat(file).catch(() => null);
+        const known = this.summaries.get(file);
+        if (stat && known && known.mtimeMs === stat.mtimeMs && known.size === stat.size) {
+            return known.chat;
+        }
+        const state = await this.load(root, id);
+        const chat = state ? { summary: summarize(state), agentSessionId: state.agentSessionId } : null;
+        // A chat saved while it was being read is not kept: the next list reads what was written.
+        if (stat && chat && !this.pending.has(id)) {
+            this.summaries.set(file, { mtimeMs: stat.mtimeMs, size: stat.size, chat });
+        }
+        return chat;
     }
 
     /** The projects `listProjects` shows: `currentRoot` first, then the others by last use, at most `MAX_PROJECTS`. */
@@ -335,6 +361,6 @@ export class SessionStore {
             .sort((a, b) => b.lastUsed.localeCompare(a.lastUsed))
             .slice(0, 100);
         this.projectsCache = next;
-        await writeAtomic(path.join(this.dir, 'projects.json'), `${JSON.stringify(next, null, 2)}\n`);
+        await replaceFile(path.join(this.dir, 'projects.json'), `${JSON.stringify(next, null, 2)}\n`);
     }
 }

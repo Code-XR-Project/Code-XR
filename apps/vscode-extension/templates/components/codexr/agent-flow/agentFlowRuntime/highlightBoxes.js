@@ -33,9 +33,10 @@
     var foot = v.city.getFootprint(index);
     var height = Math.max(v.heights?.[index] || 0, v.heightAnims?.[index]?.to || 0);
     var y0 = base.y;
-    var y1 = base.y + height;
+    // Opened by the accordion, it reaches higher than its height says.
+    var y1 = height > 0 ? accordionTopY(v, index) ?? base.y + height : base.y;
     if (Number.isInteger(floor) && floor >= 0) {
-      var rect = (v.city.getFloorRects?.(index) || []).filter(function (entry) { return entry.floor === floor; })[0];
+      var rect = standingFloorRects(v, index).filter(function (entry) { return entry.floor === floor; })[0];
       if (!rect) { return null; }
       y0 = rect.y0;
       y1 = rect.y1;

@@ -1,10 +1,10 @@
-import { BrowserWindow } from '../host/desktop.ts';
 import { listActiveAnalyses } from '@codexr/core/analysis/session/activeAnalyses';
 import { UnifiedSessionRegistry } from '@codexr/core/analysis/session/sessionRegistry';
 import type { HostDisposable } from '@codexr/core/host/codeXRHost';
 import { getActiveServerRegistry } from '@codexr/core/server/registry/activeServerRegistry';
 import { CODEXR_IPC_EVENTS, type AnalysisAction, type AnalysisInfo } from '../../shared/codexr.ts';
 import type { AnalysisService } from '../analysis/analysisService.ts';
+import { broadcast } from '../broadcast.ts';
 
 /** Changes closer together than this reach the renderer as one list. */
 const DEBOUNCE_MS = 150;
@@ -61,12 +61,7 @@ export class AnalysesService {
         }
         this.timer = setTimeout(() => {
             this.timer = null;
-            const analyses = this.list();
-            for (const win of BrowserWindow.getAllWindows()) {
-                if (!win.webContents.isDestroyed()) {
-                    win.webContents.send(CODEXR_IPC_EVENTS.codexrAnalysesChanged, analyses);
-                }
-            }
+            broadcast(CODEXR_IPC_EVENTS.codexrAnalysesChanged, this.list());
         }, DEBOUNCE_MS);
     }
 }

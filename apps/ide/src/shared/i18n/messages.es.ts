@@ -5,6 +5,7 @@ import { dictationEs } from './dictation.es.ts';
 import { experimentEs } from './experiment.es.ts';
 import { automationsEs } from './automations.es.ts';
 import { futuresEs } from './futures.es.ts';
+import { agentHubEs } from './agentHub.es.ts';
 
 /**
  * CI13 (#405): the IDE's own messages in Spanish (Spain), with the words
@@ -24,6 +25,7 @@ export const es: Readonly<Record<MessageKey, string>> = {
     ...experimentEs,
     ...automationsEs,
     ...futuresEs,
+    ...agentHubEs,
     // Menú de la aplicación (proceso principal).
     'menu.file': 'Archivo',
     'menu.openFolder': 'Abrir carpeta...',
@@ -338,8 +340,8 @@ export const es: Readonly<Record<MessageKey, string>> = {
     'codexr.couldNotListAnalyses': 'No se pudieron listar los análisis: {error}',
     // #548: la sección Configuración de la vista Code-XR y su selector de avatar.
     'codexr.settings.displayName': 'Nombre visible',
-    'codexr.settings.displayNamePlaceholder': 'Anónimo (un nombre al azar)',
-    'codexr.settings.displayNameHelp': 'Lo que ven los invitados en la escena. Vacío: un nombre al azar en cada sesión.',
+    'codexr.settings.displayNamePlaceholder': 'Sin nombre (Usuario1, Usuario2...)',
+    'codexr.settings.displayNameHelp': 'Lo que ven los invitados en la escena. Vacío: Usuario1, Usuario2...',
     'codexr.settings.avatar': 'Avatar',
     'codexr.settings.avatarHelp': 'Cómo te ven los demás en la sala. Automático elige un color que nadie más esté usando.',
     'codexr.settings.avatarCard': 'Avatar {name}',
@@ -359,7 +361,7 @@ export const es: Readonly<Record<MessageKey, string>> = {
     'codexr.settings.reset': 'Restablecer valores por defecto',
     'codexr.settings.resetConfirm': '¿Restablecer la configuración de Code-XR?\n\nEl nombre visible, el avatar, el puerto por defecto y las conexiones entre redes vuelven a sus valores por defecto.',
     'codexr.settings.resetDone': 'Configuración de Code-XR restablecida.',
-    'codexr.settings.nameRandom': 'Ahora los invitados ven un nombre al azar.',
+    'codexr.settings.nameRandom': 'Ahora los invitados te ven como Usuario1, Usuario2...',
     'codexr.settings.nameSaved': 'Ahora los invitados te ven como {name}.',
     'codexr.settings.portSaved': 'El siguiente servidor de análisis pedirá el puerto {port}.',
     'codexr.settings.crossNetworkOn': 'Las conexiones entre redes están activadas.',
@@ -443,7 +445,7 @@ export const es: Readonly<Record<MessageKey, string>> = {
     'python.installFailed': 'No se pudieron instalar las dependencias del análisis.',
 
     // Página de bienvenida y la guía Introducción.
-    'welcome.tagline': 'Edita, analiza y explora tu código en realidad extendida.',
+    'welcome.tagline': 'Tus agentes de programación de cualquier empresa, trabajando en tu proyecto mientras lo ves cambiar en realidad extendida.',
     'welcome.aboutBuild': 'Acerca de esta compilación',
     'welcome.connecting': 'Conectando con el proceso principal...',
     'welcome.version': 'Versión',

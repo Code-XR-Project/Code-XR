@@ -9,9 +9,15 @@ const vm = require('node:vm');
 
 const projectRoot = path.resolve(__dirname, '..', '..');
 const { LIVE_CHANNEL_RUNTIME, createFakeWebSocketClass, createTimers, mathWithoutJitter } = require('../helpers/fakeLiveChannel.cjs');
+const { installCommonRuntime } = require('../helpers/runtimeAssembly.cjs');
 // What the generated main.js holds: the shared runtime, then the page script (liveReloadScripts.ts).
 const xrSource = `${LIVE_CHANNEL_RUNTIME}\n\n${fs.readFileSync(path.join(projectRoot, 'templates', 'xr', 'live', 'liveReloadXR.js'), 'utf8')}`;
 const domSource = `${LIVE_CHANNEL_RUNTIME}\n\n${fs.readFileSync(path.join(projectRoot, 'templates', 'xr', 'live', 'liveReloadDOM.js'), 'utf8')}`;
+// The page's own script around babia-html, which runs before main.js.
+const domPageScript = [...fs.readFileSync(path.join(projectRoot, 'templates', 'xr', 'html', 'dom-visualization-template.html'), 'utf8')
+    .matchAll(/<script>\r?\n([\s\S]*?)<\/script>/g)]
+    .map((match) => match[1])
+    .find((body) => body.includes('function applyBabiaHtml'));
 const WATCHDOG_MS = 45000;
 
 function createDataEntity(id, value) {
@@ -63,7 +69,7 @@ function loadXrClient({ dataEntities = [], offlineExport = false } = {}) {
                 return { tagName: 'A-SCENE' };
             },
             querySelectorAll(selector) {
-                return selector === '[babia-queryjson]' ? dataEntities : [];
+                return selector.split(', ').includes('[babia-queryjson]') ? dataEntities : [];
             },
             addEventListener() {},
             dispatchEvent(event) {
@@ -75,6 +81,7 @@ function loadXrClient({ dataEntities = [], offlineExport = false } = {}) {
     };
     context.WebSocket = createFakeWebSocketClass(sources);
     context.window = context;
+    installCommonRuntime(context);
     vm.runInNewContext(xrSource, context, { filename: 'main.js' });
     return { context, sources, timers, statuses };
 }
@@ -194,7 +201,77 @@ test('XR live reload: an offline export never opens a connection', () => {
     assert.deepEqual(statuses, ['disabled']);
 });
 
-function loadDomClient({ htmlEntity = null } = {}) {
+// Characterization (XR-8): everything a data update does, in order and with the
+// delay it was asked for, for the two messages that refresh an XR scene.
+function traceXrUpdate(type, { boats = false, data = true } = {}) {
+    const trace = [];
+    const entity = createDataEntity('data', { url: './data.json' });
+    const emit = entity.emit;
+    entity.emit = (name) => { trace.push(`emit ${name}`); emit(name); };
+    const chart = { id: 'chart', hasAttribute: (name) => boats && name === 'babia-boats' };
+    const { context, sources, timers } = loadXrClient({ dataEntities: data ? [entity] : [] });
+    const selected = context.document.querySelectorAll;
+    context.document.querySelectorAll = (selector) => (selector === (boats ? '[babia-boats]' : '[babia-bars]') ? [chart]
+        : selected(selector === '#data' ? '[babia-queryjson]' : selector));
+    context.document.dispatchEvent = (event) => trace.push(`event ${event.type} ${event.detail.generation} ${event.detail.reason}`);
+    context.console.warn = (message) => trace.push(`warn${message}`);
+    context.CodeXRNormalAnalysisRefreshRuntime = {
+        begin: (reason) => { trace.push(`begin ${reason}`); return 7; },
+        complete: (generation) => trace.push(`complete ${generation}`),
+    };
+    context.CodeXRMappingUiRuntime = {
+        getState: () => 'mapping',
+        restoreState: (value) => trace.push(`restore ${value}`),
+        refreshAdaptivePlacement: () => trace.push('place'),
+    };
+    context.CodeXRChartDebug = { getState: () => 'debug', restoreState: (value) => trace.push(`restore ${value}`) };
+    context.CodeXRAnalysisTableRuntime = { renormalizeAll: (reason) => { trace.push(`renormalize ${reason}`); return 1; } };
+    sources[0].receive({ type });
+    if (data) { assert.match(entity.value.url, /^\.\/data\.json\?t=\d+$/); }
+    timers.live().filter((timer) => timer.ms !== WATCHDOG_MS).forEach((timer) => { trace.push(`@${timer.ms}`); timer.fn(); });
+    return trace;
+}
+
+test('XR live reload: what analysis-updated does, step by step (characterization)', () => {
+    const settle = ['restore mapping', 'restore debug'];
+    assert.deepEqual(traceXrUpdate('analysis-updated'), [
+        'begin analysis-updated',
+        '@100', 'emit data-loaded',
+        '@260', ...settle, 'renormalize analysis-updated', 'place',
+        '@300', 'complete 7', 'event codexr-normal-analysis-refreshed 7 analysis-updated',
+    ]);
+    assert.deepEqual(traceXrUpdate('analysis-updated', { boats: true }), [
+        'begin analysis-updated',
+        '@100', 'emit data-loaded',
+        '@260', ...settle, 'renormalize analysis-updated', 'place',
+        '@900', ...settle, 'renormalize analysis-updated-boats-settled', 'place',
+        'complete 7', 'event codexr-normal-analysis-refreshed 7 analysis-updated-boats-settled',
+    ]);
+    assert.deepEqual(traceXrUpdate('analysis-updated', { data: false }), [
+        'begin analysis-updated', 'warn No data entities found for refresh',
+        'complete 7', 'event codexr-normal-analysis-refreshed 7 analysis-updated-no-data',
+    ]);
+});
+
+test('XR live reload: what dataRefresh does, step by step (characterization)', () => {
+    assert.deepEqual(traceXrUpdate('dataRefresh'), [
+        'begin dataRefresh',
+        '@240', 'renormalize dataRefresh', 'place',
+        '@300', 'complete 7', 'event codexr-normal-analysis-refreshed 7 dataRefresh',
+    ]);
+    assert.deepEqual(traceXrUpdate('dataRefresh', { boats: true }), [
+        'begin dataRefresh',
+        '@240', 'renormalize dataRefresh', 'place',
+        '@900', 'renormalize dataRefresh-boats-settled', 'place',
+        'complete 7', 'event codexr-normal-analysis-refreshed 7 dataRefresh-boats-settled',
+    ]);
+    assert.deepEqual(traceXrUpdate('dataRefresh', { data: false }), [
+        'begin dataRefresh', 'warn No babia-queryjson data entities found for refresh',
+        'complete 7', 'event codexr-normal-analysis-refreshed 7 dataRefresh-no-data',
+    ]);
+});
+
+function loadDomClient({ htmlEntity = null, pageCopies = [] } = {}) {
     const sources = [];
     const timers = createTimers();
     const reloads = [];
@@ -206,14 +283,18 @@ function loadDomClient({ htmlEntity = null } = {}) {
         requestAnimationFrame: (fn) => fn(),
         location: { protocol: 'https:', host: 'abc.trycloudflare.com', reload: () => reloads.push(Date.now()) },
         document: {
+            getElementById: () => null,
             querySelector(selector) { return selector === '#htmlDOM' ? htmlEntity : null; },
+            querySelectorAll(selector) { return selector === '#babiaHtmlDiv' ? [...pageCopies] : []; },
             addEventListener() {},
         },
     };
     context.WebSocket = createFakeWebSocketClass(sources);
     context.window = context;
-    vm.runInNewContext(domSource, context, { filename: 'main.js' });
-    return { sources, timers, reloads };
+    vm.createContext(context);
+    vm.runInContext(domPageScript, context, { filename: 'dom-visualization-template.html' });
+    vm.runInContext(domSource, context, { filename: 'main.js' });
+    return { sources, timers, reloads, context };
 }
 
 test('DOM live reload: wss behind HTTPS; drops never reload in a loop; one reload when a reconnect missed an update', () => {
@@ -237,14 +318,34 @@ test('DOM live reload: a reconnect that missed nothing does not reload; HTML upd
         removeAttribute() {},
         setAttribute: (name, value) => attributes.push([name, value]),
     };
-    const { sources, timers, reloads } = loadDomClient({ htmlEntity });
+    const { sources, timers, reloads, context } = loadDomClient({ htmlEntity });
     sources[0].greet(1);
     sources[0].drop();
     timers.fire(1000);
     sources[1].greet(1);
     assert.equal(reloads.length, 0);
     sources[1].receive({ type: 'htmlUpdated', action: 'reload-html', htmlContent: '<p>new</p>' });
-    // Re-added after a scene frame (the page's afterSceneFrame, absent here: a timer).
-    timers.fire(16);
+    timers.runAll([WATCHDOG_MS]);
     assert.deepEqual(JSON.parse(JSON.stringify(attributes)), [['babia-html', { renderHTML: true, renderHTMLOnlyLeafs: true, html: '<p>new</p>', distanceLevels: 0.5 }]]);
+    assert.equal(context.__CODEXR_DOM_HTML_PAYLOAD__, '<p>new</p>');
+});
+
+test('DOM live reload: a save removes the page copy BabiaXR measured for the previous model (XR-B2)', () => {
+    const pageCopies = [];
+    const htmlEntity = {
+        getAttribute: () => ({ distanceLevels: 0.5 }),
+        removeAttribute() {},
+        // babia-html appends one hidden copy of the page every time it starts.
+        setAttribute() {
+            const copy = { remove: () => pageCopies.splice(pageCopies.indexOf(copy), 1) };
+            pageCopies.push(copy);
+        },
+    };
+    const { sources, timers } = loadDomClient({ htmlEntity, pageCopies });
+    sources[0].greet(1);
+    for (let save = 1; save <= 3; save += 1) {
+        sources[0].receive({ type: 'htmlUpdated', action: 'reload-html', htmlContent: `<p>${save}</p>` });
+        timers.runAll([WATCHDOG_MS]);
+    }
+    assert.equal(pageCopies.length, 1, 'only the copy of the model on screen is left');
 });

@@ -92,6 +92,27 @@
     return patched;
   }
 
+  // Babia sets whatever file answers, in the order they answer: a movie frame,
+  // a drilled folder or a re-analysis asked for first and answered last stayed
+  // on the table under the title of the newer one. Only the last request of
+  // each producer reaches its charts.
+  function installBabiaLastRequestWins(proto) {
+    if (typeof proto.getJSON !== 'function') { return; }
+    var originalGetJSON = proto.getJSON;
+    proto.getJSON = function (url) {
+      var component = this;
+      var request = component.__codexrRequest = (component.__codexrRequest || 0) + 1;
+      // The original, with a NotiBuffer that asks first.
+      var reader = Object.create(component);
+      reader.notiBuffer = {
+        set: function (rows) {
+          if (request === component.__codexrRequest) { component.notiBuffer.set(rows); }
+        }
+      };
+      return originalGetJSON.call(reader, url);
+    };
+  }
+
   // `babia-queryjson` with neither `data` nor `url` fetches the empty URL,
   // i.e. the scene page itself, and fails parsing it as JSON. Generated
   // scenes declare the row slice that way on purpose: an EMPTY producer, so
@@ -113,6 +134,7 @@
     };
     patchedUpdate[BABIA_COMPAT_PATCH_FLAG] = true;
     proto.update = patchedUpdate;
+    installBabiaLastRequestWins(proto);
     return true;
   }
 
@@ -170,6 +192,75 @@
     return patched;
   }
 
+  // With no rows these charts measure the tallest of nothing: cylinders throw
+  // half-way and bubbles draw NaN, with the axes of the previous rows left on
+  // the table. There is nothing to build: the containment is asked to look
+  // again, and it hides the chart and says that there is no data.
+  var BABIA_AXIS_CHART_COMPONENT_NAMES = ['babia-bars', 'babia-barsmap', 'babia-cyls', 'babia-cylsmap', 'babia-bubbles'];
+
+  // They look each label up in a plain object, where `constructor` (every
+  // class of JavaScript) and `toString` are always found: bars and cylinders
+  // stopped at that function, and bubbles placed it nowhere. While they draw,
+  // such a label ends in a space, which nobody sees.
+  function withoutInheritedLabels(rows, fields) {
+    if (!Array.isArray(rows)) { return rows; }
+    var isInherited = function (row, field) { return typeof row?.[field] === 'string' && row[field] in Object.prototype; };
+    return rows.map(function (row) {
+      var inherited = fields.filter(function (field) { return isInherited(row, field); });
+      if (!inherited.length) { return row; }
+      var copy = Object.assign({}, row);
+      inherited.forEach(function (field) { copy[field] = row[field] + ' '; });
+      return copy;
+    });
+  }
+
+  function installBabiaAxisChartCompat(aframe) {
+    BABIA_AXIS_CHART_COMPONENT_NAMES.forEach(function (name) {
+      var registered = aframe && aframe.components && aframe.components[name];
+      var proto = registered && registered.Component && registered.Component.prototype;
+      if (!proto || typeof proto.updateChart !== 'function' || proto.updateChart[BABIA_COMPAT_PATCH_FLAG]) {
+        return;
+      }
+      var originalUpdateChart = proto.updateChart;
+      var patchedUpdateChart = function () {
+        var rows = this.currentData || this.newData;
+        if (Array.isArray(rows) && rows.length === 0) {
+          notifyContainmentOfAxisResize(this.el);
+          return undefined;
+        }
+        var source = this.currentData ? 'currentData' : 'newData';
+        this[source] = withoutInheritedLabels(rows, [this.data?.x_axis, this.data?.z_axis]);
+        try {
+          return originalUpdateChart.apply(this, arguments);
+        } finally {
+          this[source] = rows;
+        }
+      };
+      patchedUpdateChart[BABIA_COMPAT_PATCH_FLAG] = true;
+      proto.updateChart = patchedUpdateChart;
+    });
+  }
+
+  // babia-cylsmap adds 0.25 to its lists of label places, which makes texts of
+  // them: '1' and '0.25' are read as 10.25, and the only label of the Z axis (a
+  // project of one language) was drawn ten times too far. The numbers, again.
+  function readShiftedTicks(ticks) {
+    var shifted = typeof ticks === 'string' && /^(.+)0\.25$/.exec(ticks);
+    return shifted ? shifted[1].split(',').map(function (tick) { return Number(tick) + 0.25; }) : ticks;
+  }
+
+  function installBabiaCylsmapAxisCompat(aframe) {
+    var proto = aframe?.components?.['babia-cylsmap']?.Component?.prototype;
+    if (typeof proto?.updateAxis !== 'function' || proto.updateAxis[BABIA_COMPAT_PATCH_FLAG]) { return; }
+    var originalUpdateAxis = proto.updateAxis;
+    var patchedUpdateAxis = function (xLabels, xTicks, xLength, maxValue, zLabels, zTicks, zLength) {
+      return originalUpdateAxis.call(this, xLabels, readShiftedTicks(xTicks), xLength, maxValue,
+        zLabels, readShiftedTicks(zTicks), zLength);
+    };
+    patchedUpdateAxis[BABIA_COMPAT_PATCH_FLAG] = true;
+    proto.updateAxis = patchedUpdateAxis;
+  }
+
   // babia-treebuilder splits the full path of every row, so a folder analysis
   // of /home/ana/proj grew a district for home, ana and every folder above
   // the project: empty terraces stacked under the city. The tree it hands its
@@ -187,6 +278,12 @@
       var buffer = this.notiBuffer;
       var reroot = root.CodeXRCommonRuntime && root.CodeXRCommonRuntime.rerootBoatsTree;
       var settings = this.data || {};
+      // Going from a folder to a file puts other rows behind the same source
+      // before this tree is taken away: they have no path to build it with.
+      if (Array.isArray(rows) && rows.length && settings.field
+        && rows.every(function (row) { return typeof row?.[settings.field] !== 'string'; })) {
+        return undefined;
+      }
       if (!buffer || typeof buffer.set !== 'function' || typeof reroot !== 'function' || settings.build_root) {
         return originalProcessData.apply(this, arguments);
       }
@@ -200,6 +297,87 @@
       } finally {
         if (hadOwnSet) { buffer.set = originalSet; } else { delete buffer.set; }
       }
+    };
+    patchedProcessData[BABIA_COMPAT_PATCH_FLAG] = true;
+    proto.processData = patchedProcessData;
+    return true;
+  }
+
+  // Boats takes the size of a building from its field as it comes: one "N/A", or
+  // one negative area (a balance), was a size that is not a number for every
+  // building after it, and the scale of the table stayed broken with any other
+  // field. While it draws, a number written as a text is one, and what cannot be
+  // a size is no value, which it draws with the smallest one.
+  function drawableBoatValue(value, isSize) {
+    if (value === undefined || value === null) { return value; }
+    var number = typeof value === 'string' && value.trim() === '' ? NaN : Number(value);
+    return isFinite(number) && !(isSize && number < 0) ? number : null;
+  }
+
+  // A row that has something in this field is a district for BabiaXR. In the
+  // data of a person it can be a number: the children of each family.
+  var BOATS_BRANCH_FIELD = 'children';
+  var BOATS_COUNT_FIELD = 'children ';
+  var BOATS_FIELD_SETTINGS = ['height', 'area', 'width', 'depth', 'color', 'windows', 'glow'];
+
+  function withCountedChildren(data) {
+    var counted = BOATS_FIELD_SETTINGS.filter(function (setting) { return data[setting] === BOATS_BRANCH_FIELD; });
+    return counted.length === 0 ? data : counted.reduce(function (copy, setting) {
+      copy[setting] = BOATS_COUNT_FIELD;
+      return copy;
+    }, Object.assign({}, data));
+  }
+
+  function withDrawableBoats(tree, data, originals) {
+    var sizes = data.area ? [data.area] : [data.width, data.depth];
+    var fields = [data.height, data.windows, data.glow].concat(sizes);
+    return tree.map(function (node) {
+      if (Array.isArray(node?.children)) {
+        var children = withDrawableBoats(node.children, data, originals);
+        return children.every(function (child, index) { return child === node.children[index]; })
+          ? node : Object.assign({}, node, { children: children });
+      }
+      var copy = node;
+      if (node?.children !== undefined) {
+        copy = Object.assign({}, node, { children: null });
+        copy[BOATS_COUNT_FIELD] = node.children;
+      }
+      fields.forEach(function (field) {
+        var value = copy && field ? copy[field] : undefined;
+        var drawn = drawableBoatValue(value, sizes.indexOf(field) >= 0);
+        if (drawn === value) { return; }
+        if (copy === node) { copy = Object.assign({}, node); }
+        copy[field] = drawn;
+      });
+      if (copy !== node) { originals.set(copy, node); }
+      return copy;
+    });
+  }
+
+  function installBabiaBoatsCompat(aframe) {
+    var proto = aframe?.components?.['babia-boats']?.Component?.prototype;
+    if (typeof proto?.processData !== 'function' || proto.processData[BABIA_COMPAT_PATCH_FLAG]) { return false; }
+    var originalProcessData = proto.processData;
+    var patchedProcessData = function (tree) {
+      if (!Array.isArray(tree)) { return originalProcessData.apply(this, arguments); }
+      var originals = new Map();
+      var settings = this.data;
+      var result;
+      this.data = withCountedChildren(settings || {});
+      try {
+        result = originalProcessData.call(this, withDrawableBoats(tree, this.data, originals));
+      } finally {
+        this.data = settings;
+        this.newData = tree;
+      }
+      // The label of a building says what its file has.
+      if (originals.size) {
+        this.boxes?.forEach?.(function (box) {
+          var node = originals.get(box.babiaRawData);
+          if (node) { box.babiaRawData = box.babiaFigure.rawData = node; }
+        });
+      }
+      return result;
     };
     patchedProcessData[BABIA_COMPAT_PATCH_FLAG] = true;
     proto.processData = patchedProcessData;
@@ -250,4 +428,7 @@
   installBabiaQueryJsonCompat(AFRAME);
   installBabiaLegendCompat(AFRAME);
   installBabiaTreeBuilderCompat(AFRAME);
+  installBabiaAxisChartCompat(AFRAME);
+  installBabiaCylsmapAxisCompat(AFRAME);
+  installBabiaBoatsCompat(AFRAME);
 

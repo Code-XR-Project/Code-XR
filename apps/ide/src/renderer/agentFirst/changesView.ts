@@ -10,6 +10,7 @@ import { compareBaseText, compareOptions, compareRequestOf, compareSummary, metr
 import { createReviewGuidelinesView } from './reviewGuidelinesView.ts';
 import type { GuidelineDirEntry } from './reviewGuidelinesModel.ts';
 import { createReviewComments, hunkCommentLine, hunkLabel, isSaveKey, isStaleHunkError, reviewableHunks, type DiffSides } from './changesReview.ts';
+import { errorText } from '../../shared/errorText.ts';
 
 /**
  * The Changes tab of a chat (AF5, #270): every file the chat changed that
@@ -65,7 +66,8 @@ export function createChangesView(sessionId: string, deps: ChangesViewDeps): Cha
     let sides: DiffSides | null = null;
     let sidesPath: string | null = null;
     const comments = createReviewComments();
-    let editing: { readonly path: string; readonly line: number } | null = null;
+    /** `text`: what is typed and not saved yet; the box is drawn again whenever the tab is shown or a turn ends. */
+    let editing: { readonly path: string; readonly line: number; readonly text?: string } | null = null;
     // #946: what the list compares against (TURN_VALUE: the chat's own changes), its last report and the branches.
     let compareValue = TURN_VALUE;
     let report: BranchMetricsReport | null = null;
@@ -379,6 +381,11 @@ export function createChangesView(sessionId: string, deps: ChangesViewDeps): Cha
     }
 
     const zoneHandlers: CommentZoneHandlers = {
+        typing(line, text) {
+            if (sidesPath) {
+                editing = { path: sidesPath, line, text };
+            }
+        },
         save(line, text) {
             if (sidesPath && sides) {
                 comments.set(sidesPath, line, text.trim(), sides);
@@ -413,9 +420,9 @@ export function createChangesView(sessionId: string, deps: ChangesViewDeps): Cha
             return;
         }
         const open = editing?.path === sidesPath ? editing.line : null;
-        const zones: CommentZone[] = comments.forPath(sidesPath).map((entry) => ({ line: entry.line, text: entry.text, editing: entry.line === open }));
+        const zones: CommentZone[] = comments.forPath(sidesPath).map((entry) => ({ line: entry.line, text: (entry.line === open ? editing?.text : undefined) ?? entry.text, editing: entry.line === open }));
         if (open !== null && !zones.some((zone) => zone.line === open)) {
-            zones.push({ line: open, text: '', editing: true });
+            zones.push({ line: open, text: editing?.text ?? '', editing: true });
         }
         diff.setComments(zones, zoneHandlers);
     }
@@ -635,8 +642,4 @@ export function createChangesView(sessionId: string, deps: ChangesViewDeps): Cha
             diff?.dispose();
         },
     };
-}
-
-function errorText(error: unknown): string {
-    return (error instanceof Error ? error.message : String(error)).replace(/^Error invoking remote method '[^']+': (Error: )?/, '');
 }

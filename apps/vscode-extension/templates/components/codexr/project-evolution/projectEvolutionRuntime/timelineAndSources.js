@@ -113,8 +113,7 @@
       if (!frames.length || state.applyingMapping) { return; }
       var index = timelineClickFrame(event, strip, store.width, frames.length);
       if (index === null) { return; }
-      stop();
-      seek(index);
+      movieByPerson(function () { stop(); seek(index); });
     });
     barRoot.appendChild(strip);
     store.ticks = [];
@@ -363,9 +362,9 @@
     refs.companionBar = buildTimelineBar(refs.companionTimeline, COMPANION_BAR_W);
     refs.companionRoot.appendChild(refs.companionBar);
     refs.companionTransport = entity('a-entity', { position: '0 0 0.02' });
-    refs.companionPrev = button('Prev', '-1.0 0 0', 0.9, previousFrame, '#1e3a5f', { height: 0.34, textWidth: 1.2, wrapCount: 12 });
-    refs.companionPlay = button('Play', '0 0 0', 0.9, togglePlay, '#0e7490', { height: 0.34, textWidth: 1.2, wrapCount: 12 });
-    refs.companionNext = button('Next', '1.0 0 0', 0.9, nextFrame, '#1e3a5f', { height: 0.34, textWidth: 1.2, wrapCount: 12 });
+    refs.companionPrev = button('Prev', '-1.0 0 0', 0.9, previousFrameByPerson, '#1e3a5f', { height: 0.34, textWidth: 1.2, wrapCount: 12 });
+    refs.companionPlay = button('Play', '0 0 0', 0.9, togglePlayByPerson, '#0e7490', { height: 0.34, textWidth: 1.2, wrapCount: 12 });
+    refs.companionNext = button('Next', '1.0 0 0', 0.9, nextFrameByPerson, '#1e3a5f', { height: 0.34, textWidth: 1.2, wrapCount: 12 });
     refs.companionTransport.appendChild(refs.companionPrev);
     refs.companionTransport.appendChild(refs.companionPlay);
     refs.companionTransport.appendChild(refs.companionNext);

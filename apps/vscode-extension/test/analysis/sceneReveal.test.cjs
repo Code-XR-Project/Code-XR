@@ -10,7 +10,7 @@ const path = require('node:path');
 const vm = require('node:vm');
 
 const projectRoot = path.resolve(__dirname, '..', '..');
-const { readAssembledRuntime } = require(path.join(projectRoot, 'test', 'helpers', 'runtimeAssembly.cjs'));
+const { readAssembledRuntime, installCommonRuntime } = require(path.join(projectRoot, 'test', 'helpers', 'runtimeAssembly.cjs'));
 const tableSource = readAssembledRuntime('analysis-table', 'analysisTableRuntime.js');
 const graphSource = readAssembledRuntime('dependency-graph', 'dependencyGraphRuntime.js');
 
@@ -70,6 +70,7 @@ function loadScene({ hostname = 'localhost', mode = 'single', client } = {}) {
         CodeXRCollaborationRuntime: client ? { getClient: () => client } : undefined,
     };
     sandbox.window = sandbox;
+    installCommonRuntime(sandbox);
     vm.runInNewContext(tableSource, sandbox, { filename: 'analysisTableRuntime.js' });
     return { sandbox, scene, chart, timers, cursors, setGraph(value) { graph = value; } };
 }
@@ -391,4 +392,24 @@ test('#635 + #646 mode "dependency-graph" with fly flies to the node once the gr
     local.timers.filter((timer) => !timer.cleared && timer.delay === 250).at(-1).callback();
     assert.deepEqual(flights, ['src/a.ts']);
     assert.deepEqual({ ...local.sandbox.CodeXRSceneReveal.lastReveal() }, { path: 'src/a.ts', mode: 'dependency-graph', fly: true, shown: true, flown: true });
+});
+
+test('#1141 in Agent Flow a reveal is the runtime\'s own beacon, with who points and the function', () => {
+    const listeners = {};
+    const flow = loadScene({ mode: 'agent-flow', client: { onMessage(type, listener) { listeners[type] = listener; } } });
+    const calls = [];
+    flow.sandbox.CodeXRAgentFlowRuntime = { pointAt: (request) => { calls.push({ ...request }); return { shown: true, reason: '' }; } };
+    listeners['reveal-in-scene']({ type: 'reveal-in-scene', payload: { path: './src/a.py', fly: true, by: 'Claude', function: 'parse' } });
+    assert.equal(flow.sandbox.CodeXRSceneReveal.lastReveal().flown, false, 'fly: true (the IDE) only marks here');
+    listeners['reveal-in-scene']({ type: 'reveal-in-scene', payload: { path: 'src/c.py', by: 'Claude' } });
+    listeners['reveal-in-scene']({ type: 'reveal-in-scene', payload: { path: 'src/b.py' } });
+    listeners['reveal-in-scene']({ type: 'reveal-in-scene', payload: { path: 'src/d.py', moveCamera: true } });
+    assert.deepEqual(calls, [
+        { path: 'src/a.py', by: 'Claude', functionName: 'parse', moveCamera: false },
+        { path: 'src/c.py', by: 'Claude', functionName: undefined, moveCamera: false },
+        { path: 'src/b.py', by: undefined, functionName: undefined, moveCamera: false },
+        { path: 'src/d.py', by: undefined, functionName: undefined, moveCamera: true },
+    ], 'only the person\'s own /code-xr focus moves the camera (#1148)');
+    assert.equal(flow.sandbox.CodeXRSceneReveal.lastReveal().shown, true);
+    assert.equal(flow.scene.children.length, 0, 'the chart marker stays out of Agent Flow');
 });

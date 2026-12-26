@@ -102,6 +102,14 @@ export function resolveInExtension(location: string, relative: string): string |
     return file;
 }
 
+/** The folder of one version: `publisher.name-1.2.3`. */
+const VERSION_FOLDER = /^[^.][^/\\]*\.[^/\\]*-\d/;
+
+/** Windows keeps a program or library that is running: what cannot be deleted now goes at the next start (`cleanUp`). */
+async function removeFolder(folder: string): Promise<void> {
+    await fs.promises.rm(folder, { recursive: true, force: true }).catch(() => undefined);
+}
+
 export interface InstallOutcome {
     readonly extension: LoadedExtension;
     /** The version it replaced, if one was installed. */
@@ -112,6 +120,8 @@ export class ExtensionStore {
     readonly root: string;
     private readonly file: string;
     private data: StoreFile;
+    /** Whether `extensions.json` was read, or is not there yet: only then is a folder it does not name a leftover. */
+    private listed = true;
     private cache: Map<ExtensionId, LoadedExtension> | null = null;
 
     constructor(root: string) {
@@ -137,7 +147,8 @@ export class ExtensionStore {
             }
             const disabled = Array.isArray(raw.disabled) ? raw.disabled.filter((id): id is string => typeof id === 'string').map((id) => id.toLowerCase()) : [];
             return { version: 1, installed, disabled };
-        } catch {
+        } catch (error) {
+            this.listed = (error as NodeJS.ErrnoException).code === 'ENOENT';
             return emptyFile();
         }
     }
@@ -187,8 +198,7 @@ export class ExtensionStore {
      */
     async install(vsixFile: string, source: InstalledRecord['source']): Promise<InstallOutcome> {
         const manifest = await this.inspect(vsixFile);
-        const folder = `${manifest.id}-${manifest.version}`;
-        const target = path.join(this.root, folder);
+        const name = `${manifest.id}-${manifest.version}`;
         const previous = this.data.installed[manifest.id];
         const staging = path.join(this.root, `.staging-${process.pid}-${Date.now()}`);
         await extractVsix(vsixFile, staging);
@@ -197,13 +207,17 @@ export class ExtensionStore {
             await fs.promises.rm(staging, { recursive: true, force: true });
             throw new ManifestError('The archive\'s manifest changed while it was unpacked.');
         }
-        await fs.promises.rm(target, { recursive: true, force: true });
-        await fs.promises.rename(staging, target);
+        if (previous?.folder !== name) {
+            await removeFolder(path.join(this.root, name));
+        }
+        // The same version again: beside the one in use, whose files Windows does not let go.
+        const folder = fs.existsSync(path.join(this.root, name)) ? `${name}-${Date.now()}` : name;
+        await fs.promises.rename(staging, path.join(this.root, folder));
         const record: InstalledRecord = { version: manifest.version, folder, source, installedAt: Date.now() };
         this.data.installed[manifest.id] = record;
         this.write();
         if (previous && previous.folder !== folder) {
-            await fs.promises.rm(path.join(this.root, previous.folder), { recursive: true, force: true });
+            await removeFolder(path.join(this.root, previous.folder));
         }
         const loaded = this.get(manifest.id);
         if (!loaded) {
@@ -221,7 +235,7 @@ export class ExtensionStore {
         delete this.data.installed[key];
         this.data.disabled = this.data.disabled.filter((other) => other !== key);
         this.write();
-        await fs.promises.rm(path.join(this.root, record.folder), { recursive: true, force: true });
+        await removeFolder(path.join(this.root, record.folder));
         return true;
     }
 
@@ -250,11 +264,18 @@ export class ExtensionStore {
         return installed === null || compareVersions(version, installed) > 0;
     }
 
-    /** Leftovers of an interrupted install (staging or partial folders). */
+    /** Leftovers of an interrupted install, and the versions that were running when they were removed or replaced. */
     cleanUp(): void {
+        const inUse = new Set(Object.values(this.data.installed).map((record) => record.folder));
         for (const name of fs.readdirSync(this.root)) {
-            if (name.startsWith('.staging-') || name.includes('.partial-')) {
-                fs.rmSync(path.join(this.root, name), { recursive: true, force: true });
+            const unfinished = name.startsWith('.staging-') || name.includes('.partial-');
+            const old = this.listed && !inUse.has(name) && VERSION_FOLDER.test(name) && fs.existsSync(path.join(this.root, name, 'package.json'));
+            if (unfinished || old) {
+                try {
+                    fs.rmSync(path.join(this.root, name), { recursive: true, force: true });
+                } catch {
+                    // Still in use: the next start tries again.
+                }
             }
         }
     }

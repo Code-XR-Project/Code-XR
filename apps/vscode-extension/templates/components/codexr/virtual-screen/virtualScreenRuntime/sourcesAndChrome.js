@@ -27,7 +27,7 @@
       if (configured) {
         return configured;
       }
-      return getCollaborationClient()?.getPeerId?.() || '';
+      return getOwnPeerId();
     }
 
     function getResolvedRoomId() {
@@ -40,6 +40,10 @@
 
     function isRemoteScreen() {
       return refs.config.collaborationSource === 'remote';
+    }
+
+    function getOwnPeerId() {
+      return getCollaborationClient()?.getPeerId?.() || '';
     }
 
     function getCollaborationClient() {
@@ -163,6 +167,8 @@
         video.setAttribute('playsinline', 'true');
         video.style.display = 'none';
         document.body.appendChild(video);
+        // The picture has another size: it keeps its proportions (#1315).
+        video.addEventListener?.('resize', layout);
       }
       refs.videoSource = video;
       return video;
@@ -187,6 +193,8 @@
         audio.setAttribute('playsinline', 'true');
         audio.style.display = 'none';
         document.body.appendChild(audio);
+        // A phone call may pause it, also when the picture comes directly (#1300).
+        ['pause', 'play'].forEach((type) => audio.addEventListener?.(type, followRemoteSound));
       }
       refs.remoteAudioSource = audio;
       return audio;
@@ -205,6 +213,7 @@
         // Ignore audio pause issues during cleanup.
       }
       audio.srcObject = null;
+      followRemoteSound();
       refreshUi();
     }
 
@@ -224,22 +233,95 @@
         return;
       }
 
-      audio.muted = false;
+      audio.muted = state.soundMuted;
       audio.srcObject = stream;
-      resumeRelayAudioContext();
+      wakeRemoteSound();
       const playResult = audio.play();
       if (playResult && typeof playResult.then === 'function') {
-        playResult.then(() => {
-          state.audioUnlockRequired = false;
-          refreshUi();
-        }).catch(() => {
-          state.audioUnlockRequired = true;
-          refreshUi();
-        });
+        playResult.then(followRemoteSound, followRemoteSound);
       } else {
-        state.audioUnlockRequired = false;
-        refreshUi();
+        followRemoteSound();
       }
+    }
+
+    // ---- Under the screen: its sound (#1191), and the voice's language and chat (#1196) ----
+    // One button mutes what sounds in this screen: what somebody else shares,
+    // and on the main one the voice of the AI (codexrVoiceRuntime registers it
+    // with setSoundSource). It sends nothing to the room.
+
+    /** What can sound here now, each as whether it is muted. */
+    function getSounds() {
+      const sounds = [];
+      if (state.streamSourceType === 'remote' && state.hasAudio) {
+        sounds.push(state.soundMuted);
+      }
+      if (refs.soundSource?.present()) {
+        sounds.push(refs.soundSource.muted());
+      }
+      return sounds;
+    }
+
+    function isSoundMuted() {
+      const sounds = getSounds();
+      return sounds.length > 0 && sounds.every(Boolean);
+    }
+
+    function setSoundMuted(muted) {
+      state.soundMuted = !!muted;
+      if (refs.remoteAudioSource) {
+        refs.remoteAudioSource.muted = state.soundMuted;
+      }
+      refs.soundSource?.setMuted(state.soundMuted);
+      refreshUi();
+      return api;
+    }
+
+    /** The row under the screen: each button with its text, or '' while it has nothing to do here. */
+    function getSoundRow() {
+      const source = refs.soundSource;
+      const labels = refs.config.labels;
+      const sound = source?.missing?.() ? labels.soundMissing : isSoundMuted() ? labels.soundUnmute : labels.soundMute;
+      const chat = source?.chat?.() || '';
+      return [
+        [refs.soundButton, getSounds().length ? sound : ''],
+        [refs.languageButton, source?.language?.() || ''],
+        [refs.chatButton, chat && fitNamedLabel('', chat, SOUND_ROW.chat.text, SOUND_ROW.chat.wrap, SOUND_ROW.chat.width - 0.16)],
+      ];
+    }
+
+    function refreshSoundRow() {
+      if (!refs.soundButton) {
+        return;
+      }
+      // Hanging from the bottom left corner: it covers nothing in any state of the screen, folded away too.
+      const minimized = isMinimized();
+      const height = minimized ? refs.config.minimizedHeight : state.screenWidth / refs.config.aspectRatio;
+      let left = -(minimized ? refs.config.minimizedWidth : state.screenWidth) / 2;
+      getSoundRow().forEach(([button, label]) => {
+        setInteractive(button, !!label);
+        button.__codexrGlyph = label;
+        const muted = button === refs.soundButton && isSoundMuted();
+        setButtonStyle(button, label ? 0.9 : 0.0, muted ? '#DC2626' : '#0F172A', '#F8FAFC');
+        if (label) {
+          const width = Number(button.getAttribute('width'));
+          button.setAttribute('position', `${left + width / 2} ${-(height / 2 + 0.38)} 0.05`);
+          left += width + SOUND_ROW.gap;
+        }
+      });
+    }
+
+    function pressSoundButton() {
+      if (refs.soundSource?.missing?.()) {
+        refs.soundSource.offer();
+        return;
+      }
+      setSoundMuted(!isSoundMuted());
+    }
+
+    function setSoundSource(source) {
+      refs.soundSource = source || null;
+      refreshUi();
+      return api;
     }
 
     function createEntity(tagName, attributes) {

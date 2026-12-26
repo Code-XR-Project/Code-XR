@@ -65,7 +65,7 @@
       if (!roots.length) {
         getNormalVisualizationRoots().forEach(function (element) { roots.push(element); });
       }
-      roots = uniqueElements(roots);
+      roots = root.CodeXRCommonRuntime.uniqueElements(roots);
       rememberNormalRoots(roots);
       return roots;
     }
@@ -88,7 +88,7 @@
       surface?.querySelectorAll?.('[data-codexr-analysis-mode="' + mode + '"]')?.forEach(function (element) {
         roots.push(element);
       });
-      return uniqueElements(roots);
+      return root.CodeXRCommonRuntime.uniqueElements(roots);
     }
 
     function mountRoot(mode, element) {
@@ -112,23 +112,6 @@
         surfaceChildren: surface.children?.length || 0
       });
       return element;
-    }
-
-    function removeMode(mode) {
-      if (mode === 'single') {
-        return detachNormalRoots('remove-single-mode');
-      }
-      var removed = 0;
-      getModeRoots(mode).forEach(function (element) {
-        removeElement(element);
-        removed += 1;
-      });
-      registeredRoots.forEach(function (entry, key) {
-        if (entry.mode === mode) {
-          registeredRoots.delete(key);
-        }
-      });
-      return removed;
     }
 
     function isPreservedRoot(element) {
@@ -317,7 +300,6 @@
     root.CodeXRAnalysisSurfaceRuntime = {
       getSurface: function () { return getSurface(true); },
       mountRoot: mountRoot,
-      removeMode: removeMode,
       preserveModeRoots: preserveModeRoots,
       clearForSelection: clearForSelection,
       setNormalVisible: setNormalVisible,

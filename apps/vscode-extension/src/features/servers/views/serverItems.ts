@@ -1,5 +1,6 @@
 import * as vscode from 'vscode';
-import { getServerConfig } from './configurationItems';
+import { ServerSettingsManager } from '../../../core/server/serverSettingsManager';
+import { describeHttpMode, describeOpenMode } from './configurationItems';
 import { getLogger } from '../../../platform/logging/sink';
 
 const logger = getLogger('SERVERS');
@@ -66,28 +67,46 @@ export class ServerItemFactory {
         );
     }
     
+    /** #1220: whether servers open to the local network, for who has their link. */
+    private static localNetworkOption(open: boolean): ServerTreeItem {
+        return new ServerTreeItem(
+            `Local network: ${open ? 'Open with the link' : 'Closed'}`,
+            vscode.TreeItemCollapsibleState.None,
+            'config-option',
+            {
+                command: 'codexr.server.config.localNetwork',
+                title: 'Open servers to the local network, or keep them on this computer',
+            },
+            new vscode.ThemeIcon(open ? 'broadcast' : 'circle-slash'),
+            'Open: a headset, a phone or another computer of your network enters with the link or QR code of each server, and nobody without it.\nClosed: only this computer opens your servers.\nClick to change it, also for the servers that are running.',
+        );
+    }
+
     /**
      * Create configuration option items
      */
     static createConfigurationOptions(): ServerTreeItem[] {
         logger.debug('Creating server configuration option items');
         
-        const config = getServerConfig();
+        const settings = ServerSettingsManager.getInstance().getServerSettings();
+        const { defaultPort, launch: { autoOpen }, localNetwork, remoteAccess } = settings;
+        const httpMode = describeHttpMode(settings);
+        const openMode = describeOpenMode(settings.launch.openMode);
         
         return [
             new ServerTreeItem(
-                `HTTP Mode: ${config.httpMode}`,
+                `HTTP Mode: ${httpMode}`,
                 vscode.TreeItemCollapsibleState.None,
                 'config-option',
                 {
                     command: 'codexr.server.config.httpMode',
                     title: 'Configure HTTP Mode'
                 },
-                new vscode.ThemeIcon(config.httpMode === 'HTTP' ? 'unlock' : 'lock'),
-                `Click to change server mode (currently: ${config.httpMode})`
+                new vscode.ThemeIcon(settings.mode === 'HTTP' ? 'unlock' : 'lock'),
+                `Click to change server mode (currently: ${httpMode})`
             ),
             new ServerTreeItem(
-                `Default Port: ${config.port}`,
+                `Default Port: ${defaultPort}`,
                 vscode.TreeItemCollapsibleState.None,
                 'config-option',
                 {
@@ -95,21 +114,21 @@ export class ServerItemFactory {
                     title: 'Configure Port'
                 },
                 new vscode.ThemeIcon('symbol-numeric'),
-                `Click to change default port (currently: ${config.port})`
+                `Click to change default port (currently: ${defaultPort})`
             ),
             new ServerTreeItem(
-                `Auto-Open: ${config.autoOpen ? 'Enabled' : 'Disabled'}`,
+                `Auto-Open: ${autoOpen ? 'Enabled' : 'Disabled'}`,
                 vscode.TreeItemCollapsibleState.None,
                 'config-option',
                 {
                     command: 'codexr.server.config.autoOpen',
                     title: 'Toggle Auto-Open'
                 },
-                new vscode.ThemeIcon(config.autoOpen ? 'check' : 'x'),
-                `Click to toggle auto-open (currently: ${config.autoOpen ? 'enabled' : 'disabled'})`
+                new vscode.ThemeIcon(autoOpen ? 'check' : 'x'),
+                `Click to toggle auto-open (currently: ${autoOpen ? 'enabled' : 'disabled'})`
             ),
             new ServerTreeItem(
-                `Open Mode: ${config.openMode}`,
+                `Open Mode: ${openMode}`,
                 vscode.TreeItemCollapsibleState.None,
                 'config-option',
                 {
@@ -117,18 +136,19 @@ export class ServerItemFactory {
                     title: 'Configure Open Mode'
                 },
                 new vscode.ThemeIcon('window'),
-                `Click to change open mode (currently: ${config.openMode})`
+                `Click to change open mode (currently: ${openMode})`
             ),
+            this.localNetworkOption(localNetwork),
             new ServerTreeItem(
-                `Cross-network connections: ${config.remoteAccessEnabled ? 'Enabled' : 'Disabled'}`,
+                `Internet link with every analysis: ${remoteAccess.enabled ? 'On' : 'Off'}`,
                 vscode.TreeItemCollapsibleState.None,
                 'config-option',
                 {
                     command: 'codexr.server.config.remoteAccess',
-                    title: 'Configure cross-network connections',
+                    title: 'Configure the internet link with every analysis',
                 },
-                new vscode.ThemeIcon(config.remoteAccessEnabled ? 'globe' : 'circle-slash'),
-                'Allows sharing specific servers through a Cloudflare Quick Tunnel.',
+                new vscode.ThemeIcon(remoteAccess.enabled ? 'globe' : 'circle-slash'),
+                'On: every server you start opens a public Cloudflare link by itself.\nOff: nothing opens until you share a server from Active Servers.',
             ),
             new ServerTreeItem(
                 'Reset to Default',

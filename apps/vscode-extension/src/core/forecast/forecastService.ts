@@ -6,6 +6,9 @@
  */
 import * as fs from 'fs';
 import * as path from 'path';
+import { relativeInside } from '../common/containment';
+import { readAnalysisRows, rowPath } from '../artefacts/analysisRows';
+import type { JsonRecord } from '../common/jsonRecord';
 import { streamGitLines } from '../history/gitLineStream';
 import { ForecastLogParser, forecastGitArgs } from './forecastGitLog';
 import { buildForecastDataset, isForecastCodePath, type ForecastFileMetrics } from './forecastBuilder';
@@ -34,7 +37,6 @@ export const FORECAST_MAX_COMMITS = 5000;
 const GIT_TIMEOUT_MS = 120_000;
 /** Files larger than this are not line-counted (generated bundles, data). */
 const MAX_COUNTED_BYTES = 2 * 1024 * 1024;
-const MAX_DATA_JSON_BYTES = 64 * 1024 * 1024;
 
 export const FORECAST_NO_GIT_MESSAGE = 'Code forecast learns from Git history, and this folder is not inside a Git repository.';
 
@@ -90,15 +92,7 @@ interface ForecastHistoryRead {
 
 function readMetrics(staticRoot: string, root: string): Map<string, ForecastFileMetrics> {
     const metrics = new Map<string, ForecastFileMetrics>();
-    const file = path.join(staticRoot, 'data.json');
-    let rows: unknown;
-    try {
-        if (fs.statSync(file).size > MAX_DATA_JSON_BYTES) { return metrics; }
-        rows = JSON.parse(fs.readFileSync(file, 'utf8'));
-    } catch {
-        return metrics;
-    }
-    for (const row of Array.isArray(rows) ? rows : []) {
+    for (const row of readAnalysisRows(staticRoot)) {
         const entry = recordMetrics(row, root);
         if (entry) { metrics.set(entry[0], entry[1]); }
     }
@@ -106,12 +100,9 @@ function readMetrics(staticRoot: string, root: string): Map<string, ForecastFile
 }
 
 /** One classic analysis row as [path relative to the root, metrics], or null. */
-function recordMetrics(row: unknown, root: string): [string, ForecastFileMetrics] | null {
-    if (!row || typeof row !== 'object') { return null; }
-    const record = row as Record<string, unknown>;
-    const raw = [record.relativePath, record.filePath].find((value) => typeof value === 'string') as string | undefined;
-    if (!raw) { return null; }
-    const relative = (path.isAbsolute(raw) ? path.relative(root, raw) : raw).replace(/\\/g, '/').replace(/^\.?\/+/, '');
+function recordMetrics(record: JsonRecord, root: string): [string, ForecastFileMetrics] | null {
+    const relative = rowPath(record, root);
+    if (relative === null) { return null; }
     const loc = [record.codeLines, record.totalLines].find((value) => typeof value === 'number') as number | undefined;
     const complexity = [record.cyclomaticComplexityNumber, record.maxComplexity].find((value) => typeof value === 'number') as number | undefined;
     return [relative, { loc: loc ?? 0, ...(complexity !== undefined ? { complexity } : {}) }];
@@ -403,8 +394,7 @@ export class ForecastService {
 
 /** A path as the scene shows it: relative to the analysed folder when inside it. */
 function relativeLabel(root: string, file: string): string {
-    const relative = path.relative(root, file);
-    return (relative && !relative.startsWith('..') && !path.isAbsolute(relative) ? relative : file).replace(/\\/g, '/');
+    return (relativeInside(root, file) || file).replace(/\\/g, '/');
 }
 
 /** Largest external predictions file read (#992). */

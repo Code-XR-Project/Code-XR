@@ -13,7 +13,7 @@
  *   .ui-field > label + control + .ui-field-hint
  *   .ui-empty > .ui-empty-icon + .ui-empty-title + .ui-empty-text + .ui-empty-actions
  *   .ui-skeleton                        .ui-spinner
- *   .ui-section-label                   .ui-divider
+ *   .ui-section-label
  */
 
 /* ---- Buttons ------------------------------------------------------------ */
@@ -192,7 +192,7 @@
   box-shadow: 0 0 0 3px var(--accent-soft);
 }
 
-/* ---- Section label and divider ------------------------------------------ */
+/* ---- Section label ------------------------------------------------------- */
 .ui-section-label {
   margin: 0;
   font-size: var(--fs-xs);
@@ -201,7 +201,6 @@
   text-transform: uppercase;
   color: var(--muted);
 }
-.ui-divider { height: 1px; margin: var(--space-2) 0; border: 0; background: var(--line); }
 
 /* ---- Empty, loading and error states ------------------------------------ */
 .ui-empty {

@@ -1,4 +1,4 @@
-import { BrowserWindow, dialog, shell, type IpcMainInvokeEvent, type MessageBoxOptions, type WebContents } from '../host/desktop.ts';
+import { BrowserWindow, dialog, shell, type MessageBoxOptions, type WebContents } from '../host/desktop.ts';
 import fs from 'node:fs';
 import path from 'node:path';
 import { emptyGitStatus, GIT_IPC_CHANNELS, GIT_IPC_EVENTS, isGitRemoteOperation, type GitCommitResult, type GitDeleteBranchResult, type GitRemoteResult, type GitStatus } from '../../shared/git.ts';
@@ -8,8 +8,8 @@ import { workspaceOrNull } from '../workspace/workspaceWindows.ts';
 import { GitService, type RemoteOptions } from './gitService.ts';
 import { GitCancelledError } from './gitRunner.ts';
 import { addTrustChangeListener, isWorkspaceTrusted } from '../trust/workspaceTrust.ts';
-
-type Handle = (channel: string, handler: (event: IpcMainInvokeEvent, ...args: unknown[]) => unknown) => void;
+import type { IpcHandle } from '../ipcHandle.ts';
+import { errorText } from '../../shared/errorText.ts';
 
 /**
  * The main-process side of `window.codexr.git` (#17), registered through
@@ -165,7 +165,7 @@ async function confirm(contents: WebContents, options: MessageBoxOptions): Promi
     return result.response;
 }
 
-export function registerGitHandlers(handle: Handle): void {
+export function registerGitHandlers(handle: IpcHandle): void {
     // #177: a trust change turns Git on or off for the window; its Source Control view refreshes.
     addTrustChangeListener((contents) => {
         dispose(contents.id);
@@ -295,7 +295,7 @@ export function registerGitHandlers(handle: Handle): void {
             if (error instanceof GitCancelledError) {
                 gitLog.warn(`${operation}: cancelled.`);
             } else {
-                gitLog.error(`${operation}: failed.\n${error instanceof Error ? error.message : String(error)}`);
+                gitLog.error(`${operation}: failed.\n${errorText(error)}`);
             }
             throw error;
         } finally {

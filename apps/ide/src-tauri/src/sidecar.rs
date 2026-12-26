@@ -11,7 +11,7 @@
 //! that fails or dies shows a dialog naming that file (`fatal_message`).
 
 use std::collections::{HashMap, VecDeque};
-use std::io::{BufRead, BufReader, Write};
+use std::io::{BufRead, BufReader, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -34,44 +34,54 @@ type Job = Box<dyn FnOnce() + Send>;
 /// Events for each webview: delivered on the channel its page registered,
 /// or queued until it does (the page subscribes as it loads).
 pub struct Events {
-    channels: Mutex<HashMap<String, Channel<Value>>>,
-    queued: Mutex<HashMap<String, Vec<Value>>>,
+    webviews: Mutex<HashMap<String, Listener>>,
+}
+
+enum Listener {
+    Subscribed(Channel<Value>),
+    Loading(Vec<Value>),
 }
 
 const MAX_QUEUED: usize = 2000;
 
 impl Events {
     fn new() -> Self {
-        Self { channels: Mutex::new(HashMap::new()), queued: Mutex::new(HashMap::new()) }
+        Self { webviews: Mutex::new(HashMap::new()) }
     }
 
     pub fn register(&self, label: &str, channel: Channel<Value>) {
-        let queued = self.queued.lock().unwrap().remove(label).unwrap_or_default();
+        // Under one lock with `deliver`: an event that comes meanwhile goes after the queued ones, not into a queue nobody reads.
+        let mut webviews = self.webviews.lock().unwrap();
+        let queued = match webviews.remove(label) {
+            Some(Listener::Loading(queued)) => queued,
+            _ => Vec::new(),
+        };
         if std::env::var_os("CODEXR_IPC_TRACE").is_some() {
             eprintln!("[codexr-ide] events: {label} registered channel {}, {} queued", channel.id(), queued.len());
         }
         for message in queued {
             let _ = channel.send(message);
         }
-        self.channels.lock().unwrap().insert(label.to_string(), channel);
+        webviews.insert(label.to_string(), Listener::Subscribed(channel));
     }
 
     pub fn forget(&self, label: &str) {
-        self.channels.lock().unwrap().remove(label);
-        self.queued.lock().unwrap().remove(label);
+        self.webviews.lock().unwrap().remove(label);
     }
 
     pub fn deliver(&self, label: &str, message: Value) {
-        if let Some(channel) = self.channels.lock().unwrap().get(label) {
-            if let Err(error) = channel.send(message) {
-                eprintln!("[codexr-ide] An event for {label} was not delivered: {error}");
+        let mut webviews = self.webviews.lock().unwrap();
+        match webviews.entry(label.to_string()).or_insert_with(|| Listener::Loading(Vec::new())) {
+            Listener::Subscribed(channel) => {
+                if let Err(error) = channel.send(message) {
+                    eprintln!("[codexr-ide] An event for {label} was not delivered: {error}");
+                }
             }
-            return;
-        }
-        let mut queued = self.queued.lock().unwrap();
-        let list = queued.entry(label.to_string()).or_default();
-        if list.len() < MAX_QUEUED {
-            list.push(message);
+            Listener::Loading(queued) => {
+                if queued.len() < MAX_QUEUED {
+                    queued.push(message);
+                }
+            }
         }
     }
 }
@@ -272,7 +282,7 @@ impl Sidecar {
         {
             let tail = self.stderr_tail.clone();
             std::thread::spawn(move || {
-                for line in BufReader::new(stderr).lines().map_while(Result::ok) {
+                for line in text_lines(stderr) {
                     if line.starts_with("CODEXR_") {
                         let mut out = std::io::stdout().lock();
                         let _ = writeln!(out, "{line}");
@@ -297,7 +307,7 @@ impl Sidecar {
             let this = self.clone();
             let app = app.clone();
             std::thread::spawn(move || {
-                for line in BufReader::new(stdout).lines().map_while(Result::ok) {
+                for line in text_lines(stdout) {
                     this.heard.fetch_add(1, Ordering::SeqCst);
                     if line.trim().is_empty() {
                         continue;
@@ -527,10 +537,22 @@ fn spawn_writer(mut stdin: impl Write + Send + 'static) -> mpsc::Sender<Vec<u8>>
     sender
 }
 
+/// The lines of a stream, whatever their encoding: one that is not UTF-8 (a program's message in a
+/// Windows code page) must not end the reading, or the sidecar would block or fail on a full pipe.
+fn text_lines(stream: impl Read) -> impl Iterator<Item = String> {
+    BufReader::new(stream).split(b'\n').map_while(Result::ok).map(|line| String::from_utf8_lossy(line.strip_suffix(b"\r").unwrap_or(&line)).into_owned())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use std::time::Instant;
+
+    #[test]
+    fn a_line_that_is_not_utf8_does_not_end_the_reading() {
+        let lines: Vec<String> = text_lines(&b"one\r\nse\xf1al\n\nlast"[..]).collect();
+        assert_eq!(lines, vec!["one", "se\u{fffd}al", "", "last"]);
+    }
 
     /// A writer that keeps what it is given, or fails every write.
     #[derive(Clone)]

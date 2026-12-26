@@ -1,5 +1,6 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
+import { NEEDED_PYTHON } from '@codexr/core/python-env/pythonPackageManifest';
 import { describePythonEnv, installHelp, setUpDisclosure, type PythonFacts } from '../src/main/python/pythonStatus.ts';
 
 const facts = (over: Partial<PythonFacts> = {}): PythonFacts => ({
@@ -58,6 +59,12 @@ describe('describePythonEnv', () => {
 });
 
 describe('installHelp', () => {
+    it('names the version the set-up needs: an older Python does not count as found', () => {
+        assert.ok(describePythonEnv(facts({ systemPython: null })).message.includes(NEEDED_PYTHON));
+        for (const platform of ['win32', 'darwin', 'linux']) {
+            assert.ok(installHelp(platform).includes(NEEDED_PYTHON), platform);
+        }
+    });
     it('names the launchers tried and a way to install on each platform', () => {
         assert.match(installHelp('win32'), /py -3.*python3|python\.org/s);
         assert.match(installHelp('darwin'), /brew install python/);

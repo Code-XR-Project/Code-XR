@@ -1,5 +1,6 @@
-import { cleanUserKeybindings, formatKeybindingsFile, KEYBINDINGS_FILE_TEMPLATE, MAX_KEYBINDINGS_FILE_LENGTH, parseKeybindingsFile } from '../../shared/keybindings.ts';
+import { cleanUserKeybindings, formatKeybindingsFile, isKeybindingsJson, KEYBINDINGS_FILE_TEMPLATE, MAX_KEYBINDINGS_FILE_LENGTH, parseKeybindingsFile } from '../../shared/keybindings.ts';
 import type { KeybindingsReport, KeybindingsText } from '../../shared/api.ts';
+import { errorText } from '../../shared/errorText.ts';
 import type { SettingsStorage } from './settingsService.ts';
 
 /**
@@ -21,15 +22,24 @@ export class KeybindingsService {
     }
 
     async snapshot(): Promise<KeybindingsReport> {
-        const { entries, errors } = parseKeybindingsFile(await this.storage.read());
+        const { entries, errors } = await this.storage.read().then(parseKeybindingsFile, (error: unknown) => ({
+            entries: [], errors: [`The keybindings file could not be read: ${errorText(error)}`],
+        }));
         return { entries, errors, file: this.file };
     }
 
-    /** Replaces every rule. A malformed rule rejects the whole change: nothing is written. */
+    /**
+     * Replaces every rule. A malformed rule rejects the whole change: nothing is written. So does a file
+     * that cannot be read or is not JSON: the editor shows no rules for it, and saving would lose them.
+     */
     async update(entries: unknown): Promise<KeybindingsReport> {
         const cleaned = cleanUserKeybindings(entries);
         if (cleaned.errors.length > 0) {
             throw new Error(cleaned.errors[0]);
+        }
+        const text = await this.storage.read();
+        if (text !== null && !isKeybindingsJson(text)) {
+            throw new Error('The keybindings file is not valid JSON. Fix it in the JSON tab first.');
         }
         await this.storage.write(formatKeybindingsFile(cleaned.entries));
         return { entries: cleaned.entries, errors: [], file: this.file };

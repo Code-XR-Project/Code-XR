@@ -295,8 +295,11 @@ test('#106: Cancel stops the batch reader, and a failed read is not remembered f
     const files = Array.from({ length: 40 }, (_, index) => ({ repositoryPath: `d/f${index}.js`, blobSha: `blob${index}`, size: 1 }));
     const controller = new AbortController();
     let disposedWith = null;
+    let reading = () => undefined;
+    const readStarted = new Promise((resolve) => { reading = resolve; });
     const hanging = () => ({
         read: () => new Promise((resolve, reject) => {
+            reading();
             controller.signal.addEventListener('abort', () => reject(new Error('git-cat-file-cancelled')));
         }),
         async dispose(force) {
@@ -311,7 +314,7 @@ test('#106: Cancel stops the batch reader, and a failed read is not remembered f
         assertInside: () => undefined,
         signal: controller.signal,
     }));
-    setTimeout(() => controller.abort(), 20);
+    void readStarted.then(() => controller.abort());
     await assert.rejects(writing, /^Error: git-command-cancelled$/);
     assert.equal(disposedWith, true, 'the reader is killed, not drained');
     assert.equal(store.size, 0, 'nothing half-read is kept');
@@ -344,4 +347,25 @@ test('#106: a cancel that lands before the first read opens no reader and does n
         signal: controller.signal,
     }), /^Error: git-command-cancelled$/);
     assert.equal(opened, 0, 'no reader is opened after the cancel');
+});
+
+test('a store that a cleaner of temporary files emptied is written again, not an error for the rest of the session', async () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'codexr-blob-cleaned-'));
+    temps.push(root);
+    const store = new GitSnapshotBlobStore(path.join(root, 'store'));
+    const write = (folder) => writeSnapshotFiles({
+        files: ['a.js', 'd/b.js', 'd/c.js'].map((repositoryPath) => ({ repositoryPath, blobSha: 'blobA', size: 5 })),
+        sourceDirectory: path.join(root, folder),
+        store,
+        openSource: () => ({ read: async (sha) => Buffer.from(sha), dispose: async () => undefined }),
+        assertInside: () => undefined,
+    });
+    await write('one');
+    fs.rmSync(path.join(root, 'store'), { recursive: true });
+    await write('two');
+    for (const file of ['a.js', 'd/b.js', 'd/c.js']) {
+        assert.equal(fs.readFileSync(path.join(root, 'two', file), 'utf8'), 'blobA');
+    }
+    await write('three');
+    assert.deepEqual([store.size, fs.readdirSync(path.join(root, 'store'))], [1, ['blobA']], 'the store works again');
 });

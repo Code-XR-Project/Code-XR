@@ -8,9 +8,14 @@
  * The input types are structural on purpose: core cannot import the IDE.
  */
 import type { AgentStepKind, AgentStepStatus, AgentTraceEvent, AgentTraceLineTouch, AgentTraceLocation } from './agentFlowModels';
+import { statusInBackground } from './backgroundCommands';
+import { changedLineCounts } from './stepLines';
 import { touchFromCreatedContent } from './lineTouches';
-import { classifyShellCommand, searchHitsFromOutput, searchHitsFromText } from './shellCommandClassifier';
+import { classifyShellCommand, foundNothing, searchHitsFromOutput, searchHitsFromText } from './shellCommandClassifier';
+import { printedResult } from './testOutput';
 import { parseMcpToolName } from './mcpServers';
+import { commandLineOf } from './shellWords';
+import { parseRecord } from '../common/jsonRecord';
 
 export type AcpToolKind = 'read' | 'edit' | 'delete' | 'move' | 'search' | 'execute' | 'think' | 'fetch' | 'switch_mode' | 'other';
 export type AcpToolStatus = 'pending' | 'in_progress' | 'completed' | 'failed';
@@ -37,15 +42,17 @@ export type AcpSessionEventLike =
         /** The Agent/Task call a sub-agent's tool belongs to (Claude Code's `_meta.claudeCode.parentToolUseId`). */
         readonly parentToolUseId?: string;
     }
-    | { readonly type: 'terminal-output'; readonly terminalId: string; readonly exitCode?: number | null }
+    | { readonly type: 'terminal-output'; readonly terminalId: string; readonly output?: string; readonly exitCode?: number | null }
     /** The agent asks the person before a tool runs; resolved by `permission-resolved`. */
     | { readonly type: 'permission'; readonly id: string; readonly toolCallId?: string; readonly title: string }
     | { readonly type: 'permission-resolved'; readonly id: string; readonly outcome: string }
-    | { readonly type: 'turn-end'; readonly stopReason?: string; readonly at?: string }
+    | { readonly type: 'turn-end'; readonly id?: string; readonly stopReason?: string; readonly at?: string }
     /** The MCP servers the chat's agent was started with (the host's own configuration). */
     | { readonly type: 'mcp-servers'; readonly servers: readonly string[] }
     | {
         readonly type: 'metric-delta';
+        /** The `turn-end` it measures: the re-analysis can finish once the next prompt is sent. */
+        readonly turnId?: string;
         readonly delta: {
             readonly files: readonly {
                 readonly path: string;
@@ -77,20 +84,20 @@ function acpStatus(status: AcpToolStatus | undefined): AgentStepStatus | undefin
     }
 }
 
-function lineCount(text: string | null | undefined): number {
-    return text ? text.split(/\r?\n/).length : 0;
+/** What a shell tool runs, and the folder it runs in when it names one. */
+interface RawCommand {
+    line: string;
+    cwd?: string;
 }
 
-function parseRawCommand(rawInput: string | undefined): string | undefined {
+function parseRawCommand(rawInput: string | undefined): RawCommand | undefined {
     if (!rawInput) { return undefined; }
-    try {
-        const parsed = JSON.parse(rawInput) as Record<string, unknown>;
-        const command = parsed.command ?? parsed.cmd;
-        if (Array.isArray(command)) { return command.map(String).join(' '); }
-        return typeof command === 'string' ? command : undefined;
-    } catch {
-        return undefined;
-    }
+    const parsed = parseRecord(rawInput);
+    const command = parsed?.command ?? parsed?.cmd;
+    const line = Array.isArray(command) ? commandLineOf(command.map(String)) : command;
+    if (typeof line !== 'string') { return undefined; }
+    const cwd = parsed?.cwd ?? parsed?.workdir;
+    return typeof cwd === 'string' && cwd ? { line, cwd } : { line };
 }
 
 const DELTA_CODE_LINES = new Set(['codeLines', 'code lines', 'loc']);
@@ -124,10 +131,11 @@ function spawnLabel(rawInput: string | undefined, title: string | undefined): st
 }
 type AcpEventOf<T extends string> = Extract<AcpSessionEventLike, { type: T }>;
 
-function metricDeltaEvent(event: AcpEventOf<'metric-delta'>, at: number): AgentTraceEvent {
+function metricDeltaEvent(event: AcpEventOf<'metric-delta'>, at: number, turnEndedAt: number | undefined): AgentTraceEvent {
     return {
         type: 'metric-delta',
         at,
+        ...(turnEndedAt === undefined ? {} : { turnEndedAt }),
         files: event.delta.files.map((file) => ({
             path: file.path,
             codeLines: change(file.changes, DELTA_CODE_LINES),
@@ -136,8 +144,12 @@ function metricDeltaEvent(event: AcpEventOf<'metric-delta'>, at: number): AgentT
     };
 }
 
+function wasRejected(outcome: string): boolean {
+    return /reject|deny|cancel/i.test(outcome);
+}
+
 function permissionResolvedEvent(done: AcpEventOf<'permission-resolved'>, at: number): AgentTraceEvent {
-    const rejected = /reject|deny|cancel/i.test(done.outcome);
+    const rejected = wasRejected(done.outcome);
     return { type: 'step', at, id: `permission:${done.id}`, kind: 'wait', status: rejected ? 'failed' : 'done' };
 }
 
@@ -180,13 +192,17 @@ function withLineTouches(step: StepEvent, locations: AgentTraceLocation[], creat
 }
 
 /** A terminal command read as the step it really was (a read, a search, a change to the tree). */
-function applyShellCommand(command: string, kind: AgentStepKind, locations: AgentTraceLocation[], created: string[], deleted: string[]): AgentStepKind {
-    const classified = classifyShellCommand(command);
-    if (classified.kind === 'execute') { return kind; }
+function applyShellCommand({ line, cwd }: { line: string; cwd?: string }, locations: AgentTraceLocation[], created: string[], deleted: string[]): AgentStepKind {
+    const classified = classifyShellCommand(line, cwd);
     for (const path of classified.paths) { locations.push({ path }); }
     created.push(...(classified.created ?? []));
     deleted.push(...(classified.deleted ?? []));
     return classified.kind;
+}
+
+/** What a tool printed. */
+function textOf(item: AcpToolContent): string {
+    return (item.type === 'text' ? item.text : item.type === 'terminal' ? item.output : undefined) ?? '';
 }
 
 /**
@@ -199,7 +215,7 @@ function applyShellCommand(command: string, kind: AgentStepKind, locations: Agen
 function searchHitsOf(content: readonly AcpToolContent[] | undefined, command: string | undefined): string[] {
     const hits: string[] = [];
     for (const item of content ?? []) {
-        const text = item.type === 'text' ? item.text : item.type === 'terminal' ? item.output : undefined;
+        const text = textOf(item);
         if (!text) { continue; }
         const found = command ? searchHitsFromOutput(command, text.replace(/^```[^\n]*\n?|\n?```\s*$/g, '')) : searchHitsFromText(text);
         for (const hit of found) { if (!hits.includes(hit)) { hits.push(hit); } }
@@ -207,10 +223,28 @@ function searchHitsOf(content: readonly AcpToolContent[] | undefined, command: s
     return hits;
 }
 
+/** The files a search printed, or the result of the tests. */
+function saidByOutput(kind: AgentStepKind, content: readonly AcpToolContent[], command: string | undefined): Pick<StepEvent, 'hits' | 'printed'> {
+    const hits = kind === 'search' ? searchHitsOf(content, command) : [];
+    return { ...(hits.length > 0 ? { hits } : {}), ...printedResult(command, content.map(textOf).join('\n')) };
+}
+
 /** A created diff's lines (every line new), when it has any. */
 function createdTouch(path: string, newText: string, into: AgentTraceLineTouch[]): void {
     const touch = touchFromCreatedContent(path, newText);
     if (touch) { into.push(touch); }
+}
+
+/** What one diff creates and how many lines it changes, added to the tool's summary. */
+function readDiff(diff: { path: string; oldText: string | null; newText: string }, summary: ToolContentSummary): void {
+    if (diff.oldText === null) {
+        summary.created.push(diff.path);
+        createdTouch(diff.path, diff.newText, summary.lines);
+    }
+    const changed = changedLineCounts(diff.oldText ?? '', diff.newText);
+    summary.added = (summary.added ?? 0) + changed.added;
+    summary.removed = (summary.removed ?? 0) + changed.removed;
+    if (summary.kind === 'other') { summary.kind = 'write'; }
 }
 
 function toolStep(id: string, kind: AgentStepKind, at: number, fields: ToolStepFields): StepEvent {
@@ -241,7 +275,17 @@ export class AcpSessionEventMapper {
     /** The sub-agent (its Agent/Task call id) each tool ran in. */
     private readonly owners = new Map<string, string>();
     /** The command line of each shell tool, kept for the update that brings its output. */
-    private readonly commands = new Map<string, string>();
+    private readonly commands = new Map<string, RawCommand>();
+    /** How each terminal ended, and the command each tool ran in one: a stored chat says it in the tool, a live one apart (sometimes first). */
+    private readonly terminalExits = new Map<string, number>();
+    private readonly exits = new Map<string, number>();
+    /** Tools that answered while their command goes on. */
+    private readonly inBackground = new Set<string>();
+    /** The tool each open permission request is for, and the tools the person rejected. */
+    private readonly askedFor = new Map<string, string>();
+    private readonly rejected = new Set<string>();
+    /** When each turn ended, by the id of its `turn-end`. */
+    private readonly turnEnds = new Map<string, number>();
     private turnOpen = false;
 
     public map(event: AcpSessionEventLike, at: number): AgentTraceEvent[] {
@@ -250,9 +294,9 @@ export class AcpSessionEventMapper {
             case 'tool': return [this.tool(event as AcpEventOf<'tool'>, at)];
             case 'terminal-output': return this.terminalOutput(event as AcpEventOf<'terminal-output'>, at);
             case 'permission': return [this.permission(event as AcpEventOf<'permission'>, at)];
-            case 'permission-resolved': return [permissionResolvedEvent(event as AcpEventOf<'permission-resolved'>, at)];
+            case 'permission-resolved': return this.permissionResolved(event as AcpEventOf<'permission-resolved'>, at);
             case 'turn-end': return [this.turnEnd(event as AcpEventOf<'turn-end'>, at)];
-            case 'metric-delta': return [metricDeltaEvent(event as AcpEventOf<'metric-delta'>, at)];
+            case 'metric-delta': return [this.metricDelta(event as AcpEventOf<'metric-delta'>, at)];
             case 'mcp-servers': return this.mcpServers(event as AcpEventOf<'mcp-servers'>, at);
             default: return [];
         }
@@ -267,23 +311,46 @@ export class AcpSessionEventMapper {
     }
 
     private terminalOutput(output: AcpEventOf<'terminal-output'>, at: number): AgentTraceEvent[] {
+        if (output.exitCode === undefined || output.exitCode === null) { return []; }
+        this.terminalExits.set(output.terminalId, output.exitCode);
         const toolId = this.terminals.get(output.terminalId);
-        if (!toolId || output.exitCode === undefined || output.exitCode === null) { return []; }
+        if (!toolId) { return []; }
+        this.exits.set(toolId, output.exitCode);
         return [{
             type: 'step', at, id: toolId, kind: 'execute', exitCode: output.exitCode,
-            status: output.exitCode === 0 ? 'done' : 'failed',
+            status: output.exitCode === 0 || this.foundNone(toolId) ? 'done' : 'failed',
+            ...printedResult(this.commands.get(toolId)?.line, output.output ?? ''),
         }];
+    }
+
+    /** A search that ended with "nothing found": an answer, whatever its tool's status says. */
+    private foundNone(toolId: string): boolean {
+        return foundNothing(this.commands.get(toolId)?.line ?? '', this.exits.get(toolId) ?? 0);
     }
 
     private permission(ask: AcpEventOf<'permission'>, at: number): AgentTraceEvent {
         const step: StepEvent = {
             type: 'step', at, id: `permission:${ask.id}`, kind: 'wait', tool: 'permission', title: ask.title, status: 'running',
         };
+        if (ask.toolCallId) { this.askedFor.set(ask.id, ask.toolCallId); }
         const locations = ask.toolCallId ? this.locations.get(ask.toolCallId) : undefined;
         if (locations && locations.length > 0) { step.locations = locations; }
         const owner = ask.toolCallId ? this.owners.get(ask.toolCallId) : undefined;
         if (owner) { step.actor = owner; step.subagent = true; }
         return step;
+    }
+
+    private permissionResolved(done: AcpEventOf<'permission-resolved'>, at: number): AgentTraceEvent[] {
+        const answer = permissionResolvedEvent(done, at);
+        const tool = this.askedFor.get(done.id);
+        if (!tool || !wasRejected(done.outcome)) { return [answer]; }
+        // The person said no: the tool never ran.
+        this.rejected.add(tool);
+        return this.kinds.has(tool) ? [answer, { type: 'step', at, id: tool, kind: 'other', notRun: true }] : [answer];
+    }
+
+    private metricDelta(event: AcpEventOf<'metric-delta'>, at: number): AgentTraceEvent {
+        return metricDeltaEvent(event, at, event.turnId === undefined ? undefined : this.turnEnds.get(event.turnId));
     }
 
     private mcpServers(event: AcpEventOf<'mcp-servers'>, at: number): AgentTraceEvent[] {
@@ -293,6 +360,7 @@ export class AcpSessionEventMapper {
 
     private turnEnd(end: AcpEventOf<'turn-end'>, at: number): AgentTraceEvent {
         this.turnOpen = false;
+        if (end.id) { this.turnEnds.set(end.id, at); }
         return { type: 'turn-end', at, ...(end.stopReason ? { stopReason: end.stopReason } : {}) };
     }
 
@@ -302,15 +370,13 @@ export class AcpSessionEventMapper {
         for (const content of event.content ?? []) {
             if (content.type === 'diff') {
                 if (!locations.some((loc) => loc.path === content.path)) { locations.push({ path: content.path }); }
-                if (content.oldText === null) {
-                    summary.created.push(content.path);
-                    createdTouch(content.path, content.newText, summary.lines);
-                }
-                summary.added = (summary.added ?? 0) + lineCount(content.newText);
-                summary.removed = (summary.removed ?? 0) + lineCount(content.oldText);
-                if (summary.kind === 'other') { summary.kind = 'write'; }
+                readDiff(content, summary);
             } else if (content.type === 'terminal') {
                 this.terminals.set(content.terminalId, event.id);
+                const exit = content.exitCode ?? this.terminalExits.get(content.terminalId);
+                if (exit !== undefined) { this.exits.set(event.id, exit); }
+            } else if (content.type === 'text' && /^\W*Command running in background with ID/.test(content.text)) {
+                this.inBackground.add(event.id);
             }
         }
         return summary;
@@ -338,9 +404,26 @@ export class AcpSessionEventMapper {
             step.mcp = mcp;
             if (!event.title) { step.title = `${mcp.server}: ${mcp.tool}`; }
         }
-        const owner = this.owners.get(event.id);
+        return this.withKnown(step);
+    }
+
+    /** What is known of the tool from its other events: who ran it and where, whether the person let it run, how it ended. */
+    private withKnown(step: StepEvent): StepEvent {
+        const owner = this.owners.get(step.id);
         if (owner) { step.actor = owner; step.subagent = true; }
+        const exitCode = this.exits.get(step.id);
+        if (exitCode !== undefined) { step.exitCode = exitCode; }
+        const cwd = this.commands.get(step.id)?.cwd;
+        if (cwd) { step.cwd = cwd; }
+        if (this.rejected.has(step.id)) { step.notRun = true; }
+        step.status = this.realStatus(step);
         return step;
+    }
+
+    /** A search with no matches did not fail, and a command left in the background is not over. */
+    private realStatus({ id, status }: StepEvent): AgentStepStatus | undefined {
+        if (status === 'failed' && this.foundNone(id)) { return 'done'; }
+        return status === 'done' && this.inBackground.has(id) ? statusInBackground(this.commands.get(id)?.line) : status;
     }
 
     private toolBody(event: AcpEventOf<'tool'>, at: number, stepTool: string | undefined): StepEvent {
@@ -352,7 +435,7 @@ export class AcpSessionEventMapper {
         const command = kind === 'execute' ? parseRawCommand(event.rawInput) : undefined;
         if (command) {
             this.commands.set(event.id, command);
-            kind = applyShellCommand(command, kind, locations, content.created, deleted);
+            kind = applyShellCommand(command, locations, content.created, deleted);
         }
         this.kinds.set(event.id, kind);
         if (locations.length > 0) { this.locations.set(event.id, locations); }
@@ -365,10 +448,9 @@ export class AcpSessionEventMapper {
             deleted,
             added: content.added,
             removed: content.removed,
-            command,
+            command: command?.line,
         });
-        const hits = kind === 'search' ? searchHitsOf(event.content, this.commands.get(event.id)) : [];
-        if (hits.length > 0) { step.hits = hits; }
+        Object.assign(step, saidByOutput(kind, event.content ?? [], this.commands.get(event.id)?.line));
         return withLineTouches(step, locations, content.lines);
     }
 }

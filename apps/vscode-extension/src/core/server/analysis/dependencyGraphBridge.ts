@@ -85,7 +85,7 @@ const DEFAULT_MAPPING: Readonly<Record<string, string>> = {
 };
 
 /**
- * The persisted settings of a dependency-graph-start: each field the room
+ * The persisted settings of the graph of a room: each field the room
  * already holds (truthy; `showExternal` when boolean) wins over its default.
  * The scalar defaults mirror the runtime's FLOW_DEFAULTS and layout catalogue.
  * The initial scope is read only when the room holds none.
@@ -107,6 +107,13 @@ function restoreDependencyEntityState(
         scope: existingDependencyState?.scope || { ...getInitialScope() },
     };
 }
+
+/**
+ * How often a graph that is still being made says so again: the scene takes
+ * 20 seconds of silence as "did not respond", and a project of thousands of
+ * files needs longer than that between two steps.
+ */
+const PROGRESS_REPEAT_MS = 8_000;
 
 /** Room access shared by every analysis bridge. */
 export interface AnalysisBridgeRoomHooks {
@@ -163,11 +170,8 @@ export class DependencyGraphBridge {
             );
             return;
         }
-        if (this.dependencyGraphService.isBusy()) {
-            sendErrorResponse(res, 409, 'A dependency analysis is already running.');
-            return;
-        }
         try {
+            // One that is already running is joined: every server makes the graph as it opens.
             const dataset = await this.dependencyGraphService.analyze();
             sendJsonResponse(res, 200, dataset);
         } catch (error) {
@@ -193,6 +197,7 @@ export class DependencyGraphBridge {
             Object.entries(payload.mapping || {})
                 .filter(([, value]) => allowedMetrics.has(String(value))),
         );
+        const before = this.room.getRoom()?.getServerEntity(this.room.getRoomId(), 'dependency-graph', 'main');
         messageContext.upsertSharedEntity({
             entityKind: 'dependency-graph',
             entityId: 'main',
@@ -201,8 +206,8 @@ export class DependencyGraphBridge {
             ...pickAllowed('edgeEncoding', payload.edgeEncoding, allowedEdgeEncodings),
             ...pickAllowed('flowSize', payload.flowSize, allowedFlowSizes),
             ...pickAllowed('flowSpeed', payload.flowSpeed, allowedFlowSpeeds),
-            ...(Object.keys(relationFilters).length ? { relationFilters } : {}),
-            ...(Object.keys(mapping).length ? { mapping } : {}),
+            ...(Object.keys(relationFilters).length ? { relationFilters: { ...(before?.relationFilters as object | undefined), ...relationFilters } } : {}),
+            ...(Object.keys(mapping).length ? { mapping: { ...(before?.mapping as object | undefined), ...mapping } } : {}),
             ...this.scopeWithItsDataset(scope),
         });
         return true;
@@ -321,7 +326,9 @@ export class DependencyGraphBridge {
 
     /**
      * The service when a dependency-graph-start may run; otherwise the
-     * requester gets the reason (no service, unavailable, busy) and null.
+     * requester gets the reason (no service, unavailable) and null. One while
+     * the graph is being made (every server makes it as it opens, #610) is a
+     * start like any other: it waits for that run, which publishes "ready".
      */
     private acceptDependencyGraphStart(
         messageContext: CollaborationApplicationMessageContext,
@@ -344,26 +351,21 @@ export class DependencyGraphBridge {
             });
             return null;
         }
-        if (this.dependencyGraphService.isBusy()) {
-            messageContext.send({
-                type: 'dependency-graph-error',
-                payload: { message: 'A dependency analysis is already running.' },
-            });
-            return null;
-        }
         return this.dependencyGraphService;
     }
 
     /**
      * Coordinator handler: incremental re-analysis from a source change batch,
      * republishing the room entity (re-deriving a file scope when the room is
-     * scoped to one file) and pushing the LivePanel SSE update.
+     * scoped to one file) and pushing the LivePanel its update over the live channel.
      */
     private async refreshDependencyGraph(batch: AnalysisSourceChangeBatch): Promise<void> {
         if (!this.dependencyGraphService) {
             return;
         }
+        const service = this.dependencyGraphService;
         logger.debug(() => `[Code-XR Fix][Server] dependency analysis starting (revision ${batch.sourceRevision})`);
+        const progress = this.startProgress();
         try {
             this.room.getRoom()?.upsertServerEntity(this.room.getRoomId(), {
                 entityKind: 'dependency-graph',
@@ -377,12 +379,7 @@ export class DependencyGraphBridge {
                 addedFiles: batch.addedFiles,
                 removedFiles: batch.removedFiles,
                 forceFullScan: batch.forceRefresh || !this.dependencyGraphService.hasGeneratedDataset(),
-            }, (message) => {
-                this.room.getRoom()?.broadcastServerMessage(this.room.getRoomId(), {
-                    type: 'dependency-graph-progress',
-                    payload: { message },
-                });
-            });
+            }, progress.tell);
             const currentEntity = this.room.getRoom()?.getServerEntity(
                 this.room.getRoomId(),
                 'dependency-graph',
@@ -413,6 +410,10 @@ export class DependencyGraphBridge {
                 fileDatasetPath: '',
                 revision: dataset.revision,
                 sourceRevision: dataset.sourceRevision,
+                // The graph is made as the server opens, before anybody starts the
+                // mode: the scene draws it as it is, and without a scope the graph
+                // of one file is drawn as an empty folder.
+                ...restoreDependencyEntityState(currentEntity, () => service.getInitialScope()),
             });
             this.host.notifyLivePanelDependencyUpdated(dataset.revision);
         } catch (error) {
@@ -428,7 +429,26 @@ export class DependencyGraphBridge {
                 payload: { message: error instanceof Error ? error.message : String(error) },
             });
             throw error;
+        } finally {
+            progress.stop();
         }
+    }
+
+    /** Tells the room each step of an analysis, and the last one again until it stops. */
+    private startProgress(): { tell: (message: string) => void; stop: () => void } {
+        let last = 'Refreshing changed project dependencies...';
+        const broadcast = (): void => this.room.getRoom()?.broadcastServerMessage(this.room.getRoomId(), {
+            type: 'dependency-graph-progress',
+            payload: { message: last },
+        });
+        const repeat = setInterval(broadcast, PROGRESS_REPEAT_MS);
+        return {
+            tell: (message) => {
+                last = message;
+                broadcast();
+            },
+            stop: () => clearInterval(repeat),
+        };
     }
 
     /** Re-derives the room's file scope after a project refresh, both URLs with it. */

@@ -234,17 +234,12 @@
       position: position,
       width: width || 1,
       height: height || 0.3,
-      material: 'color: ' + (color || '#1e293b') + '; opacity: 0.96; shader: flat',
-      class: 'babiaxraycasterclass ' + (opts.className || 'codexr-git-ref-button'),
-      'data-codexr-interactive': 'true'
+      material: 'color: ' + (color || '#1e293b') + '; opacity: 0.96; shader: flat'
     });
     if (!button) { return null; }
     button._codexrLabel = text(label, '0 0 0.02', textWidth || Math.max(1.6, (width || 1) * 1.7), '#ffffff', 'center', opts.wrapCount || 22);
     button.appendChild(button._codexrLabel);
-    if (typeof onClick === 'function') {
-      button.addEventListener('click', onClick);
-    }
-    return button;
+    return root.CodeXRCommonRuntime.pressable(button, onClick, opts.className || 'codexr-git-ref-button');
   }
 
   function setButtonLabel(button, value, color) {

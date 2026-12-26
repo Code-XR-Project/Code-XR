@@ -2,14 +2,13 @@
 
 /**
  * Scene helpers the analysis runtimes used to copy and now share from
- * templates/components/common/codexrCommonRuntime.js (#844): sceneText,
+ * templates/components/common/codexrCommonRuntime/ (#844): sceneText,
  * setNodeVisible, trackResource/disposeTracked, isEditableTarget,
  * prefersReducedMotion and watchViewerTakeover, plus the createEntity/truncateText the runtimes now
  * delegate to. The last test pins that the copies stay deleted.
  */
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const fs = require('node:fs');
 const path = require('node:path');
 
 const projectRoot = path.resolve(__dirname, '..', '..');
@@ -184,6 +183,39 @@ test('watchViewerTakeover: the one "viewer took the camera" detector (flight, br
     assert.equal(common.watchViewerTakeover(null, { active: () => true }), null, 'no scene, no watcher');
 });
 
+test('pressable: one kind of button, which keeps its click to itself (#1177)', () => {
+    const common = load();
+    const listeners = {};
+    const el = { ...element('a-plane'), addEventListener(type, listener) { listeners[type] = listener; } };
+    let pressed = 0;
+    let stopped = 0;
+    assert.equal(common.pressable(el, () => { pressed += 1; }, 'marker'), el);
+    assert.equal(el.attributes.class, 'babiaxraycasterclass marker');
+    assert.equal(el.attributes['data-codexr-interactive'], 'true');
+    listeners.click({ stopPropagation() { stopped += 1; } });
+    listeners.click();
+    assert.deepEqual([pressed, stopped], [2, 1]);
+});
+
+test('hostRoute: the IDE bridge, a page of this machine, never a guest or an export (#1177)', () => {
+    const sent = [];
+    const connection = { sendMessage: (...message) => { sent.push(message); return true; }, isOfflineExport: () => false };
+    const at = (hostname, client = connection, extra = {}) => load({ location: { hostname }, CodeXRCollaborationRuntime: { getClient: () => client }, ...extra });
+    ['localhost', '127.0.0.1', '127.1.2.3', '[::1]'].forEach((hostname) => assert.equal(at(hostname).hostRoute('openInEditor'), 'room', hostname));
+    ['192.168.1.20', 'abc.trycloudflare.com', '127.0.0.1.example.com', 'localhost.example.com'].forEach((hostname) => {
+        assert.equal(at(hostname).canOpenInEditor(), false, hostname);
+        assert.equal(at(hostname).openInEditor({ path: 'a.ts' }), false);
+    });
+    assert.equal(at('localhost', { ...connection, isOfflineExport: () => true }).hostRoute('openInEditor'), null);
+    assert.equal(sent.length, 0);
+    assert.equal(at('localhost').openInEditor({ path: 'a.ts', line: 3 }), true);
+    assert.deepEqual(sent, [['open-in-editor', { path: 'a.ts', line: 3 }]]);
+    const opened = [];
+    const ide = at('tauri.localhost', connection, { CodeXRHostBridge: { openInEditor: (target) => opened.push(target) } });
+    assert.equal(ide.openInEditor({ path: 'b.ts' }), true);
+    assert.deepEqual([opened, sent.length], [[{ path: 'b.ts' }], 1]);
+});
+
 test('the analysis runtimes no longer carry their own copies of the shared helpers', () => {
     const runtimes = [
         ['agent-flow', 'agentFlowRuntime.js'],
@@ -204,6 +236,8 @@ test('the analysis runtimes no longer carry their own copies of the shared helpe
         ['prefersReducedMotion', /try \{ return root\.matchMedia/],
         // The "viewer took the camera" detection: the movement keys and the drag threshold.
         ['watchViewerTakeover', /arrowup: 1, arrowdown: 1|> 4\) \{ stopTour|_DRAG_PX/],
+        ['isHostComputerPage', /=== 'localhost'/],
+        ['openInEditor', /'open-in-editor'/],
     ];
     for (const [folder, output] of runtimes) {
         const source = readAssembledRuntime(folder, output);
@@ -211,7 +245,7 @@ test('the analysis runtimes no longer carry their own copies of the shared helpe
             assert.doesNotMatch(source, pattern, `${output} has its own ${name}: call CodeXRCommonRuntime.${name}`);
         }
     }
-    const common = fs.readFileSync(path.join(projectRoot, 'templates', 'components', 'common', 'codexrCommonRuntime.js'), 'utf8');
+    const common = readAssembledRuntime('common', 'codexrCommonRuntime.js');
     for (const [name] of copies) {
         assert.match(common, new RegExp(`\\b${name}: ${name}\\b`), `common runtime exports ${name}`);
     }
@@ -273,3 +307,32 @@ test('rerootBoatsTree drops the empty districts above the analysed folder, nothi
     assert.equal(common.rerootBoatsTree([], [], 'filePath').length, 0);
 });
 
+test('controllerPanelReady: a view waits for the panel once and is registered as soon as it exists', () => {
+    const waiting = [];
+    let ready = false;
+    const common = load({ CodeXRMappingUiRuntime: { isPanelReady: () => ready, whenPanelReady: (callback) => waiting.push(callback) } });
+    const refs = {};
+    let retried = 0;
+    assert.equal(common.controllerPanelReady(refs, () => { retried += 1; }), false);
+    assert.equal(common.controllerPanelReady(refs, () => { retried += 1; }), false);
+    assert.equal(waiting.length, 1, 'asked for once, however often the mount retries');
+    ready = true;
+    waiting[0]();
+    assert.equal(retried, 1);
+    assert.equal(refs.panelMountQueued, false);
+    assert.equal(common.controllerPanelReady(refs, () => { retried += 1; }), true);
+    assert.equal(retried, 1);
+});
+
+test('wheelTurns: a notch of a mouse wheel is one turn; the small steps of a trackpad add up to what the fingers moved', () => {
+    const { wheelTurns, wholeTurns } = load().canvasPanel;
+    for (const event of [{ deltaY: 100 }, { deltaY: 53 }, { deltaY: 240 }, { deltaY: 3, deltaMode: 1 }, { deltaY: 1, deltaMode: 2 }]) {
+        assert.equal(wheelTurns(event), 1, JSON.stringify(event));
+        assert.equal(wheelTurns({ ...event, deltaY: -event.deltaY }), -1, JSON.stringify(event));
+    }
+    assert.equal(wheelTurns({ deltaX: 30, deltaY: 0 }), 0, 'to the side');
+    assert.ok(Math.abs(Array.from({ length: 20 }, () => wheelTurns({ deltaY: 4 })).reduce((sum, turns) => sum + turns) - 0.8) < 1e-9);
+
+    const rows = wholeTurns();
+    assert.deepEqual([1, -1, 0.4, 0.4, 0.4, 0.5, -1].map((turns) => rows(turns)), [1, -1, 0, 0, 1, 0, -1], 'a list that moves row by row');
+});

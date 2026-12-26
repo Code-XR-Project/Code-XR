@@ -1,6 +1,7 @@
-import * as childProcess from 'child_process';
 import * as path from 'path';
 import * as vscode from 'vscode';
+import { runGit } from '../../../core/common/gitCli';
+import { isSameOrInside } from '../../../core/common/containment';
 import { ExtensionCommandRegistration } from '../../../platform/commands/commandRegistry';
 import { REVIEW_FILE_NAME } from '../../../core/agent-review/reviewGuidelines';
 import { coversDescription, parseNameList, reviewGuidelineTargets, type ReviewGuidelineFolder, type ReviewGuidelineTarget } from '../services/reviewGuidelineTargets';
@@ -52,11 +53,9 @@ async function gitApi(): Promise<GitApi | null> {
     }
 }
 
-function runGit(root: string, args: readonly string[]): Promise<string> {
-    return new Promise((resolve) => {
-        childProcess.execFile('git', ['-C', root, ...args], { maxBuffer: 16 * 1024 * 1024, timeout: 15_000, windowsHide: true },
-            (error, stdout) => resolve(error ? '' : String(stdout)));
-    });
+/** What git says, or nothing when it cannot. */
+function gitText(root: string, args: readonly string[]): Promise<string> {
+    return runGit(root, args, { maxOutputBytes: 16 * 1024 * 1024, timeoutMs: 15_000 }).then(({ stdout }) => stdout, () => '');
 }
 
 /** The absolute paths of the files changed in a folder's working tree (staged, unstaged and untracked). */
@@ -64,12 +63,8 @@ async function changedFiles(folder: vscode.WorkspaceFolder, api: GitApi | null):
     const root = folder.uri.fsPath;
     const repositories = api?.repositories ?? [];
     const inFolder = repositories.filter((repository) => {
-        const inside = (from: string, to: string): boolean => {
-            const relative = path.relative(from, to);
-            return !relative.startsWith('..') && !path.isAbsolute(relative);
-        };
         // The repository is in the folder, or the folder is in the repository.
-        return inside(root, repository.rootUri.fsPath) || inside(repository.rootUri.fsPath, root);
+        return isSameOrInside(root, repository.rootUri.fsPath) || isSameOrInside(repository.rootUri.fsPath, root);
     });
     if (inFolder.length > 0) {
         const files = new Set<string>();
@@ -82,15 +77,12 @@ async function changedFiles(folder: vscode.WorkspaceFolder, api: GitApi | null):
         return [...files];
     }
     const [tracked, untracked] = await Promise.all([
-        runGit(root, ['diff', '--name-only', 'HEAD', '--']),
-        runGit(root, ['ls-files', '--others', '--exclude-standard']),
+        gitText(root, ['diff', '--name-only', '--relative', 'HEAD', '--']),
+        gitText(root, ['ls-files', '--others', '--exclude-standard']),
     ]);
-    // `git diff --name-only` names files from the repository's top level; `ls-files` from the current folder.
-    const top = parseNameList(await runGit(root, ['rev-parse', '--show-toplevel']))[0] ?? root;
-    return [
-        ...parseNameList(tracked).map((name) => path.join(top, name)),
-        ...parseNameList(untracked).map((name) => path.join(root, name)),
-    ];
+    // Both name files from this folder: Git's own spelling of the repository's path can differ
+    // from the editor's (a link, a short name such as RUNNER~1 on Windows).
+    return [...parseNameList(tracked), ...parseNameList(untracked)].map((name) => path.join(root, name));
 }
 
 async function collectFolders(): Promise<ReviewGuidelineFolder[]> {

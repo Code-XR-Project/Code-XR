@@ -2,6 +2,9 @@ import { execFile } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import { slashPathInside } from '@codexr/core/common/containment';
+import { KeyedSerialQueue } from '@codexr/core/common/serialTasks';
+import { decodeText, encodeTextLike } from '../workspace/textEncoding.ts';
 
 /**
  * Snapshots of a project's working tree in a shadow git repository the IDE
@@ -36,7 +39,9 @@ import path from 'node:path';
  *
  * Restores write through `fs` (a temporary file then a rename), never through
  * `git checkout`, so only the named paths are touched and an ignored file is
- * never deleted. Every operation on one project is serialized by an in-process
+ * never deleted. Each checkpoint also notes which files were there but not
+ * saved: one that becomes eligible later (a `.gitignore` edited, a big file
+ * trimmed) would look added since then, and undoing it would delete it. Every operation on one project is serialized by an in-process
  * lock keyed on the shadow repository. Pure Node, no host, so the VS Code
  * extension can reuse it.
  */
@@ -105,6 +110,10 @@ const MAX_OUTPUT_BYTES = 512 * 1024 * 1024;
 const BATCH_BYTES = 64 * 1024 * 1024;
 const STAT_CONCURRENCY = 128;
 const COMMIT_ID = /^[0-9a-f]{4,64}$/i;
+/** The line of a checkpoint's message that lists, as JSON, what was on disk but not saved. */
+const NOT_SAVED = 'codexr-not-saved: ';
+/** What `diff-tree --stdin` writes before the differences of each pair of trees. */
+const PAIR_HEADER = /^([0-9a-f]{40,64}) [0-9a-f]{40,64}\n/;
 
 /** Thrown by a git call that ran past its timeout. */
 export class CheckpointTimeoutError extends Error {
@@ -145,23 +154,12 @@ interface TreeEntry {
 interface StagedTree {
     readonly tree: string;
     readonly fileCount: number;
+    /** On disk but not in the tree as they are: files, and folders with a trailing slash. */
+    readonly notSaved: readonly string[];
 }
 
-/** One promise chain per shadow repository: every operation on a project runs alone. */
-const projectLocks = new Map<string, Promise<void>>();
-
-function withProjectLock<T>(key: string, task: () => Promise<T>): Promise<T> {
-    const previous = projectLocks.get(key) ?? Promise.resolve();
-    const result = previous.then(task);
-    const settled = result.then(() => undefined, () => undefined);
-    projectLocks.set(key, settled);
-    void settled.then(() => {
-        if (projectLocks.get(key) === settled) {
-            projectLocks.delete(key);
-        }
-    });
-    return result;
-}
+/** One queue per shadow repository: every operation on a project runs alone. */
+const projectQueues = new KeyedSerialQueue<string>();
 
 /** The shadow repository's directory name: a hash of the resolved project root (case-folded on Windows). */
 export function shadowRepoName(projectRoot: string): string {
@@ -201,6 +199,34 @@ export function normalizeProjectPath(relativePath: string): string {
 function splitNul(output: Buffer | string): string[] {
     const text = typeof output === 'string' ? output : output.toString('utf8');
     return text.split('\0').filter((record) => record !== '');
+}
+
+/** A checkpoint's message: its label, and what it did not save. */
+function checkpointMessage(label: string, notSaved: readonly string[]): string {
+    return notSaved.length === 0 ? label : `${label}\n\n${NOT_SAVED}${JSON.stringify(notSaved)}`;
+}
+
+/** What was on disk but not saved, from the raw commit of a checkpoint. */
+function notSavedIn(commit: Buffer | undefined): string[] {
+    const text = commit?.toString('utf8') ?? '';
+    const start = text.lastIndexOf(`\n${NOT_SAVED}`);
+    return start < 0 ? [] : JSON.parse(text.slice(start + 1 + NOT_SAVED.length)) as string[];
+}
+
+/** Tells whether a path is one of `entries` or inside one of its folders. */
+function matcherOf(entries: readonly string[]): (filePath: string) => boolean {
+    const files = new Set(entries);
+    return (filePath) => {
+        if (files.has(filePath)) {
+            return true;
+        }
+        for (let slash = filePath.indexOf('/'); slash >= 0; slash = filePath.indexOf('/', slash + 1)) {
+            if (files.has(filePath.slice(0, slash + 1))) {
+                return true;
+            }
+        }
+        return false;
+    };
 }
 
 function isNotFound(error: unknown): boolean {
@@ -316,18 +342,29 @@ export class CheckpointStore {
             const parent = await this.currentHead();
             const args = ['commit-tree', staged.tree, ...(parent ? ['-p', parent] : []), '-F', '-'];
             const message = label.trim() === '' ? 'Checkpoint' : label;
-            const id = (await this.run(args, { input: message })).stdout.toString('utf8').trim();
+            const id = (await this.run(args, { input: checkpointMessage(message, staged.notSaved) })).stdout.toString('utf8').trim();
             await this.run(['update-ref', CHECKPOINT_REF, id]);
             return { id, label: message, createdAt: Date.now(), fileCount: staged.fileCount };
         });
     }
 
     /** Files that differ between checkpoint `baseId` and the working tree as it is now. */
-    changes(baseId: string): Promise<ChangedFile[]> {
+    async changes(baseId: string): Promise<ChangedFile[]> {
+        return (await this.changesPerBase([baseId])).get(baseId) ?? [];
+    }
+
+    /** `changes` for several checkpoints, with one snapshot of the working tree for all of them. */
+    changesPerBase(baseIds: readonly string[]): Promise<Map<string, ChangedFile[]>> {
         return this.locked(async () => {
-            const base = await this.resolveCommit(baseId);
+            const ids = [...new Set(baseIds)];
+            const trees = await this.treesOf(ids);
+            const commits = await this.readBlobs(ids);
             const { tree } = await this.stageOrThrow();
-            return this.diffTrees(base, tree);
+            const changes = await this.diffTrees([...new Set(trees.values())], tree);
+            return new Map([...trees].map(([id, base]) => {
+                const notSaved = matcherOf(notSavedIn(commits.get(id)));
+                return [id, (changes.get(base) ?? []).filter((file) => !notSaved(file.path))];
+            }));
         });
     }
 
@@ -335,7 +372,7 @@ export class CheckpointStore {
     fileAt(commitId: string, filePath: string): Promise<string | null> {
         return this.locked(async () => {
             const content = await this.readBlob(await this.resolveCommit(commitId), normalizeProjectPath(filePath));
-            return content === null ? null : content.toString('utf8');
+            return content === null ? null : decodeText(content);
         });
     }
 
@@ -350,7 +387,7 @@ export class CheckpointStore {
                 }
                 throw error;
             });
-            return { oldText: old === null ? null : old.toString('utf8'), newText: current === null ? null : current.toString('utf8') };
+            return { oldText: old === null ? null : decodeText(old), newText: current === null ? null : decodeText(current) };
         });
     }
 
@@ -359,6 +396,10 @@ export class CheckpointStore {
         return this.locked(async () => {
             const commit = await this.resolveCommit(commitId);
             const relative = [...new Set(paths.map(normalizeProjectPath))];
+            const missing = relative.find(matcherOf(await this.notSavedAt(commit)));
+            if (missing !== undefined) {
+                throw new Error(`${missing} was not saved in that checkpoint, so it cannot be put back.`);
+            }
             await this.writeFromCommit(commit, relative);
         });
     }
@@ -379,13 +420,15 @@ export class CheckpointStore {
                 if (content === null) {
                     await this.run(['update-index', '--force-remove', '--', relative], { indexFile });
                 } else {
-                    const blob = (await this.run(['hash-object', '-w', '--no-filters', '--stdin'], { input: Buffer.from(content, 'utf8') })).stdout.toString('utf8').trim();
+                    const like = await this.readBlob(commit, relative) ?? await fs.readFile(this.absolute(relative)).catch(() => null);
+                    const blob = (await this.run(['hash-object', '-w', '--no-filters', '--stdin'], { input: encodeTextLike(content, like) })).stdout.toString('utf8').trim();
                     const mode = (await this.treeEntries(commit, [relative])).get(relative)?.mode ?? '100644';
                     await this.run(['update-index', '--add', '--cacheinfo', `${mode},${blob},${relative}`], { indexFile });
                 }
                 const tree = (await this.run(['write-tree'], { indexFile })).stdout.toString('utf8').trim();
+                const notSaved = (await this.notSavedAt(commit)).filter((entry) => entry !== relative);
                 const parent = await this.currentHead();
-                const id = (await this.run(['commit-tree', tree, ...(parent ? ['-p', parent] : []), '-F', '-'], { input: label })).stdout.toString('utf8').trim();
+                const id = (await this.run(['commit-tree', tree, ...(parent ? ['-p', parent] : []), '-F', '-'], { input: checkpointMessage(label, notSaved) })).stdout.toString('utf8').trim();
                 await this.run(['update-ref', CHECKPOINT_REF, id]);
                 return id;
             } finally {
@@ -412,7 +455,8 @@ export class CheckpointStore {
                 throw new Error(`${relative} is a symbolic link now; undo the whole file instead.`);
             }
             const executable = current?.isFile() === true && (current.mode & 0o111) !== 0;
-            await this.writeFile(relative, executable ? '100755' : '100644', Buffer.from(content, 'utf8'));
+            const like = current?.isFile() ? await fs.readFile(this.absolute(relative)) : null;
+            await this.writeFile(relative, executable ? '100755' : '100644', encodeTextLike(content, like));
         });
     }
 
@@ -435,7 +479,7 @@ export class CheckpointStore {
         if (this.disposed) {
             return;
         }
-        await withProjectLock(this.gitDir, async () => {
+        await projectQueues.run(this.gitDir, async () => {
             this.disposed = true;
         });
     }
@@ -446,7 +490,7 @@ export class CheckpointStore {
         if (this.disposed) {
             return Promise.reject(new Error('The checkpoint store was disposed.'));
         }
-        return withProjectLock(this.gitDir, async () => {
+        return projectQueues.run(this.gitDir, async () => {
             if (this.disposed) {
                 throw new Error('The checkpoint store was disposed.');
             }
@@ -536,12 +580,26 @@ export class CheckpointStore {
         this.initialized = true;
     }
 
+    /**
+     * When the IDE is killed in the middle of a snapshot, git leaves its lock
+     * behind and every later snapshot would fail on it. One older than any
+     * call of ours may take is of a git that is gone.
+     */
+    private async removeOldLocks(): Promise<void> {
+        for (const file of [this.indexFile, path.join(this.gitDir, ...CHECKPOINT_REF.split('/'))]) {
+            const stat = await fs.stat(`${file}.lock`).catch(() => null);
+            if (stat && Date.now() - stat.mtimeMs > this.timeoutMs) {
+                await fs.rm(`${file}.lock`, { force: true });
+            }
+        }
+    }
+
     /** Rewrites `info/exclude`: the defaults, the project's own exclude file, and the shadow repo if it sits inside the project. */
     private async writeExcludes(): Promise<void> {
         const lines = ['# Written by Code-XR checkpoints; rewritten before every snapshot.', ...DEFAULT_EXCLUDES];
-        const inside = path.relative(this.projectRoot, path.dirname(this.gitDir));
-        if (inside === '' || (!inside.startsWith('..') && !path.isAbsolute(inside))) {
-            lines.push(`/${path.relative(this.projectRoot, this.gitDir).split(path.sep).join('/')}/`);
+        const inside = slashPathInside(this.projectRoot, this.gitDir);
+        if (inside) {
+            lines.push(`/${inside}/`);
         }
         lines.push(...await readProjectExclude(this.projectRoot));
         const file = path.join(this.gitDir, 'info', 'exclude');
@@ -559,8 +617,13 @@ export class CheckpointStore {
      */
     private async stageWorkingTree(): Promise<StagedTree> {
         try {
+            await this.removeOldLocks();
             await this.writeExcludes();
-            const listed = splitNul((await this.run(['ls-files', '-z', '--cached', '--others', '--exclude-standard'])).stdout);
+            const [listing, ignored] = await Promise.all([
+                this.run(['ls-files', '-z', '--cached', '--others', '--exclude-standard']),
+                this.run(['ls-files', '-z', '--others', '--ignored', '--exclude-standard', '--directory']),
+            ]);
+            const listed = splitNul(listing.stdout);
             // Untracked nested repositories are listed as their folder, with a trailing slash.
             const nested = listed.filter((entry) => entry.endsWith('/'));
             const files = listed.filter((entry) => !entry.endsWith('/'));
@@ -569,10 +632,13 @@ export class CheckpointStore {
             }
             const large = await this.largeFiles(files);
             const pathspecs = ['.', ...[...nested, ...large].map((entry) => `:(exclude,literal)${entry}`)];
-            await this.run(['add', '--all', '--pathspec-from-file=-', '--pathspec-file-nul'], { input: `${pathspecs.join('\0')}\0` });
+            // A file that cannot be read (another program holds it, another person owns it) is left out: git says 1, and the rest still counts.
+            const added = await this.run(['add', '--all', '--ignore-errors', '--pathspec-from-file=-', '--pathspec-file-nul'], { input: `${pathspecs.join('\0')}\0`, okExitCodes: [1] });
+            const unreadable = added.exitCode === 0 ? [] : splitNul((await this.run(['ls-files', '-z', '--modified', '--others', '--exclude-standard'])).stdout);
             const tree = (await this.run(['write-tree'])).stdout.toString('utf8').trim();
             const fileCount = splitNul((await this.run(['ls-files', '-z'])).stdout).length;
-            return { tree, fileCount };
+            const notSaved = [...new Set([...splitNul(ignored.stdout), ...nested, ...large, ...unreadable])];
+            return { tree, fileCount, notSaved };
         } catch (error) {
             if (error instanceof CheckpointTimeoutError) {
                 // A killed git can leave its lock behind; nothing else of ours runs now (project lock).
@@ -630,33 +696,63 @@ export class CheckpointStore {
         return sha;
     }
 
-    private async diffTrees(base: string, tree: string): Promise<ChangedFile[]> {
-        const statusOutput = splitNul((await this.run(['diff-tree', '-r', '-z', '--no-renames', '--name-status', base, tree])).stdout);
-        const numstatOutput = splitNul((await this.run(['diff-tree', '-r', '-z', '--no-renames', '--numstat', base, tree])).stdout);
-        const counts = new Map<string, { additions: number; deletions: number; binary: boolean }>();
-        for (const record of numstatOutput) {
-            const match = /^(-|\d+)\t(-|\d+)\t(.*)$/s.exec(record);
-            if (match?.[3] !== undefined) {
-                const binary = match[1] === '-';
-                counts.set(match[3], { additions: binary ? 0 : Number(match[1]), deletions: binary ? 0 : Number(match[2]), binary });
+    /** Validates checkpoint ids and returns the tree of each. */
+    private async treesOf(commitIds: readonly string[]): Promise<Map<string, string>> {
+        const invalid = commitIds.find((id) => !COMMIT_ID.test(id));
+        if (invalid !== undefined) {
+            throw new Error(`Not a checkpoint id: "${invalid}".`);
+        }
+        const input = commitIds.map((id) => `${id}^{tree}\n`).join('');
+        const lines = (await this.run(['cat-file', '--batch-check=%(objectname) %(objecttype)'], { input })).stdout.toString('utf8').split('\n');
+        return new Map(commitIds.map((id, index) => {
+            const [sha = '', type] = (lines[index] ?? '').split(' ');
+            if (type !== 'tree') {
+                throw new Error(`Checkpoint ${id} does not exist in this project's history.`);
+            }
+            return [id, sha];
+        }));
+    }
+
+    /** The files of `tree` that differ from each of `bases` (trees too), in one git call. */
+    private async diffTrees(bases: readonly string[], tree: string): Promise<Map<string, ChangedFile[]>> {
+        const input = bases.map((base) => `${base} ${tree}\n`).join('');
+        const output = splitNul((await this.run(['diff-tree', '--stdin', '-r', '-z', '--no-renames', '--raw', '--numstat'], { input })).stdout);
+        // For each pair: "<base> <tree>\n", then ":<modes> <shas> <status>", "<path>" per file, then "<added>\t<deleted>\t<path>" per file.
+        const byBase = new Map<string, Map<string, ChangedFile>>(bases.map((base) => [base, new Map()]));
+        let files = new Map<string, ChangedFile>();
+        for (let index = 0; index < output.length; index++) {
+            let record = output[index] ?? '';
+            for (let header = PAIR_HEADER.exec(record); header; header = PAIR_HEADER.exec(record)) {
+                files = byBase.get(header[1] ?? '') ?? new Map<string, ChangedFile>();
+                record = record.slice(header[0].length);
+            }
+            if (record.startsWith(':')) {
+                const letter = record.slice(record.lastIndexOf(' ') + 1);
+                const filePath = output[++index] ?? '';
+                files.set(filePath, { path: filePath, status: letter.startsWith('A') ? 'added' : letter.startsWith('D') ? 'deleted' : 'modified', additions: 0, deletions: 0, binary: false });
+                continue;
+            }
+            const count = /^(-|\d+)\t(-|\d+)\t(.*)$/s.exec(record);
+            const file = files.get(count?.[3] ?? '');
+            if (count && file) {
+                const binary = count[1] === '-';
+                files.set(file.path, { ...file, additions: binary ? 0 : Number(count[1]), deletions: binary ? 0 : Number(count[2]), binary });
             }
         }
-        const changes: ChangedFile[] = [];
-        for (let index = 0; index + 1 < statusOutput.length; index += 2) {
-            const letter = statusOutput[index] ?? '';
-            const filePath = statusOutput[index + 1] ?? '';
-            const status: ChangeStatus = letter.startsWith('A') ? 'added' : letter.startsWith('D') ? 'deleted' : 'modified';
-            const count = counts.get(filePath) ?? { additions: 0, deletions: 0, binary: false };
-            changes.push({ path: filePath, status, ...count });
-        }
-        return changes.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
+        return new Map([...byBase].map(([base, changed]) => [base, [...changed.values()].sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0))]));
     }
 
     private async pathsToRestore(commitId: string): Promise<string[]> {
         const commit = await this.resolveCommit(commitId);
         const { tree } = await this.stageOrThrow();
         const output = await this.run(['diff-tree', '-r', '-z', '--no-renames', '--name-only', commit, tree]);
-        return splitNul(output.stdout).sort();
+        const notSaved = matcherOf(await this.notSavedAt(commit));
+        return splitNul(output.stdout).filter((file) => !notSaved(file)).sort();
+    }
+
+    /** What was on disk but not saved at a checkpoint (full sha). */
+    private async notSavedAt(commit: string): Promise<string[]> {
+        return notSavedIn((await this.readBlobs([commit])).get(commit));
     }
 
     /** One file's blob at a commit, or null when the path is not a file there. */
@@ -683,7 +779,7 @@ export class CheckpointStore {
         return entries;
     }
 
-    /** Reads blobs through `cat-file --batch`, as raw bytes. */
+    /** Reads objects (blobs, commits) through `cat-file --batch`, as raw bytes. */
     private async readBlobs(shas: readonly string[]): Promise<Map<string, Buffer>> {
         const blobs = new Map<string, Buffer>();
         if (shas.length === 0) {

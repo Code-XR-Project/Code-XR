@@ -71,7 +71,7 @@
    {
     "name": "MetricBox",
     "type": "class",
-    "line": 243
+    "line": 244
    },
    {
     "name": "MetricBox",
@@ -167,7 +167,7 @@
    {
     "name": "MetricBox",
     "type": "class",
-    "line": 243
+    "line": 244
    },
    {
     "name": "MetricBox",
@@ -498,7 +498,7 @@
    {
     "name": "MetricBox",
     "type": "class",
-    "line": 243
+    "line": 244
    },
    {
     "name": "MetricBox",
@@ -829,7 +829,7 @@
    {
     "name": "MetricBox",
     "type": "class",
-    "line": 243
+    "line": 244
    },
    {
     "name": "MetricBox",
@@ -1160,7 +1160,7 @@
    {
     "name": "MetricBox",
     "type": "class",
-    "line": 243
+    "line": 244
    },
    {
     "name": "MetricBox",
@@ -1421,7 +1421,7 @@
  },
  ".java": {
   "file": "sample.java",
-  "classCount": 86,
+  "classCount": 90,
   "classes": [
    {
     "name": "N16x",
@@ -1546,7 +1546,7 @@
    {
     "name": "MetricBox",
     "type": "class",
-    "line": 243
+    "line": 244
    },
    {
     "name": "MetricBox",
@@ -1751,7 +1751,7 @@
    {
     "name": "MetricBox",
     "type": "annotation",
-    "line": 524
+    "line": 525
    },
    {
     "name": "N30x",
@@ -1852,12 +1852,32 @@
     "name": "N82x",
     "type": "record",
     "line": 99
+   },
+   {
+    "name": "N40x",
+    "type": "modified_type",
+    "line": 54
+   },
+   {
+    "name": "N84x",
+    "type": "modified_type",
+    "line": 101
+   },
+   {
+    "name": "N85x",
+    "type": "modified_type",
+    "line": 102
+   },
+   {
+    "name": "N121x",
+    "type": "modified_type",
+    "line": 144
    }
   ]
  },
  ".scala": {
   "file": "sample.scala",
-  "classCount": 49,
+  "classCount": 58,
   "classes": [
    {
     "name": "N1x",
@@ -1927,7 +1947,7 @@
    {
     "name": "MetricBox",
     "type": "class",
-    "line": 243
+    "line": 244
    },
    {
     "name": "MetricBox",
@@ -2103,12 +2123,57 @@
     "name": "N48x",
     "type": "implicit_object",
     "line": 62
+   },
+   {
+    "name": "N17x",
+    "type": "modified_type",
+    "line": 30
+   },
+   {
+    "name": "N18x",
+    "type": "modified_type",
+    "line": 31
+   },
+   {
+    "name": "N60x",
+    "type": "modified_type",
+    "line": 77
+   },
+   {
+    "name": "N61x",
+    "type": "modified_type",
+    "line": 78
+   },
+   {
+    "name": "N102x",
+    "type": "modified_type",
+    "line": 122
+   },
+   {
+    "name": "N104x",
+    "type": "modified_type",
+    "line": 124
+   },
+   {
+    "name": "N123x",
+    "type": "modified_type",
+    "line": 146
+   },
+   {
+    "name": "N129x",
+    "type": "modified_type",
+    "line": 152
+   },
+   {
+    "name": "N159x",
+    "type": "modified_type",
+    "line": 188
    }
   ]
  },
  ".sc": {
   "file": "sample.sc",
-  "classCount": 49,
+  "classCount": 58,
   "classes": [
    {
     "name": "N1x",
@@ -2178,7 +2243,7 @@
    {
     "name": "MetricBox",
     "type": "class",
-    "line": 243
+    "line": 244
    },
    {
     "name": "MetricBox",
@@ -2354,122 +2419,67 @@
     "name": "N48x",
     "type": "implicit_object",
     "line": 62
+   },
+   {
+    "name": "N17x",
+    "type": "modified_type",
+    "line": 30
+   },
+   {
+    "name": "N18x",
+    "type": "modified_type",
+    "line": 31
+   },
+   {
+    "name": "N60x",
+    "type": "modified_type",
+    "line": 77
+   },
+   {
+    "name": "N61x",
+    "type": "modified_type",
+    "line": 78
+   },
+   {
+    "name": "N102x",
+    "type": "modified_type",
+    "line": 122
+   },
+   {
+    "name": "N104x",
+    "type": "modified_type",
+    "line": 124
+   },
+   {
+    "name": "N123x",
+    "type": "modified_type",
+    "line": 146
+   },
+   {
+    "name": "N129x",
+    "type": "modified_type",
+    "line": 152
+   },
+   {
+    "name": "N159x",
+    "type": "modified_type",
+    "line": 188
    }
   ]
  },
  ".cpp": {
   "file": "sample.cpp",
-  "classCount": 50,
+  "classCount": 8,
   "classes": [
    {
-    "name": "N1x",
-    "type": "class",
-    "line": 11
-   },
-   {
-    "name": "N2x",
-    "type": "class",
-    "line": 13
-   },
-   {
-    "name": "N3x",
-    "type": "class",
-    "line": 15
-   },
-   {
-    "name": "N20x",
-    "type": "class",
-    "line": 33
-   },
-   {
-    "name": "N37x",
-    "type": "class",
-    "line": 51
-   },
-   {
-    "name": "N49x",
-    "type": "class",
-    "line": 64
-   },
-   {
-    "name": "N63x",
-    "type": "class",
-    "line": 80
-   },
-   {
-    "name": "N86x",
-    "type": "class",
-    "line": 104
-   },
-   {
-    "name": "N89x",
-    "type": "class",
-    "line": 108
-   },
-   {
-    "name": "N95x",
-    "type": "class",
-    "line": 115
-   },
-   {
-    "name": "N119x",
-    "type": "class",
-    "line": 142
-   },
-   {
-    "name": "N146x",
-    "type": "class",
-    "line": 174
-   },
-   {
-    "name": "N171x",
-    "type": "class",
-    "line": 203
-   },
-   {
     "name": "MetricBox",
     "type": "class",
-    "line": 243
-   },
-   {
-    "name": "MetricBox",
-    "type": "class",
-    "line": 464
+    "line": 244
    },
    {
     "name": "MetricBox",
     "type": "class",
     "line": 587
-   },
-   {
-    "name": "MetricBox",
-    "type": "class",
-    "line": 613
-   },
-   {
-    "name": "MetricBox",
-    "type": "class",
-    "line": 673
-   },
-   {
-    "name": "N50x",
-    "type": "struct",
-    "line": 65
-   },
-   {
-    "name": "N73x",
-    "type": "struct",
-    "line": 90
-   },
-   {
-    "name": "N96x",
-    "type": "struct",
-    "line": 116
-   },
-   {
-    "name": "N109x",
-    "type": "struct",
-    "line": 131
    },
    {
     "name": "N157x",
@@ -2482,29 +2492,9 @@
     "line": 758
    },
    {
-    "name": "N51x",
-    "type": "union",
-    "line": 66
-   },
-   {
-    "name": "N115x",
-    "type": "union",
-    "line": 137
-   },
-   {
     "name": "N161x",
     "type": "union",
     "line": 190
-   },
-   {
-    "name": "N52x",
-    "type": "template_class",
-    "line": 67
-   },
-   {
-    "name": "N53x",
-    "type": "template_struct",
-    "line": 68
    },
    {
     "name": "N54x",
@@ -2512,220 +2502,30 @@
     "line": 69
    },
    {
-    "name": "N55x",
-    "type": "enum_class",
-    "line": 70
-   },
-   {
-    "name": "N127x",
-    "type": "enum_class",
-    "line": 150
-   },
-   {
-    "name": "N56x",
-    "type": "enum_struct",
-    "line": 71
-   },
-   {
-    "name": "N11x",
-    "type": "enum",
-    "line": 23
-   },
-   {
-    "name": "N28x",
-    "type": "enum",
-    "line": 41
-   },
-   {
-    "name": "class",
-    "type": "enum",
-    "line": 70
-   },
-   {
-    "name": "struct",
-    "type": "enum",
-    "line": 71
-   },
-   {
-    "name": "N57x",
-    "type": "enum",
-    "line": 72
-   },
-   {
-    "name": "N78x",
-    "type": "enum",
-    "line": 95
-   },
-   {
-    "name": "N94x",
-    "type": "enum",
-    "line": 113
-   },
-   {
-    "name": "N98x",
-    "type": "enum",
-    "line": 118
-   },
-   {
-    "name": "N110x",
-    "type": "enum",
-    "line": 132
-   },
-   {
-    "name": "class",
-    "type": "enum",
-    "line": 150
-   },
-   {
-    "name": "N154x",
-    "type": "enum",
-    "line": 182
-   },
-   {
     "name": "N159x",
     "type": "enum",
     "line": 188
    },
    {
-    "name": "N174x",
-    "type": "enum",
-    "line": 206
-   },
-   {
-    "name": "N58x",
-    "type": "typedef_class",
-    "line": 73
-   },
-   {
-    "name": "N58z",
-    "type": "typedef_class",
-    "line": 74
-   },
-   {
-    "name": "N156x",
-    "type": "typedef_class",
-    "line": 185
-   },
-   {
     "name": "MetricPair",
     "type": "typedef_class",
-    "line": 212
+    "line": 213
    }
   ]
  },
  ".cc": {
   "file": "sample.cc",
-  "classCount": 50,
+  "classCount": 8,
   "classes": [
    {
-    "name": "N1x",
-    "type": "class",
-    "line": 11
-   },
-   {
-    "name": "N2x",
-    "type": "class",
-    "line": 13
-   },
-   {
-    "name": "N3x",
-    "type": "class",
-    "line": 15
-   },
-   {
-    "name": "N20x",
-    "type": "class",
-    "line": 33
-   },
-   {
-    "name": "N37x",
-    "type": "class",
-    "line": 51
-   },
-   {
-    "name": "N49x",
-    "type": "class",
-    "line": 64
-   },
-   {
-    "name": "N63x",
-    "type": "class",
-    "line": 80
-   },
-   {
-    "name": "N86x",
-    "type": "class",
-    "line": 104
-   },
-   {
-    "name": "N89x",
-    "type": "class",
-    "line": 108
-   },
-   {
-    "name": "N95x",
-    "type": "class",
-    "line": 115
-   },
-   {
-    "name": "N119x",
-    "type": "class",
-    "line": 142
-   },
-   {
-    "name": "N146x",
-    "type": "class",
-    "line": 174
-   },
-   {
-    "name": "N171x",
-    "type": "class",
-    "line": 203
-   },
-   {
     "name": "MetricBox",
     "type": "class",
-    "line": 243
-   },
-   {
-    "name": "MetricBox",
-    "type": "class",
-    "line": 464
+    "line": 244
    },
    {
     "name": "MetricBox",
     "type": "class",
     "line": 587
-   },
-   {
-    "name": "MetricBox",
-    "type": "class",
-    "line": 613
-   },
-   {
-    "name": "MetricBox",
-    "type": "class",
-    "line": 673
-   },
-   {
-    "name": "N50x",
-    "type": "struct",
-    "line": 65
-   },
-   {
-    "name": "N73x",
-    "type": "struct",
-    "line": 90
-   },
-   {
-    "name": "N96x",
-    "type": "struct",
-    "line": 116
-   },
-   {
-    "name": "N109x",
-    "type": "struct",
-    "line": 131
    },
    {
     "name": "N157x",
@@ -2738,29 +2538,9 @@
     "line": 758
    },
    {
-    "name": "N51x",
-    "type": "union",
-    "line": 66
-   },
-   {
-    "name": "N115x",
-    "type": "union",
-    "line": 137
-   },
-   {
     "name": "N161x",
     "type": "union",
     "line": 190
-   },
-   {
-    "name": "N52x",
-    "type": "template_class",
-    "line": 67
-   },
-   {
-    "name": "N53x",
-    "type": "template_struct",
-    "line": 68
    },
    {
     "name": "N54x",
@@ -2768,220 +2548,30 @@
     "line": 69
    },
    {
-    "name": "N55x",
-    "type": "enum_class",
-    "line": 70
-   },
-   {
-    "name": "N127x",
-    "type": "enum_class",
-    "line": 150
-   },
-   {
-    "name": "N56x",
-    "type": "enum_struct",
-    "line": 71
-   },
-   {
-    "name": "N11x",
-    "type": "enum",
-    "line": 23
-   },
-   {
-    "name": "N28x",
-    "type": "enum",
-    "line": 41
-   },
-   {
-    "name": "class",
-    "type": "enum",
-    "line": 70
-   },
-   {
-    "name": "struct",
-    "type": "enum",
-    "line": 71
-   },
-   {
-    "name": "N57x",
-    "type": "enum",
-    "line": 72
-   },
-   {
-    "name": "N78x",
-    "type": "enum",
-    "line": 95
-   },
-   {
-    "name": "N94x",
-    "type": "enum",
-    "line": 113
-   },
-   {
-    "name": "N98x",
-    "type": "enum",
-    "line": 118
-   },
-   {
-    "name": "N110x",
-    "type": "enum",
-    "line": 132
-   },
-   {
-    "name": "class",
-    "type": "enum",
-    "line": 150
-   },
-   {
-    "name": "N154x",
-    "type": "enum",
-    "line": 182
-   },
-   {
     "name": "N159x",
     "type": "enum",
     "line": 188
    },
    {
-    "name": "N174x",
-    "type": "enum",
-    "line": 206
-   },
-   {
-    "name": "N58x",
-    "type": "typedef_class",
-    "line": 73
-   },
-   {
-    "name": "N58z",
-    "type": "typedef_class",
-    "line": 74
-   },
-   {
-    "name": "N156x",
-    "type": "typedef_class",
-    "line": 185
-   },
-   {
     "name": "MetricPair",
     "type": "typedef_class",
-    "line": 212
+    "line": 213
    }
   ]
  },
  ".cxx": {
   "file": "sample.cxx",
-  "classCount": 50,
+  "classCount": 8,
   "classes": [
    {
-    "name": "N1x",
-    "type": "class",
-    "line": 11
-   },
-   {
-    "name": "N2x",
-    "type": "class",
-    "line": 13
-   },
-   {
-    "name": "N3x",
-    "type": "class",
-    "line": 15
-   },
-   {
-    "name": "N20x",
-    "type": "class",
-    "line": 33
-   },
-   {
-    "name": "N37x",
-    "type": "class",
-    "line": 51
-   },
-   {
-    "name": "N49x",
-    "type": "class",
-    "line": 64
-   },
-   {
-    "name": "N63x",
-    "type": "class",
-    "line": 80
-   },
-   {
-    "name": "N86x",
-    "type": "class",
-    "line": 104
-   },
-   {
-    "name": "N89x",
-    "type": "class",
-    "line": 108
-   },
-   {
-    "name": "N95x",
-    "type": "class",
-    "line": 115
-   },
-   {
-    "name": "N119x",
-    "type": "class",
-    "line": 142
-   },
-   {
-    "name": "N146x",
-    "type": "class",
-    "line": 174
-   },
-   {
-    "name": "N171x",
-    "type": "class",
-    "line": 203
-   },
-   {
     "name": "MetricBox",
     "type": "class",
-    "line": 243
-   },
-   {
-    "name": "MetricBox",
-    "type": "class",
-    "line": 464
+    "line": 244
    },
    {
     "name": "MetricBox",
     "type": "class",
     "line": 587
-   },
-   {
-    "name": "MetricBox",
-    "type": "class",
-    "line": 613
-   },
-   {
-    "name": "MetricBox",
-    "type": "class",
-    "line": 673
-   },
-   {
-    "name": "N50x",
-    "type": "struct",
-    "line": 65
-   },
-   {
-    "name": "N73x",
-    "type": "struct",
-    "line": 90
-   },
-   {
-    "name": "N96x",
-    "type": "struct",
-    "line": 116
-   },
-   {
-    "name": "N109x",
-    "type": "struct",
-    "line": 131
    },
    {
     "name": "N157x",
@@ -2994,29 +2584,9 @@
     "line": 758
    },
    {
-    "name": "N51x",
-    "type": "union",
-    "line": 66
-   },
-   {
-    "name": "N115x",
-    "type": "union",
-    "line": 137
-   },
-   {
     "name": "N161x",
     "type": "union",
     "line": 190
-   },
-   {
-    "name": "N52x",
-    "type": "template_class",
-    "line": 67
-   },
-   {
-    "name": "N53x",
-    "type": "template_struct",
-    "line": 68
    },
    {
     "name": "N54x",
@@ -3024,220 +2594,30 @@
     "line": 69
    },
    {
-    "name": "N55x",
-    "type": "enum_class",
-    "line": 70
-   },
-   {
-    "name": "N127x",
-    "type": "enum_class",
-    "line": 150
-   },
-   {
-    "name": "N56x",
-    "type": "enum_struct",
-    "line": 71
-   },
-   {
-    "name": "N11x",
-    "type": "enum",
-    "line": 23
-   },
-   {
-    "name": "N28x",
-    "type": "enum",
-    "line": 41
-   },
-   {
-    "name": "class",
-    "type": "enum",
-    "line": 70
-   },
-   {
-    "name": "struct",
-    "type": "enum",
-    "line": 71
-   },
-   {
-    "name": "N57x",
-    "type": "enum",
-    "line": 72
-   },
-   {
-    "name": "N78x",
-    "type": "enum",
-    "line": 95
-   },
-   {
-    "name": "N94x",
-    "type": "enum",
-    "line": 113
-   },
-   {
-    "name": "N98x",
-    "type": "enum",
-    "line": 118
-   },
-   {
-    "name": "N110x",
-    "type": "enum",
-    "line": 132
-   },
-   {
-    "name": "class",
-    "type": "enum",
-    "line": 150
-   },
-   {
-    "name": "N154x",
-    "type": "enum",
-    "line": 182
-   },
-   {
     "name": "N159x",
     "type": "enum",
     "line": 188
    },
    {
-    "name": "N174x",
-    "type": "enum",
-    "line": 206
-   },
-   {
-    "name": "N58x",
-    "type": "typedef_class",
-    "line": 73
-   },
-   {
-    "name": "N58z",
-    "type": "typedef_class",
-    "line": 74
-   },
-   {
-    "name": "N156x",
-    "type": "typedef_class",
-    "line": 185
-   },
-   {
     "name": "MetricPair",
     "type": "typedef_class",
-    "line": 212
+    "line": 213
    }
   ]
  },
  ".h": {
   "file": "sample.h",
-  "classCount": 50,
+  "classCount": 8,
   "classes": [
    {
-    "name": "N1x",
-    "type": "class",
-    "line": 11
-   },
-   {
-    "name": "N2x",
-    "type": "class",
-    "line": 13
-   },
-   {
-    "name": "N3x",
-    "type": "class",
-    "line": 15
-   },
-   {
-    "name": "N20x",
-    "type": "class",
-    "line": 33
-   },
-   {
-    "name": "N37x",
-    "type": "class",
-    "line": 51
-   },
-   {
-    "name": "N49x",
-    "type": "class",
-    "line": 64
-   },
-   {
-    "name": "N63x",
-    "type": "class",
-    "line": 80
-   },
-   {
-    "name": "N86x",
-    "type": "class",
-    "line": 104
-   },
-   {
-    "name": "N89x",
-    "type": "class",
-    "line": 108
-   },
-   {
-    "name": "N95x",
-    "type": "class",
-    "line": 115
-   },
-   {
-    "name": "N119x",
-    "type": "class",
-    "line": 142
-   },
-   {
-    "name": "N146x",
-    "type": "class",
-    "line": 174
-   },
-   {
-    "name": "N171x",
-    "type": "class",
-    "line": 203
-   },
-   {
     "name": "MetricBox",
     "type": "class",
-    "line": 243
-   },
-   {
-    "name": "MetricBox",
-    "type": "class",
-    "line": 464
+    "line": 244
    },
    {
     "name": "MetricBox",
     "type": "class",
     "line": 587
-   },
-   {
-    "name": "MetricBox",
-    "type": "class",
-    "line": 613
-   },
-   {
-    "name": "MetricBox",
-    "type": "class",
-    "line": 673
-   },
-   {
-    "name": "N50x",
-    "type": "struct",
-    "line": 65
-   },
-   {
-    "name": "N73x",
-    "type": "struct",
-    "line": 90
-   },
-   {
-    "name": "N96x",
-    "type": "struct",
-    "line": 116
-   },
-   {
-    "name": "N109x",
-    "type": "struct",
-    "line": 131
    },
    {
     "name": "N157x",
@@ -3250,29 +2630,9 @@
     "line": 758
    },
    {
-    "name": "N51x",
-    "type": "union",
-    "line": 66
-   },
-   {
-    "name": "N115x",
-    "type": "union",
-    "line": 137
-   },
-   {
     "name": "N161x",
     "type": "union",
     "line": 190
-   },
-   {
-    "name": "N52x",
-    "type": "template_class",
-    "line": 67
-   },
-   {
-    "name": "N53x",
-    "type": "template_struct",
-    "line": 68
    },
    {
     "name": "N54x",
@@ -3280,220 +2640,30 @@
     "line": 69
    },
    {
-    "name": "N55x",
-    "type": "enum_class",
-    "line": 70
-   },
-   {
-    "name": "N127x",
-    "type": "enum_class",
-    "line": 150
-   },
-   {
-    "name": "N56x",
-    "type": "enum_struct",
-    "line": 71
-   },
-   {
-    "name": "N11x",
-    "type": "enum",
-    "line": 23
-   },
-   {
-    "name": "N28x",
-    "type": "enum",
-    "line": 41
-   },
-   {
-    "name": "class",
-    "type": "enum",
-    "line": 70
-   },
-   {
-    "name": "struct",
-    "type": "enum",
-    "line": 71
-   },
-   {
-    "name": "N57x",
-    "type": "enum",
-    "line": 72
-   },
-   {
-    "name": "N78x",
-    "type": "enum",
-    "line": 95
-   },
-   {
-    "name": "N94x",
-    "type": "enum",
-    "line": 113
-   },
-   {
-    "name": "N98x",
-    "type": "enum",
-    "line": 118
-   },
-   {
-    "name": "N110x",
-    "type": "enum",
-    "line": 132
-   },
-   {
-    "name": "class",
-    "type": "enum",
-    "line": 150
-   },
-   {
-    "name": "N154x",
-    "type": "enum",
-    "line": 182
-   },
-   {
     "name": "N159x",
     "type": "enum",
     "line": 188
    },
    {
-    "name": "N174x",
-    "type": "enum",
-    "line": 206
-   },
-   {
-    "name": "N58x",
-    "type": "typedef_class",
-    "line": 73
-   },
-   {
-    "name": "N58z",
-    "type": "typedef_class",
-    "line": 74
-   },
-   {
-    "name": "N156x",
-    "type": "typedef_class",
-    "line": 185
-   },
-   {
     "name": "MetricPair",
     "type": "typedef_class",
-    "line": 212
+    "line": 213
    }
   ]
  },
  ".hpp": {
   "file": "sample.hpp",
-  "classCount": 50,
+  "classCount": 8,
   "classes": [
    {
-    "name": "N1x",
-    "type": "class",
-    "line": 11
-   },
-   {
-    "name": "N2x",
-    "type": "class",
-    "line": 13
-   },
-   {
-    "name": "N3x",
-    "type": "class",
-    "line": 15
-   },
-   {
-    "name": "N20x",
-    "type": "class",
-    "line": 33
-   },
-   {
-    "name": "N37x",
-    "type": "class",
-    "line": 51
-   },
-   {
-    "name": "N49x",
-    "type": "class",
-    "line": 64
-   },
-   {
-    "name": "N63x",
-    "type": "class",
-    "line": 80
-   },
-   {
-    "name": "N86x",
-    "type": "class",
-    "line": 104
-   },
-   {
-    "name": "N89x",
-    "type": "class",
-    "line": 108
-   },
-   {
-    "name": "N95x",
-    "type": "class",
-    "line": 115
-   },
-   {
-    "name": "N119x",
-    "type": "class",
-    "line": 142
-   },
-   {
-    "name": "N146x",
-    "type": "class",
-    "line": 174
-   },
-   {
-    "name": "N171x",
-    "type": "class",
-    "line": 203
-   },
-   {
     "name": "MetricBox",
     "type": "class",
-    "line": 243
-   },
-   {
-    "name": "MetricBox",
-    "type": "class",
-    "line": 464
+    "line": 244
    },
    {
     "name": "MetricBox",
     "type": "class",
     "line": 587
-   },
-   {
-    "name": "MetricBox",
-    "type": "class",
-    "line": 613
-   },
-   {
-    "name": "MetricBox",
-    "type": "class",
-    "line": 673
-   },
-   {
-    "name": "N50x",
-    "type": "struct",
-    "line": 65
-   },
-   {
-    "name": "N73x",
-    "type": "struct",
-    "line": 90
-   },
-   {
-    "name": "N96x",
-    "type": "struct",
-    "line": 116
-   },
-   {
-    "name": "N109x",
-    "type": "struct",
-    "line": 131
    },
    {
     "name": "N157x",
@@ -3506,29 +2676,9 @@
     "line": 758
    },
    {
-    "name": "N51x",
-    "type": "union",
-    "line": 66
-   },
-   {
-    "name": "N115x",
-    "type": "union",
-    "line": 137
-   },
-   {
     "name": "N161x",
     "type": "union",
     "line": 190
-   },
-   {
-    "name": "N52x",
-    "type": "template_class",
-    "line": 67
-   },
-   {
-    "name": "N53x",
-    "type": "template_struct",
-    "line": 68
    },
    {
     "name": "N54x",
@@ -3536,110 +2686,20 @@
     "line": 69
    },
    {
-    "name": "N55x",
-    "type": "enum_class",
-    "line": 70
-   },
-   {
-    "name": "N127x",
-    "type": "enum_class",
-    "line": 150
-   },
-   {
-    "name": "N56x",
-    "type": "enum_struct",
-    "line": 71
-   },
-   {
-    "name": "N11x",
-    "type": "enum",
-    "line": 23
-   },
-   {
-    "name": "N28x",
-    "type": "enum",
-    "line": 41
-   },
-   {
-    "name": "class",
-    "type": "enum",
-    "line": 70
-   },
-   {
-    "name": "struct",
-    "type": "enum",
-    "line": 71
-   },
-   {
-    "name": "N57x",
-    "type": "enum",
-    "line": 72
-   },
-   {
-    "name": "N78x",
-    "type": "enum",
-    "line": 95
-   },
-   {
-    "name": "N94x",
-    "type": "enum",
-    "line": 113
-   },
-   {
-    "name": "N98x",
-    "type": "enum",
-    "line": 118
-   },
-   {
-    "name": "N110x",
-    "type": "enum",
-    "line": 132
-   },
-   {
-    "name": "class",
-    "type": "enum",
-    "line": 150
-   },
-   {
-    "name": "N154x",
-    "type": "enum",
-    "line": 182
-   },
-   {
     "name": "N159x",
     "type": "enum",
     "line": 188
    },
    {
-    "name": "N174x",
-    "type": "enum",
-    "line": 206
-   },
-   {
-    "name": "N58x",
-    "type": "typedef_class",
-    "line": 73
-   },
-   {
-    "name": "N58z",
-    "type": "typedef_class",
-    "line": 74
-   },
-   {
-    "name": "N156x",
-    "type": "typedef_class",
-    "line": 185
-   },
-   {
     "name": "MetricPair",
     "type": "typedef_class",
-    "line": 212
+    "line": 213
    }
   ]
  },
  ".cs": {
   "file": "sample.cs",
-  "classCount": 93,
+  "classCount": 94,
   "classes": [
    {
     "name": "N16x",
@@ -3769,7 +2829,7 @@
    {
     "name": "MetricBox",
     "type": "class",
-    "line": 243
+    "line": 244
    },
    {
     "name": "MetricBox",
@@ -4105,6 +3165,11 @@
     "name": "N85x",
     "type": "static_class",
     "line": 102
+   },
+   {
+    "name": "N32x",
+    "type": "modified_type",
+    "line": 45
    }
   ]
  },
@@ -4180,7 +3245,7 @@
    {
     "name": "MetricBox",
     "type": "class",
-    "line": 243
+    "line": 244
    },
    {
     "name": "MetricBox",
@@ -4301,7 +3366,7 @@
    {
     "name": "MetricBox",
     "type": "class",
-    "line": 243
+    "line": 244
    },
    {
     "name": "MetricBox",
@@ -4582,7 +3647,7 @@
    {
     "name": "MetricBox",
     "type": "class",
-    "line": 243
+    "line": 244
    },
    {
     "name": "MetricBox",
@@ -4863,7 +3928,7 @@
    {
     "name": "MetricBox",
     "type": "class",
-    "line": 243
+    "line": 244
    },
    {
     "name": "MetricBox",
@@ -5144,7 +4209,7 @@
    {
     "name": "MetricBox",
     "type": "class",
-    "line": 243
+    "line": 244
    },
    {
     "name": "MetricBox",
@@ -5425,7 +4490,7 @@
    {
     "name": "MetricBox",
     "type": "class",
-    "line": 243
+    "line": 244
    },
    {
     "name": "MetricBox",
@@ -5706,7 +4771,7 @@
    {
     "name": "MetricBox",
     "type": "class",
-    "line": 243
+    "line": 244
    },
    {
     "name": "MetricBox",
@@ -5917,7 +4982,7 @@
  },
  ".swift": {
   "file": "sample.swift",
-  "classCount": 58,
+  "classCount": 68,
   "classes": [
    {
     "name": "N1x",
@@ -5987,7 +5052,7 @@
    {
     "name": "MetricBox",
     "type": "class",
-    "line": 243
+    "line": 244
    },
    {
     "name": "MetricBox",
@@ -6208,6 +5273,56 @@
     "name": "N124x",
     "type": "final_class",
     "line": 147
+   },
+   {
+    "name": "N19x",
+    "type": "modified_type",
+    "line": 32
+   },
+   {
+    "name": "N25x",
+    "type": "modified_type",
+    "line": 38
+   },
+   {
+    "name": "N26x",
+    "type": "modified_type",
+    "line": 39
+   },
+   {
+    "name": "N34x",
+    "type": "modified_type",
+    "line": 47
+   },
+   {
+    "name": "N69x",
+    "type": "modified_type",
+    "line": 86
+   },
+   {
+    "name": "N70x",
+    "type": "modified_type",
+    "line": 87
+   },
+   {
+    "name": "N72x",
+    "type": "modified_type",
+    "line": 89
+   },
+   {
+    "name": "N74x",
+    "type": "modified_type",
+    "line": 91
+   },
+   {
+    "name": "N75x",
+    "type": "modified_type",
+    "line": 92
+   },
+   {
+    "name": "N77x",
+    "type": "modified_type",
+    "line": 94
    }
   ]
  },
@@ -6223,7 +5338,7 @@
    {
     "name": "MetricBox",
     "type": "struct",
-    "line": 385
+    "line": 386
    },
    {
     "name": "N107x",
@@ -6253,7 +5368,7 @@
    {
     "name": "MetricBox",
     "type": "type_alias",
-    "line": 385
+    "line": 386
    }
   ]
  },
@@ -6405,7 +5520,7 @@
  },
  ".kt": {
   "file": "sample.kt",
-  "classCount": 53,
+  "classCount": 74,
   "classes": [
    {
     "name": "N1x",
@@ -6475,7 +5590,7 @@
    {
     "name": "MetricBox",
     "type": "class",
-    "line": 243
+    "line": 244
    },
    {
     "name": "MetricBox",
@@ -6671,12 +5786,117 @@
     "name": "N130x",
     "type": "value_class",
     "line": 153
+   },
+   {
+    "name": "N16x",
+    "type": "modified_type",
+    "line": 29
+   },
+   {
+    "name": "N17x",
+    "type": "modified_type",
+    "line": 30
+   },
+   {
+    "name": "N18x",
+    "type": "modified_type",
+    "line": 31
+   },
+   {
+    "name": "N21x",
+    "type": "modified_type",
+    "line": 34
+   },
+   {
+    "name": "N22x",
+    "type": "modified_type",
+    "line": 35
+   },
+   {
+    "name": "N23x",
+    "type": "modified_type",
+    "line": 36
+   },
+   {
+    "name": "N32x",
+    "type": "modified_type",
+    "line": 45
+   },
+   {
+    "name": "N34x",
+    "type": "modified_type",
+    "line": 47
+   },
+   {
+    "name": "N59x",
+    "type": "modified_type",
+    "line": 76
+   },
+   {
+    "name": "N60x",
+    "type": "modified_type",
+    "line": 77
+   },
+   {
+    "name": "N61x",
+    "type": "modified_type",
+    "line": 78
+   },
+   {
+    "name": "N62x",
+    "type": "modified_type",
+    "line": 79
+   },
+   {
+    "name": "N64x",
+    "type": "modified_type",
+    "line": 81
+   },
+   {
+    "name": "N65x",
+    "type": "modified_type",
+    "line": 82
+   },
+   {
+    "name": "N66x",
+    "type": "modified_type",
+    "line": 83
+   },
+   {
+    "name": "N67x",
+    "type": "modified_type",
+    "line": 84
+   },
+   {
+    "name": "N101x",
+    "type": "modified_type",
+    "line": 121
+   },
+   {
+    "name": "N102x",
+    "type": "modified_type",
+    "line": 122
+   },
+   {
+    "name": "N103x",
+    "type": "modified_type",
+    "line": 123
+   },
+   {
+    "name": "MetricBox",
+    "type": "modified_type",
+    "line": 271
+   },
+   {
+    "name": "JavaMetrics",
+    "type": "modified_type",
+    "line": 414
    }
   ]
  },
  ".kts": {
   "file": "sample.kts",
-  "classCount": 53,
+  "classCount": 74,
   "classes": [
    {
     "name": "N1x",
@@ -6746,7 +5966,7 @@
    {
     "name": "MetricBox",
     "type": "class",
-    "line": 243
+    "line": 244
    },
    {
     "name": "MetricBox",
@@ -6942,6 +6162,111 @@
     "name": "N130x",
     "type": "value_class",
     "line": 153
+   },
+   {
+    "name": "N16x",
+    "type": "modified_type",
+    "line": 29
+   },
+   {
+    "name": "N17x",
+    "type": "modified_type",
+    "line": 30
+   },
+   {
+    "name": "N18x",
+    "type": "modified_type",
+    "line": 31
+   },
+   {
+    "name": "N21x",
+    "type": "modified_type",
+    "line": 34
+   },
+   {
+    "name": "N22x",
+    "type": "modified_type",
+    "line": 35
+   },
+   {
+    "name": "N23x",
+    "type": "modified_type",
+    "line": 36
+   },
+   {
+    "name": "N32x",
+    "type": "modified_type",
+    "line": 45
+   },
+   {
+    "name": "N34x",
+    "type": "modified_type",
+    "line": 47
+   },
+   {
+    "name": "N59x",
+    "type": "modified_type",
+    "line": 76
+   },
+   {
+    "name": "N60x",
+    "type": "modified_type",
+    "line": 77
+   },
+   {
+    "name": "N61x",
+    "type": "modified_type",
+    "line": 78
+   },
+   {
+    "name": "N62x",
+    "type": "modified_type",
+    "line": 79
+   },
+   {
+    "name": "N64x",
+    "type": "modified_type",
+    "line": 81
+   },
+   {
+    "name": "N65x",
+    "type": "modified_type",
+    "line": 82
+   },
+   {
+    "name": "N66x",
+    "type": "modified_type",
+    "line": 83
+   },
+   {
+    "name": "N67x",
+    "type": "modified_type",
+    "line": 84
+   },
+   {
+    "name": "N101x",
+    "type": "modified_type",
+    "line": 121
+   },
+   {
+    "name": "N102x",
+    "type": "modified_type",
+    "line": 122
+   },
+   {
+    "name": "N103x",
+    "type": "modified_type",
+    "line": 123
+   },
+   {
+    "name": "MetricBox",
+    "type": "modified_type",
+    "line": 271
+   },
+   {
+    "name": "JavaMetrics",
+    "type": "modified_type",
+    "line": 414
    }
   ]
  },
@@ -6967,7 +6292,7 @@
    {
     "name": "MetricBox",
     "type": "interface",
-    "line": 524
+    "line": 525
    },
    {
     "name": "N132x",
@@ -6977,7 +6302,7 @@
    {
     "name": "MetricBox",
     "type": "implementation",
-    "line": 529
+    "line": 530
    },
    {
     "name": "N133x",
@@ -7013,7 +6338,7 @@
    {
     "name": "MetricBox",
     "type": "interface",
-    "line": 524
+    "line": 525
    },
    {
     "name": "N132x",
@@ -7023,7 +6348,7 @@
    {
     "name": "MetricBox",
     "type": "implementation",
-    "line": 529
+    "line": 530
    },
    {
     "name": "N133x",
@@ -7064,7 +6389,7 @@
    {
     "name": "MetricBox",
     "type": "class_constructor",
-    "line": 492
+    "line": 493
    },
    {
     "name": "N138x",
@@ -7281,7 +6606,7 @@
  },
  ".vue": {
   "file": "sample.vue",
-  "classCount": 55,
+  "classCount": 58,
   "classes": [
    {
     "name": "N1x",
@@ -7557,6 +6882,21 @@
     "name": "N155x",
     "type": "exported_enum",
     "line": 175
+   },
+   {
+    "name": "N13x",
+    "type": "modified_type",
+    "line": 17
+   },
+   {
+    "name": "N14x",
+    "type": "modified_type",
+    "line": 18
+   },
+   {
+    "name": "N15x",
+    "type": "modified_type",
+    "line": 19
    }
   ]
  },
@@ -7577,7 +6917,7 @@
    {
     "name": "MetricPair",
     "type": "typedef_struct",
-    "line": 212
+    "line": 213
    },
    {
     "name": "N157x",
@@ -7628,7 +6968,7 @@
    {
     "name": "MetricBox",
     "type": "contract",
-    "line": 731
+    "line": 732
    },
    {
     "name": "N7x",
@@ -7684,7 +7024,7 @@
  },
  ".f": {
   "file": "sample.f",
-  "classCount": 22,
+  "classCount": 13,
   "classes": [
    {
     "name": "N167x",
@@ -7692,49 +7032,9 @@
     "line": 198
    },
    {
-    "name": "N9x",
-    "type": "type",
-    "line": 21
-   },
-   {
-    "name": "N46x",
-    "type": "type",
-    "line": 60
-   },
-   {
-    "name": "N106x",
-    "type": "type",
-    "line": 127
-   },
-   {
-    "name": "N107x",
-    "type": "type",
-    "line": 128
-   },
-   {
-    "name": "N108x",
-    "type": "type",
-    "line": 129
-   },
-   {
-    "name": "N114x",
-    "type": "type",
-    "line": 136
-   },
-   {
-    "name": "N152x",
-    "type": "type",
-    "line": 180
-   },
-   {
     "name": "N168x",
     "type": "type",
     "line": 199
-   },
-   {
-    "name": "MetricBox",
-    "type": "type",
-    "line": 385
    },
    {
     "name": "N87x",
@@ -7750,11 +7050,6 @@
     "name": "metrics_mod",
     "type": "module",
     "line": 333
-   },
-   {
-    "name": "ttcn_metrics",
-    "type": "module",
-    "line": 784
    },
    {
     "name": "N7x",
@@ -7800,7 +7095,7 @@
  },
  ".f90": {
   "file": "sample.f90",
-  "classCount": 22,
+  "classCount": 13,
   "classes": [
    {
     "name": "N167x",
@@ -7808,49 +7103,9 @@
     "line": 198
    },
    {
-    "name": "N9x",
-    "type": "type",
-    "line": 21
-   },
-   {
-    "name": "N46x",
-    "type": "type",
-    "line": 60
-   },
-   {
-    "name": "N106x",
-    "type": "type",
-    "line": 127
-   },
-   {
-    "name": "N107x",
-    "type": "type",
-    "line": 128
-   },
-   {
-    "name": "N108x",
-    "type": "type",
-    "line": 129
-   },
-   {
-    "name": "N114x",
-    "type": "type",
-    "line": 136
-   },
-   {
-    "name": "N152x",
-    "type": "type",
-    "line": 180
-   },
-   {
     "name": "N168x",
     "type": "type",
     "line": 199
-   },
-   {
-    "name": "MetricBox",
-    "type": "type",
-    "line": 385
    },
    {
     "name": "N87x",
@@ -7866,11 +7121,6 @@
     "name": "metrics_mod",
     "type": "module",
     "line": 333
-   },
-   {
-    "name": "ttcn_metrics",
-    "type": "module",
-    "line": 784
    },
    {
     "name": "N7x",
@@ -7916,7 +7166,7 @@
  },
  ".f95": {
   "file": "sample.f95",
-  "classCount": 22,
+  "classCount": 13,
   "classes": [
    {
     "name": "N167x",
@@ -7924,49 +7174,9 @@
     "line": 198
    },
    {
-    "name": "N9x",
-    "type": "type",
-    "line": 21
-   },
-   {
-    "name": "N46x",
-    "type": "type",
-    "line": 60
-   },
-   {
-    "name": "N106x",
-    "type": "type",
-    "line": 127
-   },
-   {
-    "name": "N107x",
-    "type": "type",
-    "line": 128
-   },
-   {
-    "name": "N108x",
-    "type": "type",
-    "line": 129
-   },
-   {
-    "name": "N114x",
-    "type": "type",
-    "line": 136
-   },
-   {
-    "name": "N152x",
-    "type": "type",
-    "line": 180
-   },
-   {
     "name": "N168x",
     "type": "type",
     "line": 199
-   },
-   {
-    "name": "MetricBox",
-    "type": "type",
-    "line": 385
    },
    {
     "name": "N87x",
@@ -7982,11 +7192,6 @@
     "name": "metrics_mod",
     "type": "module",
     "line": 333
-   },
-   {
-    "name": "ttcn_metrics",
-    "type": "module",
-    "line": 784
    },
    {
     "name": "N7x",
@@ -8032,7 +7237,7 @@
  },
  ".f03": {
   "file": "sample.f03",
-  "classCount": 22,
+  "classCount": 13,
   "classes": [
    {
     "name": "N167x",
@@ -8040,49 +7245,9 @@
     "line": 198
    },
    {
-    "name": "N9x",
-    "type": "type",
-    "line": 21
-   },
-   {
-    "name": "N46x",
-    "type": "type",
-    "line": 60
-   },
-   {
-    "name": "N106x",
-    "type": "type",
-    "line": 127
-   },
-   {
-    "name": "N107x",
-    "type": "type",
-    "line": 128
-   },
-   {
-    "name": "N108x",
-    "type": "type",
-    "line": 129
-   },
-   {
-    "name": "N114x",
-    "type": "type",
-    "line": 136
-   },
-   {
-    "name": "N152x",
-    "type": "type",
-    "line": 180
-   },
-   {
     "name": "N168x",
     "type": "type",
     "line": 199
-   },
-   {
-    "name": "MetricBox",
-    "type": "type",
-    "line": 385
    },
    {
     "name": "N87x",
@@ -8098,11 +7263,6 @@
     "name": "metrics_mod",
     "type": "module",
     "line": 333
-   },
-   {
-    "name": "ttcn_metrics",
-    "type": "module",
-    "line": 784
    },
    {
     "name": "N7x",
@@ -8148,7 +7308,7 @@
  },
  ".f08": {
   "file": "sample.f08",
-  "classCount": 22,
+  "classCount": 13,
   "classes": [
    {
     "name": "N167x",
@@ -8156,49 +7316,9 @@
     "line": 198
    },
    {
-    "name": "N9x",
-    "type": "type",
-    "line": 21
-   },
-   {
-    "name": "N46x",
-    "type": "type",
-    "line": 60
-   },
-   {
-    "name": "N106x",
-    "type": "type",
-    "line": 127
-   },
-   {
-    "name": "N107x",
-    "type": "type",
-    "line": 128
-   },
-   {
-    "name": "N108x",
-    "type": "type",
-    "line": 129
-   },
-   {
-    "name": "N114x",
-    "type": "type",
-    "line": 136
-   },
-   {
-    "name": "N152x",
-    "type": "type",
-    "line": 180
-   },
-   {
     "name": "N168x",
     "type": "type",
     "line": 199
-   },
-   {
-    "name": "MetricBox",
-    "type": "type",
-    "line": 385
    },
    {
     "name": "N87x",
@@ -8214,11 +7334,6 @@
     "name": "metrics_mod",
     "type": "module",
     "line": 333
-   },
-   {
-    "name": "ttcn_metrics",
-    "type": "module",
-    "line": 784
    },
    {
     "name": "N7x",
@@ -8334,7 +7449,7 @@
    {
     "name": "MetricBox",
     "type": "class",
-    "line": 243
+    "line": 244
    },
    {
     "name": "MetricBox",
@@ -8585,7 +7700,7 @@
    {
     "name": "MetricBox",
     "type": "class",
-    "line": 243
+    "line": 244
    },
    {
     "name": "MetricBox",
@@ -8766,7 +7881,7 @@
    {
     "name": "MetricBox",
     "type": "class",
-    "line": 243
+    "line": 244
    },
    {
     "name": "MetricBox",
@@ -8932,7 +8047,7 @@
    {
     "name": "MetricBox",
     "type": "class",
-    "line": 243
+    "line": 244
    },
    {
     "name": "MetricBox",
@@ -9147,7 +8262,7 @@
    {
     "name": "MetricBox",
     "type": "class",
-    "line": 243
+    "line": 244
    },
    {
     "name": "MetricBox",
@@ -9173,7 +8288,7 @@
  },
  ".Vue": {
   "file": "sample.Vue",
-  "classCount": 55,
+  "classCount": 58,
   "classes": [
    {
     "name": "N1x",
@@ -9449,6 +8564,21 @@
     "name": "N155x",
     "type": "exported_enum",
     "line": 175
+   },
+   {
+    "name": "N13x",
+    "type": "modified_type",
+    "line": 17
+   },
+   {
+    "name": "N14x",
+    "type": "modified_type",
+    "line": 18
+   },
+   {
+    "name": "N15x",
+    "type": "modified_type",
+    "line": 19
    }
   ]
  }

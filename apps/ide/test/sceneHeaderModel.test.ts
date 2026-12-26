@@ -1,8 +1,8 @@
 import { afterEach, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-    analysedFilesLabel, analysisKindLabel, displayAddress, elapsedLabel, INITIAL_SHARE_VIEW, ipcErrorMessage, reduceShare, SCENE_LOADING, SCENE_PLACEHOLDER_TIMEOUT_MS,
-    initialSceneLoad, initialSceneStatus, sceneFreshness, sceneLoadView, scenePlaceholderText, sceneStatusLabel, sceneStatusTitle, sceneStatusVisible, shareControls, type ShareAction, type ShareView,
+    analysedFilesLabel, analysisKindLabel, displayAddress, elapsedLabel, INITIAL_SHARE_VIEW, reduceShare, SCENE_LOADING, SCENE_PLACEHOLDER_TIMEOUT_MS,
+    initialSceneLoad, initialSceneStatus, SceneReports, sceneFreshness, sceneLoadView, scenePlaceholderText, sceneStatusLabel, sceneStatusTitle, sceneStatusVisible, shareControls, type ShareAction, type ShareView,
 } from '../src/renderer/sceneHeaderModel.ts';
 import { SCENE_LOAD_TIMEOUT_MS, type SceneUpdatedEvent } from '../src/shared/api.ts';
 import { setLocale } from '../src/shared/i18n/i18n.ts';
@@ -32,11 +32,6 @@ describe('scene header labels', () => {
     it('keeps a path and shows anything unparseable as given', () => {
         assert.equal(displayAddress('http://127.0.0.1:3000/scene/index.html'), 'http://127.0.0.1:3000/scene/index.html');
         assert.equal(displayAddress('not a url'), 'not a url');
-    });
-
-    it('strips the IPC prefix from a rejected call', () => {
-        assert.equal(ipcErrorMessage(new Error("Error invoking remote method 'codexr:analysis:share-scene': Error: This window shows no running analysis.")), 'This window shows no running analysis.');
-        assert.equal(ipcErrorMessage('plain'), 'plain');
     });
 });
 
@@ -162,6 +157,21 @@ describe('scene placeholder (O10, #512)', () => {
         assert.deepEqual(initialSceneLoad(url, { url, state: 'timeout' }), { kind: 'failed', state: 'timeout' });
         // A load of another scene (the one this replaces) says nothing about this one.
         assert.deepEqual(initialSceneLoad(url, { url: 'http://localhost:3001', state: 'loaded' }), SCENE_LOADING);
+    });
+
+    it('does not take the load of the scene before, at the same address, for its own (#1246)', () => {
+        const url = 'http://localhost:3000';
+        const reports = new SceneReports();
+        assert.equal(reports.announced, false);
+        reports.opened();
+        reports.load = { url, state: 'loaded' };
+        reports.status = { url, revision: 4, refresh: 'settled', mode: 'single', following: true };
+        assert.deepEqual(initialSceneLoad(url, reports.load), { kind: 'loaded' });
+        reports.closed();
+        assert.equal(reports.announced, false, 'a scene closed during the startup animation is not shown after it');
+        reports.opened();
+        assert.deepEqual(initialSceneLoad(url, reports.load), SCENE_LOADING);
+        assert.equal(initialSceneStatus(url, reports.status), null);
     });
 
     it('starts from a refresh state reported before the panel showed the scene, so the chip is there at once (#576)', () => {

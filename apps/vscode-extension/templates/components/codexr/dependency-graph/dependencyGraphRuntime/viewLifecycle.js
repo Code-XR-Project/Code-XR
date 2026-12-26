@@ -40,7 +40,10 @@
 
   function resetView() {
     if (state.transitionLocked) { return; }
+    var cards = selectionItems();
     refs.graph?.components?.[COMPONENT]?.resetView?.();
+    // The cards close for everyone; where each one stands is theirs.
+    sharedCards?.shareItemsSince(cards);
     var rig = doc()?.getElementById('rig');
     var spot = resetSpot(rig);
     rig?.setAttribute?.('position', spot.x + ' ' + spot.y + ' ' + spot.z);
@@ -378,6 +381,7 @@
   }
   function registerCollaboration() {
     var connection = client();
+    registerSharedSelection(connection);
     state.disposables.push(connection?.onMessage?.('dependency-graph-progress', function (message) {
       var progress = message?.payload?.message || 'Analyzing dependencies...';
       setStatus(progress, false);
@@ -462,8 +466,8 @@
     resetView: resetView,
     openDirectory: openDirectory,
     openFile: openFile,
-    setSmellsEnabled: setSmellsEnabled,
-    focusSmell: focusSmell,
+    setSmellsEnabled: function (enabled) { setSmellsEnabled(enabled); shareSmells(); },
+    focusSmell: function (smellId) { focusSmell(smellId); shareSmells(); },
     getSmellsState: function () { return Object.assign({ report: currentSmellReport() }, smellState); },
     getState: function () { return state; },
     __testing: {

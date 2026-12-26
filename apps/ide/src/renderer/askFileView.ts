@@ -4,6 +4,7 @@ import { t } from '../shared/i18n/i18n.ts';
 import { el } from './dom.ts';
 import type { CustomEditorInput, CustomEditorView } from './editor/customEditor.ts';
 import { ASK_FILE_AI_KEY, AskFileConversation, askFileTabId, type AskFileEntry } from './askFileModel.ts';
+import { errorText } from '../shared/errorText.ts';
 
 /**
  * #1005: the IDE's "Ask" tab ("talk to the buildings", epic #994): one
@@ -114,7 +115,7 @@ export function askFileInput(path: string, deps: AskFileViewDeps): CustomEditorI
                 try {
                     result = await deps.ask(path, { question, lang: deps.lang(), ai: ai.checked, turns });
                 } catch (error) {
-                    result = { ok: false, reason: 'failed', detail: t('askFile.failed', { message: error instanceof Error ? error.message : String(error) }) };
+                    result = { ok: false, reason: 'failed', detail: t('askFile.failed', { message: errorText(error) }) };
                 }
                 conversation.answer(index, result);
                 render();

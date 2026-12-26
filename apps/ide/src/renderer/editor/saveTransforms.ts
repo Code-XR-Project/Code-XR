@@ -85,8 +85,14 @@ export function whitespaceEdits(lines: readonly string[], rules: Pick<SaveRules,
     return edits;
 }
 
+/** The line ending most of `text` uses, as the editor picks it for a file it opens; null when it has one line. */
+export function lineEndingOf(text: string): '\r\n' | '\n' | null {
+    const total = text.split('\n').length - 1;
+    if (total === 0) {
+        return null;
+    }
+    return text.split('\r\n').length - 1 > total / 2 ? '\r\n' : '\n';
+}
+
 /** How long a formatter may run before the save goes ahead without it. */
 export const FORMAT_TIMEOUT_MS = 1500;
-
-/** The auto-save delay limits, in milliseconds. */
-export const AUTO_SAVE_DELAY = { min: 100, max: 60000, default: 1000 } as const;

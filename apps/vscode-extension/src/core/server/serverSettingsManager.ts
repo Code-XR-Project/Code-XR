@@ -6,6 +6,8 @@ import {
     DEFAULT_REMOTE_ACCESS_SETTINGS,
     RemoteAccessSettings,
 } from '../remote-access/remoteAccessModel';
+import { replaceFile } from '../common/replaceFile';
+import { SerialQueue } from '../common/serialTasks';
 import { getHost } from '../host/hostRegistry';
 import type { CoreContext } from '../host/hostPaths';
 
@@ -26,6 +28,8 @@ export interface ServerSettings {
         autoOpen: boolean;
         openMode: 'browser' | 'lateralPanel';
     };
+    /** Whether a server that starts opens to the local network, for who has its link (lanLinks.ts, #1220). */
+    localNetwork: boolean;
     remoteAccess: RemoteAccessSettings;
     configNonce: string;
     version: string;
@@ -46,6 +50,7 @@ export const DEFAULT_SERVER_SETTINGS: ServerSettings = {
         autoOpen: true,
         openMode: 'browser',
     },
+    localNetwork: true,
     remoteAccess: { ...DEFAULT_REMOTE_ACCESS_SETTINGS },
     configNonce: generateNonce(),
     version: '1.2.0',
@@ -58,14 +63,15 @@ export const DEFAULT_SERVER_SETTINGS: ServerSettings = {
 export class ServerSettingsManager {
     private static instance: ServerSettingsManager;
     private settings: ServerSettings;
-    private context: CoreContext;
     private readonly SETTINGS_FILENAME = 'server-settings.json';
     private settingsFilePath: string;
     private initializationPromise: Promise<void> | null = null;
     private initialized = false;
+    /** The file as this window last read or wrote it: every window shares it. */
+    private fileVersion: string | null = null;
+    private readonly updates = new SerialQueue();
 
     private constructor(context: CoreContext) {
-        this.context = context;
         this.settings = { ...DEFAULT_SERVER_SETTINGS, configNonce: generateNonce() };
         this.settingsFilePath = path.join(context.globalStorageUri.fsPath, this.SETTINGS_FILENAME);
         this.ensureStorageDirectory();
@@ -110,24 +116,11 @@ export class ServerSettingsManager {
     }
 
     /**
-     * Backward-compatible restore entry point.
-     */
-    public async restoreServerSettings(): Promise<void> {
-        await this.ensureInitialized();
-    }
-
-    /**
      * Get current server settings.
      */
     public getServerSettings(): ServerSettings {
+        this.followFile();
         return this.deepMerge({}, this.settings);
-    }
-
-    /**
-     * Get extension context.
-     */
-    public getExtensionContext(): CoreContext {
-        return this.context;
     }
 
     /**
@@ -136,9 +129,35 @@ export class ServerSettingsManager {
     public async updateServerSettings(updates: Partial<ServerSettings>): Promise<void> {
         await this.ensureInitialized();
 
-        this.settings = this.withRuntimeNonce(this.deepMerge(this.settings, updates));
-        await this.persistSettings();
+        await this.updates.run(async () => {
+            this.followFile();
+            this.settings = this.withRuntimeNonce(this.deepMerge(this.settings, updates));
+            await this.persistSettings();
+        });
         getHost().signal({ kind: 'refresh', view: 'servers' });
+    }
+
+    /** Takes what another window saved since this one last looked; a file that cannot be read now changes nothing. */
+    private followFile(): void {
+        if (!this.initialized) {
+            return;
+        }
+        try {
+            const version = this.versionOnDisk();
+            if (version === null || version === this.fileVersion) {
+                return;
+            }
+            const content = fs.readFileSync(this.settingsFilePath, 'utf8');
+            this.fileVersion = version; // Read once: damaged text does not get better until it is saved again.
+            this.settings = this.withRuntimeNonce(this.normalizePersistedSettings(JSON.parse(content) as Partial<ServerSettings>));
+        } catch (error) {
+            logger.warn('The saved server settings cannot be read; the ones in use stay.', error);
+        }
+    }
+
+    private versionOnDisk(): string | null {
+        const stats = fs.statSync(this.settingsFilePath, { throwIfNoEntry: false });
+        return stats ? `${stats.mtimeMs}:${stats.size}:${stats.ino}` : null;
     }
 
     /**
@@ -153,6 +172,7 @@ export class ServerSettingsManager {
                 return;
             }
 
+            this.fileVersion = this.versionOnDisk();
             const fileContent = await fs.promises.readFile(this.settingsFilePath, 'utf8');
             const savedSettings = JSON.parse(fileContent) as Partial<ServerSettings>;
             const normalizedPersistedSettings = this.normalizePersistedSettings(savedSettings);
@@ -167,8 +187,8 @@ export class ServerSettingsManager {
             this.initialized = true;
         } catch (error) {
             logger.warn('Failed to restore server settings, falling back to defaults.', error);
+            // Left as it is: it may be readable a moment later (an antivirus, another window).
             this.settings = this.withRuntimeNonce({ ...DEFAULT_SERVER_SETTINGS });
-            await this.persistSettings();
             this.initialized = true;
         }
     }
@@ -177,11 +197,10 @@ export class ServerSettingsManager {
      * Persist settings to file system.
      */
     private async persistSettings(): Promise<void> {
-        this.ensureStorageDirectory();
-
         const persistedSettings = this.toPersistedSettings(this.settings);
         const settingsJson = JSON.stringify(persistedSettings, null, 2);
-        await fs.promises.writeFile(this.settingsFilePath, settingsJson, 'utf8');
+        await replaceFile(this.settingsFilePath, settingsJson);
+        this.fileVersion = this.versionOnDisk();
     }
 
     /**
@@ -189,8 +208,10 @@ export class ServerSettingsManager {
      */
     public async resetSettings(): Promise<void> {
         await this.ensureInitialized();
-        this.settings = this.withRuntimeNonce({ ...DEFAULT_SERVER_SETTINGS });
-        await this.persistSettings();
+        await this.updates.run(async () => {
+            this.settings = this.withRuntimeNonce({ ...DEFAULT_SERVER_SETTINGS });
+            await this.persistSettings();
+        });
         getHost().signal({ kind: 'refresh', view: 'servers' });
     }
 
@@ -218,112 +239,10 @@ export class ServerSettingsManager {
         return result;
     }
 
-    /**
-     * Get settings in legacy format for UI compatibility.
-     */
-    public getLegacyConfig(): {
-        httpMode: string;
-        port: number;
-        autoOpen: boolean;
-        openMode: string;
-        remoteAccessEnabled: boolean;
-    } {
-        let httpModeDisplay: string;
-
-        if (this.settings.mode === 'HTTP') {
-            httpModeDisplay = 'HTTP';
-        } else if (this.settings.https.certSource === 'default') {
-            httpModeDisplay = 'HTTPS (generated local certificates)';
-        } else {
-            const certInfo = this.settings.https.certPath && this.settings.https.keyPath
-                ? ` [Cert: ${this.settings.https.certPath}, Key: ${this.settings.https.keyPath}]`
-                : ' [Paths not configured]';
-            httpModeDisplay = `HTTPS (custom certificates)${certInfo}`;
-        }
-
-        return {
-            httpMode: httpModeDisplay,
-            port: this.settings.defaultPort,
-            autoOpen: this.settings.launch.autoOpen,
-            openMode: this.settings.launch.openMode === 'browser' ? 'Browser' : 'Lateral Panel',
-            remoteAccessEnabled: this.settings.remoteAccess.enabled,
-        };
-    }
-
-    /**
-     * Update settings from legacy format.
-     */
-    public async updateFromLegacyConfig(updates: any): Promise<void> {
-        await this.ensureInitialized();
-
-        const newUpdates: Partial<ServerSettings> = {};
-
-        if (updates.httpMode) {
-            if (updates.httpMode === 'HTTP') {
-                newUpdates.mode = 'HTTP';
-            } else if (updates.httpMode === 'HTTPS (generated local certificates)') {
-                newUpdates.mode = 'HTTPS';
-                newUpdates.https = {
-                    ...this.settings.https,
-                    certSource: 'default',
-                };
-            } else if (updates.httpMode === 'HTTPS (custom certificates)') {
-                newUpdates.mode = 'HTTPS';
-                newUpdates.https = {
-                    ...this.settings.https,
-                    certSource: 'custom',
-                };
-            }
-        }
-
-        if (updates.customCertPath !== undefined || updates.customKeyPath !== undefined) {
-            const currentHttps = newUpdates.https || this.settings.https;
-            newUpdates.https = {
-                ...currentHttps,
-                ...(updates.customCertPath !== undefined && { certPath: updates.customCertPath }),
-                ...(updates.customKeyPath !== undefined && { keyPath: updates.customKeyPath }),
-            };
-        }
-
-        if (updates.port !== undefined) {
-            newUpdates.defaultPort = updates.port;
-        }
-
-        if (updates.autoOpen !== undefined || updates.openMode !== undefined) {
-            newUpdates.launch = {
-                ...this.settings.launch,
-                ...(updates.autoOpen !== undefined && { autoOpen: updates.autoOpen }),
-                ...(updates.openMode !== undefined && {
-                    openMode: updates.openMode === 'Browser' ? 'browser' : 'lateralPanel',
-                }),
-            };
-        }
-
-        if (updates.remoteAccessEnabled !== undefined) {
-            newUpdates.remoteAccess = {
-                ...this.settings.remoteAccess,
-                enabled: !!updates.remoteAccessEnabled,
-            };
-        }
-
-        await this.updateServerSettings(newUpdates);
-    }
-
     private normalizePersistedSettings(savedSettings: Partial<ServerSettings>): ServerSettings {
         const mergedSettings = this.deepMerge(DEFAULT_SERVER_SETTINGS, savedSettings);
-        // One-shot migration: cross-network is now enabled by default, but
-        // saved values win over defaults on merge and every pre-existing
-        // install persisted `enabled: false`. A file without the marker
-        // predates the new default: flip it once and seal the marker, so a
-        // user who disables it afterwards keeps their choice forever.
-        const remoteAccess = { ...mergedSettings.remoteAccess };
-        if (!savedSettings.remoteAccess?.enabledByDefaultApplied) {
-            remoteAccess.enabled = true;
-            remoteAccess.enabledByDefaultApplied = true;
-        }
         return {
             ...mergedSettings,
-            remoteAccess,
             configNonce: mergedSettings.configNonce || DEFAULT_SERVER_SETTINGS.configNonce,
         };
     }

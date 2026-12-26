@@ -8,9 +8,10 @@ import { groupChanges, parsePorcelainV2 } from '../src/main/git/statusParser.ts'
 import { parseBlamePorcelain } from '../src/main/git/blameParser.ts';
 import { resolveGitPath, resolveGitPaths, validateBranchName, validateCommitMessage } from '../src/main/git/gitPaths.ts';
 import { GitService } from '../src/main/git/gitService.ts';
-import { GitNotFoundError, gitEnvironment, type GitRunner } from '../src/main/git/gitRunner.ts';
+import { GitNotFoundError, gitEnvironment, runGit, type GitRunner } from '../src/main/git/gitRunner.ts';
 import { branchLabel, branchPickerView, changeCount, parseBranchAction, scmGroups, splitPath } from '../src/renderer/git/scmModel.ts';
 import { emptyGitStatus, GIT_IPC_CHANNELS, type GitStatus } from '../src/shared/git.ts';
+import { lineChanges } from '../src/shared/gitGutter.ts';
 import { ALLOWED_IPC_CHANNELS } from '../src/shared/api.ts';
 
 const base = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'codexr-ide-git-')));
@@ -367,6 +368,39 @@ describe('GitService against a real repository', () => {
         assert.equal(lines[1]?.commit.summary, 'First commit');
         assert.equal(lines[1]?.originalLine, 1);
         assert.equal(fs.readFileSync(path.join(repo, 'README.md'), 'utf8'), 'hello\n', 'the file on disk is untouched');
+    });
+
+    it('reads a file that is not UTF-8 at HEAD, and blames it, with its accents', async () => {
+        const old = path.join(repo, 'latin.txt');
+        fs.writeFileSync(old, Buffer.from('canci\u00f3n\nfin\n', 'latin1'));
+        fs.writeFileSync(path.join(repo, 'mark.txt'), '\uFEFFfirst\nsecond\n');
+        await service.stage(['latin.txt', 'mark.txt']);
+        await service.commit('Old encodings');
+        assert.equal(await service.headContent('latin.txt'), 'canci\u00f3n\nfin\n');
+        assert.deepEqual((await service.blame('latin.txt', 'canci\u00f3n\nfin\nm\u00e1s\n')).map((entry) => entry.commit.uncommitted), [false, false, true]);
+        // The editor's text comes without the file's byte order mark.
+        assert.deepEqual((await service.blame('mark.txt', 'first\nsecond\n')).map((entry) => entry.commit.uncommitted), [false, false]);
+        assert.deepEqual(lineChanges(await service.headContent('mark.txt') ?? '', 'first\nsecond\n'), []);
+    });
+
+    it('stages and unstages more files than a command line of Windows takes', async () => {
+        const lengths: number[] = [];
+        const measured: GitRunner = (cwd, args, options) => {
+            lengths.push(args.join(' ').length);
+            return runGit(cwd, args, options);
+        };
+        const many = new GitService(repo, repo, measured);
+        const files = Array.from({ length: 700 }, (_, index) => `many/${'a-long-folder-name/'.repeat(2)}file-${index}.txt`);
+        fs.mkdirSync(path.join(repo, path.dirname(files[0] ?? '')), { recursive: true });
+        for (const file of files) {
+            fs.writeFileSync(path.join(repo, file), file);
+        }
+        await many.stage(files);
+        assert.equal((await many.status()).staged.length, files.length);
+        await many.unstage(files);
+        assert.equal((await many.status()).untracked.length, files.length);
+        assert.ok(Math.max(...lengths) < 30_000, `a command line of ${Math.max(...lengths)} characters`);
+        fs.rmSync(path.join(repo, 'many'), { recursive: true });
     });
 
     it('creates, lists and switches branches, refusing names that are not branches', async () => {

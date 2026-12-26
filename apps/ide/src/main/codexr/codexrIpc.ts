@@ -1,18 +1,17 @@
-import { shell, type IpcMainInvokeEvent } from '../host/desktop.ts';
+import { shell } from '../host/desktop.ts';
 import { CODEXR_IPC_CHANNELS, parseAnalysisAction, parseParticipantRef, parseSceneMode, parseServerAction, parseSettingsPatch } from '../../shared/codexr.ts';
 import type { AnalysisService } from '../analysis/analysisService.ts';
 import type { AnalysesService } from './analysesService.ts';
 import type { ServersService } from './serversService.ts';
 import type { SettingsService } from './settingsService.ts';
-
-type Handle = (channel: string, handler: (event: IpcMainInvokeEvent, ...args: unknown[]) => unknown) => void;
+import type { IpcHandle } from '../ipcHandle.ts';
 
 /**
  * #397: the Code-XR view's channels. Every payload is checked here
  * (shared/codexr.ts) before it reaches a service, and the services look the
  * ids up again in the core's registry.
  */
-export function registerCodeXrHandlers(handle: Handle, services: {
+export function registerCodeXrHandlers(handle: IpcHandle, services: {
     readonly servers: ServersService;
     readonly codexrSettings: SettingsService;
     readonly analysis: AnalysisService;

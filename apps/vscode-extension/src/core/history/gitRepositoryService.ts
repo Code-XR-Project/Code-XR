@@ -2,11 +2,14 @@ import * as childProcess from 'child_process';
 import * as crypto from 'crypto';
 import * as fs from 'fs';
 import * as path from 'path';
+import { isSameOrInside, slashPathInside } from '../common/containment';
 import { promisify } from 'util';
 import {
     MAX_SINGLE_FILE_BYTES,
     MAX_SNAPSHOT_BYTES,
+    PlannedSnapshotFile,
     planDirectorySnapshot,
+    relativeToTarget,
 } from './gitSnapshotPlan';
 import {
     GitBlobSource,
@@ -16,6 +19,7 @@ import {
 } from './gitSnapshotWriter';
 import { currentLaunchSignal } from '../analysis/launch/launchControl';
 import { streamGitLines } from './gitLineStream';
+import { checksOutSymlinks, resolveGitSymlinks, type GitLinkTarget } from './gitSymlinks';
 import {
     PARTIAL_CLONE_MISSING_MESSAGE,
     PARTIAL_CLONE_NOTICE,
@@ -53,6 +57,17 @@ function describeGitFailure(error: unknown): Error {
         return new Error(PARTIAL_CLONE_MISSING_MESSAGE);
     }
     return new Error(`git-command-failed: ${message}`);
+}
+
+/** Why git itself does not work here; null when it does and the folder is simply outside a repository. */
+function gitProblem(error: unknown): string | null {
+    const message = error instanceof Error ? error.message : String(error);
+    // macOS has a `git` that only says that the developer tools are missing.
+    if (/spawn git ENOENT|xcode-select|xcrun: error/.test(message)) {
+        return 'Git was not found on this computer. Install it to see the history of the project.';
+    }
+    const trust = /git config --global --add safe\.directory .+/.exec(message);
+    return trust && `Git does not open this repository because its folder belongs to another user. If you trust it, run: ${trust[0]}`;
 }
 
 interface GitCommandResult {
@@ -113,9 +128,11 @@ export class GitRepositoryService {
             '--branches',
             '--tags',
             '--remotes',
+            // Commits made on a detached HEAD are on no branch yet.
+            ...(detachedSha ? ['HEAD'] : []),
             `--max-count=${PICKER_COMMIT_COUNT}`,
             '--date=short',
-            '--format=%H%x00%ad%x00%ct%x00%P%x00%s',
+            '--format=%H%x00%cd%x00%ct%x00%P%x00%s',
         ])).stdout;
         const sources: ComparisonSource[] = [
             this.buildWorkingCopySource(headName, detachedSha, workingTreeDirty),
@@ -208,7 +225,7 @@ export class GitRepositoryService {
             '--reverse',
             ...limitArguments,
             '--date=short',
-            '--format=%H%x00%ad%x00%ct%x00%P%x00%s',
+            '--format=%H%x00%cd%x00%ct%x00%P%x00%s',
             tip,
             ...(exclude ? [`^${exclude}`] : []),
             '--',
@@ -249,6 +266,14 @@ export class GitRepositoryService {
         return this.isCommitSha(ancestor) && this.isCommitSha(descendant) && await this.tryRunGit(
             await this.resolveRepositoryRoot(), ['merge-base', '--is-ancestor', ancestor, descendant],
         ) !== null;
+    }
+
+    /** Whether the analyzed file or folder exists in a commit. */
+    public async hasTarget(commitSha: string): Promise<boolean> {
+        const repositoryRoot = await this.resolveRepositoryRoot();
+        const target = this.resolveTargetRelativePath(repositoryRoot);
+        return this.isCommitSha(commitSha)
+            && this.gitObjectExists(repositoryRoot, target === '.' ? `${commitSha}^{tree}` : `${commitSha}:${target}`);
     }
 
     /** The best common ancestor of two commits, or null for unrelated histories. */
@@ -320,6 +345,25 @@ export class GitRepositoryService {
             : this.materializeFile(repositoryRoot, source.commitSha, targetRelativePath, destinationPath);
     }
 
+    /**
+     * The target's files that Git stores with LF and the checkout has with
+     * CRLF, relative to the target ('' when the target is that file). See
+     * workingCopySizes.ts.
+     */
+    public async listCrlfCheckouts(): Promise<Set<string>> {
+        const repositoryRoot = await this.resolveRepositoryRoot();
+        const target = this.resolveTargetRelativePath(repositoryRoot);
+        const listing = await this.runGitBuffer(repositoryRoot, ['ls-files', '--eol', '-z', '--', target]);
+        const converted = new Set<string>();
+        for (const entry of listing.toString('utf8').split('\0')) {
+            const match = /^i\/lf\s+w\/(?:crlf|mixed)\s[^\t]*\t([\s\S]+)$/.exec(entry);
+            if (match) {
+                converted.add(relativeToTarget(target, match[1]));
+            }
+        }
+        return converted;
+    }
+
     /** Deletes one revision's snapshot once its analysis is done (EVO-8). */
     public async releaseSnapshot(source: ComparisonSource): Promise<void> {
         if (source.kind !== 'gitRef' || !this.isCommitSha(source.commitSha)) {
@@ -345,8 +389,8 @@ export class GitRepositoryService {
         try {
             await this.resolveRepositoryRoot();
             return { enabled: true, reason: null };
-        } catch {
-            return { enabled: false, reason };
+        } catch (error) {
+            return { enabled: false, reason: gitProblem(error) ?? reason };
         }
     }
 
@@ -355,7 +399,7 @@ export class GitRepositoryService {
             ? this.targetPath
             : path.dirname(this.targetPath);
         const result = await this.runGit(startPath, ['rev-parse', '--show-toplevel']);
-        const repositoryRoot = path.resolve(result.stdout.trim());
+        const repositoryRoot = path.resolve(result.stdout.replace(/\r?\n$/, ''));
         if (!repositoryRoot) {
             throw new Error('not-a-git-repository');
         }
@@ -410,7 +454,10 @@ export class GitRepositoryService {
         const rawTree = await this.runGitBuffer(repositoryRoot, [
             ...treeArguments,
         ]);
-        const { files, warnings } = planDirectorySnapshot(rawTree, targetRelativePath, recursive);
+        const { files, links, warnings } = planDirectorySnapshot(rawTree, targetRelativePath, recursive);
+        if (links.length && await checksOutSymlinks(repositoryRoot)) {
+            this.followLinks(files, links, await resolveGitSymlinks(repositoryRoot, commitSha, links), warnings);
+        }
         await writeSnapshotFiles({
             files,
             sourceDirectory,
@@ -429,6 +476,26 @@ export class GitRepositoryService {
         };
     }
 
+    /** Replaces each link's text by the file it points at; a link with no file in this revision is skipped. */
+    private followLinks(
+        files: PlannedSnapshotFile[],
+        links: readonly string[],
+        targets: ReadonlyMap<string, GitLinkTarget>,
+        warnings: string[],
+    ): void {
+        const linked = new Set(links);
+        const kept = files.filter((file) => {
+            const target = linked.has(file.repositoryPath) ? targets.get(file.repositoryPath) : file;
+            if (!target || target.size > MAX_SINGLE_FILE_BYTES) {
+                warnings.push(`Skipped symbolic link: ${file.repositoryPath}`);
+                return false;
+            }
+            file.blobSha = target.blobSha;
+            file.size = target.size;
+            return true;
+        });
+        files.splice(0, files.length, ...kept);
+    }
 
     /** One `cat-file --batch` per revision copy; a seam for the characterization tests. */
     private openBlobSource(repositoryRoot: string): GitBlobSource {
@@ -498,7 +565,7 @@ export class GitRepositoryService {
             .filter((source): source is ComparisonSource => source !== null);
     }
 
-    /** One `%H %ad %ct %P %s` log line (NUL-separated) as a commit source. */
+    /** One `%H %cd %ct %P %s` log line (NUL-separated) as a commit source. */
     private parseCommitLine(line: string): ComparisonSource | null {
         const [commitSha, date, committerUnix, parents, subject] = line.split('\0');
         if (!this.isCommitSha(commitSha)) {
@@ -561,14 +628,11 @@ export class GitRepositoryService {
         // can arrive through a symlink (macOS /var -> /private/var, a linked
         // workspace) or a Windows 8.3 short name (C:\Users\RUNNER~1). Compare
         // canonical paths, or a target inside the repository looks outside it.
-        const relativePath = path.relative(canonicalPath(repositoryRoot), canonicalPath(this.targetPath));
-        if (!relativePath || relativePath === '.') {
-            return '.';
-        }
-        if (relativePath.startsWith('..') || path.isAbsolute(relativePath)) {
+        const relativePath = slashPathInside(canonicalPath(repositoryRoot), canonicalPath(this.targetPath));
+        if (relativePath === null) {
             throw new Error('analysis-target-outside-repository');
         }
-        return relativePath.split(path.sep).join('/');
+        return relativePath || '.';
     }
 
     private async revisionExists(repositoryRoot: string, revision: string): Promise<boolean> {
@@ -639,8 +703,7 @@ export class GitRepositoryService {
     }
 
     private assertInside(root: string, candidate: string): void {
-        const relativePath = path.relative(path.resolve(root), path.resolve(candidate));
-        if (relativePath.startsWith('..') || path.isAbsolute(relativePath)) {
+        if (!isSameOrInside(root, candidate)) {
             throw new Error('comparison-snapshot-path-escape');
         }
     }
@@ -649,11 +712,11 @@ export class GitRepositoryService {
         if (!this.isCommitSha(commitSha)) {
             throw new Error('invalid-comparison-commit');
         }
-        return commitSha;
+        return commitSha.slice(0, 12); // see workFolders.ts: the length of the path counts
     }
 
     private isCommitSha(value: string): boolean {
-        return /^[0-9a-f]{40}$/i.test(value || '');
+        return /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/i.test(value || '');
     }
 
 }

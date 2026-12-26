@@ -10,17 +10,11 @@ function readProjectFile(...segments) {
     return fs.readFileSync(path.join(projectRoot, ...segments), 'utf8');
 }
 
-test('file XR parser uses data.json for the XR template data entity', () => {
-    const source = readProjectFile('src', 'core', 'analysis', 'parsers', 'fileXRParser.ts');
+test('the XR scene of a file and of a directory reads data.json', () => {
+    const source = readProjectFile('src', 'core', 'analysis', 'parsers', 'xrSceneParser.ts');
 
     assert.match(source, /TemplateProcessor\.generateXRVisualization\([\s\S]*'data\.json'/);
     assert.equal(source.includes('./data.json'), false);
-});
-
-test('directory XR parser keeps using data.json for standard and deep XR analysis', () => {
-    const source = readProjectFile('src', 'core', 'analysis', 'parsers', 'directoryXRParser.ts');
-
-    assert.match(source, /TemplateProcessor\.generateXRVisualization\([\s\S]*'data\.json'/);
 });
 
 test('XR boats tree builder follows the shared tree contract (normal-analysis convention in every mode)', () => {
@@ -66,7 +60,7 @@ test('local XR server prevents stale runtime script caching', () => {
     // Static serving lives in the extracted StaticAssetServer module.
     const server = readProjectFile('src', 'core', 'server', 'http', 'staticAssets.ts');
 
-    assert.ok(server.includes('/\\.(:html|js|mjs|json|map)$/i.test(filePath)'));
+    assert.ok(server.includes('/\\.(html|js|mjs|json|map)$/i.test(filePath)'));
     assert.match(server, /Cache-Control'\] = 'no-store, no-cache, must-revalidate, max-age=0'/);
     assert.match(server, /headers\.Pragma = 'no-cache'/);
     assert.match(server, /headers\.Expires = '0'/);
@@ -74,21 +68,10 @@ test('local XR server prevents stale runtime script caching', () => {
 
 test('Babia Boats is the default XR file and directory chart while Code-XR Boats remains paused', () => {
     const config = readProjectFile('src', 'core', 'analysis', 'configuration', 'analysisConfiguration.ts');
-    const profile = readProjectFile(
-        'src',
-        'features',
-        'analysis',
-        'sections',
-        'settings',
-        'profile-configuration',
-        'profileConfiguration.ts',
-    );
     const templateCharts = readProjectFile('src', 'core', 'charts', 'templateCharts.ts');
 
     assert.match(config, /chartTypeFile: 'boats'/);
     assert.match(config, /chartTypeDirectory: 'boats'/);
-    assert.match(profile, /chartTypeFile: 'boats'/);
-    assert.match(profile, /chartTypeDirectory: 'boats'/);
     assert.doesNotMatch(templateCharts, /id: 'codexr-boats'/);
     assert.match(templateCharts, /id: 'boats'[\s\S]*name: 'Babia Boats'/);
 });
@@ -255,47 +238,11 @@ test('XR and DOM templates pin aframe-babia-components to the supported version'
     assert.match(domTemplate, /aframe-babia-components@1\.5\.0\/dist\/aframe-babia-components\.min\.js/);
 });
 
-test('XR parsers include Code-XR room runtime in generated assets', () => {
-    const fileParser = readProjectFile('src', 'core', 'analysis', 'parsers', 'fileXRParser.ts');
-    const directoryParser = readProjectFile('src', 'core', 'analysis', 'parsers', 'directoryXRParser.ts');
-
-    assert.match(fileParser, /copyCodeXrRoomAssetsToOutput/);
-    assert.match(fileParser, /copyCodeXrCommonRuntimeToOutput/);
-    assert.match(fileParser, /CODEXR_COMMON_RUNTIME_OUTPUT_NAME/);
-    assert.doesNotMatch(fileParser, /CODEXR_VISUAL_STYLE_RUNTIME_OUTPUT_NAME/);
-    assert.doesNotMatch(fileParser, /copyCodeXrVisualStyleRuntimeToOutput/);
-    assert.doesNotMatch(fileParser, /CODEXR_BOATS_RUNTIME_OUTPUT_NAME/);
-    assert.match(fileParser, /CODEXR_ROOM_RUNTIME_OUTPUT_NAME/);
-    assert.match(fileParser, /copyVirtualScreenManagerRuntimeToOutput/);
-    assert.match(fileParser, /VIRTUAL_SCREEN_MANAGER_RUNTIME_OUTPUT_NAME/);
-    assert.match(fileParser, /copyAnalysisTableRuntimeToOutput/);
-    assert.match(fileParser, /ANALYSIS_TABLE_RUNTIME_OUTPUT_NAME/);
-    assert.match(directoryParser, /readCodeXrRoomRuntimeContent/);
-    assert.match(directoryParser, /readCodeXrCommonRuntimeContent/);
-    assert.match(directoryParser, /CODEXR_COMMON_RUNTIME_OUTPUT_NAME/);
-    assert.doesNotMatch(directoryParser, /CODEXR_VISUAL_STYLE_RUNTIME_OUTPUT_NAME/);
-    assert.doesNotMatch(directoryParser, /readCodeXrVisualStyleRuntimeContent/);
-    assert.doesNotMatch(directoryParser, /CODEXR_BOATS_RUNTIME_OUTPUT_NAME/);
-    assert.match(directoryParser, /readCodeXrRoomTextureContents/);
-    assert.match(directoryParser, /readVirtualScreenManagerRuntimeContent/);
-    assert.match(directoryParser, /readAnalysisTableRuntimeContent/);
-    assert.match(directoryParser, /\[VIRTUAL_SCREEN_MANAGER_RUNTIME_OUTPUT_NAME, readVirtualScreenManagerRuntimeContent\]/);
-    assert.match(directoryParser, /\[CODEXR_COMMON_RUNTIME_OUTPUT_NAME, readCodeXrCommonRuntimeContent\]/);
-    assert.doesNotMatch(directoryParser, /\[CODEXR_VISUAL_STYLE_RUNTIME_OUTPUT_NAME, readCodeXrVisualStyleRuntimeContent\]/);
-    // The abandoned visual-style feature was deleted in 1.2.1 (W2-55): neither
-    // its asset module nor its runtime may come back unwired.
-    assert.equal(fs.existsSync(path.join(projectRoot, 'src', 'core', 'analysis', 'scene-assets', 'visualStyleComponentAsset.ts')), false);
+// Which runtimes a scene ships is pinned by sceneLaunchFiles.test.cjs.
+test('the abandoned visual-style feature did not come back (deleted in 1.2.1, W2-55)', () => {
+    const assets = readProjectFile('src', 'core', 'analysis', 'scene-assets', 'sceneAssets.ts');
+    assert.doesNotMatch(assets, /VisualStyle|codexrBoats/i);
     assert.equal(fs.existsSync(path.join(projectRoot, 'templates', 'components', 'common', 'codexrVisualStyleRuntime.js')), false);
-    assert.doesNotMatch(directoryParser, /\[CODEXR_BOATS_RUNTIME_OUTPUT_NAME, readCodeXrBoatsRuntimeContent\]/);
-    assert.doesNotMatch(directoryParser, /codeXrBoatsTextures\.forEach\(\(asset\) => \{/);
-    assert.match(directoryParser, /\[CODEXR_ROOM_RUNTIME_OUTPUT_NAME, readCodeXrRoomRuntimeContent\]/);
-    assert.match(directoryParser, /\[ANALYSIS_TABLE_RUNTIME_OUTPUT_NAME, readAnalysisTableRuntimeContent\]/);
-    assert.match(directoryParser, /\[HISTORICAL_COMPARISON_RUNTIME_OUTPUT_NAME, readHistoricalComparisonRuntimeContent\]/);
-    assert.match(fileParser, /copyProjectEvolutionRuntimeToOutput/);
-    assert.match(fileParser, /PROJECT_EVOLUTION_RUNTIME_OUTPUT_NAME/);
-    assert.match(directoryParser, /readProjectEvolutionRuntimeContent/);
-    assert.match(directoryParser, /\[PROJECT_EVOLUTION_RUNTIME_OUTPUT_NAME, readProjectEvolutionRuntimeContent\]/);
-    assert.match(directoryParser, /generatedFiles\.set\(asset\.relativeOutputPath, asset\.content\)/);
 });
 
 test('all XR charts share the containment preset', () => {
@@ -329,9 +276,8 @@ test('XR live reload lets Babia rebuild boats from refreshed sources instead of 
     assert.match(source, /'babia-boats'/);
     assert.match(source, /function getChartEntities\(\)/);
     assert.match(source, /function hasBoatsChart\(chartEntities\)/);
-    assert.match(source, /renormalizeChartContainment\('analysis-updated'/);
-    assert.match(source, /renormalizeChartContainment\('analysis-updated-boats-settled'/);
-    assert.match(source, /renormalizeChartContainment\('dataRefresh-boats-settled'/);
+    // Which refresh normalizes what, and when, is pinned step by step in liveReloadClient.test.cjs.
+    assert.match(source, /renormalizeChartContainment\(settledReason, mappingUiRuntime\)/);
     assert.doesNotMatch(source, /removeAttribute\(type\)/);
     assert.doesNotMatch(source, /babiaxraycasterclass/);
 });
@@ -349,10 +295,7 @@ test('mapping UI renormalizes all active comparison charts transactionally', () 
     assert.match(mappingUiRuntime, /function getChartEntities\(config\)/);
     assert.match(mappingUiRuntime, /setChartEntityIds: function \(chartEntityIds, options\)/);
     assert.match(mappingUiRuntime, /if \(!options \|\| options\.renormalize !== false\) \{/);
-    assert.match(mappingUiRuntime, /applyDimensionSelection\(config, dimensionId, fieldName, options\)/);
-    assert.match(mappingUiRuntime, /var alreadySelected = state\.selectedByDimension\[dimensionId\] === fieldName;/);
-    assert.match(mappingUiRuntime, /var forceSelection = !!\(options && options\.force === true\);/);
-    assert.match(mappingUiRuntime, /if \(alreadySelected && !forceSelection\) \{/);
+    assert.match(mappingUiRuntime, /selectFieldByPerson\(/);
     assert.match(mappingUiRuntime, /schedulePendingMappingValidation\(config, state\.pendingMappingToken\);/);
     assert.match(mappingUiRuntime, /requestChartContainmentRenormalize\('mapping-ui-validation-start'\)/);
     assert.match(mappingUiRuntime, /runtime\.waitForChartsStable\(chartTargets/);

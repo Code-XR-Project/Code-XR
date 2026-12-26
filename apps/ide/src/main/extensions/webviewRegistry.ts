@@ -1,6 +1,7 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import { isSameOrInside } from '@codexr/core/common/containment';
 import { isWebviewId, SCHEME_ORIGINS, webviewIdOfUrl, webviewDocument, webviewResourcePath, type WebviewOptionsData, type WebviewOrigins } from '../../shared/extensionWebviewProtocol.ts';
 
 /**
@@ -43,11 +44,6 @@ function realRoots(roots: readonly string[]): string[] {
             return [];
         }
     });
-}
-
-function inside(file: string, root: string): boolean {
-    const rel = path.relative(root, file);
-    return rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel));
 }
 
 export const WEBVIEW_CONTENT_TYPES: Readonly<Record<string, string>> = {
@@ -129,7 +125,7 @@ export const webviewServer = {
         } catch {
             return null;
         }
-        return entry.roots.some((root) => inside(real, root)) ? { kind: 'file', file: real } : null;
+        return entry.roots.some((root) => isSameOrInside(root, real)) ? { kind: 'file', file: real } : null;
     },
 };
 

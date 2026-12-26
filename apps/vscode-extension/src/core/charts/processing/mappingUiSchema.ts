@@ -269,3 +269,21 @@ export function withOptionalDimensionDefaults(
     }
     return filled;
 }
+
+/** The mapping a chart starts with: the preferred field of each of its dimensions (#1154, #1230: wherever the chart is a setting). */
+export function defaultChartMapping(chartId: string, isDirectoryAnalysis: boolean): Record<string, string> {
+    const chart = chartTemplates.find((candidate) => candidate.id === chartId);
+    const preferred = isDirectoryAnalysis ? DIRECTORY_PREFERRED_FIELDS : FILE_PREFERRED_FIELDS;
+    return Object.fromEntries((chart?.dimensions ?? []).map((dimension) => [dimension.name, preferred[dimension.name]?.[0] ?? NO_FIELD]));
+}
+
+/**
+ * A stored mapping as the analysis uses it. An empty one is of a chart chosen
+ * before a new chart brought its own mapping (#1230): nothing could open with
+ * it. One the person cleared in part is theirs and stays.
+ */
+export function usableMapping(chartId: string, stored: Readonly<Record<string, string>> | undefined, isDirectoryAnalysis: boolean): Record<string, string> {
+    return Object.values(stored ?? {}).some(Boolean)
+        ? withOptionalDimensionDefaults(chartId, stored ?? {}, isDirectoryAnalysis)
+        : defaultChartMapping(chartId, isDirectoryAnalysis);
+}

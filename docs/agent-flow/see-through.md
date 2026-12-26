@@ -35,12 +35,12 @@ cameras (screenshots in the project's shared folder, `agent-flow/see-through/`):
 | Translucent (frosted glass) | 0.42, tinted toward slate | faint | Keeps volume, but ghosts stack: behind three of them the focus is washed out, which defeats the purpose. |
 
 **Transparent is the default.** The translucent style stays defined in
-`cityScene.js` (`SEE_THROUGH_STYLES`) so it can be compared again with
+`cityGhosts.js` (`SEE_THROUGH_STYLES`) so it can be compared again with
 `city.setSeeThroughStyle('translucent')`.
 
 ## How it is drawn
 
-- `cityScene.js`: a second instanced mesh, `agentFlowGhostBuildings`, one slot
+- `cityGhosts.js`: a second instanced mesh, `agentFlowGhostBuildings`, one slot
   per file. It is transparent, writes no depth and draws after the opaque
   city, so whatever stands behind a ghost stays visible. Each ghost has its
   own alpha (an instanced attribute patched into the standard material). A

@@ -1,4 +1,3 @@
-import type { ExtensionContextPaths } from '../../host/hostPaths';
 /**
  * Directory Re-Analyzer
  * Re-analyzes only the directory entries that actually changed and updates data.json in place.
@@ -9,6 +8,7 @@ import * as path from 'path';
 import { UnifiedAnalysisSession } from '../session/analysisSession';
 import { ExecutePython } from '../python/executePython';
 import { SHA256Generator } from '../utils/sha256Generator';
+import { getFileStatSnapshot, isStillAsItWas } from './directorySnapshot';
 import { FileHashTracker } from './fileHashTracker';
 import {
     AnalysisFileEntry,
@@ -18,17 +18,18 @@ import {
     isXRDataFormat,
     LivePanelAnalysisData,
     recalculateLivePanelSummary,
-    removeDeletedFileFromLivePanelFormat,
-    removeDeletedFileFromXRFormat,
+    removeDeletedFiles,
     upsertLivePanelFiles,
     upsertXRFiles,
     withRootRelativePaths,
     XRAnalysisData,
 } from './directoryReanalysisData';
-import { analysisUpdateEvents } from '../../history/analysisUpdateEvents';
-import { liveChannelHub } from '../../server/live/liveChannelHub';
+import { publishAnalysisData } from '../refresh/publishAnalysisData';
+import { fileExists } from '../utils/fileExists';
+import { replaceFile } from '../../common/replaceFile';
 import { getLogger } from '../../../platform/logging/sink';
 import { getHost } from '../../host/hostRegistry';
+import type { ExtensionContextPaths } from '../../host/hostPaths';
 
 const logger = getLogger('DIRECTORY_REANALYZER');
 
@@ -66,6 +67,32 @@ export class DirectoryReAnalyzer {
         }
     }
 
+    /**
+     * The new numbers of these files, without those that were away when they
+     * were read, as during a rebase: they keep the numbers they had. Once they
+     * are back, the next listing takes them for changed (trackChanges).
+     */
+    async analyseAgain(files: string[], rootPath: string): Promise<AnalysisFileEntry[]> {
+        const looks = await Promise.all(files.map((filePath) => getFileStatSnapshot(filePath)));
+        const present = looks.filter((look) => look !== null);
+        const entries = present.length > 0
+            ? await this.reAnalyzeFiles(present.map(({ filePath }) => filePath), rootPath)
+            : [];
+        const results: AnalysisFileEntry[] = [];
+        for (const [index, look] of present.entries()) {
+            const entry = entries?.[index];
+            if (entry && entry.status !== 'error') {
+                results.push(entry);
+            } else if (await isStillAsItWas(look.filePath, look)) {
+                if (!entry) {
+                    throw new Error('Normal incremental analysis failed.');
+                }
+                results.push(entry);
+            }
+        }
+        return results;
+    }
+
     async applyIncrementalChanges(
         session: UnifiedAnalysisSession,
         changeSet: IncrementalChangeSet,
@@ -73,48 +100,56 @@ export class DirectoryReAnalyzer {
         options: { notifyClients?: boolean } = {},
     ): Promise<boolean> {
         try {
-            if (!session.savedFilesPath) {
-                logger.error('No saved files path in session');
-                return false;
-            }
-
-            const dataJsonPath = path.join(session.savedFilesPath, 'data.json');
-            if (!(await this.fileExists(dataJsonPath))) {
-                logger.error(`data.json not found at ${dataJsonPath}`);
-                return false;
-            }
-
-            const currentData = JSON.parse(await fs.promises.readFile(dataJsonPath, 'utf8'));
-            const xrFormat = isXRDataFormat(currentData);
-            const removedFiles = changeSet.removedFiles ?? [];
-            const updatedResults = changeSet.updatedResults ?? [];
-            const addedFiles = changeSet.addedFiles ?? [];
-
-            // In this order; each non-empty step yields to the event loop after it runs.
-            const steps: ReadonlyArray<readonly [number, () => boolean | Promise<boolean>]> = [
-                [removedFiles.length, () => this.applyRemovedFiles(currentData, xrFormat, removedFiles, hashTracker)],
-                [updatedResults.length, () => this.applyUpdatedResults(currentData, xrFormat, updatedResults)],
-                [addedFiles.length, () => this.applyAddedFiles(currentData, xrFormat, session, addedFiles, hashTracker)],
-            ];
-            let hasChanges = false;
-            for (const [count, applyStep] of steps) {
-                if (count > 0) {
-                    hasChanges = await applyStep() || hasChanges;
-                    await this.yieldToEventLoop();
-                }
-            }
-
-            if (!hasChanges) {
-                return false;
-            }
-
-            const changedCount = removedFiles.length + updatedResults.length + addedFiles.length;
-            await this.publishChanges(session, dataJsonPath, currentData, xrFormat, changedCount, options);
-            return true;
+            return await this.mergeIncrementalChanges(session, changeSet, hashTracker, options);
         } catch (error) {
             logger.error('Error applying incremental changes:', error);
             return false;
         }
+    }
+
+    /** As applyIncrementalChanges, but rejects when data.json could not be read or written: false only means nothing changed. */
+    async mergeIncrementalChanges(
+        session: UnifiedAnalysisSession,
+        changeSet: IncrementalChangeSet,
+        hashTracker: FileHashTracker,
+        options: { notifyClients?: boolean } = {},
+    ): Promise<boolean> {
+        if (!session.savedFilesPath) {
+            throw new Error('No saved files path in session');
+        }
+
+        const dataJsonPath = path.join(session.savedFilesPath, 'data.json');
+        if (!(await fileExists(dataJsonPath))) {
+            throw new Error(`data.json not found at ${dataJsonPath}`);
+        }
+
+        const currentData = JSON.parse(await fs.promises.readFile(dataJsonPath, 'utf8'));
+        const xrFormat = isXRDataFormat(currentData);
+        const removedFiles = changeSet.removedFiles ?? [];
+        const updatedResults = changeSet.updatedResults ?? [];
+        const addedFiles = changeSet.addedFiles ?? [];
+
+        // In this order; each non-empty step yields to the event loop after it runs.
+        const steps: ReadonlyArray<readonly [number, () => boolean | Promise<boolean>]> = [
+            [removedFiles.length, () => this.applyRemovedFiles(currentData, removedFiles, hashTracker)],
+            [updatedResults.length, () => this.applyUpdatedResults(currentData, xrFormat, updatedResults)],
+            [addedFiles.length, () => this.applyAddedFiles(currentData, xrFormat, session, addedFiles, hashTracker)],
+        ];
+        let hasChanges = false;
+        for (const [count, applyStep] of steps) {
+            if (count > 0) {
+                hasChanges = await applyStep() || hasChanges;
+                await this.yieldToEventLoop();
+            }
+        }
+
+        if (!hasChanges) {
+            return false;
+        }
+
+        const changedCount = removedFiles.length + updatedResults.length + addedFiles.length;
+        await this.publishChanges(session, dataJsonPath, currentData, xrFormat, changedCount, options);
+        return true;
     }
 
     /**
@@ -141,41 +176,16 @@ export class DirectoryReAnalyzer {
         }
 
         await this.writeJsonAtomically(dataJsonPath, currentData);
-        analysisUpdateEvents.emit({
-            sessionId: session.id,
-            targetPath: session.targetPath,
-            updatedAt: new Date().toISOString(),
-        });
-        if (options.notifyClients !== false) {
-            this.notifyLiveClients(session);
-        }
+        publishAnalysisData(session, options);
         getHost().notifier.status(
             `$(check) Code-XR re-analysis updated ${changedCount} file(s)`,
             2000,
         );
     }
 
-    private applyRemovedFiles(
-        currentData: AnalysisData,
-        xrFormat: boolean,
-        removedFiles: string[],
-        hashTracker: FileHashTracker,
-    ): boolean {
-        let hasChanges = false;
-
-        for (const removedPath of removedFiles) {
-            const removed = xrFormat
-                ? removeDeletedFileFromXRFormat(currentData as XRAnalysisData, removedPath)
-                : removeDeletedFileFromLivePanelFormat(currentData as LivePanelAnalysisData, removedPath);
-
-            if (removed) {
-                hasChanges = true;
-            }
-
-            hashTracker.untrackFile(removedPath);
-        }
-
-        return hasChanges;
+    private applyRemovedFiles(currentData: AnalysisData, removedFiles: string[], hashTracker: FileHashTracker): boolean {
+        removedFiles.forEach((removedPath) => hashTracker.untrackFile(removedPath));
+        return removeDeletedFiles(currentData, removedFiles);
     }
 
     private applyUpdatedResults(currentData: AnalysisData, xrFormat: boolean, updatedResults: AnalysisFileEntry[]): boolean {
@@ -244,39 +254,11 @@ export class DirectoryReAnalyzer {
         return true;
     }
 
-    private async fileExists(filePath: string): Promise<boolean> {
-        try {
-            await fs.promises.access(filePath);
-            return true;
-        } catch {
-            return false;
-        }
-    }
-
     private async writeJsonAtomically(filePath: string, data: unknown): Promise<void> {
-        const tempPath = `${filePath}.${process.pid}.${Date.now()}.tmp`;
-        await fs.promises.writeFile(tempPath, JSON.stringify(data, null, 2), 'utf8');
-        await fs.promises.rename(tempPath, filePath);
+        await replaceFile(filePath, JSON.stringify(data, null, 2));
     }
 
     private async yieldToEventLoop(): Promise<void> {
         await new Promise<void>((resolve) => setImmediate(resolve));
     }
-
-    notifyLiveClients(session: UnifiedAnalysisSession): void {
-        // Live channels are keyed by session id, so two sessions on one target
-        // (two modes, or XR and XR-deep) each refresh only their own page
-        // (LAUNCHER-3).
-        try {
-            if (session.analysisMode === 'XR') {
-                liveChannelHub.publishDataRefresh(session.id);
-            } else {
-                liveChannelHub.publishAnalysisUpdated(session.id);
-            }
-        } catch (error) {
-            logger.error('Live channel notification failed:', error);
-        }
-    }
 }
-
-

@@ -26,6 +26,8 @@ export interface CommentZone {
 }
 
 export interface CommentZoneHandlers {
+    /** What is in the box, at each key: a box drawn again starts from it. */
+    typing(line: number, text: string): void;
     save(line: number, text: string): void;
     cancel(line: number): void;
     edit(line: number): void;
@@ -206,6 +208,7 @@ export function createChangesDiff(host: HTMLElement, hooks?: ChangesDiffHooks): 
                     handlers.save(zone.line, input.value);
                 }
             };
+            input.addEventListener('input', () => handlers.typing(zone.line, input.value));
             input.addEventListener('keydown', (event) => {
                 if (handlers.isSaveKey(event)) {
                     event.preventDefault();

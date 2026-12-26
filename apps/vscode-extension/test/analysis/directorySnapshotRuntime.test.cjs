@@ -35,3 +35,16 @@ test('scanDirectoryScope respects deep mode and ignores excluded directories', a
 
     fs.rmSync(root, { recursive: true, force: true });
 });
+
+test('#1393 a scene exported into the project is not watched as part of it', async (t) => {
+    const root = createTempDir('codexr-scan-');
+    t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+    const exported = path.join(root, 'demo');
+    fs.mkdirSync(exported);
+    fs.writeFileSync(path.join(root, 'app.ts'), 'export const app = 1;');
+    fs.writeFileSync(path.join(exported, 'main.js'), 'let a;');
+    fs.writeFileSync(path.join(exported, 'codexr-export-manifest.json'), '{}');
+    const inside = await scanDirectoryScope(root, true);
+    assert.deepEqual([inside.files.map((entry) => entry.filePath), inside.watchedDirectories], [[path.join(root, 'app.ts')], [root]]);
+    assert.equal((await scanDirectoryScope(exported, true)).files.length, 1, 'opened on its own');
+});

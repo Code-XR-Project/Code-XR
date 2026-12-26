@@ -57,10 +57,11 @@ function normalizeFunctionEntry(entry) {
   };
 }
 
-function normalizeIncomingAnalysisData(data) {
+// Every row carries the metrics of the file; without functions they come from `fileSummary`.
+function normalizeIncomingAnalysisData(data, fileSummary) {
   if (Array.isArray(data)) {
     const functions = data.map(normalizeFunctionEntry);
-    const first = data[0] || {};
+    const first = data[0] || fileSummary || {};
     const computedAverageComplexity = functions.length > 0
       ? functions.reduce((sum, func) => sum + (func.complexity || 0), 0) / functions.length
       : 0;
@@ -116,16 +117,23 @@ function normalizeIncomingAnalysisData(data) {
 
 // ── Data loading ─────────────────────────────────────────────────────────────
 
+function fetchJson(name) {
+  return fetch(`./${name}?t=` + Date.now()).then(response => {
+    if (!response.ok) {
+      throw new Error(`HTTP ${response.status}: ${response.statusText}`);
+    }
+    return response.json();
+  });
+}
+
 function loadAnalysisData() {
-  fetch('./data.json?t=' + Date.now())
-    .then(response => {
-      if (!response.ok) {
-        throw new Error(`HTTP ${response.status}: ${response.statusText}`);
-      }
-      return response.json();
-    })
-    .then(data => {
-      analysisData = normalizeIncomingAnalysisData(data);
+  fetchJson('data.json')
+    .then(async data => {
+      // An analysis made before 1.3.0 has no summary: the panel then shows zeros, as it did.
+      const summary = Array.isArray(data) && data.length === 0
+        ? await fetchJson('file-summary.json').catch(() => [])
+        : [];
+      analysisData = normalizeIncomingAnalysisData(data, summary[0]);
       renderAnalysisData();
     })
     .catch(error => {
@@ -207,7 +215,7 @@ function renderBasicMetrics() {
     'code-lines': analysisData.codeLines || 0,
     'comment-lines': analysisData.commentLines || 0,
     'blank-lines': analysisData.blankLines || 0,
-    'file-size': formatBytes(analysisData.fileSizeBytes || 0),
+    'file-size': formatFileSize(analysisData.fileSizeBytes || 0),
     'function-count': analysisData.functionCount || 0,
     'class-count': analysisData.classCount || 0,
     'comment-ratio': formatRatio(analysisData.commentRatio || 0),
@@ -303,7 +311,7 @@ function renderTopFunctionsChart() {
     .map(func => ({
       label: func.name,
       value: func.complexity || 0,
-      colorClass: complexityColorClass(func.complexity || 0),
+      colorClass: complexityBand(func.complexity || 0).colorClass,
       detail: `lines ${func.lineStart}-${func.lineEnd} · ${func.parameters} params`,
     }));
   chartInstances.topFunctions.setData(rows);
@@ -316,7 +324,7 @@ function renderFunctionsTable() {
     searchPlaceholder: 'Search functions...',
     emptyMessage: 'No functions found in this file.',
     sort: { key: 'complexity', dir: 'desc' },
-    rowClass: func => functionRowClass(func.complexity || 0),
+    rowClass: func => complexityBand(func.complexity || 0).rowClass,
     columns: [
       { key: 'name', label: 'Function' },
       { key: 'lineStart', label: 'Start', align: 'right', searchable: false },
@@ -331,7 +339,7 @@ function renderFunctionsTable() {
       },
       {
         key: 'complexity', label: 'CCN', align: 'center', defaultDir: 'desc',
-        render: func => `<span class="complexity ${getComplexityClass(func.complexity || 0)}">${func.complexity || 0}</span>`,
+        render: func => `<span class="complexity ${complexityBand(func.complexity || 0).cellClass}">${func.complexity || 0}</span>`,
       },
       {
         key: 'cyclomaticDensity', label: 'Density', align: 'right', defaultDir: 'desc', searchable: false,
@@ -412,6 +420,8 @@ function renderDensityVisualization() {
     if (densityFill) {
       densityFill.style.width = '0%';
     }
+    renderDensitySummary([]);
+    renderDensityDistribution([]);
     return;
   }
 
@@ -436,6 +446,12 @@ function renderDensityVisualization() {
 
 function renderDensitySummary(functionDensities) {
   if (functionDensities.length === 0) {
+    ['highest', 'lowest'].forEach((end) => {
+      updateElementText(`${end}-density-function`, '-');
+      updateElementText(`${end}-density-value`, '-');
+    });
+    updateElementText('high-density-count', '0');
+    updateElementText('high-density-warning', 'No functions to analyze');
     return;
   }
 
@@ -477,19 +493,6 @@ function renderDensityDistribution(functionDensities) {
 
 // ── Formatting helpers ───────────────────────────────────────────────────────
 
-function formatBytes(bytes) {
-  if (!bytes) {
-    return '0 KB';
-  }
-  if (bytes < 1024) {
-    return `${bytes} B`;
-  }
-  if (bytes < 1024 * 1024) {
-    return `${(bytes / 1024).toFixed(1)} KB`;
-  }
-  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
-}
-
 function formatComplexityBand(value) {
   if (!value) {
     return 'Normal';
@@ -512,46 +515,6 @@ function updateElementText(id, value) {
   if (element) {
     element.textContent = value.toString();
   }
-}
-
-function getComplexityClass(complexity) {
-  if (complexity <= 5) {
-    return 'simple';
-  }
-  if (complexity <= 10) {
-    return 'moderate';
-  }
-  if (complexity <= 20) {
-    return 'complex';
-  }
-  return 'critical';
-}
-
-// DataTable row accent classes shared with the directory panel's stylesheet.
-function functionRowClass(complexity) {
-  if (complexity <= 5) {
-    return 'low-complexity';
-  }
-  if (complexity <= 10) {
-    return 'medium-complexity';
-  }
-  if (complexity <= 20) {
-    return 'high-complexity';
-  }
-  return 'critical-complexity';
-}
-
-function complexityColorClass(complexity) {
-  if (complexity <= 5) {
-    return 'codexr-status-good';
-  }
-  if (complexity <= 10) {
-    return 'codexr-status-warning';
-  }
-  if (complexity <= 20) {
-    return 'codexr-status-serious';
-  }
-  return 'codexr-status-critical';
 }
 
 // ── Shared feature panels ────────────────────────────────────────────────────

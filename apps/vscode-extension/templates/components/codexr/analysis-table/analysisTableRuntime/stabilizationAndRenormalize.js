@@ -113,8 +113,9 @@
       // chart visibly jump every time something asked "just in case" — the
       // flash on entering an analysis. Real changes (new data, a rebuilt chart,
       // a different containment zone) move the measurements or the transform,
-      // so the signature differs and the fit runs normally.
-      if (this.normalized && this.normalizedSignature && this.el?.object3D) {
+      // so the signature differs and the fit runs normally. A source that lost
+      // its last row draws nothing new, but its chart is not to stay either.
+      if (this.normalized && this.normalizedSignature && this.el?.object3D && resolveChartSourceRowCount(this.el) !== 0) {
         // A transition in flight is not a reason to re-fit: it IS this
         // component's own animation towards the fit it just computed. Restarting
         // then made captureStableTransform() below record a half-animated

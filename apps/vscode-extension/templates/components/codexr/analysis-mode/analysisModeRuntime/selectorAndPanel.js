@@ -548,16 +548,22 @@
       }
     }
     if (generation !== state.generation) { return false; }
-    releasePrimaryAnalysisOwnership(mode);
-    await invokeSafely(lifecycles[mode], 'restoreState', {
-      from: previousMode,
-      to: mode,
-      generation: generation,
-      savedState: state.modeSnapshots[mode],
-      context: context || null,
-      token: activationToken
-    });
-    if (generation !== state.generation) { return false; }
+    // The analysis already on the table, told again (fresh data, a connection
+    // that came back): the person's chart, fields and transforms stay. What
+    // was saved is from the last time it was left.
+    var savedState = previousMode === mode ? undefined : state.modeSnapshots[mode];
+    if (previousMode !== mode) {
+      releasePrimaryAnalysisOwnership(mode);
+      await invokeSafely(lifecycles[mode], 'restoreState', {
+        from: previousMode,
+        to: mode,
+        generation: generation,
+        savedState: savedState,
+        context: context || null,
+        token: activationToken
+      });
+      if (generation !== state.generation) { return false; }
+    }
     // requestedMode is what "Analyses" resumes; a mode that fails to open
     // must not become it (pressing the header would retry the failure).
     var requestedBefore = state.requestedMode;
@@ -577,7 +583,7 @@
         to: mode,
         generation: generation,
         context: context || null,
-        savedState: state.modeSnapshots[mode],
+        savedState: savedState,
         token: activationToken,
         signal: abortHandle.signal
       });

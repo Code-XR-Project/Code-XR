@@ -1,5 +1,5 @@
 import * as vscode from 'vscode';
-import { NetworkUtils } from '../../../core/server/networkUtils';
+import { currentLanLink } from '../../../core/server/lanLinks';
 import type { ActiveServer } from '../../../core/server/registry/activeServerModel';
 import { headsetPageHtml, headsetTarget } from './headsetPage';
 
@@ -8,12 +8,13 @@ import { headsetPageHtml, headsetTarget } from './headsetPage';
  * the address a standalone headset opens and its QR code, the same code the
  * Code-XR IDE shows in its scene header (core/xr/headsetQr.ts).
  */
-export function showHeadsetQrPanel(server: ActiveServer): void {
-    const lanUrl = NetworkUtils.getPrimaryExternalUrl(server.port, server.url.startsWith('https') ? 'https' : 'http');
+export async function showHeadsetQrPanel(server: ActiveServer): Promise<void> {
+    // The computer may have changed network since.
+    await currentLanLink(server.id);
     const label = server.customName || `the server on port ${server.port}`;
     const panel = vscode.window.createWebviewPanel('codexrHeadsetQr', 'Open on a Headset', vscode.ViewColumn.Active, {
         enableScripts: false,
         localResourceRoots: [],
     });
-    panel.webview.html = headsetPageHtml(headsetTarget(server, lanUrl), label, panel.webview.cspSource);
+    panel.webview.html = headsetPageHtml(headsetTarget(server), label, panel.webview.cspSource);
 }

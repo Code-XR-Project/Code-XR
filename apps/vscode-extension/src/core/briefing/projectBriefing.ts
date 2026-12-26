@@ -5,9 +5,9 @@ import type { ForecastDataset, ForecastFile, ForecastKnowledge } from '../foreca
 import type {
     BriefingAnalysisLine, BriefingGraph, BriefingHeadline, BriefingInputs, BriefingItem, BriefingMovie, BriefingOptions, BriefingReason, ProjectBriefing,
 } from './briefingModels';
+import { anomalyFiles, backtestQuality, loopText, normalize, percent } from '../artefacts/readings';
 import {
-    anomalyKindText, anomalyPaths, authorName, CYCLE_WEIGHT, cycleLoopText, fileNodePath, frameWhenText, isRecentFrame, KIND_ORDER,
-    normalizePath, percent, round1, sourcesOf, weakFixModel, briefingLevel, type Draft,
+    anomalyKindText, authorName, CYCLE_WEIGHT, fileNodePath, frameWhenText, isRecentFrame, KIND_ORDER, round1, sourcesOf, briefingLevel, type Draft,
 } from './briefingShared';
 import { briefingLocaleOf, briefingStrings, type BriefingStrings } from './briefingLocale';
 import { fileItems, makeReason } from './fileItems';
@@ -43,7 +43,7 @@ function hotMembers(paths: readonly string[], forecast: ForecastDataset | null):
     if (!forecast || forecast.status !== 'ready') {
         return [];
     }
-    return forecast.files.filter((file) => (file.weather === 'storm' || file.weather === 'rain') && paths.includes(normalizePath(file.path)));
+    return forecast.files.filter((file) => (file.weather === 'storm' || file.weather === 'rain') && paths.includes(normalize(file.path)));
 }
 
 function cycleItems(inputs: BriefingInputs, t: BriefingStrings): Draft[] {
@@ -55,13 +55,13 @@ function cycleItems(inputs: BriefingInputs, t: BriefingStrings): Draft[] {
     const drafts = cycles.map((cycle): Draft => {
         const members = cycle.nodeIds.map((id) => fileNodePath(graph, id)).filter((path): path is string => !!path);
         const hot = hotMembers(members, inputs.forecast);
-        const loop = cycle.loop && cycle.loop.length > 0 ? cycleLoopText(graph, cycle.loop) : members.join(', ');
+        const loop = cycle.loop && cycle.loop.length > 0 ? loopText(graph, cycle.loop) : members.join(', ');
         const reasons: BriefingReason[] = [
             makeReason(t, 'smells', 'cycle', (CYCLE_WEIGHT[cycle.severity] ?? 1) + 1, t.cycleReason(cycle.nodeIds.length, cycle.severity, loop)),
         ];
         if (hot.length > 0) {
             reasons.push(makeReason(t, 'forecast', 'busy members', Math.min(3, hot.length),
-                t.busyMembers(hot.slice(0, 3).map((file) => ({ path: normalizePath(file.path), weather: file.weather })), hot.length)));
+                t.busyMembers(hot.slice(0, 3).map((file) => ({ path: normalize(file.path), weather: file.weather })), hot.length)));
         }
         const first = cycle.loop?.[0] ? fileNodePath(graph, cycle.loop[0]) : members[0] ?? null;
         return {
@@ -99,7 +99,7 @@ function busiestOwnedBy(forecast: ForecastDataset, authors: readonly number[]): 
         .filter((file) => file.knowledge && authors.includes(file.knowledge.main))
         .sort((a, b) => b.pChange - a.pChange || a.path.localeCompare(b.path))
         .slice(0, 3)
-        .map((file) => normalizePath(file.path));
+        .map((file) => normalize(file.path));
 }
 
 function truckTitle(knowledge: ForecastKnowledge, t: BriefingStrings): string {
@@ -143,7 +143,7 @@ function eventItems(inputs: BriefingInputs, recentFrames: number, t: BriefingStr
     return movie.anomalies
         .filter((anomaly) => isRecentFrame(movie, anomaly.frameIndex, recentFrames))
         .map((anomaly): Draft => {
-            const files = anomalyPaths(anomaly, inputs.records);
+            const files = anomalyFiles(anomaly, inputs.records);
             const frame = movie.frames[anomaly.frameIndex];
             const subject = (frame?.source?.description ?? '').replace(/^\d{4}-\d{2}-\d{2}\s*/, '');
             const when = frameWhenText(movie, anomaly.frameIndex, t);
@@ -173,7 +173,7 @@ function forecastLine(forecast: ForecastDataset | null, t: BriefingStrings): Bri
         return { source: 'forecast', available: false, text: t.forecastMissing(forecast?.message ?? null) };
     }
     const weather = (name: string): number => forecast.files.filter((file) => file.weather === name).length;
-    return { source: 'forecast', available: true, text: t.forecastLine(weather('storm'), weather('rain'), forecast.files.length, forecast.history.commits, weakFixModel(forecast)) };
+    return { source: 'forecast', available: true, text: t.forecastLine(weather('storm'), weather('rain'), forecast.files.length, forecast.history.commits, backtestQuality(forecast.models?.fix.backtest) === 'weaker') };
 }
 
 function knowledgeLine(forecast: ForecastDataset | null, t: BriefingStrings): BriefingAnalysisLine {

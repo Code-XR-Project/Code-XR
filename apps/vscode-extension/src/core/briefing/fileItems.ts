@@ -3,9 +3,9 @@ import type { ForecastDataset, ForecastFile, ForecastKnowledge } from '../foreca
 import type { EvolutionAnomaly } from '../history/evolutionAnomalies';
 import type { BriefingGraph, BriefingInputs, BriefingMovie, BriefingReason, BriefingRecord, BriefingSource } from './briefingModels';
 import type { BriefingReasonKey, BriefingStrings } from './briefingLocale';
+import { anomalyFiles, backtestQuality, maintainabilityOf, normalize, numeric, percent } from '../artefacts/readings';
 import {
-    anomalyKindText, anomalyPaths, authorName, CYCLE_WEIGHT, fileNodePath, frameWhenText, isRecentFrame, normalizePath, numeric,
-    percent, round1, singleOwnerIsNews, sourcesOf, SOURCE_ORDER, weakFixModel, type Draft,
+    anomalyKindText, authorName, CYCLE_WEIGHT, fileNodePath, frameWhenText, isRecentFrame, round1, singleOwnerIsNews, sourcesOf, SOURCE_ORDER, type Draft,
 } from './briefingShared';
 
 /** A reason with its stable key and its label in the catalogue's locale. */
@@ -70,10 +70,10 @@ function addForecastSignals(signals: FileSignals, forecast: ForecastDataset | nu
     if (!forecast || forecast.status !== 'ready') {
         return;
     }
-    const weak = weakFixModel(forecast);
+    const weak = backtestQuality(forecast.models?.fix.backtest) === 'weaker';
     const singleOwnerNews = forecast.knowledge ? singleOwnerIsNews(forecast.knowledge) : false;
     for (const file of forecast.files) {
-        const path = normalizePath(file.path);
+        const path = normalize(file.path);
         const weather = forecastReason(file, forecast.files.length, weak, t);
         if (weather) {
             signals.add(path, weather);
@@ -122,7 +122,7 @@ function addSmellSignals(signals: FileSignals, graph: BriefingGraph | null, t: B
 function strongestAnomalies(movie: BriefingMovie, records: readonly BriefingRecord[]): Map<string, { anomaly: EvolutionAnomaly; count: number }> {
     const strongest = new Map<string, { anomaly: EvolutionAnomaly; count: number }>();
     for (const anomaly of movie.anomalies) {
-        for (const path of anomalyPaths(anomaly, records)) {
+        for (const path of anomalyFiles(anomaly, records)) {
             const previous = strongest.get(path);
             const count = (previous?.count ?? 0) + 1;
             strongest.set(path, { anomaly: previous && previous.anomaly.severity >= anomaly.severity ? previous.anomaly : anomaly, count });
@@ -155,12 +155,11 @@ function metricReasons(record: BriefingRecord | undefined, t: BriefingStrings): 
     if (!record) {
         return [];
     }
-    const maintainability = numeric(record, 'averageMaintainabilityIndex') ?? 100;
+    const maintainability = maintainabilityOf(record) ?? 100;
     const lines = numeric(record, 'totalLines') ?? 0;
     const reasons = [
         complexityReason(record, t),
-        // A file with no function (types, constants) reads a meaningless maintainability index.
-        maintainability < 50 && (numeric(record, 'functionCount') ?? 1) > 0 ? makeReason(t, 'metrics', 'hard to maintain', 1, t.hardToMaintain(maintainability)) : null,
+        maintainability < 50 ? makeReason(t, 'metrics', 'hard to maintain', 1, t.hardToMaintain(maintainability)) : null,
         lines > 600 ? makeReason(t, 'metrics', 'large', 1, t.large(lines)) : null,
     ].filter((reason): reason is BriefingReason => reason !== null);
     let budget = 2;
@@ -189,7 +188,7 @@ export function fileItems(inputs: BriefingInputs, recentFrames: number, t: Brief
     addForecastSignals(signals, inputs.forecast, t);
     addSmellSignals(signals, inputs.graph, t);
     addHistorySignals(signals, inputs.movie, inputs.records, recentFrames, t);
-    const records = new Map(inputs.records.map((record) => [normalizePath(record.relativePath), record]));
+    const records = new Map(inputs.records.map((record) => [normalize(record.relativePath), record]));
     const drafts: Draft[] = [];
     for (const [path, found] of signals.byPath) {
         const reasons = [...found, ...metricReasons(records.get(path), t)].sort(byWeight);

@@ -1,4 +1,4 @@
-import { app, BrowserWindow, clipboard, dialog, shell, type IpcMainInvokeEvent, type WebContents } from '../host/desktop.ts';
+import { app, BrowserWindow, clipboard, dialog, shell, type WebContents } from '../host/desktop.ts';
 import { fork, type ChildProcess } from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
@@ -26,8 +26,7 @@ import { inlineTreeIcons } from './viewIcons.ts';
 import { ExtensionSettingsStore } from './extensionSettings.ts';
 import type { ActivationSource, ExtensionsService } from './extensionsService.ts';
 import type { LoadedExtension } from './extensionStore.ts';
-
-type Handle = (channel: string, handler: (event: IpcMainInvokeEvent, ...args: unknown[]) => unknown) => void;
+import type { IpcHandle } from '../ipcHandle.ts';
 
 const extLog = channelLog('extensions');
 
@@ -167,6 +166,9 @@ export class ExtensionHostManager implements ActivationSource {
             }),
             stopping: false,
         };
+        // A host that ends before it is ready must not leave a command waiting for it: its request fails instead.
+        child.once('exit', () => markReady());
+        child.once('error', () => markReady());
         this.hosts.set(contents.id, connection);
         this.wire(connection);
         // A new host has none of the previous one's providers or diagnostics.
@@ -305,7 +307,13 @@ export class ExtensionHostManager implements ActivationSource {
         for (const resolve of connection.pendingUi.values()) {
             resolve(null);
         }
-        if (!connection.contents.isDestroyed()) {
+        this.resetProviders(connection);
+    }
+
+    /** The host is gone, and what it had registered with it; not when the window's next host already runs. */
+    private resetProviders(connection: HostConnection): void {
+        const current = this.hosts.get(connection.contents.id);
+        if (!current || current === connection) {
             this.sendUi(connection.contents, { type: 'notify', notification: { kind: 'providersReset' } });
         }
     }
@@ -348,7 +356,7 @@ export class ExtensionHostManager implements ActivationSource {
 
     private exited(connection: HostConnection, code: number | null, signal: string | null): void {
         connection.rpc.dispose();
-        this.sendUi(connection.contents, { type: 'notify', notification: { kind: 'providersReset' } });
+        this.resetProviders(connection);
         for (const resolve of connection.pendingUi.values()) {
             resolve(null);
         }
@@ -559,7 +567,7 @@ export class ExtensionHostManager implements ActivationSource {
 
     /* ------------------------------ renderer -> main ------------------------------ */
 
-    register(handle: Handle): void {
+    register(handle: IpcHandle): void {
         handle(EXTENSION_IPC_CHANNELS.extensionsHostReady, (event) => {
             const contents = event.sender;
             if (!this.readyWindows.has(contents.id)) {
@@ -617,10 +625,20 @@ export class ExtensionHostManager implements ActivationSource {
             if (!paths || !connection || !kindOk || typeof request.handle !== 'number' || typeof request.args !== 'object' || request.args === null) {
                 return null;
             }
-            const inward: ProvideRequest = { handle: request.handle, kind: request.kind, path: paths.toAbsolute(request.path), args: paths.inward(request.args) as ProvideRequest['args'] };
+            const inward: ProvideRequest = {
+                handle: request.handle, kind: request.kind, path: paths.toAbsolute(request.path), args: paths.inward(request.args) as ProvideRequest['args'],
+                ...(typeof request.requestId === 'number' ? { requestId: request.requestId } : {}),
+            };
             await connection.ready;
             const result = await connection.rpc.request(HOST_METHODS.provide, inward);
             return paths.outward(result);
+        });
+        handle(EXTENSION_IPC_CHANNELS.extensionsCancelProvide, async (event, requestId) => {
+            const connection = this.hosts.get(event.sender.id);
+            if (connection && typeof requestId === 'number') {
+                await connection.ready;
+                connection.rpc.notify(HOST_METHODS.cancelProvide, requestId);
+            }
         });
         handle(EXTENSION_IPC_CHANNELS.extensionsView, async (event, raw) => {
             const request = parseViewRequest(raw);

@@ -9,7 +9,7 @@ import { JobCancelledError } from '../../analysis/launch/jobRunner';
 import { GitAnalysisSourceCatalog } from '../../history/gitAnalysisEligibility';
 import { ProjectEvolutionService } from '../../history/projectEvolutionService';
 import { hasEvolutionMovie } from '../../history/projectEvolutionArtifacts';
-import { analysisUpdateEvents } from '../../history/analysisUpdateEvents';
+import { analysisUpdateEvents } from '../../analysis/refresh/analysisUpdateEvents';
 import { DependencyGraphService } from '../../dependencies/dependencyGraphService';
 import { AGENT_FLOW_NOT_ATTACHED, agentFlowAvailability, linkAgentFlowForecast, releaseAgentFlow, wireAgentFlow, type AgentFlowWiringInput } from './agentFlowHostWiring';
 import { DRILL_DOWN_NOT_ATTACHED, drillDownAvailability, releaseDrillDown, wireDrillDown } from './drillDownHostWiring';
@@ -192,7 +192,8 @@ export class AnalysisFeatureHost {
      * #610: a project-evolution movie is made once in the background, a while
      * after the analysis opens, when the folder has none yet: agents read its
      * frames (evolution/revision-N) without the person ever opening Project
-     * evolution. It yields to the person: skipped while a movie is being made.
+     * evolution. It yields to the person: skipped while a movie is being made,
+     * and cancelled when somebody generates one.
      */
     private scheduleEvolutionSeed(staticRoot: string): void {
         if (!this.projectEvolutionService) {
@@ -210,7 +211,8 @@ export class AnalysisFeatureHost {
         }
         try {
             if ((await service.getAvailability()).enabled) {
-                await service.generate({ mode: 'auto' }, () => undefined);
+                await analysisRefreshCoordinator.refreshMode(this.config.analysisSessionId ?? '', 'single');
+                await service.generate({ mode: 'auto' }, () => undefined, { background: true });
             }
         } catch (error) {
             logger.debug(() => `[Code-XR][Evolution] background movie skipped: ${error instanceof Error ? error.message : String(error)}`);
@@ -224,6 +226,13 @@ export class AnalysisFeatureHost {
             context: this.config.extensionContext,
             disposables: this.refreshCoordinatorDisposables,
             publish: (entity) => this.hooks.getRoom()?.upsertServerEntity(this.hooks.getRoomId(), { ...entity }),
+            chatRoom: () => {
+                const room = this.hooks.getRoom();
+                return room ? {
+                    getSharedEntity: (kind, id) => room.getServerEntity(this.hooks.getRoomId(), kind, id),
+                    upsertSharedEntity: (entity) => room.upsertServerEntity(this.hooks.getRoomId(), entity),
+                } : null;
+            },
             activate: () => { void this.activateAnalysisViewMode('agent-flow', 'agent-flow'); },
         };
     }
@@ -543,7 +552,8 @@ export class AnalysisFeatureHost {
         }
         liveChannelHub.publish(channel, 'historical-updated', {
             sessionId: this.config.analysisSessionId,
-            revision,
+            // Not `revision`: that is the count of the channel, and the envelope wins.
+            comparisonRevision: revision,
         });
     }
 

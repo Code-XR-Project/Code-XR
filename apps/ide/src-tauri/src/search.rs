@@ -1,7 +1,7 @@
-//! Search across the workspace (#165, served in Rust since #485): the port of
-//! src/main/workspace/searchService.ts, textSearch.ts and the disk side of
-//! src/shared/searchText.ts. The files are those quick open lists (no `.git`,
-//! `node_modules`, entries the root `.gitignore` ignores, or symbolic links),
+//! Search across the workspace (#165, served in Rust since #485). An agent's
+//! search tool runs src/main/workspace/textSearch.ts with the same answers
+//! (test/rustParity.test.ts), as src/shared/searchText.ts does on open files.
+//! The files are those quick open lists (no `.git`, `node_modules`, entries the root `.gitignore` ignores, or symbolic links),
 //! minus binary and very large files. Matching is per line, as in VS Code, so
 //! `^` and `$` are a line's ends; columns, lengths and previews are counted in
 //! UTF-16 units, as Monaco and the JavaScript version count.
@@ -251,7 +251,7 @@ fn read_searchable(path: &Path) -> Option<String> {
     if bytes[..bytes.len().min(BINARY_SNIFF_BYTES)].contains(&0) {
         return None;
     }
-    Some(String::from_utf8_lossy(&bytes).into_owned())
+    Some(crate::text_encoding::decode_text(bytes))
 }
 
 pub struct Stats {

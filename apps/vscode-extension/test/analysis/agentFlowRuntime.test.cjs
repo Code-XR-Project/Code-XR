@@ -24,7 +24,7 @@ function loadPure() {
  * client that records what it is sent and the handlers it is given, and a
  * fetch spy. No DOM entity is ever created on these paths.
  */
-function loadWired({ mode = 'single', capabilities = { agentFlow: true } } = {}) {
+function loadWired({ mode = 'single', capabilities = { agentFlow: true }, preferences = null, hostname = 'localhost' } = {}) {
     const sent = [];
     const handlers = {};
     const entityRuntimes = [];
@@ -42,12 +42,13 @@ function loadWired({ mode = 'single', capabilities = { agentFlow: true } } = {})
     };
     const sandbox = {
         console, Date, Math, JSON,
+        location: { hostname },
         setTimeout() { return 1; },
         clearTimeout() {},
         document: {
             readyState: 'complete',
             addEventListener() {},
-            getElementById() { return null; },
+            getElementById(id) { return id === 'codexr-scene-preferences' && preferences !== null ? { textContent: preferences } : null; },
             querySelector() { return null; },
             querySelectorAll() { return []; },
         },
@@ -63,7 +64,7 @@ function loadWired({ mode = 'single', capabilities = { agentFlow: true } } = {})
     sandbox.window = sandbox;
     installCommonRuntime(sandbox);
     vm.runInNewContext(runtimeSource, sandbox, { filename: 'agentFlowRuntime.js' });
-    return { runtime: sandbox.CodeXRAgentFlowRuntime, sent, handlers, entityRuntimes, fetches, modeOptions, changes, lifecycles, modeState };
+    return { runtime: sandbox.CodeXRAgentFlowRuntime, sandbox, sent, handlers, entityRuntimes, fetches, modeOptions, changes, lifecycles, modeState };
 }
 
 function fakeScheduler() {
@@ -107,6 +108,56 @@ test('the runtime is a manifest-assembled multi-part runtime that parses and exp
         assert.equal(typeof runtime[name], 'function', name);
     }
     assert.equal(api.MODE, 'agent-flow');
+});
+
+test('Agent Flow starts as the person\'s settings say, and follows a change of them without undoing the viewer\'s own (#1154)', () => {
+    const chosen = { realTime: false, speed: 2, director: false, seeThrough: false, heat: true };
+    const { runtime, handlers } = loadWired({ preferences: JSON.stringify({ version: 1, agentFlow: chosen }) });
+    const now = () => { const { realTime, speed, toggles } = runtime.getState(); return { realTime, speed, seeThrough: toggles.seeThrough, heat: toggles.heat }; };
+    assert.deepEqual(now(), { realTime: false, speed: 2, seeThrough: false, heat: true });
+    runtime.setToggle('heat', false);
+    const push = (agentFlow) => handlers['scene-preferences']({ payload: { agentFlow } });
+    push({ ...chosen, speed: 4 });
+    assert.deepEqual(now(), { realTime: false, speed: 4, seeThrough: false, heat: false }, 'only the speed changed');
+    // The Director waits for the mode; turned off by hand, it stays off.
+    push({ ...chosen, speed: 4, director: true });
+    assert.equal(runtime.getState().director.enabled, false);
+    push({ ...chosen, speed: 4 });
+    runtime.__testing.state.active = true;
+    push({ ...chosen, speed: 4, director: true });
+    assert.equal(runtime.getState().director.enabled, true);
+    runtime.setDirector(false);
+    push({ ...chosen, speed: 1, director: true });
+    assert.equal(runtime.getState().director.enabled, false);
+    for (const preferences of [null, 'not json', '{}', '{"agentFlow":{"speed":"fast","heat":1}}']) {
+        const { realTime, speed, toggles } = loadWired({ preferences }).runtime.getState();
+        assert.deepEqual([realTime, speed, toggles.seeThrough, toggles.heat], [true, 1, true, false], String(preferences));
+    }
+});
+
+test('#1446 the Director of the person\'s settings leaves the camera of a guest alone', () => {
+    const { runtime, handlers } = loadWired({ hostname: 'words.trycloudflare.com' });
+    runtime.__testing.state.active = true;
+    handlers['scene-preferences']({ payload: { agentFlow: { director: true, heat: true } } });
+    const { director, toggles } = runtime.getState();
+    assert.deepEqual([director.enabled, toggles.heat], [false, true]);
+    runtime.setDirector(true);
+    assert.equal(runtime.getState().director.enabled, true, 'theirs to turn on');
+    handlers['scene-preferences']({ payload: { agentFlow: { director: false, heat: true } } });
+    assert.equal(runtime.getState().director.enabled, true, 'and theirs to turn off (#1453)');
+});
+
+test('#1452 a file whose name guests may not read is shared as they know it, and found by it', () => {
+    const { sharedPinOf, floorHere } = api;
+    const file = (path, more) => ({ path, floors: [], ...more });
+    const files = (list) => api.normalizeDataset({ files: list, steps: [], turns: [] }).files;
+    const known = file('src/a.ts', { loc: 5, language: 'TypeScript' });
+    const host = files([known, file('acme-merger-letter.md', { loc: 0 })]);
+    const guest = files([known, file('file-1', { loc: 0 })]);
+    const pinOf = (files, index) => sharedPinOf({ files, pin: { file: index, floor: -1 } }).path;
+    assert.deepEqual([pinOf(host, 0), pinOf(host, 1), pinOf(guest, 1)], ['src/a.ts', 'file-1', 'file-1']);
+    const found = (files, path) => floorHere({ path, floor: -1, name: '', rank: 0 }, files)?.file ?? null;
+    assert.deepEqual([found(host, 'file-1'), found(guest, 'file-1'), found(host, 'src/a.ts'), found(host, 'file-9'), found(host, 'file-0')], [1, 1, 0, null, null]);
 });
 
 test('normalizeDataset rejects non-datasets and drops step file indexes that point nowhere', () => {
@@ -361,6 +412,89 @@ test('playback: play advances one step per interval, waits for the hop, stops at
     assert.equal(playback.play(), false, 'nothing to play without steps');
 });
 
+test('#1150 playback: an asked replay caps the real waits until it ends or the playhead is moved', () => {
+    const clock = fakeScheduler();
+    const steps = [{ at: 1000, turn: 0 }, { at: 2000, turn: 0 }, { at: 42_000, turn: 0 }, { at: 82_000, turn: 0 }];
+    const playback = api.createPlayback({
+        schedule: clock.schedule, cancel: clock.cancel, getCount: () => steps.length, getStepTiming: (index) => steps[index],
+    });
+    playback.reset(-1);
+    playback.play(2500);
+    clock.fire();
+    assert.equal(clock.pending()[0].ms, 1000, 'a short wait is the real one');
+    clock.fire();
+    assert.equal(clock.pending()[0].ms, 2500, 'not the 40 s Claude was thinking');
+    playback.pause();
+    playback.play();
+    assert.equal(playback.interval(), 2500, 'a pause keeps the cap');
+    clock.fire();
+    clock.fire();
+    assert.equal(playback.getState().index, 3);
+    clock.fire();
+    assert.equal(playback.getState().playing, false);
+    assert.equal(playback.interval(3), 40_000, 'the replay ended: real time again');
+    playback.seek(0);
+    playback.play(2500);
+    playback.seek(1);
+    assert.equal(playback.interval(), 40_000, 'the person moved the playhead');
+});
+
+test('#1469 playback: a page the room sends to a step in the middle of a long wait goes on with that wait', () => {
+    const steps = [{ at: 1000, turn: 0 }, { at: 2000, turn: 0 }, { at: 382_000, turn: 0 }, { at: 383_000, turn: 0 }];
+    let now = 0;
+    const page = () => {
+        const clock = fakeScheduler();
+        const playback = api.createPlayback({ ...clock, now: () => now, getCount: () => steps.length, getStepTiming: (index) => steps[index] });
+        playback.reset(-1);
+        return { playback, waits: () => clock.pending().map((timer) => timer.ms), fire: clock.fire };
+    };
+    const [host, guest, late] = [page(), page(), page()];
+    for (const each of [host, guest]) {
+        each.playback.play();
+        each.fire();
+        each.fire();
+        assert.deepEqual([each.playback.getState().index, each.waits()], [1, [380_000]]);
+    }
+    now = 180_000;
+    host.playback.setSpeed(2);
+    const told = plain(host.playback.getState());
+    assert.equal(told.nextInMs, 100_000);
+    api.followPlayback(guest.playback, told, {});
+    assert.deepEqual([guest.playback.getState().index, guest.waits()], [1, [100_000]], 'the one who was there');
+    api.followPlayback(late.playback, told, {});
+    assert.deepEqual([late.playback.getState().index, late.waits()], [1, [100_000]], 'who has just entered');
+    // A page of an older version says nothing of the wait: who plays there already goes on.
+    delete told.nextInMs;
+    api.followPlayback(guest.playback, told, {});
+    assert.deepEqual(guest.waits(), [100_000]);
+});
+
+test('#1474 a replay asked from the chat keeps its short waits when one person pauses it and another plays it', () => {
+    const steps = [{ at: 1000, turn: 0 }, { at: 2000, turn: 0 }, { at: 3000, turn: 0 }, { at: 383_000, turn: 0 }, { at: 384_000, turn: 0 }];
+    const page = () => {
+        const clock = fakeScheduler();
+        const playback = api.createPlayback({ ...clock, getCount: () => steps.length, getStepTiming: (index) => steps[index] });
+        playback.reset(-1);
+        return { playback, clock, follow: (other) => api.followPlayback(playback, plain(other.playback.getState()), {}) };
+    };
+    const [host, guest] = [page(), page()];
+    host.playback.play(2500);
+    guest.follow(host);
+    [host, guest].forEach((each) => { each.clock.fire(); each.clock.fire(); });
+    guest.playback.pause();
+    host.follow(guest);
+    host.playback.play();
+    guest.follow(host);
+    for (const each of [host, guest]) {
+        each.clock.fire();
+        assert.deepEqual([each.playback.getState().index, each.clock.pending()[0].ms], [2, 2500], 'not the 380 s of the session');
+    }
+    host.playback.seek(2);
+    host.playback.play();
+    guest.follow(host);
+    assert.equal(guest.playback.getState().maxGapMs, null, 'the room has no limit any more');
+});
+
 test('playback: seeking, stepping and turn jumps never animate backwards', () => {
     const clock = fakeScheduler();
     const positions = [];
@@ -456,6 +590,34 @@ test('playback: real time x1 is the default and waits the real gaps between step
     assert.equal(bare.interval(), 900);
 });
 
+test('playback: a step shown late does not push the later ones back (#1132)', () => {
+    const clock = fakeScheduler();
+    let now = 0;
+    let drawing = 0;
+    const steps = Array.from({ length: 8 }, (_, i) => ({ at: 1000 + i * 2000, turn: 0 }));
+    const playback = api.createPlayback({
+        schedule: clock.schedule, cancel: clock.cancel, now: () => now,
+        getCount: () => steps.length, getStepTiming: (index) => steps[index],
+        onPosition: () => { now += drawing; },
+    });
+    // The timer fires `late` ms after it was due; drawing the step takes `drawing` ms.
+    const fire = (late) => { now += clock.pending()[0].ms + late; clock.fire(); };
+    playback.reset(0);
+    playback.play();
+    fire(0);
+    assert.equal(clock.pending()[0].ms, 2000, 'on time: the whole gap');
+    drawing = 40;
+    fire(300);
+    assert.equal(clock.pending()[0].ms, 1660, 'the delay and the drawing time are made up');
+    drawing = 0;
+    fire(0);
+    assert.equal(clock.pending()[0].ms, 2000, 'back on the pace of the session');
+    fire(60_000);
+    assert.equal(clock.pending()[0].ms, 1000, 'after a sleep: never less than half the gap');
+    fire(0);
+    assert.equal(clock.pending()[0].ms, 2000);
+});
+
 test('playback: real time catches up on live steps at no more than the fixed step', () => {
     const clock = fakeScheduler();
     let count = 2;
@@ -512,6 +674,82 @@ test('planLiveUpdate: rebuild on a new layout, animate new steps only when follo
     assert.equal(api.layoutSignature(dataset), api.layoutSignature(api.normalizeDataset(clone(sample))));
     const empty = api.normalizeDataset({ ...clone(sample), steps: [] });
     assert.equal(api.planLiveUpdate(null, empty, -1, {}).index, -1);
+});
+
+/** A session of `count` thinking steps, `apart` ms from each other. */
+function steppedSession(count, live, apart = 1000) {
+    return api.normalizeDataset({
+        session: { id: 'a', live }, files: [],
+        steps: Array.from({ length: count }, (_, i) => ({ seq: i, kind: 'think', files: [], at: 1e12 + i * apart })),
+    });
+}
+
+test('planLiveUpdate: the last steps are played although the session ends with them', () => {
+    const before = steppedSession(3, true);
+    assert.deepEqual(plain(api.planLiveUpdate(before, steppedSession(5, false), 2, { followLive: true })), { rebuild: false, index: 2, animateFrom: 3 });
+    assert.equal(api.planLiveUpdate(steppedSession(3, false), steppedSession(5, false), 2, { followLive: true }).animateFrom, null, 'a finished session stays put');
+    let count = 3;
+    const clock = fakeScheduler();
+    const playback = api.createPlayback({ schedule: clock.schedule, cancel: clock.cancel, getCount: () => count });
+    playback.setLive(false);
+    playback.reset(2);
+    count = 5;
+    assert.equal(playback.datasetGrew(3), false);
+    assert.equal(playback.datasetGrew(3, true), true, 'the steps the session ended with');
+    for (let i = 0; i < 3; i++) { clock.fire(); }
+    assert.equal(playback.getState().index, 4);
+    assert.equal(playback.getState().playing, false, 'and it stops at the end');
+});
+
+test('planLiveUpdate: steps of a sub-agent that arrive late do not move the playhead to another step', () => {
+    const before = steppedSession(10, true);
+    const late = clone(before);
+    late.steps.splice(2, 0, { ...late.steps[2], at: 1e12 + 1500 }, { ...late.steps[2], at: 1e12 + 1600 });
+    const next = api.normalizeDataset(late);
+    assert.equal(api.planLiveUpdate(before, next, 5, { followLive: false }).index, 7);
+    assert.equal(api.planLiveUpdate(before, next, 1, { followLive: false }).index, 1);
+    // Following at the end: only what is new after its step is animated.
+    assert.deepEqual(plain(api.planLiveUpdate(before, next, 9, { followLive: true })), { rebuild: false, index: 11, animateFrom: null });
+    // Several steps of the same instant keep their order.
+    const together = steppedSession(6, true, 0);
+    assert.equal(api.planLiveUpdate(together, steppedSession(8, true, 0), 4, { followLive: false }).index, 4);
+});
+
+test('playback: Follow live switched off at the live end stops there, and on again goes to the present', () => {
+    const clock = fakeScheduler();
+    let count = 3;
+    const playback = api.createPlayback({ schedule: clock.schedule, cancel: clock.cancel, getCount: () => count });
+    playback.setLive(true);
+    playback.reset(1);
+    playback.play();
+    clock.fire();
+    clock.fire();
+    assert.equal(playback.getState().playing, true, 'waiting for the agent');
+    playback.setFollowLive(false);
+    assert.equal(playback.getState().playing, false, 'nothing to wait for: the button reads Play');
+    count = 6;
+    playback.setFollowLive(true);
+    for (let i = 0; i < 3; i++) { clock.fire(); }
+    assert.equal(playback.getState().index, 5);
+});
+
+test('playback: the hurry to the present is in the state, so a rebuilt city can keep it', () => {
+    const clock = fakeScheduler();
+    const playback = api.createPlayback({ schedule: clock.schedule, cancel: clock.cancel, getCount: () => 9 });
+    playback.setLive(true);
+    playback.reset(2);
+    playback.datasetGrew(3);
+    assert.equal(playback.getState().catchingUp, true);
+    playback.reset(4);
+    assert.equal(playback.getState().catchingUp, false);
+});
+
+test('step line: a long title stays in one row of the lectern, with its result', () => {
+    const title = 'x'.repeat(300);
+    const timeline = { count: 1, steps: { 0: { turn: 11, title, failed: true } } };
+    const line = api.stepLine(timeline, 0);
+    assert.ok(line.length <= 68, `${line.length} characters`);
+    assert.match(line, /^Turn 12: x+.*\(failed\)$/);
 });
 
 test('panel text: metric rows, step line and verbs are plain ASCII', () => {
@@ -582,8 +820,8 @@ test('only buildings, the timeline strip and panel buttons carry the raycaster c
     assert.deepEqual(classes, [
         'class: RAYCAST_CLASS',
         "class: RAYCAST_CLASS + ' codexr-agent-flow-timeline'",
-        "class: RAYCAST_CLASS + ' codexr-agent-flow-button'",
     ]);
+    assert.match(runtimeSource, /var BUTTON_CLASS = 'codexr-agent-flow-button'/, 'buttons get it from common.pressable');
     assert.match(runtimeSource, /raycastClass: ''/, 'the hover tooltip never swallows the pointer');
 });
 
@@ -602,8 +840,8 @@ test('registration: mode option gated on capabilities.agentFlow, lifecycle and e
     await new Promise((resolve) => setImmediate(resolve));
     assert.equal(typeof wired.lifecycles['agent-flow'].activate, 'function');
     assert.equal(typeof wired.lifecycles['agent-flow'].deactivate, 'function');
-    assert.equal(wired.entityRuntimes[0].entityKind, 'agent-flow');
-    assert.equal(wired.entityRuntimes[0].entityId, 'main');
+    const kinds = wired.entityRuntimes.map(({ entityKind, entityId }) => `${entityKind}:${entityId}`);
+    assert.ok(kinds.includes('agent-flow:main') && kinds.includes('scene-refactor-markers:main'), kinds.join());
     assert.equal(typeof wired.handlers['agent-flow-sources'], 'function');
     assert.equal(typeof wired.handlers['agent-flow-error'], 'function');
     wired.modeOptions.at(-1).onSelect();
@@ -627,10 +865,52 @@ test('room protocol: sources request, open, close and the sources answer', async
     assert.equal(runtime.getState().status, 'Only the host can open agent sessions.');
 });
 
+test('deleting a Claude Code chat from the picker (#1139): ended Claude Code rows only, on this machine, after a confirm', async () => {
+    const wired = loadWired();
+    const t = wired.runtime.__testing;
+    const sources = [
+        { id: 'claude-code:old', kind: 'claude-code', agent: 'Claude Code', label: 'Old', updatedAt: 1, live: false },
+        { id: 'claude-code:run', kind: 'claude-code', agent: 'Claude Code', label: 'Running', updatedAt: 2, live: true },
+        { id: 'codex:r', kind: 'codex', agent: 'Codex', label: 'Codex', updatedAt: 3, live: false },
+    ];
+    wired.handlers['agent-flow-sources']({ payload: { sources, activeSourceId: 'claude-code:old' } });
+    // A room guest (another machine's page) is never offered Delete.
+    wired.sandbox.location = { hostname: 'abc.trycloudflare.com' };
+    assert.equal(t.canDeleteSource(sources[0]), false);
+    wired.sandbox.location = { hostname: '127.0.0.1' };
+    assert.deepEqual(sources.map((source) => t.canDeleteSource(source)), [true, false, false], 'never a LIVE chat, never another agent');
+    t.refs.pageSources = sources;
+    assert.equal(t.askDeleteSourceAt(1), false);
+    assert.equal(t.state.confirmDeleteId, null);
+    const before = wired.sent.length;
+    assert.equal(t.askDeleteSourceAt(0), true);
+    assert.equal(t.state.confirmDeleteId, 'claude-code:old');
+    assert.equal(wired.sent.length, before, 'the first click only asks');
+    t.cancelDeleteSource();
+    assert.equal(t.state.confirmDeleteId, null);
+    t.askDeleteSourceAt(0);
+    t.deleteSource('claude-code:old');
+    assert.deepEqual(wired.sent.at(-1), { type: 'agent-flow-delete', payload: { sourceId: 'claude-code:old' } });
+    assert.equal(t.state.confirmDeleteId, null);
+    wired.handlers['agent-flow-deleted']({ payload: { sourceId: 'claude-code:old' } });
+    assert.deepEqual(t.state.sources.map((source) => source.id), ['claude-code:run', 'codex:r']);
+    assert.equal(t.state.activeSourceId, null);
+    assert.equal(wired.runtime.getState().status, 'Chat deleted.');
+});
+
+test('#1479 an empty list of sessions is a folder without them only when none is on the table', async () => {
+    const wired = loadWired({ mode: 'dependency-graph' });
+    wired.handlers['agent-flow-sources']({ payload: { sources: [] } });
+    assert.equal(wired.runtime.getState().status, 'No agent sessions found for this folder yet.');
+    await wired.entityRuntimes.find((entry) => entry.entityKind === 'agent-flow').applySharedState({ entityKind: 'agent-flow', entityId: 'main', status: 'ready', revision: 1, datasetUrl: '/agent-flow/agent-flow-1.json', sourceId: 'shared-session', live: true });
+    wired.handlers['agent-flow-sources']({ payload: { sources: [] } });
+    assert.equal(wired.runtime.getState().status, '');
+});
+
 test('passive entity contract: a ready entity never fetches nor changes the mode while another mode is showing', async () => {
     const wired = loadWired({ mode: 'dependency-graph' });
     const sentBefore = wired.sent.length;
-    const applied = await wired.entityRuntimes[0].applySharedState({
+    const applied = await wired.entityRuntimes.find((entry) => entry.entityKind === 'agent-flow').applySharedState({
         entityKind: 'agent-flow', entityId: 'main', status: 'ready', revision: 3,
         datasetUrl: '/agent-flow/agent-flow-3.json', sourceId: 'claude-code:abc', live: true,
     });
@@ -643,8 +923,17 @@ test('passive entity contract: a ready entity never fetches nor changes the mode
     assert.equal(stored.revision, 3);
     assert.equal(stored.datasetUrl, '/agent-flow/agent-flow-3.json');
     assert.deepEqual(plain(wired.runtime.__testing.normalizeEntity({ status: 'weird' })), {
-        status: 'idle', revision: 0, datasetUrl: null, sourceId: null, live: false, message: '', sourcesRevision: 0,
+        status: 'idle', revision: 0, datasetUrl: null, sourceId: null, live: false, message: '', sourcesRevision: 0, replay: null,
     });
+    assert.deepEqual(plain(wired.runtime.__testing.normalizeEntity({ replay: { turns: '2', at: 7 } }).replay), { turns: 2, at: 7 });
+    assert.equal(wired.runtime.__testing.normalizeEntity({ replay: { turns: 0, at: 7 } }).replay, null);
+});
+
+test('#1148 a replay starts at the first step of the last turns that have steps', () => {
+    const { replayStart } = loadPure().__testing;
+    const timeline = { turnStarts: [0, 4, 9] };
+    assert.deepEqual([1, 2, 3, 50].map((turns) => replayStart(timeline, turns)), [9, 4, 0, 0]);
+    assert.equal(replayStart({ turnStarts: [] }, 1), -1);
 });
 
 test('accordion: only a read/write/search on one file with two or more floors opens it, with the step\'s floors as active', () => {
@@ -690,6 +979,100 @@ test('accordion labels: every floor when the pitch is roomy, else the worked flo
     assert.deepEqual(plain(t.accordionLabelSet(5, [2], 0.08)), [0, 1, 2, 3, 4]);
     assert.deepEqual(plain(t.accordionLabelSet(20, [10], 0.02)), [8, 9, 10, 11, 12]);
     assert.deepEqual(plain(t.accordionLabelSet(20, [], 0.02)), []);
+});
+
+test('accordion: legend leaders end on each floor as it stands, opening, open and folding (#1137)', () => {
+    const t = loadPure().__testing;
+    // The city's own floor state: three folded floors of a 0.30 m building at 0.04.
+    const c = { floorRects: { 0: [{ floor: 0, y0: 0.04, y1: 0.14 }, { floor: 1, y0: 0.14, y1: 0.24 }, { floor: 2, y0: 0.24, y1: 0.34 }] }, floorOffsets: {} };
+    const folded = (k) => (c.floorRects[0][k].y0 + c.floorRects[0][k].y1) / 2;
+    assert.equal(t.cityFloorMidY(c, 0, 1), folded(1), 'no offsets: the folded middle');
+    assert.equal(t.cityFloorMidY(c, 0, 7), null, 'a floor that does not stand');
+    const city = {
+        getFloorRects: (i) => (c.floorRects[i] || []).map((rect) => ({ ...rect })),
+        setFloorOffsets: (i, offsets) => { if (offsets) { c.floorOffsets[i] = offsets.slice(); } else { delete c.floorOffsets[i]; } },
+        getFloorMidY: (i, floor) => t.cityFloorMidY(c, i, floor),
+        getBuildingTop: () => ({ x: 0.5, y: 0.34, z: -0.2 }),
+        getFootprint: () => ({ w: 0.1, d: 0.1 }),
+    };
+    const v = { files: [{ x: 0.5, z: -0.2, h: 0.3 }, { x: 0.8, z: -0.2, h: 0.2 }], heights: [0.3, 0.16], heightAnims: [], baseY: [0.04, 0.04], city };
+    const layout = t.accordionLayout(3, 0.3, 0.04, 0.2);
+    const open = { file: 0, t: 0, target: 1, labels: [], active: [1], layout: { ...layout, byFloor: layout.offsets } };
+    v.accordion = open;
+    let previous = -Infinity;
+    for (const at of [0, 0.25, 0.6, 1]) {
+        open.t = at;
+        v.overlaysDirty = false;
+        t.writeAccordionOffsets(v, open);
+        assert.equal(v.overlaysDirty, true, 'an offset change asks for the legends to be laid out again');
+        for (let k = 0; k < 3; k += 1) {
+            const end = t.legendTarget(v, 0, k);
+            const standing = folded(k) + (Number(c.floorOffsets[0]?.[k]) || 0);
+            assert.ok(Math.abs(end.y - standing) < 1e-9, `t=${at}: floor ${k}'s leader ends on the floor as drawn`);
+            assert.equal(end.x, 0.5);
+        }
+        const mid = t.legendTarget(v, 0, 1).y;
+        assert.ok(mid >= previous, 'the end climbs with the opening stack');
+        previous = mid;
+    }
+    for (let k = 0; k < 3; k += 1) {
+        assert.ok(Math.abs(t.legendTarget(v, 0, k).y - (folded(k) + layout.offsets[k])) < 1e-9, 'open: on the unfolded floor, not the folded building');
+    }
+    assert.ok(Math.abs(t.leaderEndY(v, 0, -1) - layout.top) < 1e-9, 'a roof leader ends on the opened stack\'s top');
+    assert.equal(t.leaderEndY(v, 1, -1), 0.34, 'another building keeps its roof');
+    // Folding back: half way, then closed.
+    open.t = 0.5;
+    t.writeAccordionOffsets(v, open);
+    assert.ok(t.legendTarget(v, 0, 2).y < folded(2) + layout.offsets[2] && t.legendTarget(v, 0, 2).y > folded(2));
+    t.closeAccordionNow(v);
+    assert.equal(v.accordion, null);
+    assert.equal(t.legendTarget(v, 0, 2).y, folded(2), 'closed: back on the folded floor');
+    assert.equal(t.leaderEndY(v, 0, -1), 0.34, 'closed: back on the roof');
+});
+
+test('turn chips (#1127): the T labels answer across their turn, light up on hover and show the open card as selected', () => {
+    const t = loadPure().__testing;
+    const C = t.TURN_CHIP;
+    const chips = [{ turn: 0, x0: -2.2, x1: -1 }, { turn: 1, x0: -1, x1: 0.5 }, { turn: 3, x0: 0.5, x1: 2.2 }];
+    // y is from the strip's centre: the chip row sits at TURN_CHIP.y on the lectern.
+    const rowY = C.y - (-0.07);
+    assert.equal(t.turnChipAt(chips, -1.5, rowY), 0);
+    assert.equal(t.turnChipAt(chips, 1, rowY), 3, 'the turn index, not the chip\'s order');
+    assert.equal(t.turnChipAt(chips, 0, rowY + 0.1), -1, 'the strip above the row seeks, it is no chip');
+    assert.equal(t.turnChipAt(chips, 3, rowY), -1);
+    const colors = [];
+    const mesh = (name) => ({ instanceColor: { needsUpdate: false }, setColorAt(i, c) { colors.push([name, i, c.value]); } });
+    const labels = chips.map((chip) => ({ codexrTextValue: 'T' + (chip.turn + 1), attrs: {}, setAttribute(k, val) { this.attrs[k] = val; } }));
+    const v = {
+        color: { value: null, set(c) { this.value = c; return this; } },
+        lectern: { chips: chips.map((chip, i) => ({ ...chip, label: labels[i], look: 'idle' })), chipFill: mesh('fill'), chipEdge: mesh('edge'), hoverTurn: -1 },
+        turnSummary: null,
+    };
+    t.paintTurnChips(v);
+    assert.equal(colors.length, 0, 'nothing changed: nothing repainted');
+    t.setTurnChipHover(v, 1);
+    assert.deepEqual(colors, [['fill', 1, C.fill.hover], ['edge', 1, C.edge.hover]]);
+    assert.equal(v.lectern.chipFill.instanceColor.needsUpdate, true);
+    assert.equal(labels[1].attrs.color, undefined, 'the label keeps its colour (the text batch): the chip carries the state');
+    colors.length = 0;
+    v.turnSummary = { turn: 3 };
+    t.paintTurnChips(v);
+    assert.deepEqual(colors, [['fill', 2, C.fill.selected], ['edge', 2, C.edge.selected]], 'the open card\'s turn is selected');
+    colors.length = 0;
+    t.setTurnChipHover(v, -1);
+    assert.deepEqual(colors, [['fill', 1, C.fill.idle], ['edge', 1, C.edge.idle]], 'leaving the chip puts it back');
+    assert.notEqual(C.fill.idle, C.fill.selected);
+    assert.notEqual(C.edge.hover, C.edge.idle);
+});
+
+test('turn hint (#1127): shown until the first click on a turn, remembered on this computer', () => {
+    const t = loadPure().__testing;
+    const node = { attrs: {}, object3D: { visible: true }, setAttribute(k, val) { this.attrs[k] = val; } };
+    const v = { lectern: { turnHint: node, turnHintSeen: false } };
+    t.dismissTurnHint(v);
+    assert.equal(v.lectern.turnHintSeen, true);
+    t.dismissTurnHint(v);
+    assert.equal(v.lectern.turnHintSeen, true, 'a second click changes nothing');
 });
 
 test('see-through: the focus is the active workers\' files, minus broad searches, commands and deleted files', () => {
@@ -885,7 +1268,97 @@ test('3D labels go through the scene text font, so names outside its glyphs are 
     vm.runInNewContext(runtimeSource, sandbox, { filename: 'agentFlowRuntime.js' });
     assert.equal(sandbox.CodeXRAgentFlowRuntime.__testing.sceneText('数据.ts'), '[数据.ts]');
     // Every label path uses it: new texts, updated texts and the accordion's floor names.
-    assert.match(runtimeSource, /value: sceneText\(value \|\| ''\)/);
+    // (what a text made with `fold: true` ends up holding is pinned in sceneUiAtoms.test.cjs).
+    assert.match(runtimeSource, /var TEXT = \{[^}]*\bfold: true \};/);
+    assert.match(runtimeSource, /createText\(TEXT, value, position/);
     assert.match(runtimeSource, /node\.setAttribute\('value', sceneText\(next\)\)/);
     assert.match(runtimeSource, /value: sceneText\(name \+ '\(\)'\)/);
+});
+
+test('Export metrics (#1129): asks the server once a session is open, then saves the ZIP through the IDE bridge or a download', async () => {
+    const wired = loadWired();
+    const runtime = wired.runtime;
+    assert.equal(runtime.exportMetrics(), false, 'nothing open: no request');
+    assert.match(runtime.getState().status, /Open an agent session first/);
+    runtime.__testing.state.dataset = dataset;
+    runtime.__testing.state.localReplay = { name: 'old.json' };
+    assert.equal(runtime.exportMetrics(), false, 'the server would export the session that is shared, not the file (#1434)');
+    runtime.__testing.state.localReplay = null;
+    assert.equal(runtime.exportMetrics(), true);
+    assert.deepEqual(wired.sent.at(-1), { type: 'agent-flow-metrics-request', payload: {} });
+    assert.equal(typeof wired.handlers['agent-flow-metrics'], 'function', 'the answer is listened for');
+    const saved = [];
+    // The IDE's scene pane: CodeXRHostBridge.saveFile gets the file.
+    const handle = wired.handlers['agent-flow-metrics'];
+    const zip = { fileName: 'agent-flow-metrics-2026-12-21-1a2b3c4d.zip', base64: 'UEsFBgAAAAAAAAAAAAAAAAAAAAAAAA==', steps: 33, turns: 4 };
+    wired.sandbox.CodeXRHostBridge = { saveFile: (file) => saved.push(file) };
+    assert.equal(handle({ type: 'agent-flow-metrics', payload: zip }), true);
+    assert.deepEqual(plain(saved), [{ name: zip.fileName, data: zip.base64 }]);
+    assert.match(runtime.getState().status, /Exported agent-flow-metrics-2026-12-21-1a2b3c4d\.zip \(33 steps, 4 turns\)/);
+    assert.equal(handle({ payload: { fileName: '../x.zip', base64: 'AA==' } }), false, 'a strange name is refused');
+    // No bridge and no DOM: the status says it could not save.
+    delete wired.sandbox.CodeXRHostBridge;
+    assert.equal(handle({ payload: zip }), false);
+    assert.match(runtime.getState().status, /cannot save files/);
+});
+
+test('#1141 pointing finds the building by path (exact, then another case) and the function\'s standing floor', () => {
+    const { pointerFileIndex, pointerFloorIndex } = loadPure().__testing;
+    const files = [{ path: 'src/App.ts' }, { path: 'src/app.ts' }, { path: 'lib/x.py' }];
+    assert.equal(pointerFileIndex(files, './src/app.ts'), 1);
+    assert.equal(pointerFileIndex(files, 'LIB\\X.py'), 2);
+    assert.equal(pointerFileIndex(files, 'app.ts'), -1, 'a bare name could be any of them');
+    assert.equal(pointerFileIndex(files, ''), -1);
+    const file = { floors: [{ name: 'parse', diedStep: 4 }, { name: 'Foo.bar', diedStep: -1 }, { name: 'parse', diedStep: -1 }] };
+    assert.equal(pointerFloorIndex(file, 'parse()'), 2, 'a removed function is not pointed at');
+    assert.equal(pointerFloorIndex(file, 'Foo::bar'), 1);
+    assert.equal(pointerFloorIndex(file, 'missing'), -1);
+    assert.equal(pointerFloorIndex({}, 'parse'), -1);
+});
+
+test('crewAt lists the sub-agents out at the playhead, in their scene colour, for the video call (#1165)', () => {
+    const { __testing: t } = loadPure();
+    const crewAt = (raw, at, live = false) => {
+        const dataset = t.normalizeDataset(raw);
+        const timeline = t.buildTimeline(dataset);
+        return clone(t.crewAt({ timeline, files: dataset.files, workerInfo: t.workersAt(timeline, at), cityState: { stepIndex: at } }, live));
+    };
+    assert.deepEqual(crewAt(sample, 0), []);
+    assert.deepEqual(crewAt(sample, 2).map((member) => member.docked), [true, true]);
+    const out = crewAt(sample, 4);
+    assert.deepEqual(out.map((member) => [member.label, member.kind, member.color]), [
+        ['Map the tooltip code', 'read', t.actorColor(1)], ['Find the dependency tests', 'search', t.actorColor(2)],
+    ]);
+    assert.ok(out[0].file && !out[0].file.includes('/'));
+    assert.deepEqual(crewAt(sample, 32), []);
+
+    // Live: its last known step is over but the main agent still waits for it, so it is thinking, not back.
+    const live = clone(sample);
+    live.steps = live.steps.slice(0, 10);
+    live.steps[1].status = 'running';
+    assert.deepEqual(crewAt(live, 9, true).filter((member) => member.actor === 1).map((member) => member.kind), ['']);
+    assert.equal(crewAt(live, 9, false).some((member) => member.actor === 1), false);
+});
+
+test('a change of speed or of rhythm in a pause keeps what was already waited (#1419)', () => {
+    let at = 0;
+    let wait = null;
+    const steps = [{ at: 1000, turn: 0 }, { at: 61_000, turn: 0 }, { at: 62_000, turn: 0 }];
+    const played = [];
+    let run = null;
+    const real = api.createPlayback({
+        schedule: (next, ms) => { run = next; wait = ms; return 1; }, cancel() {}, now: () => at,
+        getCount: () => steps.length, getStepTiming: (index) => steps[index], onPosition: (index) => played.push(index),
+    });
+    real.reset(-1);
+    real.play();
+    run();
+    assert.equal(wait, 60_000);
+    at = 50_000;
+    real.setSpeed(1);
+    assert.equal(wait, 10_000, 'the same speed changes nothing');
+    real.setSpeed(2);
+    assert.equal(wait, 5000);
+    real.setRealTime(false);
+    assert.ok(Math.abs(wait - 75) < 1, 'a sixth of the fixed step is left');
 });

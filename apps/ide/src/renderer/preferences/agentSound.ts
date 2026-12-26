@@ -24,7 +24,7 @@ export function playAgentChime(direction: 'up' | 'down'): void {
         }
         context ??= new Ctor();
         const audio = context;
-        if (audio.state === 'suspended') {
+        if (audio.state !== 'running') {
             void audio.resume().catch(() => undefined);
         }
         const start = audio.currentTime + 0.02;

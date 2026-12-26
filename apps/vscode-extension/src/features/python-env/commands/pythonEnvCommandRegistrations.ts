@@ -18,7 +18,3 @@ export async function initializePythonEnvOnStartup(): Promise<void> {
 
     await pythonEnvCommands.initializeOnStartup();
 }
-
-export function deactivatePythonEnvCommands(): void {
-    pythonEnvCommands = undefined;
-}

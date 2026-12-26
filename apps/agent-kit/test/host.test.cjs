@@ -5,10 +5,11 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
+const { PassThrough } = require('node:stream');
 const { loadTs } = require('./helpers/loadTs.cjs');
 
 const { resolveInstallRoot, storageDirOf, projectKey, projectPaths } = loadTs('host/kitPaths.ts');
-const { JsonFileStore, HeadlessHost, openerFor } = loadTs('host/headlessHost.ts');
+const { askYesNo, JsonFileStore, HeadlessHost, openerFor } = loadTs('host/headlessHost.ts');
 
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'codexr-kit-'));
 
@@ -47,6 +48,16 @@ test('storage: CODEXR_HOME, else ~/.codexr; one stable folder per project', () =
     assert.equal(path.basename(paths.sceneFile), 'scene.json');
 });
 
+test('#1280 two processes that save different keys keep both', async () => {
+    const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'codexr-store-')), 'state.json');
+    const [a, b] = [new JsonFileStore(file), new JsonFileStore(file)];
+    await a.update('agreed', true);
+    await b.update('port', 3001);
+    await a.update('look', 'dark');
+    await b.update('port', undefined);
+    assert.deepEqual(JSON.parse(fs.readFileSync(file, 'utf8')), { agreed: true, look: 'dark' });
+});
+
 test('JsonFileStore persists values and survives a corrupt file', async () => {
     const dir = tmp();
     const file = path.join(dir, 'nested', 'state.json');
@@ -59,6 +70,14 @@ test('JsonFileStore persists values and survives a corrupt file', async () => {
     assert.equal(new JsonFileStore(file).get('gone'), undefined);
     fs.writeFileSync(file, '{not json');
     assert.equal(new JsonFileStore(file).get('a'), undefined);
+});
+
+test('AI-1: updates that overlap are all kept, and none fails', async () => {
+    const file = path.join(tmp(), 'state.json');
+    const store = new JsonFileStore(file);
+    await Promise.all(Array.from({ length: 20 }, (_, n) => store.update(`key${n}`, n)));
+    const kept = new JsonFileStore(file);
+    assert.deepEqual(Array.from({ length: 20 }, (_, n) => kept.get(`key${n}`)), Array.from({ length: 20 }, (_, n) => n));
 });
 
 const hostWith = (interactive, answer) => {
@@ -99,4 +118,18 @@ test('openerFor picks the system opener; on Windows the URL is one argument, wit
     assert.deepEqual(openerFor('darwin', 'http://a'), { command: 'open', args: ['http://a'] });
     assert.deepEqual(openerFor('linux', 'http://a'), { command: 'xdg-open', args: ['http://a'] });
     assert.deepEqual(openerFor('win32', 'http://a/?x=1&y=2'), { command: 'rundll32', args: ['url.dll,FileProtocolHandler', 'http://a/?x=1&y=2'] });
+});
+
+test('a question on the terminal is a yes only for y or yes, and a no when nobody answers', async () => {
+    const answer = (typed) => {
+        const input = new PassThrough();
+        const asked = askYesNo('Delete it?', input, new PassThrough());
+        input.end(typed);
+        return asked;
+    };
+    assert.equal(await answer('y\n'), true);
+    assert.equal(await answer(' YES \n'), true);
+    assert.equal(await answer('yesterday\n'), false);
+    assert.equal(await answer('\n'), false);
+    assert.equal(await answer(''), false, 'the input closed');
 });

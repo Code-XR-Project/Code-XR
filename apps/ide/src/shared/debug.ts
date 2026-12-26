@@ -6,10 +6,11 @@
  * unit-tested in Node; the main process runs the adapters
  * (main/debug/*) and the renderer draws the session (renderer/debug/*).
  */
-import { stripJsonComments } from './tasks.ts';
+import { stripJsonc } from '@codexr/mcp-config/jsonc.js';
+import { isRecord } from './records.ts';
+import { baseName } from './baseName.ts';
 
 export type DebugType = 'python' | 'node';
-export const DEBUG_TYPES: readonly DebugType[] = ['python', 'node'];
 
 export interface LaunchConfiguration {
     readonly name: string;
@@ -94,7 +95,7 @@ export function currentFileConfiguration(type: DebugType): LaunchConfiguration {
 export function parseLaunchJson(text: string): { configurations: LaunchConfiguration[]; errors: string[] } {
     let parsed: unknown;
     try {
-        parsed = JSON.parse(stripJsonComments(text));
+        parsed = JSON.parse(stripJsonc(text));
     } catch {
         return { configurations: [], errors: [`${LAUNCH_PATH} is not valid JSON.`] };
     }
@@ -200,10 +201,6 @@ export function substituteVariables(value: string, variables: LaunchVariables): 
                 throw new Error(`Unknown variable \${${name}} in ${LAUNCH_PATH}.`);
         }
     });
-}
-
-function baseName(file: string): string {
-    return file.split(/[\\/]/).filter(Boolean).pop() ?? file;
 }
 
 // ---------------------------------------------------------------- DAP framing
@@ -409,7 +406,3 @@ export const DEBUG_IPC_EVENTS = {
 } as const;
 
 export const DEBUG_STEPS: readonly DebugStepKind[] = ['continue', 'next', 'stepIn', 'stepOut', 'pause'];
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-    return typeof value === 'object' && value !== null && !Array.isArray(value);
-}

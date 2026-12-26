@@ -35,6 +35,7 @@
       turns: Array.isArray(file?.turns) ? file.turns.map(Number) : [],
       created: file?.created === true,
       deleted: file?.deleted === true,
+      outside: typeof file?.outside === 'boolean' ? file.outside : null,
       // Did it exist before the session? Older datasets only know "created".
       existed: typeof file?.existed === 'boolean' ? file.existed : file?.created !== true,
       delta: file?.delta && typeof file.delta === 'object'
@@ -74,14 +75,23 @@
    * older ones only flag the file, so a created file appears at its first
    * step and a deleted one goes at its last.
    */
-  function createdFilesOf(step, seq, files, validFile) {
-    if (Array.isArray(step.created)) { return fileIndexesOf(step.created, files, validFile); }
-    return files.filter(function (file) { return file.created && file.firstStep === seq; }).map(function (file) { return file.index; });
+  function createdFilesOf(step, seq, files, validFile, flagged) {
+    return Array.isArray(step.created) ? fileIndexesOf(step.created, files, validFile) : (flagged.created[seq] || []).slice();
   }
 
-  function deletedFilesOf(step, seq, files, validFile) {
-    if (Array.isArray(step.deleted)) { return fileIndexesOf(step.deleted, files, validFile); }
-    return files.filter(function (file) { return file.deleted && file.lastStep === seq; }).map(function (file) { return file.index; });
+  function deletedFilesOf(step, seq, files, validFile, flagged) {
+    return Array.isArray(step.deleted) ? fileIndexesOf(step.deleted, files, validFile) : (flagged.deleted[seq] || []).slice();
+  }
+
+  /** The flagged files by the step that creates or removes them, read once: most steps change no file. */
+  function flaggedFiles(files) {
+    var flagged = { created: {}, deleted: {} };
+    var add = function (list, seq, index) { (list[seq] = list[seq] || []).push(index); };
+    files.forEach(function (file) {
+      if (file.created) { add(flagged.created, file.firstStep, file.index); }
+      if (file.deleted) { add(flagged.deleted, file.lastStep, file.index); }
+    });
+    return flagged;
   }
 
   /**
@@ -115,6 +125,7 @@
     fitHeights(files);
     var fileCount = files.length;
     var validFile = function (index) { return Number.isInteger(index) && index >= 0 && index < fileCount; };
+    var flagged = flaggedFiles(files);
     var steps = (Array.isArray(raw.steps) ? raw.steps : [])
       .filter(function (step) { return step && typeof step === 'object'; })
       .map(function (step, order) {
@@ -129,8 +140,8 @@
           files: (Array.isArray(step.files) ? step.files : []).map(Number).filter(validFile),
           actor: Math.max(0, Math.floor(toNumber(step.actor, 0))),
           spawns: step.spawns === undefined || step.spawns === null ? null : Math.floor(toNumber(step.spawns, -1)),
-          creates: createdFilesOf(step, seq, files, validFile),
-          deletes: deletedFilesOf(step, seq, files, validFile),
+          creates: createdFilesOf(step, seq, files, validFile, flagged),
+          deletes: deletedFilesOf(step, seq, files, validFile, flagged),
           floors: normalizeStepFloors(step.floors, files),
           mcp: step.mcp === undefined || step.mcp === null ? null : Math.floor(toNumber(step.mcp, -1)),
           mcpTool: step.mcpTool ? String(step.mcpTool) : ''
@@ -230,28 +241,47 @@
    */
   function buildWritePlan(steps, files) {
     var writes = {};
+    var plan = {};
+    var planning = {};
     steps.forEach(function (step) {
-      if (step.kind !== 'write') { return; }
+      if (step.kind !== 'write' || step.noEffect) { return; }
       step.files.forEach(function (fileIndex) {
         (writes[fileIndex] = writes[fileIndex] || []).push(step);
       });
     });
-    var plan = {};
-    Object.keys(writes).forEach(function (key) {
-      var index = Number(key);
-      var list = writes[key];
+    /** Lines a file had just before `stepIndex`: what a move at that step carries to its new place. */
+    var linesBefore = function (index, stepIndex) {
+      var list = writes[index];
+      if (!list || planning[index]) { return toNumber(files[index]?.loc, 0); }
+      planFile(index);
+      var last = list.filter(function (step) { return step.index < stepIndex; }).pop();
+      return last ? writePlanLoc(plan[index], last.index) : plan[index].baseLoc;
+    };
+    var planFile = function (index) {
+      if (plan[index]) { return; }
+      planning[index] = true;
+      var list = writes[index];
+      // The lines that arrived with a move, by step: the file starts there with what its old place had.
+      var arrived = list.map(function (step) {
+        var move = (Array.isArray(step.moves) ? step.moves : []).find(function (pair) { return pair?.[1] === index; });
+        return move && files[move[0]] ? linesBefore(move[0], step.index) || null : null;
+      });
+      planning[index] = false;
       var file = files[index];
+      // One deleted and written again counts as created too, but it was there: it has a size to start from.
+      var isNew = file.created && !file.existed;
       var deletes = function (step) { return Array.isArray(step.deletes) && step.deletes.indexOf(index) >= 0; };
       // A file gone at the end carries its last measured size (the base
       // analysis): its delta took it to zero, so that size is where it started.
       // Read as the end state, it doubled the building and its LOC before the delete.
       var goneAtEnd = !!file.deleted && deletes(list[list.length - 1]);
       var sizeDelta = file.delta ? file.delta.codeLines : null;
-      var baseLoc = file.created ? 0 : Math.max(0, goneAtEnd ? toNumber(file.loc, 0) : file.loc - (sizeDelta === null ? 0 : sizeDelta));
+      var baseLoc = isNew ? 0 : Math.max(0, goneAtEnd ? toNumber(file.loc, 0) : file.loc - (sizeDelta === null ? 0 : sizeDelta));
       // A delete takes whatever is left down to zero; a write knows its own diff.
       var running = 0;
-      var nets = list.map(function (step) {
+      var nets = list.map(function (step, order) {
         var net = deletes(step) ? -(baseLoc + running)
+          : arrived[order] !== null ? arrived[order] - (baseLoc + running)
           : (step.added === undefined && step.removed === undefined ? null : toNumber(step.added, 0) - toNumber(step.removed, 0));
         running += net || 0;
         return net;
@@ -259,8 +289,8 @@
       var exact = nets.every(function (net) { return net !== null; });
       var sumNet = exact ? nets.reduce(function (a, b) { return a + b; }, 0) : 0;
       // Gone at the end means zero lines at the end, whatever the delta says.
-      var totalDelta = goneAtEnd && !file.created ? -baseLoc : (sizeDelta === null ? sumNet : sizeDelta);
-      if (sizeDelta === null && !file.created && !goneAtEnd) { baseLoc = Math.max(0, file.loc - totalDelta); }
+      var totalDelta = goneAtEnd && !isNew ? -baseLoc : (sizeDelta === null ? sumNet : sizeDelta);
+      if (sizeDelta === null && !isNew && !goneAtEnd) { baseLoc = Math.max(0, file.loc - totalDelta); }
       running = 0;
       var shares = {};
       // Exact diffs give the size after every write; the measured delta, when
@@ -273,9 +303,24 @@
         shares[step.index] = exact && sumNet !== 0 ? running / sumNet : (order + 1) / list.length;
         if (locs) { locs[step.index] = Math.max(0, baseLoc + running * scale); }
       });
-      plan[key] = { shares: shares, locs: locs, totalDelta: totalDelta, baseLoc: baseLoc };
-    });
+      if (!exact) { locs = locsAfterMove(arrived, goneAtEnd, sizeDelta === null ? toNumber(file.loc, 0) : baseLoc + totalDelta, list); }
+      plan[index] = { shares: shares, locs: locs, totalDelta: totalDelta, baseLoc: baseLoc };
+    };
+    Object.keys(writes).forEach(function (key) { planFile(Number(key)); });
     return plan;
+  }
+
+  /** A moved file with later edits of unknown size: from the lines it arrived with, evenly to its last size. */
+  function locsAfterMove(arrived, goneAtEnd, finalLoc, list) {
+    var from = arrived.reduce(function (last, lines, order) { return lines === null ? last : order; }, -1);
+    if (from < 0) { return null; }
+    var locs = {};
+    var later = list.length - 1 - from;
+    for (var order = from; order < list.length; order += 1) {
+      var share = later ? (order - from) / later : 0;
+      locs[list[order].index] = goneAtEnd ? (order === list.length - 1 ? 0 : arrived[from]) : arrived[from] + (finalLoc - arrived[from]) * share;
+    }
+    return locs;
   }
 
   /** A file's lines of code right after its write at `stepIndex` (see buildWritePlan). */
@@ -298,7 +343,7 @@
     var turnMap = {};
     (data.turns || []).forEach(function (turn, order) {
       var index = toNumber(turn?.index, order);
-      turnMap[index] = { index: index, prompt: String(turn?.prompt || ''), start: -1, end: -1, counts: emptyCounts() };
+      turnMap[index] = { index: index, prompt: String(turn?.prompt || ''), endedAt: turn?.endedAt ?? null, start: -1, end: -1, counts: emptyCounts() };
     });
     steps.forEach(function (step) {
       var turn = turnMap[step.turn] || (turnMap[step.turn] = { index: step.turn, prompt: '', start: -1, end: -1, counts: emptyCounts() });
@@ -308,7 +353,12 @@
     });
     var turns = Object.keys(turnMap).map(function (key) { return turnMap[key]; })
       .sort(function (a, b) { return a.index - b.index; });
-    turns.forEach(function (turn, order) { turn.order = order; turn.label = 'T' + (turn.index + 1); });
+    turns.forEach(function (turn, order) {
+      turn.order = order;
+      turn.label = 'T' + (turn.index + 1);
+      // Ended (turn-end seen) or followed by another turn: the turn summary may open (#1127).
+      turn.closed = (turn.endedAt !== null && turn.endedAt !== undefined) || order < turns.length - 1;
+    });
     return {
       steps: steps,
       turns: turns,
@@ -348,14 +398,14 @@
         actors[step.spawns].spawnIndex = step.index;
       }
       step.blind = [];
-      if (step.kind === 'write') {
+      if (step.kind === 'write' && !step.noEffect) {
         step.files.forEach(function (fileIndex) {
           var file = data.files[fileIndex];
           var creates = step.creates.indexOf(fileIndex) >= 0 || (file && !file.existed && file.firstStep === step.seq);
           if (!readFiles[fileIndex] && !creates && step.deletes.indexOf(fileIndex) < 0) { step.blind.push(fileIndex); }
         });
       }
-      if (step.kind === 'read' || step.kind === 'write') {
+      if (!step.noEffect && (step.kind === 'read' || step.kind === 'write')) {
         step.files.forEach(function (fileIndex) { readFiles[fileIndex] = true; });
       }
     });
@@ -568,7 +618,9 @@
       var key = TOUCH_KEY[step.kind];
       if (key) { counts[key] += 1; }
       if (step.failed) { counts.failures += 1; }
-      for (var f = 0; f < step.files.length; f += 1) {
+      // A call that failed without doing anything (a rejected edit) leaves the city as it was.
+      // So does one that touches nothing (a permission wait names the file it asks about).
+      for (var f = 0; key && f < step.files.length && !step.noEffect; f += 1) {
         applyStepToFile(files[step.files[f]], data.files[step.files[f]], step, line.writePlan);
       }
       applyLifecycle(files, step);
@@ -583,8 +635,13 @@
     };
   }
 
-  /** A file the base analysis does not cover: its centre is in no district of its own folder chain. */
+  /**
+   * A file the base analysis does not cover. Older datasets do not say it:
+   * there, its centre is in no district of its own folder chain (which takes
+   * the files of the root folder for outside ones too).
+   */
   function isOutsideFile(file, districts) {
+    if (typeof file?.outside === 'boolean') { return file.outside; }
     var dir = String(file?.dir || '');
     var chain = (districts || []).filter(function (district) {
       return district.path && (dir === district.path || dir.indexOf(district.path + '/') === 0);
@@ -621,13 +678,27 @@
       return { rebuild: true, index: nextCount - 1, animateFrom: null };
     }
     var atEnd = index >= previousCount - 1;
-    if (options?.followLive && next?.session?.live && atEnd && nextCount > previousCount) {
-      return { rebuild: rebuild, index: previousCount - 1, animateFrom: previousCount };
+    var place = sameStepIn(previous, next, Math.min(index, previousCount - 1));
+    // The last steps can come together with the news that the session ended: they are played too.
+    var followed = options?.followLive && (next?.session?.live || previous?.session?.live) && atEnd;
+    if (followed && place < nextCount - 1) {
+      return { rebuild: rebuild, index: place, animateFrom: place + 1 };
     }
-    if (options?.followLive && next?.session?.live && atEnd) {
-      return { rebuild: rebuild, index: nextCount - 1, animateFrom: null };
-    }
-    return { rebuild: rebuild, index: Math.min(index, nextCount - 1), animateFrom: null };
+    return { rebuild: rebuild, index: followed ? nextCount - 1 : place, animateFrom: null };
+  }
+
+  /**
+   * Where step `index` of `previous` is in `next`. Steps are not only added at
+   * the end: those of a sub-agent are read late and go where their time says.
+   */
+  function sameStepIn(previous, next, index) {
+    var last = (next?.steps?.length || 0) - 1;
+    var at = previous.steps[index]?.at;
+    if (index < 0 || at === undefined || next.steps[index]?.at === at) { return Math.min(index, last); }
+    var rank = 0;
+    while (previous.steps[index - rank - 1]?.at === at) { rank += 1; }
+    var first = next.steps.findIndex(function (step) { return step.at === at; });
+    return first < 0 ? Math.min(index, last) : Math.min(first + rank, last);
   }
 
   function formatSigned(value) {
@@ -653,13 +724,18 @@
     ];
   }
 
+  /** One row of the timeline lectern: a second one would cover its header. */
+  var STEP_LINE_MAX = 68;
+
   /** "Turn 2: Edit tooltipsAndSelection.js" */
   function stepLine(timeline, index) {
     var step = timeline?.steps?.[index];
     if (!step) {
       return timeline?.count ? 'Before the first step' : 'No steps yet';
     }
-    return 'Turn ' + (step.turn + 1) + ': ' + compact(step.title, 64) + (step.failed ? ' (failed)' : '');
+    var turn = 'Turn ' + (step.turn + 1) + ': ';
+    var result = step.failed ? ' (failed)' : '';
+    return turn + compact(step.title, Math.min(64, STEP_LINE_MAX - turn.length - result.length)) + result;
   }
 
   /** Short verb for the floating label over the current building. */

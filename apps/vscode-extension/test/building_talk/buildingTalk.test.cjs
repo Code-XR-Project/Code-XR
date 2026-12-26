@@ -321,7 +321,8 @@ test('#1000 building-ask: local peers only, answers that peer, local stage befor
     talk.clearBuildingTalkCache();
     const roots = { analysisRoot: analysis, folder: repo };
     const guest = sender(false);
-    await bridge.handleBuildingAskMessage(guest, { requestId: 'g', path: 'core/parser.ts', question: 'hi' }, roots, {});
+    // No host given, and none initialized: the refusal comes before anything is asked of it (#1166).
+    await bridge.handleBuildingAskMessage(guest, { requestId: 'g', path: 'core/parser.ts', question: 'hi' }, roots);
     assert.deepEqual(guest.sent.map((m) => [m.type, m.payload.requestId, m.payload.ok, m.payload.reason]), [['building-answer', 'g', false, 'refused']]);
 
     const me = sender();

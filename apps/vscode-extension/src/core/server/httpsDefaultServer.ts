@@ -1,9 +1,7 @@
-import { NetworkUtils } from './networkUtils';
 import { HttpServer } from './httpServer';
 import { HttpsServerBase, HttpsServerBaseConfig } from './httpsServerBase';
 import { isCertificateRejectedByClient } from './httpsTlsOptions';
 import { getLogger } from '../../platform/logging/sink';
-import { getHost } from '../host/hostRegistry';
 
 const logger = getLogger('SERVER');
 
@@ -39,8 +37,6 @@ export class HttpsDefaultServer extends HttpsServerBase<HttpsDefaultServerConfig
             server.on('listening', () => {
                 const address = this.server?.address();
                 const port = this.config.port;
-                const urls = NetworkUtils.generateServerUrls(port, 'https');
-                const primaryExternalUrl = NetworkUtils.getPrimaryExternalUrl(port, 'https');
 
                 logger.debug('HTTPS server successfully listening.');
                 logger.debug('Address object:', address);
@@ -49,11 +45,8 @@ export class HttpsDefaultServer extends HttpsServerBase<HttpsDefaultServerConfig
                 logger.debug(() => `Generated local certificates loaded from ${this.config.certPath}`);
                 logger.debug('NOTE: Using self-signed certificate - browsers may show security warnings');
 
-                NetworkUtils.displayNetworkInfo(port, 'https');
-                this.showVRCertificateInstructions(primaryExternalUrl, urls.localhost);
-
                 this.isRunning = true;
-                resolve(NetworkUtils.getLocalhostUrl(port, 'https'));
+                resolve(`https://localhost:${port}`);
             });
 
             server.on('tlsClientError', (err) => {
@@ -96,48 +89,5 @@ export class HttpsDefaultServer extends HttpsServerBase<HttpsDefaultServerConfig
         logger.debug('Key path:', keyPath);
 
         await this.assertCertificatePairReadable(certPath, keyPath);
-    }
-
-
-    private showVRCertificateInstructions(externalUrl: string, localhostUrl?: string): void {
-        const primaryUrl = externalUrl;
-        const fallbackUrl = localhostUrl || externalUrl;
-
-        const message = `VR/HTTPS server ready! For VR headsets to work:\n\n` +
-            `1. Primary URL (VR/Mobile): ${primaryUrl}\n` +
-            `2. Local URL (Testing): ${fallbackUrl}\n\n` +
-            `For VR/Mobile devices:\n` +
-            `   - Open browser and go to: ${primaryUrl}\n` +
-            `   - Click "Advanced" and proceed manually\n` +
-            `   - Now your VR headset can access securely\n\n` +
-            `This accepts the self-signed certificate for your session.`;
-
-        logger.debug('VR certificate instructions:');
-        logger.debug('=====================================');
-        logger.debug(() => `VR/Mobile URL: ${primaryUrl}`);
-        logger.debug(() => `Local URL: ${fallbackUrl}`);
-        logger.debug('1. Navigate to the VR/Mobile URL from your device');
-        logger.debug('2. Accept certificate warning in browser');
-        logger.debug('3. Then use VR headset to access the same URL');
-        logger.debug('=====================================');
-
-        const host = getHost();
-        void host.notifier.notify(
-            'info',
-            `HTTPS server ready. VR/Mobile: ${primaryUrl}`,
-            'Copy VR URL',
-            'Copy Local URL',
-            'Show Instructions',
-        ).then((selection) => {
-            if (selection === 'Copy VR URL') {
-                void host.clipboardWrite(primaryUrl);
-                void host.notifier.notify('info', 'VR/Mobile URL copied to clipboard.');
-            } else if (selection === 'Copy Local URL') {
-                void host.clipboardWrite(fallbackUrl);
-                void host.notifier.notify('info', 'Local URL copied to clipboard.');
-            } else if (selection === 'Show Instructions') {
-                void host.notifier.confirm(message, { modal: true, severity: 'info', actions: [] });
-            }
-        });
     }
 }

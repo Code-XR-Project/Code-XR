@@ -164,7 +164,7 @@ export default {
         await page.waitForFunction(() => window.CodeXRAgentFlowRuntime.__testing.refactorSnapshot().card === null, undefined, { timeout: 10000, polling: 100 });
         await page.evaluate(({ items }) => {
             const t = window.CodeXRAgentFlowRuntime.__testing;
-            t.handleRefactorMarkers({ payload: { items } });
+            t.applyRefactorMarkers({ items });
         }, { items: [{ source: pair.sourcePath, name: fnName, target: pair.targetPath }] });
         await sleep(300);
         const marked = await snapshot(page);
@@ -174,7 +174,7 @@ export default {
             return { markers: marked.markers, shown: marked.markersShown };
         }, issues);
         await evidence.shot(page, 'marker', `${fnName}() marked as queued for the agent`, issues);
-        await page.evaluate(() => window.CodeXRAgentFlowRuntime.__testing.handleRefactorMarkers({ payload: { items: [] } }));
+        await page.evaluate(() => window.CodeXRAgentFlowRuntime.__testing.applyRefactorMarkers({ items: [] }));
         await page.keyboard.press('Escape');
         evidence.needsHuman('The real agent applies the move after the person accepts its permission prompt', 'the agent run is outside the scene; checked in the IDE and VS Code by hand', { issues: [1020, 1021] });
     },

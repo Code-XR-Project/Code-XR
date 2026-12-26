@@ -1,6 +1,6 @@
 import { BrowserWindow, clipboard, webContents, type WebContents } from '../host/desktop.ts';
-import { createHash } from 'node:crypto';
 import path from 'node:path';
+import { isBelow } from '@codexr/core/common/containment';
 import { AnalysisOrchestrator } from '@codexr/core/analysis/analysisOrchestrator';
 import { AnalysisConfigurationStorage } from '@codexr/core/analysis/configuration/analysisConfigurationStorage';
 import { analysisRefreshCoordinator } from '@codexr/core/analysis/refresh/analysisRefreshCoordinator';
@@ -9,10 +9,11 @@ import { UnifiedSessionRegistry } from '@codexr/core/analysis/session/sessionReg
 import { SessionWatcherManager } from '@codexr/core/analysis/watchers/sessionWatcherManager';
 import { CollaborationProfileManager } from '@codexr/core/collaboration/collaborationProfileManager';
 import { getHost } from '@codexr/core/host/hostRegistry';
-import { EXTENSION_MODE, type CoreContext } from '@codexr/core/host/hostPaths';
+import { contextFromHost, type CoreContext } from '@codexr/core/host/hostPaths';
 import type { HostDisposable } from '@codexr/core/host/codeXRHost';
 import { setLaunchNotifier } from '@codexr/core/server/launchNotifier';
 import { RemoteAccessManager } from '@codexr/core/remote-access/remoteAccessManager';
+import { confirmSharing } from '@codexr/core/remote-access/sharingConsent';
 import { revealInScene, type RevealInSceneOptions } from '@codexr/core/server/analysis/sceneReveal';
 import { highlightInScene, sceneHighlightUnsupportedMode, type SceneHighlightInput } from '@codexr/core/server/analysis/sceneHighlight';
 import { activateSceneMode, sceneModesOf } from '@codexr/core/server/analysis/sceneModeControl';
@@ -22,13 +23,17 @@ import { checkSceneRefactor, type CheckedRefactor } from '@codexr/core/server/an
 import { SCENE_NOTE_MAX_NOTES, type SceneNoteInput } from '@codexr/core/agent-prompts/sceneNotes';
 import { getActiveServerRegistry } from '@codexr/core/server/registry/activeServerRegistry';
 import { ServerControl } from '@codexr/core/server/serverControl';
+import { prepareHeadlessSettings } from '@codexr/core/server/headlessSettings';
 import { ServerSettingsManager } from '@codexr/core/server/serverSettingsManager';
+import { SerialQueue } from '@codexr/core/common/serialTasks';
 import { ANALYSIS_KIND_INFO, orchestratorArgs, sceneViewName, type AnalysisKind, type OrchestratorArgs } from '../../shared/analysisKinds.ts';
+import { workspaceStorageDir } from '../core/workspaceStorage.ts';
 import { finishedAnalysesOf } from './finishedAnalyses.ts';
 import { AUTO_START_MODES, IPC_EVENTS, type AnalysisStartResult, type AutoStartMode, type EnterXrResult, type SceneAddress, type SceneInfo, type SceneFilesEvent, type SceneLoadEvent, type SceneLoadState, type SceneShareEvent, type SceneShareState, type SceneUpdatedEvent } from '../../shared/api.ts';
 import type { SceneHighlightResult } from '../../shared/sceneHighlight.ts';
 import { CODEXR_IPC_EVENTS, type SceneClosedEvent, type SceneModeEvent, type SceneModeResult, type SceneModes, type StopAllResult } from '../../shared/codexr.ts';
 import { channelLog } from '../log.ts';
+import { currentWorkspaceInfo } from '../workspace/workspaceWindows.ts';
 import type { PythonEnvironmentService } from '../python/pythonEnvironment.ts';
 import { resolveAnalysisTarget } from './analysisTarget.ts';
 import { readAnalysedFileCount, watchAnalysedFileCount } from './analysedFiles.ts';
@@ -36,12 +41,13 @@ import { readMetrics, type FileMetrics } from '../agents/tools/analysisQueries.t
 import type { AnalysisSceneState } from '../agents/tools/analysisState.ts';
 import { computeMetricDelta, freshnessOfSettle, type MetricDeltaReport } from './metricDelta.ts';
 import { followRefreshStatus, waitUntilSettled, type RefreshPort, type RefreshStatus, type SettleResult } from './sceneRefresh.ts';
+import { windowForScene } from './sceneOwner.ts';
 import { closeScene, enterSceneXr, sceneSupportsImmersiveXr, showScene } from './sceneView.ts';
 import { ENTER_XR_IN_SCENE_MESSAGE, inIdeXrUnavailable, unsupportedXrMessage } from './sceneXrPolicy.ts';
 import { sceneTargetToWorkspacePath } from './sceneEditorTarget.ts';
 import type { SceneEditorTarget } from '../../shared/sceneBridge.ts';
 import { localSceneOrigin, sceneTitle, targetName } from './sceneUrl.ts';
-import { isQuickTunnelUrl, sameShareState, SerialQueue, startShareOnce, STOPPED, toSceneShareState } from './sceneShare.ts';
+import { isQuickTunnelUrl, sameShareState, shareIfAgreed, shareInTurn, STOPPED, toSceneShareState } from './sceneShare.ts';
 
 const log = channelLog('core');
 
@@ -63,8 +69,8 @@ const DEFAULT_AUTO_START: AutoStartMode = 'xr-deep';
  * #400: whether scenes may be shared beyond this computer ("Cross-network
  * connections" in the Code-XR view's Settings; on unless turned off). The
  * core's own `remoteAccess.enabled` cannot hold it: in the core it means
- * "share every new server", which the IDE keeps off and turns on only for
- * the duration of one share request (#155, startShareOnce).
+ * "share every new server", which the IDE keeps off: a scene is shared when
+ * the person asks for it (#155).
  */
 const SHARING_ALLOWED_KEY = 'ide.remoteAccess.allowed';
 
@@ -114,14 +120,12 @@ export class AnalysisService {
     private ownerFolder = '';
     private ownerKind: AnalysisKind = 'project-xr-deep';
     private ownerTarget = '';
-    /** #155: analysis launches and share requests never overlap (see `startShareOnce`). */
+    /** #155: analysis launches and share requests never overlap. */
     private readonly launches = new SerialQueue();
     /** Per window (by webContents id): the scene it last opened. */
     private readonly scenes = new Map<number, WindowScene>();
     private readonly python: PythonEnvironmentService;
     private readonly hooks: { sceneOpened?(contents: WebContents, folder: string): void };
-    /** AF8: who hears that a window's scene was re-analysed after a change on disk. */
-    private readonly updateListeners = new Set<(contents: WebContents, event: SceneUpdatedEvent) => void>();
     /** O22 (#524): who hears every change of a folder's scene state (opened, refresh state, closed). */
     private readonly stateListeners = new Set<(folder: string, state: AnalysisSceneState | null) => void>();
 
@@ -129,13 +133,7 @@ export class AnalysisService {
         this.python = python;
         this.hooks = hooks;
         const host = getHost();
-        this.context = {
-            extensionPath: host.paths.installRoot,
-            extensionMode: host.paths.mode === 'development' ? EXTENSION_MODE.Development : EXTENSION_MODE.Production,
-            globalStorageUri: { fsPath: host.paths.globalStorageDir },
-            storageUri: undefined,
-            globalState: host.globalState,
-        };
+        this.context = contextFromHost(host);
         AnalysisConfigurationStorage.initialize(this.context);
         CollaborationProfileManager.initialize({ ...this.context, subscriptions });
         // #155: the core's Cloudflare quick tunnels. Disposed with `subscriptions`
@@ -158,29 +156,8 @@ export class AnalysisService {
             },
             handleAutoOpening: (_settings, serverUrl, _html, _mode, serverId) => this.open(serverUrl, serverId),
         });
-        this.ready = this.prepareServerSettings();
-    }
-
-    private async prepareServerSettings(): Promise<void> {
-        const settings = ServerSettingsManager.getInstance(this.context);
-        await settings.ensureInitialized();
-        const current = settings.getServerSettings();
-        if (current.launch.openMode !== 'lateralPanel' || !current.launch.autoOpen) {
-            await settings.updateServerSettings({ launch: { ...current.launch, openMode: 'lateralPanel', autoOpen: true } });
-        }
-        // #155: the core shares every new server on its own while cross-network
-        // connections are enabled (its default). In the IDE a scene is shared
-        // only from its header's button, so the setting stays off and is turned
-        // on only for the duration of that request (startShareOnce).
-        if (current.remoteAccess.enabled || !current.remoteAccess.enabledByDefaultApplied) {
-            await this.setRemoteAccessEnabled(false);
-        }
-    }
-
-    private async setRemoteAccessEnabled(enabled: boolean): Promise<void> {
-        const settings = ServerSettingsManager.getInstance(this.context);
-        const remoteAccess = settings.getServerSettings().remoteAccess;
-        await settings.updateServerSettings({ remoteAccess: { ...remoteAccess, enabled, enabledByDefaultApplied: true } });
+        // #155: a scene is shared only when the person asks for it.
+        this.ready = prepareHeadlessSettings(this.context);
     }
 
     /** #400: whether sharing through Cloudflare is allowed (the Settings section's cross-network switch). */
@@ -211,7 +188,7 @@ export class AnalysisService {
         await this.ready;
         await this.launches.run(async () => {
             await ServerSettingsManager.getInstance(this.context).resetSettings();
-            await this.prepareServerSettings();
+            await prepareHeadlessSettings(this.context);
         });
     }
 
@@ -229,9 +206,10 @@ export class AnalysisService {
     /**
      * AF8: whether an open scene follows changes on disk (the core's
      * auto-analysis setting, shared with the extension; on by default). The
-     * core reads it on every change, so turning it off takes effect at once;
-     * turning it on reaches a scene launched while it was off only when that
-     * scene is analysed again (the core starts no watcher for it).
+     * core reads it on every change, so turning it off takes effect at once.
+     * On again, an open scene takes what was saved meanwhile; one launched while
+     * it was off follows only when it is analysed again (the core starts no
+     * watcher for it).
      */
     async followsChanges(): Promise<boolean> {
         return AnalysisConfigurationStorage.getInstance(this.context).getAutoAnalysisEnabled();
@@ -239,6 +217,7 @@ export class AnalysisService {
 
     async setFollowsChanges(enabled: boolean): Promise<boolean> {
         await AnalysisConfigurationStorage.getInstance(this.context).setAutoAnalysisEnabled(enabled);
+        await SessionWatcherManager.refreshActiveWatcherConfigurations();
         // O10 (#512): every scene header's freshness chip follows.
         for (const scene of this.scenes.values()) {
             scene.republish();
@@ -278,16 +257,6 @@ export class AnalysisService {
             contents.send(IPC_EVENTS.analysisSceneLoad, { url: serverUrl, state } satisfies SceneLoadEvent);
         }
         return state;
-    }
-
-    /**
-     * AF8: `listener` hears each re-analysis of a window's scene that a change
-     * on disk caused (the editor's save, a terminal, an agent). Returns the
-     * function that stops it.
-     */
-    onSceneUpdated(listener: (contents: WebContents, event: SceneUpdatedEvent) => void): () => void {
-        this.updateListeners.add(listener);
-        return () => this.updateListeners.delete(listener);
     }
 
     /**
@@ -468,7 +437,6 @@ export class AnalysisService {
         if (win && !win.isDestroyed()) {
             closeScene(win);
         }
-        await this.stopTunnel(previous.serverId);
         if (getActiveServerRegistry().getServer(previous.serverId)) {
             await ServerControl.stopServer(previous.serverId, { silent: true }).catch((error: unknown) => log.warn(`Could not stop the analysis server of ${previous.folder}: ${String(error)}`));
         }
@@ -496,9 +464,8 @@ export class AnalysisService {
 
     /**
      * #397: shares one running server through a Cloudflare quick tunnel (the
-     * Code-XR view's Servers section), with the same one-request policy as a
-     * scene's header (`startShareOnce`). The id comes from a snapshot the main
-     * process made; a server that is gone is refused.
+     * Code-XR view's Servers section), as a scene's header does. The id comes
+     * from a snapshot the main process made; a server that is gone is refused.
      */
     async shareServer(serverId: string): Promise<SceneShareState> {
         const manager = RemoteAccessManager.getInstance();
@@ -509,13 +476,10 @@ export class AnalysisService {
         if (!getActiveServerRegistry().getServer(serverId)) {
             throw new Error('This server is no longer running.');
         }
-        this.assertSharingAllowed();
         let state: SceneShareState;
         try {
-            state = await this.launches.run(() => startShareOnce({
-                setEnabled: (enabled) => this.setRemoteAccessEnabled(enabled),
-                start: () => manager.startSharing(serverId),
-            }));
+            this.assertSharingAllowed();
+            state = await shareIfAgreed(() => confirmSharing(serverId), () => shareInTurn(this.launches, () => this.assertSharingAllowed(), () => manager.startSharing(serverId)));
         } catch (error) {
             this.publishShare(serverId);
             throw error;
@@ -526,6 +490,10 @@ export class AnalysisService {
             return STOPPED;
         }
         this.publishShare(serverId);
+        const advice = getActiveServerRegistry().getServer(serverId)?.remoteAccess?.linkAdvice;
+        if (advice) {
+            void getHost().notifier.notify('info', advice);
+        }
         return state;
     }
 
@@ -548,12 +516,11 @@ export class AnalysisService {
     }
 
     /**
-     * #397: stops one server (its tunnel first, as the extension does). A
+     * #397: stops one server (its tunnel ends first, in the core). A
      * window showing its scene closes it (`forgetScenesOf`, on the registry's
      * removal). False when it did not shut down cleanly or was already gone.
      */
     async stopServer(serverId: string): Promise<boolean> {
-        await this.stopTunnel(serverId);
         if (!getActiveServerRegistry().getServer(serverId)) {
             return false;
         }
@@ -594,9 +561,8 @@ export class AnalysisService {
         return activateSceneMode(scene.serverId, mode);
     }
 
-    /** #397: "Stop all": every tunnel, then every running server. */
+    /** #397: "Stop all": every running server, each one's tunnel before it. */
     async stopAllServers(): Promise<StopAllResult> {
-        await RemoteAccessManager.getInstance()?.stopAll();
         return ServerControl.stopAllServers();
     }
 
@@ -811,10 +777,7 @@ export class AnalysisService {
             .filter((entry): entry is string => typeof entry === 'string' && entry !== '' && entry.length <= 4096 && !entry.includes('\0'))
             .slice(0, SCENE_NOTE_MAX_NOTES)
             .map((entry) => path.resolve(workspaceRoot, entry))
-            .filter((file) => {
-                const relative = path.relative(path.resolve(workspaceRoot), file);
-                return relative !== '' && !relative.startsWith('..') && !path.isAbsolute(relative);
-            });
+            .filter((file) => isBelow(workspaceRoot, file));
         showSceneNoteMarkers(files, [scene.serverId]);
     }
 
@@ -865,21 +828,21 @@ export class AnalysisService {
         contents.send(IPC_EVENTS.analysisSceneShareChanged, { url: scene.url, share } satisfies SceneShareEvent);
     }
 
-    /**
-     * The core keeps each analysis's files in the workspace storage, which VS
-     * Code gives per workspace. The IDE's is a folder per project under its
-     * own storage, named by a hash of the project's path.
-     */
+    /** The core keeps each analysis's files in the workspace storage (workspaceStorage.ts). */
     private contextFor(folder: string): CoreContext {
-        const id = createHash('sha256').update(path.resolve(folder)).digest('hex').slice(0, 16);
-        return { ...this.context, storageUri: { fsPath: path.join(this.context.globalStorageUri.fsPath, 'workspaces', id) } };
+        return { ...this.context, storageUri: { fsPath: workspaceStorageDir(this.context.globalStorageUri.fsPath, folder) } };
     }
 
     private async open(serverUrl: string, serverId: string): Promise<void> {
-        const win = this.owner && !this.owner.isDestroyed()
-            ? this.owner
-            : BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows()[0];
+        const win = windowForScene(this.owner && { window: this.owner, folder: this.ownerFolder }, {
+            isDestroyed: (window) => window.isDestroyed(),
+            folderOf: (window) => currentWorkspaceInfo(window.webContents)?.root ?? null,
+            fallback: () => BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows()[0] ?? null,
+        });
         if (!win) {
+            // Its window closed or opened another folder while it was analysed: nobody is left to look at it.
+            log.info(`The analysis of ${this.ownerTarget} finished after its window left the folder; its server stops.`);
+            void this.stopServer(serverId).catch((error: unknown) => log.warn(`Could not stop the analysis server ${serverId}: ${String(error)}`));
             return;
         }
         const previous = this.scenes.get(win.webContents.id);
@@ -899,8 +862,7 @@ export class AnalysisService {
         const folder = this.ownerFolder;
         // O22 (#524): only a project scene's records are relative to the folder (see `sceneMetrics`).
         const projectScene = ANALYSIS_KIND_INFO[this.ownerKind].target === 'project';
-        // AF8, O10 (#512): the scene's refresh state for the window's header,
-        // and each finished re-analysis for whoever listens.
+        // AF8, O10 (#512): the scene's refresh state for the window's header.
         let lastFiles = files;
         let lastStatus: RefreshStatus | null = null;
         // Reads are async: only the newest status reaches the window, never an older one after it.
@@ -919,11 +881,6 @@ export class AnalysisService {
                 if (order === published) {
                     contents.send(IPC_EVENTS.analysisSceneUpdated, event);
                     this.emitSceneState(folder, projectScene ? { analysisDir: this.outputDirectory(contents), refreshState: status.refresh, revision: status.revision, following } : null);
-                }
-                if (refreshed) {
-                    for (const listener of this.updateListeners) {
-                        listener(contents, event);
-                    }
                 }
             })().catch((error: unknown) => log.warn(`Could not report the scene's refresh: ${String(error)}`));
         };
@@ -960,7 +917,6 @@ export class AnalysisService {
         this.scenes.set(win.webContents.id, { folder: this.ownerFolder, kind: this.ownerKind, target: this.ownerTarget, serverId, sessionId, url: serverUrl, share, unwatch, republish });
         if (previous && previous.serverId !== serverId) {
             // A new analysis replaces the window's scene; its old server (and tunnel) has nothing left to show.
-            void this.stopTunnel(previous.serverId);
             if (getActiveServerRegistry().getServer(previous.serverId)) {
                 void ServerControl.stopServer(previous.serverId, { silent: true }).catch(() => undefined);
             }
@@ -992,7 +948,7 @@ export class AnalysisService {
 /**
  * The scene's address with a one-time token that signs the person in as
  * themselves (their Code-XR name and colour), the way the extension opens
- * it. The raw address joined the room under a random name (COLLAB-IDE-3).
+ * it. The raw address joined the room without their name (COLLAB-IDE-3).
  * The token is single use, so a new one is made for each opening.
  */
 function authenticatedSceneUrl(serverId: string, url: string): string {

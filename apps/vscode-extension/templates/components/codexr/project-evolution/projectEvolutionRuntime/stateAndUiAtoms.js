@@ -5,6 +5,8 @@
   var ENTITY_KIND = 'project-evolution';
   var ENTITY_ID = 'main';
   var MODE = 'project-evolution';
+  // How long the rows of a frame that the page gave up on may still be titled when they come.
+  var LATE_FRAME_MS = 120000;
   var COMPONENT_BY_CHART = {
     bars: 'babia-bars',
     barsmap: 'babia-barsmap',
@@ -30,6 +32,8 @@
     result: null,
     frameIndex: 0,
     playing: false,
+    // Playing, driven by another person's page (sharedMovie.js).
+    follows: false,
     speed: 1,
     frameDurationMs: 5000,
     settleDelayMs: 5000,
@@ -71,6 +75,9 @@
     dataRefreshGeneration: 0,
     appliedFrameIndex: -1,
     appliedResultRevision: 0,
+    // The chart was sent to another frame than the applied one and has not got
+    // there: what it draws is of neither for sure.
+    frameLanding: false,
     playbackMappingSnapshot: null,
     timer: null,
     status: '',
@@ -142,28 +149,14 @@
   function entity(tag, attrs) { return common().createEntity(tag, attrs); }
   function setNodeVisible(node, visible) { common().setNodeVisible(node, visible); }
 
+  var TEXT = { position: '0 0 0', width: 5, color: '#ffffff', align: 'center', wrapCount: 42 };
   function text(value, position, width, color, align) {
-    return entity('a-text', {
-      value: value || '',
-      position: position || '0 0 0',
-      width: width || 5,
-      color: color || '#ffffff',
-      align: align || 'center',
-      baseline: 'center',
-      'wrap-count': 42
-    });
+    return common().createText(TEXT, value, position, width, color, align);
   }
 
+  var SMALL_TEXT = { position: '0 0 0', width: 3, color: '#ffffff', align: 'left', wrapCount: 60 };
   function smallText(value, position, width, color, align, wrapCount) {
-    return entity('a-text', {
-      value: value || '',
-      position: position || '0 0 0',
-      width: width || 3,
-      color: color || '#ffffff',
-      align: align || 'left',
-      baseline: 'center',
-      'wrap-count': wrapCount || 60
-    });
+    return common().createText(SMALL_TEXT, value, position, width, color, align, wrapCount);
   }
 
   // Buttons come from the shared Git chrome so this panel and the historical
@@ -202,7 +195,7 @@
   // (the panel keeps the default), so both places speak one vocabulary.
   function speedButton(label, position, speed, width) {
     var buttonWidth = Number(width) || 1.02;
-    return button(label, position, buttonWidth, function () { setSpeed(speed); }, '#334155', {
+    return button(label, position, buttonWidth, function () { movieByPerson(setSpeed, speed); }, '#334155', {
       height: 0.32,
       textWidth: buttonWidth * 1.32,
       wrapCount: 10

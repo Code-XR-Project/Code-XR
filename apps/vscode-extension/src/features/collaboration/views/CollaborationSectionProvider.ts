@@ -13,14 +13,6 @@ export class CollaborationSectionProvider extends BaseSectionProvider<Collaborat
         this.profileSubscription = this.manager.onDidChange(() => this.refresh());
     }
 
-    public getSectionName(): string {
-        return 'collaboration';
-    }
-
-    public getSectionItem(): CollaborationTreeItem {
-        return new CollaborationTreeItem('COLLABORATION', 'info');
-    }
-
     public async getChildren(element?: CollaborationTreeItem): Promise<CollaborationTreeItem[]> {
         return element ? [] : CollaborationItemFactory.createItems(this.manager.getConfiguration());
     }

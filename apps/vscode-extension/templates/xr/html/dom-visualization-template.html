@@ -12,9 +12,85 @@
     <script src="https://unpkg.com/aframe-environment-component@1.5.0/dist/aframe-environment-component.min.js"></script>
     <script src="https://unpkg.com/aframe-babia-components@1.5.0/dist/aframe-babia-components.min.js"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
+    <style>
+        /* The copy of the page that BabiaXR measures. An element with an
+           absolute or fixed position is placed in the page, as in a browser of
+           its own, and not in the window: a fixed header was drawn metres
+           above the rest. */
+        #babiaHtmlDiv { contain: layout; }
+    </style>
+    <script>
+        // babia-html compares with `previousOldData`, which A-Frame no longer
+        // sets: its update threw, so Collapse and Expand drew a second model
+        // over the first and the page forgot its own configuration (#1177).
+        // Empty, every update draws the model again from nothing.
+        window.AFRAME.components['babia-html'].Component.prototype.previousOldData = {};
+
+        // babia-html measured each element of the body from its own corner, so
+        // the header, the main part and the footer of a page were drawn one over
+        // another. They are measured from the corner of the page they are in.
+        const modelOfPage = window.AFRAME.components['babia-html'].Component.prototype;
+        const drawPart = modelOfPage.processNodeNoOffset;
+        modelOfPage.processNodeNoOffset = function (node, offset, level) {
+            const { width, height } = node.getBoundingClientRect();
+            const page = !offset && (width > 0 || height > 0) ? node.parentElement?.getBoundingClientRect() : null;
+            return drawPart.call(this, node, page ? { x: page.left * 0.01, y: page.top * 0.01 } : offset, level);
+        };
+
+        // babia-html asks for the picture of every leaf element at once, and
+        // html2canvas clones the whole document for each: the scene and all its
+        // boxes too, so 200 elements froze the browser for half a minute. A few
+        // pictures at a time, of a document that holds only the page of the element.
+        const drawElement = window.html2canvas;
+        const waitingPictures = [];
+        let picturesInHand = 0;
+        async function drawWaitingPictures() {
+            if (picturesInHand >= 4) { return; }
+            picturesInHand += 1;
+            while (waitingPictures.length > 0) {
+                const { element, resolve, reject } = waitingPictures.shift();
+                // Gone when the model was drawn again meanwhile, or a part of a
+                // drawing or a script, which html2canvas never finds in its clone.
+                if (element.isConnected && !element.ownerSVGElement && element.localName !== 'script') {
+                    const drawn = drawElement(element, {
+                        logging: false,
+                        ignoreElements: (node) => node.parentElement === document.body
+                            && !node.contains(element) && node.localName !== 'style',
+                    }).then(resolve, reject);
+                    // The copy waits for the images of the page: one that never
+                    // arrives must not hold the pictures of the next save.
+                    await Promise.race([drawn, new Promise((next) => setTimeout(next, 1000))]);
+                    // Lets the scene draw a frame between two pictures.
+                    await new Promise((next) => setTimeout(next));
+                }
+            }
+            picturesInHand -= 1;
+        }
+        if (drawElement) {
+            window.html2canvas = (element) => new Promise((resolve, reject) => {
+                waitingPictures.push({ element, resolve, reject });
+                setTimeout(drawWaitingPictures);
+            });
+        }
+    </script>
 </head>
 
 <body>
+    <script id="codexr-scene-libraries-check">
+        // Without the libraries of the head the page is white and says nothing.
+        if (!window.AFRAME?.components?.['babia-boats']) {
+            const notice = document.createElement('div');
+            notice.setAttribute('role', 'alert');
+            notice.style.cssText = 'position:fixed;inset:0;z-index:100000;display:flex;flex-direction:column;justify-content:center;padding:10vw;background:#0f172a;color:#e2e8f0;font:18px/1.5 system-ui,sans-serif';
+            const title = document.createElement('strong');
+            title.textContent = 'The 3D scene could not load.';
+            const reason = document.createElement('p');
+            reason.textContent = 'Its 3D libraries come from aframe.io, unpkg.com and cdn.jsdelivr.net, and this browser could not reach them. '
+                + 'Check the internet connection, or what blocks those addresses, and load this page again.';
+            notice.append(title, reason);
+            document.body.append(notice);
+        }
+    </script>
     <a-scene renderer="multiviewStereo: true" background="color: ${BACKGROUND_COLOR}" xr-mode-ui="enabled: true; XRMode: xr" codexr-pointer-policy>
         <a-entity environment="preset: ${ENVIRONMENT_PRESET}; groundColor: ${GROUND_COLOR}" hide-on-enter-ar></a-entity>
         <a-light type="point" intensity="1" position="-10 20 30"></a-light>
@@ -106,6 +182,9 @@
 
         window.__CODEXR_DOM_HTML_PAYLOAD__ = readInitialDomHtmlPayload();
 
+        // Of the model that waits for its frame: the component is off meanwhile.
+        let nextDistanceLevels = 0.7;
+
         function getCurrentBabiaHtmlState() {
             const entity = document.querySelector('#htmlDOM');
             const currentConfig = entity ? entity.getAttribute('babia-html') : null;
@@ -118,7 +197,7 @@
                         : '',
                 distanceLevels: currentConfig && typeof currentConfig.distanceLevels === 'number'
                     ? currentConfig.distanceLevels
-                    : 0.7,
+                    : nextDistanceLevels,
             };
         }
 
@@ -152,7 +231,10 @@
             }
 
             window.__CODEXR_DOM_HTML_PAYLOAD__ = nextHtml;
+            nextDistanceLevels = distanceLevels;
             entity.removeAttribute('babia-html');
+            // The copies of the page BabiaXR measured for the previous model.
+            document.querySelectorAll('#babiaHtmlDiv').forEach((copy) => copy.remove());
             afterSceneFrame(() => {
                 entity.setAttribute('babia-html', {
                     renderHTML: true,
@@ -160,6 +242,9 @@
                     html: nextHtml,
                     distanceLevels: distanceLevels,
                 });
+                // BabiaXR measures the last copy it adds. The pictures of another
+                // one (two updates before the same frame) would be drawn first.
+                [...document.querySelectorAll('#babiaHtmlDiv')].slice(0, -1).forEach((copy) => copy.remove());
             });
         }
 

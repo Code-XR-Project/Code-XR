@@ -93,12 +93,6 @@ export function shareControls(view: ShareView): ShareControls {
     };
 }
 
-/** Turns a rejected IPC call into a message: the bridge prefixes the main process's error. */
-export function ipcErrorMessage(error: unknown): string {
-    const text = error instanceof Error ? error.message : String(error);
-    return text.replace(/^Error invoking remote method '[^']*': (?:Error: )?/, '');
-}
-
 /** #203: the header's file count, `1 file`, `870 files`; empty while unknown. */
 export function analysedFilesLabel(count: number | undefined): string {
     if (count === undefined || !Number.isFinite(count) || count < 0) {
@@ -270,5 +264,27 @@ export function scenePlaceholderText(view: SceneLoadView): string {
             return '';
         case 'failed':
             return view.state === 'timeout' ? t('scene.placeholder.timeout') : t('scene.placeholder.failed');
+    }
+}
+
+/**
+ * What the main process reported of the window's scene before the panel showed
+ * it. Each analysis starts from nothing: a new one often gets the address of
+ * the one before, whose load and refresh state say nothing about it (#1246).
+ */
+export class SceneReports {
+    /** A scene was opened and has not been closed since: the panel may show it. */
+    announced = false;
+    load: SceneLoadEvent | null = null;
+    status: SceneUpdatedEvent | null = null;
+
+    opened(): void {
+        this.announced = true;
+        this.load = null;
+        this.status = null;
+    }
+
+    closed(): void {
+        this.announced = false;
     }
 }

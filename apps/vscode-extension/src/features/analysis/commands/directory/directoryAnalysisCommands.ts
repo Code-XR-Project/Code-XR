@@ -6,10 +6,10 @@
 import * as vscode from 'vscode';
 import { DirectoryAnalysisLivePanelCommands } from './directoryAnalysisLivePanelCommands';
 import { DirectoryAnalysisXRCommands } from './directoryAnalysisXRCommands';
-import { CommandRegistration } from '../../sections/settings/analysis-file-mode/analysisFileModeCommands';
+import type { ExtensionCommandRegistration } from '../../../../platform/commands/commandRegistry';
 
 export class DirectoryAnalysisCommands {
-    static getCommandRegistrations(context: vscode.ExtensionContext): CommandRegistration[] {
+    static getCommandRegistrations(context: vscode.ExtensionContext): ExtensionCommandRegistration[] {
         return [
             ...DirectoryAnalysisLivePanelCommands.getCommandRegistrations(context),
             ...DirectoryAnalysisXRCommands.getCommandRegistrations(context),

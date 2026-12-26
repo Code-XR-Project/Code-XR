@@ -20,15 +20,18 @@ const { createFakeVscode, withFakeVscode } = require(path.join(projectRoot, 'tes
 
 const EXPECTED_REGISTRATIONS = [
     ['codeXR.activeServers.showActions', 'Show server actions', 'Failed to show server actions'],
+    ['codeXR.activeServers.open', 'Open an active server where it was launched to be seen: browser or panel', 'Failed to open active server'],
     ['codeXR.activeServers.openInBrowser', 'Open active server in browser', 'Failed to open active server in browser'],
     ['codeXR.activeServers.openInPanel', 'Open active server in panel', 'Failed to open active server in panel'],
     ['codeXR.activeServers.copyUrl', 'Copy active server URL', 'Failed to copy active server URL'],
     ['codeXR.activeServers.copyLanUrl', 'Copy active server LAN URL', 'Failed to copy active server LAN URL'],
+    ['codeXR.activeServers.toggleLan', 'Open an active server to the local network, or close it', 'Failed to change the local network of the server'],
     ['codeXR.activeServers.showHeadsetQr', 'Show the headset address and QR code', 'Failed to show the headset address'],
     ['codeXR.activeServers.startRemoteAccess', 'Start remote access', 'Failed to start remote access'],
     ['codeXR.activeServers.copyRemoteInvitation', 'Copy remote invitation', 'Failed to copy remote invitation'],
     ['codeXR.activeServers.stopRemoteAccess', 'Stop remote access', 'Failed to stop remote access'],
     ['codeXR.activeServers.showRemoteStatus', 'Show remote access status', 'Failed to show remote access status'],
+    ['codeXR.activeServers.toggleGuestChat', 'Let the guests from other networks read the AI chat, or not any more', 'Failed to change what guests read'],
     ['codeXR.activeServers.stopServer', 'Stop active server', 'Failed to stop active server'],
     ['codeXR.activeServers.showDetails', 'Show active server details', 'Failed to show active server details'],
     ['codeXR.activeServers.regeneratePairingCode', 'Generate a new pairing code', 'Failed to generate a new pairing code'],
@@ -41,15 +44,18 @@ const EXPECTED_REGISTRATIONS = [
 
 // command id -> ServerActionHandlers method, for the commands that take a tree item or a bare id.
 const TREE_ITEM_COMMANDS = {
+    'codeXR.activeServers.open': 'openWhereLaunched',
     'codeXR.activeServers.openInBrowser': 'openInBrowser',
     'codeXR.activeServers.openInPanel': 'openInPanel',
     'codeXR.activeServers.copyUrl': 'copyUrl',
     'codeXR.activeServers.copyLanUrl': 'copyLanUrl',
+    'codeXR.activeServers.toggleLan': 'toggleLan',
     'codeXR.activeServers.showHeadsetQr': 'showHeadsetQr',
     'codeXR.activeServers.startRemoteAccess': 'startRemoteAccess',
     'codeXR.activeServers.copyRemoteInvitation': 'copyRemoteInvitation',
     'codeXR.activeServers.stopRemoteAccess': 'stopRemoteAccess',
     'codeXR.activeServers.showRemoteStatus': 'showRemoteStatus',
+    'codeXR.activeServers.toggleGuestChat': 'toggleGuestChat',
     'codeXR.activeServers.stopServer': 'stopServer',
     'codeXR.activeServers.showDetails': 'showServerDetails',
     'codeXR.activeServers.regeneratePairingCode': 'regeneratePairingCode',

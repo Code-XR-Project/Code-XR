@@ -1,22 +1,18 @@
 import {
-    SPEECH_CHUNK_BYTES,
     SPEECH_MAX_SECONDS,
     SPEECH_SAMPLE_RATE,
     VOICE_SPEECH_MESSAGE,
     VOICE_SPEECH_STATUS_MESSAGE,
-    VOICE_TRANSCRIBE_MESSAGE,
-    VOICE_TRANSCRIBE_PARTIAL_MESSAGE,
-    VOICE_TRANSCRIBE_PARTIAL_RESULT_MESSAGE,
-    VOICE_TRANSCRIBE_RESULT_MESSAGE,
-    float32ToPcm16,
+    VOICE_STREAM_MESSAGE,
+    VOICE_STREAM_TEXT_MESSAGE,
     type SpeechLang,
 } from './speechProtocol';
-import { bytesToBase64, pcmChunks } from './dictationText';
+import { pcmPieces } from './dictationText';
 
 /**
  * #951: dictation into a text field (the Code-XR IDE's chat composer, the VS
- * Code extension's "Dictate Prompt"), with the same local Whisper the scene's
- * voice commands use (#687, #692, #697). This is the client side, shared by
+ * Code extension's "Dictate Prompt"), with the same local speech model the
+ * scene's microphone uses (#687, #1175). This is the client side, shared by
  * both hosts and free of DOM and Node: it records through a `DictationAudio`,
  * speaks the scene's own speech protocol (speechProtocol.ts) over a
  * `DictationTransport`, and the host answers with the room handlers
@@ -29,10 +25,10 @@ import { bytesToBase64, pcmChunks } from './dictationText';
  *   it records; absent or failed: it stops at `needs-model` (the caller shows
  *   the consent card with the size and the source); `acceptDownload()` then
  *   downloads, with progress.
- * - While it records, every piece of new audio (about 0.8 s) goes to the
- *   host, which answers the words so far: `partial` follows them.
- * - `stop()` sends the whole recording; the final text goes to `onText`,
- *   which inserts it (insertDictatedText below for a plain text field).
+ * - While it records, every piece of new audio goes to the host (#1175:
+ *   `voice-stream`), which answers the words so far: `partial` follows them.
+ * - `stop()` sends the audio not sent yet as the last piece; the final text
+ *   goes to `onText`, which inserts it (insertDictatedText for a plain text field).
  * - `discard()` (Esc) drops the recording, or a transcription still running:
  *   nothing is inserted and a late answer is ignored.
  * Nothing is stored: the audio lives in memory until it is sent.
@@ -184,8 +180,11 @@ class Session implements DictationSession {
     private readonly off: () => void;
     /** The request the next host answer must carry; anything else is stale. */
     private statusId = '';
+    /** #1175: the press being recorded and transcribed: its pieces, partial texts and final text carry this id. */
     private liveId = '';
     private liveSeq = 0;
+    private liveLang: SpeechLang = 'en';
+    private sentSamples = 0;
     private resultId = '';
     private timer: unknown = null;
     private limitTimer: unknown = null;
@@ -233,26 +232,41 @@ class Session implements DictationSession {
             return;
         }
         this.clearLimit();
+        const liveId = this.liveId;
         this.liveId = '';
         let samples: Float32Array;
         try {
             samples = this.options.audio.stop();
         } catch (error) {
+            this.endUnanswered(liveId);
             this.fail('no-capture', String(error));
             return;
         }
         if (samples.length < DICTATION_MIN_SECONDS * SPEECH_SAMPLE_RATE) {
+            this.endUnanswered(liveId);
             this.fail('no-speech');
             return;
         }
-        const chunks = pcmChunks(samples.subarray(0, SPEECH_MAX_SECONDS * SPEECH_SAMPLE_RATE));
-        this.resultId = this.newId('dt');
+        // The audio recorded after the last piece, then the end of the press: the host answers the final text.
+        this.resultId = liveId;
         this.set({ ...this.state, phase: 'transcribing' });
         this.arm(DICTATION_RESULT_TIMEOUT_MS, () => this.fail('timeout'));
-        const lang = this.options.lang();
-        chunks.forEach((pcm, index) => {
-            this.options.transport.send({ type: VOICE_TRANSCRIBE_MESSAGE, payload: { requestId: this.resultId, lang, index, total: chunks.length, pcm } });
-        });
+        const rest = samples.subarray(Math.min(this.sentSamples, samples.length), SPEECH_MAX_SECONDS * SPEECH_SAMPLE_RATE);
+        const pieces = rest.length ? pcmPieces(rest) : [''];
+        pieces.forEach((pcm, index) => this.sendPiece(this.resultId, pcm, index === pieces.length - 1));
+    }
+
+    /** A press dropped after some of it was sent: its end lets the host stop transcribing it (the answer is ignored). */
+    private endUnanswered(requestId: string): void {
+        if (requestId && this.liveSeq > 0) {
+            this.sendPiece(requestId, '', true);
+        }
+    }
+
+    private sendPiece(requestId: string, pcm: string, end: boolean): void {
+        const seq = this.liveSeq;
+        this.liveSeq += 1;
+        this.options.transport.send({ type: VOICE_STREAM_MESSAGE, payload: { requestId, lang: this.liveLang, seq, pcm, ...(end ? { end: true } : {}) } });
     }
 
     discard(): void {
@@ -291,9 +305,16 @@ class Session implements DictationSession {
     /** Which request each host answer must carry, and who takes it. */
     private readonly routes: Readonly<Record<string, { expected(): string; handle(payload: Record<string, unknown>): void }>> = {
         [VOICE_SPEECH_STATUS_MESSAGE]: { expected: () => this.statusId, handle: (payload) => this.onStatus(payload) },
-        [VOICE_TRANSCRIBE_PARTIAL_RESULT_MESSAGE]: { expected: () => this.liveId, handle: (payload) => this.onPartial(text(payload['text']).trim()) },
-        [VOICE_TRANSCRIBE_RESULT_MESSAGE]: { expected: () => this.resultId, handle: (payload) => this.onResult(payload) },
+        [VOICE_STREAM_TEXT_MESSAGE]: { expected: () => this.liveId || this.resultId, handle: (payload) => this.onStreamText(payload) },
     };
+
+    private onStreamText(payload: Record<string, unknown>): void {
+        if (payload['final'] === true) {
+            this.onResult(payload);
+        } else {
+            this.onPartial(text(payload['text']).trim());
+        }
+    }
 
     private onPartial(words: string): void {
         if (this.state.phase === 'recording' && words && words !== this.state.partial) {
@@ -341,20 +362,22 @@ class Session implements DictationSession {
     private record(model: DictationModelInfo | null): void {
         this.liveId = this.newId('dp');
         this.liveSeq = 0;
+        this.sentSamples = 0;
+        this.liveLang = this.options.lang();
         const liveId = this.liveId;
-        const lang = this.options.lang();
         this.set({ ...IDLE, phase: 'recording', model });
         this.options.audio.start((samples) => {
             if (this.liveId !== liveId || this.state.phase !== 'recording' || samples.length === 0) {
                 return;
             }
-            const seq = this.liveSeq;
-            this.liveSeq += 1;
-            // A long piece (a stalled audio thread) would break the protocol's 3-second cap: live text is best effort.
-            if (samples.length * 2 > SPEECH_CHUNK_BYTES) {
+            // Within the two-minute limit; a long piece (a stalled audio thread) goes as several, so none is lost.
+            const room = SPEECH_MAX_SECONDS * SPEECH_SAMPLE_RATE - this.sentSamples;
+            const piece = samples.subarray(0, Math.max(0, room));
+            if (piece.length === 0) {
                 return;
             }
-            this.options.transport.send({ type: VOICE_TRANSCRIBE_PARTIAL_MESSAGE, payload: { requestId: liveId, lang, seq, pcm: bytesToBase64(float32ToPcm16(samples)) } });
+            this.sentSamples += piece.length;
+            pcmPieces(piece).forEach((pcm) => this.sendPiece(liveId, pcm, false));
         }).then(() => {
             if (this.liveId !== liveId || this.state.phase !== 'recording') {
                 this.options.audio.abort();

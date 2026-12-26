@@ -62,7 +62,7 @@ async function withCommands(fake, registry, watcher, body) {
     await withFakeVscode(fake, async ({ requireOut }) => {
         const { ActiveAnalysesCommands } = requireOut(MODULE);
         const commands = ActiveAnalysesCommands.getInstance(registry, watcher, fakeExtensionContext());
-        const byId = new Map(commands.getCommandRegistrations().map((entry) => [entry.commandId, entry.callback]));
+        const byId = new Map(commands.getCommandRegistrations().map((entry) => [entry.id, entry.handler]));
         await body((name, arg) => byId.get(COMMANDS[name])(arg));
     });
 }
@@ -208,7 +208,8 @@ for (const { cleanup, removed, expected } of CLOSE_OUTCOMES) {
         const [confirmation, outcome, ...rest] = fake.messages;
         assert.equal(confirmation.kind, 'warning');
         assert.equal(confirmation.message, 'Close analysis for "app"?');
-        assert.deepEqual(confirmation.items, ['Close Analysis', 'Cancel']);
+        // VS Code adds its own Cancel to a modal: one of ours was a second button with the same name.
+        assert.deepEqual(confirmation.items, ['Close Analysis']);
         assert.equal(`${outcome.kind}: ${outcome.message}`, expected);
         assert.deepEqual(rest, []);
         // Cleanup runs before removal, on the resolved id, then the tree refreshes.
@@ -217,6 +218,28 @@ for (const { cleanup, removed, expected } of CLOSE_OUTCOMES) {
         assert.deepEqual(fake.executedCommands.map(({ id }) => id), ['codeXR.analysis.activeAnalyses.refresh']);
     });
 }
+
+test('#1231 a failed analysis offers its reason, trying again and leaving the list, which needs no confirmation', async () => {
+    const fake = createFakeVscode();
+    const registry = createRegistry({
+        sess: { id: 'sess', targetPath: '/repo/app', targetName: 'app', targetType: 'directory', analysisMode: 'XR', status: 'error', error: 'No chart.\nMore.', assignedPort: 3000, serverUrl: 'http://localhost:3000', outputPath: __dirname },
+    });
+    const watcher = createWatcher();
+    fake.queueAnswer(undefined);
+    await withCommands(fake, registry, watcher, async (run) => {
+        await run('showActions', 'sess');
+        assert.deepEqual(fake.dialogs[0].options.items.map((item) => item.label), ['View Details', 'Try Again', 'Remove']);
+        assert.equal(fake.dialogs[0].options.items[0].description, 'No chart.');
+        for (const nothingToShow of ['viewInBrowser', 'exportFolder']) {
+            fake.queueAnswer(undefined);
+            await run(nothingToShow, 'sess');
+            assert.equal(fake.dialogs.at(-1).options.options.title, fake.dialogs[0].options.options.title);
+        }
+        await run('close', 'sess');
+    });
+    assert.deepEqual(fake.messages, []);
+    assert.deepEqual(registry.calls.at(-1), ['removeSession', 'sess']);
+});
 
 test('closeOutcome: declining the confirmation closes nothing', async () => {
     const fake = createFakeVscode();
@@ -281,7 +304,7 @@ function createWizardFake(answers) {
     return { fake, log };
 }
 
-async function runExportWizard({ answers, inspect, session }) {
+async function runExportWizard({ answers, inspect, session, prepare, context = fakeExtensionContext() }) {
     const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'codexr-export-wizard-'));
     const { fake, log } = createWizardFake(answers);
     const inspected = [];
@@ -294,15 +317,17 @@ async function runExportWizard({ answers, inspect, session }) {
                 inspected.push(inspectedSession.id);
                 return inspect();
             };
+            prepare?.({ folder, exporter, requireOut });
             const { calculateGitExportWorkerPlan } = requireOut(GIT_OPTIONS_MODULE);
             plans = {
                 balanced: calculateGitExportWorkerPlan('balanced').workerCount,
                 maximum: calculateGitExportWorkerPlan('maximum').workerCount,
             };
+            for (const name of ['exportAnalysisPlan', 'exportAnalysisWriter']) { requireOut(`features/analysis/sections/active-analyses/${name}.js`); }
             const { ActiveAnalysesCommands } = requireOut(MODULE);
-            const commands = ActiveAnalysesCommands.getInstance(registry, createWatcher(), fakeExtensionContext());
-            const exportFolder = commands.getCommandRegistrations().find((entry) => entry.commandId === COMMANDS.exportFolder);
-            await exportFolder.callback('sess');
+            const commands = ActiveAnalysesCommands.getInstance(registry, createWatcher(), context);
+            const exportFolder = commands.getCommandRegistrations().find((entry) => entry.id === COMMANDS.exportFolder);
+            await exportFolder.handler('sess');
         });
         return { log, inspected, plans, folder };
     } finally {
@@ -431,4 +456,151 @@ test('export wizard: an existing destination folder is refused after the picker,
     } finally {
         fs.rmSync(parent, { recursive: true, force: true });
     }
+});
+
+// The write itself: staged copy, published folder and the message at the end.
+
+const onlyNormal = (items) => items.filter((item) => item.modeId === 'normal');
+const COORDINATOR_MODULE = 'core/analysis/refresh/analysisRefreshCoordinator.js';
+
+/** Runs the wizard up to a published (or aborted) folder; `prepare` fills the analysis folder and stands in for the backend. */
+async function runExportWrite({ answers, prepare, ...rest }) {
+    const parent = fs.mkdtempSync(path.join(os.tmpdir(), 'codexr-export-parent-'));
+    const context = fakeExtensionContext({ extensionPath: projectRoot });
+    try {
+        const { log } = await runExportWizard({
+            session: { outputDirectory: 'exported', targetName: 'proj', targetType: 'directory', targetPath: '/somewhere/proj' },
+            inspect: () => ({ commitCount: 3 }),
+            answers: [...answers, [{ fsPath: parent }]],
+            context,
+            ...rest,
+            prepare: (tools) => {
+                fs.writeFileSync(path.join(tools.folder, 'index.html'), '<html></html>');
+                fs.writeFileSync(path.join(tools.folder, 'data.json'), '[]');
+                prepare?.(tools);
+            },
+        });
+        const exported = path.join(parent, 'exported');
+        const entries = fs.readdirSync(parent);
+        const files = fs.existsSync(exported) ? Object.fromEntries(fs.readdirSync(exported, { withFileTypes: true })
+            .filter((entry) => entry.isFile()).map(({ name }) => [name, fs.readFileSync(path.join(exported, name), 'utf8')])) : null;
+        const graph = path.join(exported, 'dependencies', 'dependency-graph-1.json');
+        return { last: log.at(-1), entries, exported, files, graph: fs.existsSync(graph) ? JSON.parse(fs.readFileSync(graph, 'utf8')) : null };
+    } finally {
+        fs.rmSync(parent, { recursive: true, force: true });
+        context.cleanup();
+    }
+}
+
+const staleScene = ({ folder }) => fs.writeFileSync(path.join(folder, 'xrChartMappingUiRuntime.js'), '// from an older version');
+const SERVE_IT = 'Serve it with any static HTTP server (e.g. "npx serve") to open it outside VS Code.';
+
+test('export: a 2D analysis is copied as it is and nothing else is left beside it', async () => {
+    const { last, entries, exported, files } = await runExportWrite({ answers: [onlyNormal] });
+    assert.deepEqual([last.step, last.text], ['info', `Analysis folder exported to ${exported}. ${SERVE_IT}`]);
+    assert.deepEqual(entries, ['exported']);
+    assert.deepEqual(Object.keys(files), ['data.json', 'index.html']);
+});
+
+test('export: an XR scene gets fresh runtimes, a manifest and a README', async () => {
+    const { last, exported, files } = await runExportWrite({ answers: [onlyNormal], prepare: staleScene });
+    assert.deepEqual([last.step, last.text], ['info', `Analysis folder exported to ${exported}. ${SERVE_IT}`]);
+    assert.ok(files['xrChartMappingUiRuntime.js'].length > 1000, 'refreshed from templates/');
+    const manifest = JSON.parse(files['codexr-export-manifest.json']);
+    assert.equal(manifest.kind, 'codexr-export');
+    assert.deepEqual([manifest.target.name, manifest.target.type, manifest.target.analysisMode], ['proj', 'directory', 'XR']);
+    assert.ok(Object.keys(files).some((name) => /readme/i.test(name)));
+});
+
+test('export: what was saved while the scene showed another analysis is measured before the copy', async () => {
+    const { files } = await runExportWrite({ answers: [onlyNormal], prepare: ({ folder, requireOut }) => {
+        const { analysisRefreshCoordinator } = requireOut(COORDINATOR_MODULE);
+        analysisRefreshCoordinator.registerHandler('sess', 'single', async () => fs.writeFileSync(path.join(folder, 'data.json'), '["as saved"]'));
+        analysisRefreshCoordinator.changeActiveMode('sess', 'dependency-graph');
+        analysisRefreshCoordinator.publishChanges('sess', { changedFiles: ['/somewhere/proj/a.ts'], addedFiles: [], removedFiles: [] });
+    } });
+    assert.deepEqual(JSON.parse(files['data.json']), ['as saved']);
+});
+
+test('export: a save that the watcher has not looked at yet, or that the dependency graph is still reading, is in the copy', async () => {
+    const { files, graph: exportedGraph } = await runExportWrite({ answers: [(items) => items.filter((item) => ['normal', 'dependency-graph'].includes(item.modeId))], prepare: ({ folder, requireOut }) => {
+        const { analysisRefreshCoordinator } = requireOut(COORDINATOR_MODULE);
+        const { SessionWatcherManager } = requireOut('core/analysis/watchers/sessionWatcherManager.js');
+        fs.mkdirSync(path.join(folder, 'dependencies'), { recursive: true });
+        const graph = (name) => fs.writeFileSync(path.join(folder, 'dependencies', 'dependency-graph-1.json'), JSON.stringify({ nodes: [name], edges: [] }));
+        graph('before');
+        analysisRefreshCoordinator.registerHandler('sess', 'single', async () => fs.writeFileSync(path.join(folder, 'data.json'), '["as saved"]'));
+        analysisRefreshCoordinator.registerHandler('sess', 'dependency-graph', async () => {
+            await new Promise((resolve) => setTimeout(resolve, 80));
+            graph('as saved');
+        });
+        analysisRefreshCoordinator.setBackgroundRefresh('sess', 'dependency-graph', true);
+        SessionWatcherManager.activeWatchers.set('sess', {
+            async reconcileNow() {
+                analysisRefreshCoordinator.publishChanges('sess', { changedFiles: ['/somewhere/proj/a.ts'], addedFiles: [], removedFiles: [] });
+                return true;
+            },
+        });
+    } });
+    assert.deepEqual(JSON.parse(files['data.json']), ['as saved']);
+    assert.deepEqual(exportedGraph.nodes, ['as saved']);
+});
+
+test('export: Cancel works while a dependency graph that never ends is waited for, and each wait has a limit', async () => {
+    const waits = [];
+    const cancelled = await runExportWrite({ answers: [(items) => items.filter((item) => ['normal', 'dependency-graph'].includes(item.modeId))], prepare: ({ folder, requireOut }) => {
+        const { analysisRefreshCoordinator } = requireOut(COORDINATOR_MODULE);
+        fs.mkdirSync(path.join(folder, 'dependencies'), { recursive: true });
+        fs.writeFileSync(path.join(folder, 'dependencies', 'dependency-graph-1.json'), '{"nodes":[],"edges":[]}');
+        analysisRefreshCoordinator.registerHandler('sess', 'dependency-graph', () => new Promise(() => {}));
+        analysisRefreshCoordinator.setBackgroundRefresh('sess', 'dependency-graph', true);
+        analysisRefreshCoordinator.publishChanges('sess', { changedFiles: ['/somewhere/proj/a.ts'], addedFiles: [], removedFiles: [] });
+        const refreshMode = analysisRefreshCoordinator.refreshMode.bind(analysisRefreshCoordinator);
+        analysisRefreshCoordinator.refreshMode = (...args) => { waits.push(args.slice(1)); return refreshMode(...args); };
+        const { window } = require('vscode');
+        const { withProgress } = window;
+        window.withProgress = ({ title, cancellable }, task) => (/analyzing dependencies/.test(title)
+            ? task({ report() {} }, { isCancellationRequested: false, onCancellationRequested(cancel) { assert.ok(cancellable); setTimeout(cancel, 20); return { dispose() {} }; } })
+            : withProgress({ title }, task));
+    } });
+    assert.deepEqual([cancelled.last.step, cancelled.last.text, cancelled.entries], ['info', 'Analysis export cancelled. No partial folder was published.', []]);
+    assert.deepEqual(waits, [['single', 600_000], ['dependency-graph', 600_000]]);
+});
+
+test('export: a dependency graph that is missing is generated first; if it cannot be, nothing is published', async () => {
+    const answers = [(items) => items.filter((item) => ['normal', 'dependency-graph'].includes(item.modeId))];
+    const waited = [];
+    const withBackend = (generate) => (tools) => {
+        const { analysisRefreshCoordinator } = tools.requireOut(COORDINATOR_MODULE);
+        analysisRefreshCoordinator.forceRefreshModeAndWait = async (...args) => { waited.push(args); await generate(tools.folder); };
+    };
+    const failed = await runExportWrite({ answers, prepare: withBackend(async () => { throw new Error('no Python'); }) });
+    assert.deepEqual([failed.last.step, failed.last.text], ['error', 'Failed to export analysis folder: The dependency analysis failed during export: no Python']);
+    assert.deepEqual(failed.entries, []);
+    const empty = await runExportWrite({ answers, prepare: withBackend(async () => undefined) });
+    assert.equal(empty.last.text, 'Failed to export analysis folder: The dependency analysis completed without producing an exportable dataset.');
+    const done = await runExportWrite({ answers, prepare: withBackend(async (folder) => {
+        fs.mkdirSync(path.join(folder, 'dependencies'));
+        fs.writeFileSync(path.join(folder, 'dependencies', 'dependency-graph-1.json'), '{"nodes":[],"edges":[]}');
+    }) });
+    assert.equal(done.last.step, 'info');
+    assert.deepEqual(waited, Array(3).fill(['sess', 'dependency-graph', 600_000]));
+});
+
+test('export: a cancelled or empty Git pass publishes nothing and says why', async () => {
+    const answers = [
+        (items) => items.filter((item) => item.modeId === 'normal' || item.modeId === 'evolution'),
+        pick('Entire'), pick('Balanced'), 'Continue Export',
+    ];
+    const requests = [];
+    const withGit = (outcome) => (tools) => {
+        staleScene(tools);
+        tools.exporter.exportGitRevisionData = async (...args) => { requests.push(args[3]); return outcome; };
+    };
+    const cancelled = await runExportWrite({ answers, prepare: withGit({ cancelled: true }) });
+    assert.deepEqual([cancelled.last.step, cancelled.last.text, cancelled.entries], ['info', 'Analysis export cancelled. No partial folder was published.', []]);
+    const useless = await runExportWrite({ answers, prepare: withGit({ cancelled: false }) });
+    assert.deepEqual([useless.last.step, useless.last.text, useless.entries],
+        ['error', 'Failed to export analysis folder: The Git timeline did not produce enough usable revisions.', []]);
+    assert.deepEqual(requests[0], { scope: { kind: 'all' }, performanceProfile: 'balanced' });
 });

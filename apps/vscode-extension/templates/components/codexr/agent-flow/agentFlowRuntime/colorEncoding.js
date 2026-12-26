@@ -29,10 +29,6 @@
 
   function hexByte(part) { return HEX_BYTE[Math.max(0, Math.min(255, Math.round(part)))]; }
 
-  function rgbToHex(rgb) {
-    return '#' + hexByte(rgb.r) + hexByte(rgb.g) + hexByte(rgb.b);
-  }
-
   /** Linear mix of two hexes, t = 0 gives a, t = 1 gives b. */
   function mixHex(a, b, t) {
     var from = hexToRgb(a);

@@ -1,10 +1,12 @@
 import type { WebContents } from '../host/desktop.ts';
 import { FunctionMetricsTracker } from '@codexr/core/metrics/functionMetricsTracker';
 import { parseFunctionMetrics, type FileFunctionMetrics, type FunctionMetricsSnapshot } from '@codexr/core/metrics/functionMetrics';
+import { changedSources } from '@codexr/core/analysis/watchers/changedSources';
 import type { FunctionDelta } from '@codexr/core/metrics/functionMetricsDelta';
 import { IPC_EVENTS } from '../../shared/api.ts';
 import { channelLog } from '../log.ts';
 import type { PythonEnvironmentService } from '../python/pythonEnvironment.ts';
+import { errorText } from '../../shared/errorText.ts';
 
 const log = channelLog('core');
 
@@ -123,19 +125,33 @@ export class FunctionMetricsService {
             const [file] = parseFunctionMetrics(await this.python.functionMetrics(absolutePath, 'file', root));
             return file ? { path: relativePath, functions: file.functions } : null;
         } catch (error) {
-            log.info(`Outline: could not measure ${relativePath}: ${error instanceof Error ? error.message : String(error)}`);
+            log.info(`Outline: could not measure ${relativePath}: ${errorText(error)}`);
             return null;
         }
     }
 
-    /** Whether the window's metrics include this file (a change on disk then re-measures it). */
-    knows(contents: WebContents, root: string, relativePath: string): boolean {
-        return this.windows.get(contents.id)?.knows(root, relativePath) ?? false;
+    /**
+     * What the watcher (src-tauri/src/watcher.rs) saw change, by workspace path. With each
+     * entry it names the folder that lists it, which is not a new folder itself.
+     */
+    pathsChanged(contents: WebContents, root: string, paths: readonly string[]): void {
+        const listings = new Set(paths.map((path) => path.slice(0, Math.max(0, path.lastIndexOf('/')))));
+        for (const path of paths) {
+            if (path !== '' && !listings.has(path)) {
+                this.windows.get(contents.id)?.pathChanged(root, path);
+            }
+        }
     }
 
     /** A file was written: re-measure it when this window has metrics for its folder. */
     fileSaved(contents: WebContents, root: string, relativePath: string, absolutePath: string): void {
-        this.windows.get(contents.id)?.fileChanged(root, relativePath, absolutePath);
+        const tracker = this.windows.get(contents.id);
+        if (tracker?.knows(root, relativePath)) {
+            tracker.fileChanged(root, relativePath, absolutePath);
+        } else {
+            // A new file, or one in a folder that no analysis reads.
+            tracker?.pathChanged(root, relativePath);
+        }
     }
 
     /** The window's folder changed (or the window went): its metrics describe nothing any more. */
@@ -169,6 +185,7 @@ export class FunctionMetricsService {
                             listener(contents, snapshot);
                         }
                     },
+                    readChanges: changedSources,
                     onLog: (level, message) => log[level](message),
                 },
             );

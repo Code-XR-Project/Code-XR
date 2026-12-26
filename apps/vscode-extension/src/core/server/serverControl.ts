@@ -4,8 +4,10 @@ import { getActiveServerRegistry } from './registry/activeServerRegistry';
 import { closeServerPanels } from './serverPanels';
 import { fileToServerMap } from './fileToServerMap';
 import { liveChannelHub } from './live/liveChannelHub';
+import { removeSessionFiles } from '../analysis/session/sessionFiles';
 import { UnifiedSessionRegistry } from '../analysis/session/sessionRegistry';
 import { getLogger } from '../../platform/logging/sink';
+import type { HostDisposable } from '../host/codeXRHost';
 import { getHost } from '../host/hostRegistry';
 import type { CoreContext } from '../host/hostPaths';
 
@@ -21,18 +23,22 @@ function reportStopFailure(url: string, error: unknown): void {
 /** How long a graceful shutdown may take before it is forced. */
 const STOP_TIMEOUT_MS = 4000;
 
-/**
- * Server Control
- * Runtime operations for managing active servers
- */
 /** What a bulk stop did: how many running servers it tried, and how many stopped cleanly. */
 export interface StopAllServersResult {
     requested: number;
     stopped: number;
 }
 
+/** What a server has to finish before it stops: its internet link, for the guests to learn that it ends. */
+export type BeforeStop = (serverId: string) => Promise<void>;
+
+/**
+ * Server Control
+ * Runtime operations for managing active servers
+ */
 export class ServerControl {
     private static extensionContext: CoreContext;
+    private static readonly beforeStop = new Set<BeforeStop>();
     
     /**
      * Initialize with extension context
@@ -41,6 +47,18 @@ export class ServerControl {
         ServerControl.extensionContext = context;
     }
     
+    /** Runs `task` before each server stops, however it is stopped; one that fails does not keep the server alive. */
+    public static onBeforeStop(task: BeforeStop): HostDisposable {
+        ServerControl.beforeStop.add(task);
+        return { dispose: () => { ServerControl.beforeStop.delete(task); } };
+    }
+
+    private static async runBeforeStop(serverId: string): Promise<void> {
+        for (const task of ServerControl.beforeStop) {
+            await task(serverId).catch((error: unknown) => logger.warn(`Something was not finished before server ${serverId} stopped:`, error));
+        }
+    }
+
     /**
      * Stop an active server
      */
@@ -67,32 +85,20 @@ export class ServerControl {
             metadata: server.metadata
         });
 
+        await this.runBeforeStop(serverId);
+
+        let closedSession: UnifiedAnalysisSession | undefined;
         try {
             // Close associated lateral panel if it exists
             if (server.launchMode === 'lateralPanel' && closeServerPanels([serverId]) > 0) {
                 logger.debug(() => `ACTIVE_SERVER_PANEL: Closed lateral panel for server ${serverId}`);
             }
 
-            // Check if this server is associated with an analysis file and clean up
-            logger.debug(() => `DEBUG - Checking for file-to-server mapping for server on port ${server.port}`);
-            const fileUri = fileToServerMap.findFileByPort(server.port);
-            if (fileUri) {
-                logger.debug(() => `Found associated analysis file: ${fileUri}`);
-                
-                // Close the live sockets of this analysis
-                logger.debug(() => `DEBUG - Closing live channel for ${fileUri}`);
-                liveChannelHub.closeChannel(fileUri);
-                
-                // Remove the file-to-server mapping
-                logger.debug(() => `DEBUG - Removing file-to-server mapping for ${fileUri}`);
-                fileToServerMap.unregisterMapping(fileUri);
-            } else {
-                logger.debug(() => `No associated analysis file found for server on port ${server.port}`);
-            }
+            this.closeLiveChannel(server.port);
 
             // Close associated analysis session if it exists
             logger.debug(`DEBUG - Attempting to close associated analysis session`);
-            await this.closeAssociatedAnalysisSession(serverId, server);
+            closedSession = this.closeAssociatedAnalysisSession(serverId, server);
 
             // Update status to indicate stopping
             logger.debug(`DEBUG - Updating server status to 'stopped'`);
@@ -122,6 +128,28 @@ export class ServerControl {
             // down must never leave a zombie entry behind.
             logger.debug(`DEBUG - Removing server from registry`);
             registry.unregisterServer(serverId);
+            if (closedSession) {
+                await removeSessionFiles(closedSession);
+            }
+        }
+    }
+
+    /** Closes the live sockets of the analysis served on `port`, when it serves one, and forgets which file it was. */
+    private static closeLiveChannel(port: number): void {
+        logger.debug(() => `DEBUG - Checking for file-to-server mapping for server on port ${port}`);
+        const fileUri = fileToServerMap.findFileByPort(port);
+        if (fileUri) {
+            logger.debug(() => `Found associated analysis file: ${fileUri}`);
+
+            // Close the live sockets of this analysis
+            logger.debug(() => `DEBUG - Closing live channel for ${fileUri}`);
+            liveChannelHub.closeChannel(fileUri);
+
+            // Remove the file-to-server mapping
+            logger.debug(() => `DEBUG - Removing file-to-server mapping for ${fileUri}`);
+            fileToServerMap.unregisterMapping(fileUri);
+        } else {
+            logger.debug(() => `No associated analysis file found for server on port ${port}`);
         }
     }
 
@@ -201,10 +229,8 @@ export class ServerControl {
         return { requested: runningServers.length, stopped };
     }
 
-    /**
-     * Close analysis session associated with a server
-     */
-    private static async closeAssociatedAnalysisSession(serverId: string, server: ActiveServer): Promise<void> {
+    /** Closes the analysis session a server belongs to, and returns it. */
+    private static closeAssociatedAnalysisSession(serverId: string, server: ActiveServer): UnifiedAnalysisSession | undefined {
         try {
             logger.debug(() => `DEBUG - Looking for analysis session associated with server ${serverId}`);
             logger.debug(`DEBUG - Server details:`, {
@@ -228,7 +254,7 @@ export class ServerControl {
             });
             
             // Find session that matches this server
-            let associatedSession = null;
+            let associatedSession: UnifiedAnalysisSession | undefined;
             
             // Try to find by sessionId in server metadata (when implemented)
             if (server.metadata?.sessionId) {
@@ -260,9 +286,10 @@ export class ServerControl {
             } else {
                 logger.debug(() => `No associated analysis session found for server ${serverId}`);
             }
-            
+            return associatedSession;
         } catch (error) {
             logger.warn(`ACTIVE_SERVERS: Closing associated analysis session for server ${serverId}`, error);
+            return undefined;
         }
     }
 }

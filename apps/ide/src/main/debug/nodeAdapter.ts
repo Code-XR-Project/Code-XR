@@ -3,6 +3,7 @@ import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { DapMessageReader, encodeDapMessage, type DapMessage } from '../../shared/debug.ts';
 import type { DebugAdapter } from './debugSession.ts';
+import { errorText } from '../../shared/errorText.ts';
 
 /**
  * #180: the Node.js debug adapter, in the IDE itself. It speaks DAP to the
@@ -73,14 +74,15 @@ export function withoutInspectorNoise(text: string): string {
 export function breakpointUrlRegex(file: string, platform: string = process.platform): string {
     const escape = (text: string): string => text.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&');
     if (platform === 'win32') {
-        const parts = file.split(/[\\/]+/).filter(Boolean);
         const caseless = (text: string): string => [...text].map((char) => {
             const lower = char.toLowerCase();
             const upper = char.toUpperCase();
             return lower !== upper ? `[${lower}${upper}]` : escape(char);
         }).join('');
-        const body = parts.map(caseless).join('[\\\\/]');
-        return `^(?:file:\\/\\/\\/)?${body}$`;
+        const byPath = file.split(/[\\/]+/).filter(Boolean).map(caseless).join('[\\\\/]');
+        // The URL writes a space as %20, and an accent as its bytes.
+        const byUrl = caseless(pathToFileURL(file, { windows: true }).href);
+        return `^(?:(?:file:\\/\\/\\/)?${byPath}|${byUrl})$`;
     }
     const url = pathToFileURL(file, { windows: false }).href;
     return `^(?:${escape(url)}|${escape(file)})$`;
@@ -311,8 +313,8 @@ export function startNodeAdapter(options: NodeAdapterOptions): DebugAdapter {
         let stderr = '';
         const address = new Promise<string>((resolve, reject) => {
             const timer = setTimeout(() => reject(new Error('Node.js did not open its inspector.')), CONNECT_TIMEOUT_MS);
-            node.stderr?.on('data', (chunk: Buffer) => {
-                const text = chunk.toString('utf8');
+            // By text, not by chunk: a letter of two bytes can be cut between two.
+            node.stderr?.setEncoding('utf8').on('data', (text: string) => {
                 if (stderr.length < 8192) {
                     stderr += text;
                     const found = inspectorAddress(stderr);
@@ -335,7 +337,7 @@ export function startNodeAdapter(options: NodeAdapterOptions): DebugAdapter {
                 reject(new Error(`Node.js exited with code ${code ?? 'unknown'} before the debugger could attach.`));
             });
         });
-        node.stdout?.on('data', (chunk: Buffer) => event('output', { category: 'stdout', output: chunk.toString('utf8') }));
+        node.stdout?.setEncoding('utf8').on('data', (output: string) => event('output', { category: 'stdout', output }));
         node.on('exit', (code) => {
             exitCode = code;
             shutdown();
@@ -361,7 +363,7 @@ export function startNodeAdapter(options: NodeAdapterOptions): DebugAdapter {
                 const resolved = result.locations[0];
                 breakpoints.push({ verified: true, line: resolved ? resolved.lineNumber + 1 : line });
             } catch (error) {
-                breakpoints.push({ verified: false, line, message: error instanceof Error ? error.message : String(error) });
+                breakpoints.push({ verified: false, line, message: errorText(error) });
             }
         }
         placed.set(file, ids);
@@ -502,7 +504,7 @@ export function startNodeAdapter(options: NodeAdapterOptions): DebugAdapter {
         const args = (message.arguments ?? {}) as Record<string, unknown>;
         request(command, args).then(
             (body) => emit({ type: 'response', request_seq: message.seq, command, success: true, ...(body === undefined ? {} : { body }) }),
-            (error: unknown) => emit({ type: 'response', request_seq: message.seq, command, success: false, message: error instanceof Error ? error.message : String(error) }),
+            (error: unknown) => emit({ type: 'response', request_seq: message.seq, command, success: false, message: errorText(error) }),
         );
     }
 

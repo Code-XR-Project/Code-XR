@@ -28,6 +28,8 @@ test('open-in-editor resolves only existing files inside the analysis and an ope
         assert.equal(resolveEditorTarget(analysed, [workspace], 'src/a.py'), file);
         assert.equal(resolveEditorTarget(analysed, [workspace], './src\\a.py'), file);
         assert.equal(resolveEditorTarget(analysed, [workspace], file), file);
+        // As the scene writes it on Windows, where the project may be on another drive than this process.
+        assert.equal(resolveEditorTarget(analysed, [workspace], file.replace(/^[A-Za-z]:/, '').replace(/\\/g, '/')), file);
         assert.equal(resolveEditorTarget(analysed, [workspace], 'src/missing.py'), null);
         assert.equal(resolveEditorTarget(analysed, [workspace], 'src'), null, 'a folder is not opened');
         assert.equal(resolveEditorTarget(analysed, [workspace], '../../outside/secret.txt'), null);

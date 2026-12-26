@@ -3,17 +3,15 @@ import { SectionProvider } from '../../../platform/tree/baseInterfaces';
 import { ActiveServerTreeItem, ActiveServerItemFactory } from './activeServerItems';
 import { CollaborationSectionProvider } from '../../collaboration/views/CollaborationSectionProvider';
 import { getActiveServerRegistry } from '../../../core/server/registry/activeServerRegistry';
-import { ActiveServer } from '../../../core/server/registry/activeServerModel';
-import { ConnectedParticipantSummary } from '../../../core/collaboration/connectedParticipant';
+import { followRooms } from '../../../core/server/registry/roomFollower';
+import type { ActiveServer } from '../../../core/server/registry/activeServerModel';
+import type { ConnectedParticipantSummary } from '../../../core/collaboration/connectedParticipant';
 import { getLogger } from '../../../platform/logging/sink';
 
 const logger = getLogger('ACTIVE_SERVERS_MODULAR');
 
-interface ParticipantAwareServer {
-    getConnectedParticipants(): ConnectedParticipantSummary[];
-    onConnectedParticipantsChanged(
-        listener: (participants: ConnectedParticipantSummary[]) => void,
-    ): () => void;
+function peopleIn(server: ActiveServer): readonly ConnectedParticipantSummary[] {
+    return server.serverInstance?.getConnectedParticipants?.() ?? [];
 }
 
 /**
@@ -26,7 +24,7 @@ export class ActiveServersSectionProvider implements SectionProvider<ActiveServe
     readonly onDidChangeTreeData: vscode.Event<ActiveServerTreeItem | undefined | null | void> = 
         this._onDidChangeTreeData.event;
 
-    private readonly participantSubscriptions = new Map<string, () => void>();
+    private readonly roomSubscription: vscode.Disposable;
     private readonly registrySubscription: vscode.Disposable;
     private readonly collaborationProvider: CollaborationSectionProvider;
     private readonly collaborationSubscription: vscode.Disposable;
@@ -45,41 +43,9 @@ export class ActiveServersSectionProvider implements SectionProvider<ActiveServe
         
         this.registrySubscription = registry.onRegistryChange(() => {
             logger.debug('Active servers registry changed, refreshing section');
-            this.reconcileParticipantSubscriptions();
             this.refresh();
         });
-        this.reconcileParticipantSubscriptions();
-    }
-
-    /**
-     * Get the section name for identification
-     */
-    getSectionName(): string {
-        return 'activeServers';
-    }
-
-    /**
-     * Get the section header item
-     */
-    getSectionItem(): ActiveServerTreeItem {
-        const registry = getActiveServerRegistry();
-        const activeServers = registry.getAllServers();
-        const runningCount = activeServers.filter(server => server.status === 'running').length;
-        
-        const title = runningCount > 0 
-            ? `ACTIVE SERVERS (${runningCount} running)` 
-            : 'ACTIVE SERVERS';
-        
-        return new ActiveServerTreeItem(
-            title,
-            vscode.TreeItemCollapsibleState.Expanded,
-            'no-servers', // Using this as section header type
-            undefined,
-            new vscode.ThemeIcon('server-process'),
-            'Currently running servers',
-            undefined,
-            'activeServersSection'
-        );
+        this.roomSubscription = followRooms(() => this.refresh());
     }
 
     /**
@@ -98,7 +64,7 @@ export class ActiveServersSectionProvider implements SectionProvider<ActiveServe
             if (!server) {
                 return [];
             }
-            const participants = this.getParticipants(server);
+            const participants = peopleIn(server);
             if (element.activeServerItemType === 'server-item') {
                 return ActiveServerItemFactory.createServerChildren(server, participants);
             }
@@ -164,46 +130,7 @@ export class ActiveServersSectionProvider implements SectionProvider<ActiveServe
         this.registrySubscription.dispose();
         this.collaborationSubscription.dispose();
         this.collaborationProvider.dispose();
-        for (const dispose of this.participantSubscriptions.values()) {
-            dispose();
-        }
-        this.participantSubscriptions.clear();
+        this.roomSubscription.dispose();
         this._onDidChangeTreeData.dispose();
-    }
-
-    private getParticipants(server: ActiveServer): ConnectedParticipantSummary[] {
-        const runtime = this.asParticipantAwareServer(server);
-        return runtime?.getConnectedParticipants() ?? [];
-    }
-
-    private reconcileParticipantSubscriptions(): void {
-        const servers = getActiveServerRegistry().getAllServers();
-        const activeIds = new Set(servers.map((server) => server.id));
-        for (const [serverId, dispose] of this.participantSubscriptions) {
-            if (!activeIds.has(serverId)) {
-                dispose();
-                this.participantSubscriptions.delete(serverId);
-            }
-        }
-        for (const server of servers) {
-            if (this.participantSubscriptions.has(server.id)) {
-                continue;
-            }
-            const runtime = this.asParticipantAwareServer(server);
-            if (!runtime) {
-                continue;
-            }
-            const dispose = runtime.onConnectedParticipantsChanged(() => this.refresh());
-            this.participantSubscriptions.set(server.id, dispose);
-        }
-    }
-
-    private asParticipantAwareServer(server: ActiveServer): ParticipantAwareServer | null {
-        const runtime = server.serverInstance as Partial<ParticipantAwareServer> | undefined;
-        return runtime
-            && typeof runtime.getConnectedParticipants === 'function'
-            && typeof runtime.onConnectedParticipantsChanged === 'function'
-            ? runtime as ParticipantAwareServer
-            : null;
     }
 }

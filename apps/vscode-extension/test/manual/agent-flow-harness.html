@@ -112,6 +112,9 @@
               setTimeout(function () {
                 publishEntity({ status: 'ready', revision: revision, datasetUrl: DATASET_URL, sourceId: payload.sourceId, live: false });
               }, 60);
+            } else if (type === 'agent-flow-metrics-request') {
+              // #1129: an empty ZIP stands in for the server's process metrics archive.
+              deliver('agent-flow-metrics', { fileName: 'agent-flow-metrics-sample.zip', base64: 'UEsFBgAAAAAAAAAAAAAAAAAAAAAAAA==', bytes: 22, steps: 33, turns: 4 });
             } else if (type === 'agent-flow-close') {
               publishEntity({ status: 'idle', revision: revision, datasetUrl: null, sourceId: null, live: false });
             }
@@ -124,8 +127,12 @@
         },
         registerEntityRuntime: function (runtime) { entityRuntimes[runtime.entityKind + ':' + runtime.entityId] = runtime; },
         getSessionInfoAsync: function () { return Promise.resolve({ capabilities: { agentFlow: true, agentFlowReason: null } }); },
+        getState: function () { return { peerId: 'me' }; },
+        getParticipant: function () { return { peerId: 'me', displayName: 'Host' }; },
         isOfflineExport: function () { return false; }
       };
+      win.__roomSays = deliver;
+      win.__roomEntity = function (entity) { entityRuntimes[entity.entityKind + ':' + entity.entityId]?.applySharedState(entity, { source: 'room' }); };
       win.CodeXRCollaborationRuntime = { getClient: function () { return connection; } };
 
       var lifecycles = {};
@@ -249,6 +256,10 @@
           var target = { x: point.x, y: 0.935 + point.y, z: -18 + point.z };
           harness.lookAt({ x: target.x + offset.x, y: target.y + offset.y, z: target.z + offset.z }, target);
         },
+        /** What the server would send to the room. */
+        roomSays: win.__roomSays,
+        /** An entity of the room as the server would publish it. */
+        roomEntity: win.__roomEntity,
         hideControls: function () { document.getElementById('controls').classList.add('hidden'); },
         activate: function () {
           return win.CodeXRAnalysisModeRuntime.changeAnalysis('agent-flow');

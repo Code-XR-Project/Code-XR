@@ -1,15 +1,17 @@
 // @ts-check
 /**
  * #714: the XR scene and voice defaults both hosts offer, defined once
- * (#1013 adds how the team's authors appear, #1012 the tour's AI narrator).
+ * (#1013 adds how the team's authors appear, #1012 the tour's AI narrator,
+ * #1215 which Code-XR data the person's AI chat may ask for).
  *
  * The Code-XR IDE maps each entry into its settings schema (key as written
  * here, e.g. `voice.language`); the VS Code extension contributes each as
  * `codeXR.<key>` (package.json `contributes.configuration`, checked against
- * this list by a unit test). Both hosts read their values, normalise them
- * with `scenePreferencesPayload` and hand the result to the core, which
- * writes it into every scene it generates (`#codexr-scene-preferences`);
- * the scene's voice runtime reads it when it mounts.
+ * this list by a unit test); the Claude Code plugin offers the Agent Flow
+ * ones as rows of `/config` (#1154, apps/agent-kit/src/settings). Every host
+ * reads its values, normalises them with `scenePreferencesPayload` and hands
+ * the result to the core, which writes it into every scene it generates
+ * (`#codexr-scene-preferences`); the scene's runtimes read it when they mount.
  *
  * Plain JavaScript with a hand-written declaration file beside it, so the
  * extension's compiler (CommonJS, rootDir `src`) and the IDE's (Vite,
@@ -24,8 +26,8 @@ export const SCENE_PREFERENCES = Object.freeze([
     {
         key: 'voice.enabled',
         category: 'Voice',
-        title: 'Voice commands',
-        description: 'Show the microphone button and the typed command box in XR scenes, so you can say or type commands such as "show the dependency graph". Off hides them in the scenes generated after the change; nothing is ever recorded until you press the button or hold V.',
+        title: 'Talk to your AI chat',
+        description: 'Talk to the AI chat you have open (a Claude Code session with the Code-XR plugin, or a chat of the Code-XR IDE) from XR scenes: the microphone button and the typed box send what you say to that chat, and its answer comes back to the scene. They only appear while such a chat is open for the project. Off hides them; nothing is ever recorded until you press the button or hold V.',
         type: 'boolean',
         default: true,
     },
@@ -33,31 +35,21 @@ export const SCENE_PREFERENCES = Object.freeze([
         key: 'voice.language',
         category: 'Voice',
         title: 'Voice language',
-        description: 'The language voice commands are recognised in when a scene opens. Auto keeps the language last chosen in the scene, else the browser\'s language. The scene\'s own EN/ES switch still changes it until the page reloads.',
+        description: 'The language voice is recognised in when a scene opens. Auto keeps the language last chosen in the scene, else the browser\'s language. The scene\'s own EN/ES switch still changes it until the page reloads.',
         type: 'enum',
         options: ['auto', 'en', 'es'],
         optionLabels: ['Auto (the scene\'s last choice, else the browser\'s language)', 'English', 'Spanish'],
         default: 'auto',
     },
     {
-        key: 'voice.engine',
+        key: 'voice.readAloud',
         category: 'Voice',
-        title: 'Speech recognition',
-        description: 'What turns speech into text. Auto uses the browser\'s speech service where it works and the local engine elsewhere (the Code-XR IDE, headsets without a service). Local always transcribes on this computer, after a one-time model download you confirm; Browser always uses the browser\'s service, which may send audio to its vendor.',
+        title: 'Read answers aloud',
+        description: 'What Code-XR\'s own voice reads: everything the chat writes, also while it works; only its final answer; or nothing. It is shown in the scene either way, and the scene\'s speaker button still turns the reading on and off.',
         type: 'enum',
-        options: ['auto', 'browser', 'local'],
-        optionLabels: ['Auto', 'The browser\'s speech service', 'Local engine on this computer'],
-        default: 'auto',
-    },
-    {
-        key: 'voice.aiInterpretation',
-        category: 'Voice',
-        title: 'AI interpretation of voice commands',
-        description: 'When a spoken or typed command is not understood, offer to ask an AI agent what it means (the scene asks before the first time). Off never sends a command to an agent.',
-        type: 'enum',
-        options: ['ask', 'off'],
-        optionLabels: ['Ask before the first use', 'Off'],
-        default: 'ask',
+        options: ['all', 'answer', 'off'],
+        optionLabels: ['Everything', 'Only the final answer', 'Nothing'],
+        default: 'all',
     },
     {
         key: 'team.authorNames',
@@ -76,6 +68,91 @@ export const SCENE_PREFERENCES = Object.freeze([
         description: 'Let your AI agent (Claude Code, or the editor\'s language model) reword the newcomer tour\'s narration after each forecast. It receives the tour\'s texts, file paths and numbers, never a name, an email or a commit message; a stop whose rewording states anything the script does not keep the script\'s words. Off (the default) uses the script alone.',
         type: 'boolean',
         default: false,
+    },
+    // #1154: how Agent Flow starts. Its panel still changes each of them in the open scene.
+    {
+        key: 'agentFlow.realTime',
+        category: 'Agent Flow',
+        title: 'Agent Flow: Real Time',
+        description: 'Agent Flow replays each step with the pause the agent really took. Off plays every step at the same pace.',
+        type: 'boolean',
+        default: true,
+    },
+    {
+        key: 'agentFlow.speed',
+        category: 'Agent Flow',
+        title: 'Agent Flow: Speed',
+        description: 'How fast Agent Flow replays when it opens. 1x is the normal speed.',
+        type: 'enum',
+        options: ['0.5', '1', '2', '4'],
+        optionLabels: ['0.5x', '1x', '2x', '4x'],
+        default: '1',
+    },
+    {
+        key: 'agentFlow.director',
+        category: 'Agent Flow',
+        title: 'Agent Flow: Director Camera',
+        description: 'Open Agent Flow with the Director on: the camera follows the agents by itself. On desktop screens only, never in a headset.',
+        type: 'boolean',
+        default: false,
+    },
+    {
+        key: 'agentFlow.seeThrough',
+        category: 'Agent Flow',
+        title: 'Agent Flow: See-Through Neighbors',
+        description: 'The buildings around the one an agent works on turn transparent, so they do not hide it.',
+        type: 'boolean',
+        default: true,
+    },
+    {
+        key: 'agentFlow.heat',
+        category: 'Agent Flow',
+        title: 'Agent Flow: Heat',
+        description: 'Open Agent Flow with the heat on: the files the agents read and search the most are colored.',
+        type: 'boolean',
+        default: false,
+    },
+    {
+        key: 'agentFlow.aiFace',
+        category: 'Agent Flow',
+        title: 'Agent Flow: Video Call With The AI',
+        description: 'While nobody shares a screen, the virtual screen shows the AI\'s face, which moves as it speaks, listens and works. Off, the screen keeps its usual panel.',
+        type: 'boolean',
+        default: true,
+    },
+    {
+        key: 'agentFlow.aiRobot',
+        category: 'Agent Flow',
+        title: 'Agent Flow: AI Robot',
+        description: 'The color of the AI\'s robot in the video call. Original keeps the robot\'s own colors, which no participant has.',
+        type: 'enum',
+        options: ['original', 'azure', 'amber', 'emerald', 'violet', 'rose', 'slate'],
+        optionLabels: ['Original', 'Azure', 'Amber', 'Emerald', 'Violet', 'Rose', 'Slate'],
+        default: 'original',
+    },
+    {
+        key: 'agentData.sceneSelection',
+        category: 'AI Data',
+        title: 'AI Data: What You Selected in the Scene',
+        description: 'Your AI chat may ask Code-XR which building, function or record you last clicked in the scene, so "this one" means the same to both of you. It only asks when your question needs it. Off, the scene keeps your clicks to itself.',
+        type: 'boolean',
+        default: true,
+    },
+    {
+        key: 'agentData.agentTurns',
+        category: 'AI Data',
+        title: 'AI Data: What Each Turn of the Chat Changed',
+        description: 'Your AI chat may ask Code-XR which files each of its turns created, edited or deleted, with the lines and functions, and whether its tests passed (from Agent Flow). It is a starting point: the AI still reads the code. Off, it is not offered.',
+        type: 'boolean',
+        default: true,
+    },
+    {
+        key: 'agentData.metrics',
+        category: 'AI Data',
+        title: 'AI Data: Metrics and Hot Spots',
+        description: 'Your AI chat may ask Code-XR for the complexity hot spots of the project and the metrics of a file or folder (lines, functions, complexity), the same numbers the city is built from. Off, it is not offered.',
+        type: 'boolean',
+        default: true,
     },
 ]);
 
@@ -134,12 +211,25 @@ export function scenePreferencesPayload(read) {
         voice: {
             enabled: /** @type {boolean} */ (valueOf('voice.enabled', read)),
             language: /** @type {'auto' | 'en' | 'es'} */ (valueOf('voice.language', read)),
-            engine: /** @type {'auto' | 'browser' | 'local'} */ (valueOf('voice.engine', read)),
-            aiInterpretation: /** @type {'ask' | 'off'} */ (valueOf('voice.aiInterpretation', read)),
+            readAloud: /** @type {'all' | 'answer' | 'off'} */ (valueOf('voice.readAloud', read)),
         },
         team: {
             authorNames: /** @type {'initials' | 'names' | 'anonymous'} */ (valueOf('team.authorNames', read)),
             aiNarrator: /** @type {boolean} */ (valueOf('team.aiNarrator', read)),
+        },
+        agentFlow: {
+            realTime: /** @type {boolean} */ (valueOf('agentFlow.realTime', read)),
+            speed: Number(valueOf('agentFlow.speed', read)),
+            director: /** @type {boolean} */ (valueOf('agentFlow.director', read)),
+            seeThrough: /** @type {boolean} */ (valueOf('agentFlow.seeThrough', read)),
+            heat: /** @type {boolean} */ (valueOf('agentFlow.heat', read)),
+            aiFace: /** @type {boolean} */ (valueOf('agentFlow.aiFace', read)),
+            aiRobot: /** @type {string} */ (valueOf('agentFlow.aiRobot', read)),
+        },
+        agentData: {
+            sceneSelection: /** @type {boolean} */ (valueOf('agentData.sceneSelection', read)),
+            agentTurns: /** @type {boolean} */ (valueOf('agentData.agentTurns', read)),
+            metrics: /** @type {boolean} */ (valueOf('agentData.metrics', read)),
         },
     };
 }

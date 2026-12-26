@@ -56,8 +56,9 @@
     return rate > 0 ? rate : 60;
   }
 
-  function publish(next) {
-    const changed = next.quality !== snapshot.quality
+  /** `always`: something the snapshot does not hold changed (reduced motion on a page that was already slow). */
+  function publish(next, always) {
+    const changed = always || next.quality !== snapshot.quality
       || next.xrSession !== snapshot.xrSession
       || Math.abs(next.averageFps - snapshot.averageFps) >= 1
       || Math.abs(next.frameTimeP95 - snapshot.frameTimeP95) >= 1;
@@ -193,7 +194,7 @@
     if (reduced === reducedMotion) { return; }
     reducedMotion = reduced;
     resetSamples();
-    publish(Object.assign({}, snapshot, { quality: reduced ? 'static' : 'full' }));
+    publish(Object.assign({}, snapshot, { quality: reduced ? 'static' : 'full' }), true);
     schedule();
   }
   root.CodeXRCommonRuntime?.onReducedMotionChange?.(onReducedMotionChange);

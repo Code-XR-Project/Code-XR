@@ -82,11 +82,6 @@ export type ViewNotification =
     /** Shows and focuses a view (`<viewId>.focus`, `workbench.view.extension.<container>`). */
     | { readonly kind: 'viewFocus'; readonly viewId: string };
 
-/** The context keys of an item, for `view/item/context` menus. */
-export function itemContext(viewId: string, item: Pick<TreeItemData, 'contextValue'> | null): Readonly<Record<string, unknown>> {
-    return { view: viewId, viewItem: item?.contextValue ?? '', focusedView: viewId };
-}
-
 /** `$(name)` or `$(name~spin)` -> the codicon's name; null for any other string. */
 export function codiconName(value: string): string | null {
     const match = /^\$\(([a-z0-9-]+)(?:~[a-z]+)?\)$/i.exec(value.trim());

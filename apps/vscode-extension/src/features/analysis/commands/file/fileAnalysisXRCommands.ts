@@ -7,7 +7,7 @@ import * as vscode from 'vscode';
 import * as path from 'path';
 import { getLanguageForFile } from '../../../../core/analysis/languages/languageMetadata';
 import { AnalysisOrchestrator } from '../../../../core/analysis/analysisOrchestrator';
-import { CommandRegistration } from '../../sections/settings/analysis-file-mode/analysisFileModeCommands';
+import type { ExtensionCommandRegistration } from '../../../../platform/commands/commandRegistry';
 import { getLogger } from '../../../../platform/logging/sink';
 
 const logger = getLogger('FILE_ANALYSIS_XR_COMMANDS');
@@ -15,12 +15,12 @@ const logger = getLogger('FILE_ANALYSIS_XR_COMMANDS');
 export class FileAnalysisXRCommands {
     constructor(private context: vscode.ExtensionContext) {}
 
-    static getCommandRegistrations(context: vscode.ExtensionContext): CommandRegistration[] {
+    static getCommandRegistrations(context: vscode.ExtensionContext): ExtensionCommandRegistration[] {
         const commands = new FileAnalysisXRCommands(context);
         return [
             {
-                commandId: 'codeXR.analysis.analyzeFileXR',
-                callback: (uri?: vscode.Uri) => commands.analyzeFileXR(uri),
+                id: 'codeXR.analysis.analyzeFileXR',
+                handler: (uri?: vscode.Uri) => commands.analyzeFileXR(uri),
                 description: 'Analyze file in XR mode',
                 module: 'ANALYSIS',
                 errorMessage: 'Failed to analyze file in XR mode'

@@ -8,7 +8,7 @@ import {
     canUseWorktrees, commitAll, createWorktree, listWorktrees, mergeIntoCurrent, removeWorktree, worktreeStatus, WorktreeError,
     type CreatedWorktree,
 } from '@codexr/core/worktrees/worktreeManager';
-import { worktreeGitEnvironment } from '@codexr/core/worktrees/worktreeGit';
+import { cleanGitEnvironment } from '@codexr/core/common/gitCli';
 import {
     agentBranchName, isAgentBranch, isSafeSessionId, parseNameStatus, parsePorcelain, parseWorktreeList, repoHash, slugify,
 } from '@codexr/core/worktrees/worktreeModel';
@@ -119,7 +119,7 @@ describe('worktree model', () => {
     });
 
     it('drops inherited GIT_* variables and NODE_OPTIONS from the environment', () => {
-        const env = worktreeGitEnvironment({ PATH: '/bin', GIT_DIR: '/elsewhere', git_work_tree: '/x', NODE_OPTIONS: '--inspect' });
+        const env = cleanGitEnvironment({ PATH: '/bin', GIT_DIR: '/elsewhere', git_work_tree: '/x', NODE_OPTIONS: '--inspect' });
         assert.equal(env['PATH'], '/bin');
         assert.equal(env['GIT_DIR'], undefined);
         assert.equal(env['git_work_tree'], undefined);

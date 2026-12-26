@@ -284,7 +284,7 @@ export class Webviews {
             return existing;
         }
         if (!this.viewProviders.has(viewId)) {
-            await this.host.activateByEvent(`onView:${viewId}`);
+            await this.host.activateByEvent(`onView:${viewId}`, true);
         }
         const registered = this.viewProviders.get(viewId);
         if (!registered) {

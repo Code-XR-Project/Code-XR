@@ -10,7 +10,7 @@
 
 - **Platform**: developed on Windows 11; npm scripts deliberately call tool binaries via `node ./node_modules/<tool>/bin/...` instead of bare CLI names (Windows robustness). Keep that style when adding scripts.
 - **Requirements**: VS Code ≥ 1.98.0, **Node.js 24** (pinned in `.nvmrc`, which CI reads; the unit runner passes `--test-isolation=none`, which older Node versions do not have), Python 3.7+ (the extension creates and manages its own venv — see `PYTHON_ANALYSIS.md`).
-- **Git**: work happens on branch `v1.2.1`; `master` is the default/PR target. Expect CRLF warnings from git on this machine — they are noise, but be aware `git status` may list files whose only difference is line endings.
+- **Git**: work happens on `feature/*` branches off `v1.3.0`; `master` only receives a release. Expect CRLF warnings from git on this machine — they are noise, but be aware `git status` may list files whose only difference is line endings.
 
 ## npm scripts
 
@@ -77,7 +77,7 @@ test/
 ├── helpers/             sourceText.cjs (LF readers, assertAbsent with a mandatory canary),
 │                        fakeVscode.cjs (scoped fake `vscode` to EXECUTE out/ modules),
 │                        runtimeAssembly.cjs (test-side mirror of the runtime assembler),
-│                        logCapture.cjs, templatesRoot.cjs, sceneAssetModules.cjs
+│                        logCapture.cjs, templatesRoot.cjs
 ├── baseline/            the feature baseline of the cleanup epic: snapshot of the user-visible
 │                        surface + the register of authorized removals (featureSurface.cjs --write)
 ├── tooling/             measureGuardrails.cjs + guardrail-baseline.json + the ratchet test;
@@ -103,7 +103,8 @@ Also `backend/manual_test/`: per-language fixtures consumed by `npm run test:ana
 
 ## Known tooling quirks (do not "fix" casually)
 
-- **CI** (`.github/workflows/ci.yml`, since 1.2.1) runs on pull requests to `master` and to release branches: `npm test` on `windows-latest`, `ubuntu-latest` and `macos-latest`; on the same three, the Python job (`lint:python` with the pinned ruff from `backend/requirements-dev.txt`, the backend unit suites, `test:analysis`, the HTML DOM suite); and a Windows job that packages the VSIX, checks its listing (`scripts/vsix-listing.mjs`) and uploads it with its dist fingerprint and listing. All jobs block (no `continue-on-error`); making them *required* for merging is a branch-protection setting only the maintainer can change. It runs exactly the local gates — nothing is CI-only. Since S15 (#87) a fourth job, `harnesses` (Ubuntu), installs Playwright's Chromium and runs `npm run test:harnesses`; the scene libraries come from `test/vendor/scene-libraries/`, never from a CDN. The other workflow, `deploy-pages-redirect.yml`, only publishes the GitHub Pages redirect.
+- **CI** (`.github/workflows/ci.yml`, since 1.2.1) runs on pull requests to `master` and to the working branches: `npm test` on `windows-latest` and `ubuntu-latest`; on the same two, the Python job (`lint:python` with the pinned ruff from `backend/requirements-dev.txt`, the backend unit suites, `test:analysis`, the HTML DOM suite); and a Windows job that packages the VSIX, checks its listing (`scripts/vsix-listing.mjs`) and uploads it with its dist fingerprint and listing. All its pull-request jobs block, except the `extensions-compat` measurement; making them *required* for merging is a branch-protection setting only the maintainer can change. It runs exactly the local gates — nothing is CI-only. Since S15 (#87) a fourth job, `harnesses` (Ubuntu), installs Playwright's Chromium and runs `npm run test:harnesses`; the scene libraries come from `test/vendor/scene-libraries/`, never from a CDN. `deploy-pages-redirect.yml` only publishes the GitHub Pages redirect.
+- **macOS in CI** (`.github/workflows/macos.yml`, #1206) calls `ci.yml` and `ide-tauri.yml` with a macOS runner after each merge into a working branch, on pull requests to `master` and by hand (`gh workflow run macos.yml --ref <branch>`; use it when a change is specific to macOS). GitHub often has no macOS machine and drops the job: the `verdict` job then cancels the run (a cancelled run sends no email) and its summary lists what was not tested. The run fails only when a job really ran on macOS and did not pass.
 - **webpack is the only bundler.** The orphan `esbuild.config.mjs` (no script ran it, `esbuild` was never a dependency) was deleted in 1.2.1.
 - `tsconfig.json` `outDir` is `out/` (used for `compile-tests`/typecheck output); the shipped bundle goes to `dist/` via webpack. Don't confuse the two.
 - `tsconfig.tsbuildinfo` at root is a build cache — never edit or commit-review it.

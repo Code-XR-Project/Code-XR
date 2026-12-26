@@ -8,7 +8,7 @@
       if (state.streamSourceType === 'local') {
         setSharedBroadcastState({
           active: state.broadcastStatus === 'connecting' || state.broadcastStatus === 'live',
-          broadcasterPeerId: getCollaborationClient()?.getPeerId?.() || getOwnerPeerId(),
+          broadcasterPeerId: getOwnPeerId() || getOwnerPeerId(),
           hasAudio: state.hasAudio,
           sourceKind: state.lastIntent || 'screen',
         });
@@ -51,20 +51,6 @@
       };
     }
 
-    function getSerializableFollowTransform() {
-      if (!state.followTransform?.position) {
-        return null;
-      }
-      return {
-        position: {
-          x: state.followTransform.position.x,
-          y: state.followTransform.position.y,
-          z: state.followTransform.position.z,
-        },
-        distance: typeof state.followTransform.distance === 'number' ? state.followTransform.distance : null,
-      };
-    }
-
     function buildSharedScreenState() {
       const broadcast = syncLocalBroadcastState();
       return {
@@ -83,11 +69,10 @@
         presentationMode: state.presentationMode,
         lookAtCameraEnabled: state.lookAtCameraEnabled,
         follow: state.follow,
-        followTransform: getSerializableFollowTransform(),
+        followPeerId: state.followPeerId,
         screenWidth: state.screenWidth,
         broadcastStatus: state.broadcastStatus,
         hasAudio: state.hasAudio,
-        gestureOwnerPeerId: state.gestureOwnerPeerId,
         collaborationSource: refs.config.collaborationSource || 'local',
         broadcast,
         transform: getTransformSnapshot(),
@@ -118,7 +103,8 @@
     }
 
     function publishSharedScreenState(eventType) {
-      if (state.suppressSharedPublish || refs.config.collaborationEnabled === false) {
+      // A removed screen that still told its last state would be a new one for the room (#1424).
+      if (refs.destroyed || state.suppressSharedPublish || refs.config.collaborationEnabled === false) {
         return false;
       }
       const sharedState = stripForeignBroadcastFields(buildSharedScreenState());
@@ -139,59 +125,22 @@
       if (state.suppressSharedPublish || refs.config.collaborationEnabled === false) {
         return false;
       }
-      const managerCallbacks = getManagerCallbacks();
-      const transform = getTransformSnapshot();
-      if (!transform) {
-        return false;
-      }
-      const sendThroughManager = function () {
+      const send = function () {
         refs.sharedTransformTimer = null;
-        return managerCallbacks.onTransformChange(transform, {
-          forceImmediate: forceImmediate === true,
-        }) !== false;
-      };
-      if (managerCallbacks?.onTransformChange) {
-        if (forceImmediate === true) {
-          if (refs.sharedTransformTimer) {
-            clearTimeout(refs.sharedTransformTimer);
-            refs.sharedTransformTimer = null;
-          }
-          return sendThroughManager();
+        const transform = getTransformSnapshot();
+        const managerCallbacks = getManagerCallbacks();
+        if (transform && managerCallbacks?.onTransformChange) {
+          managerCallbacks.onTransformChange(transform);
+        } else if (transform) {
+          getCollaborationClient()?.sendEntityTransform?.({ entityKind: 'screen', entityId: getScreenId(), transform });
         }
-        if (refs.sharedTransformTimer) {
-          return true;
-        }
-        refs.sharedTransformTimer = setTimeout(sendThroughManager, 60);
-        return true;
-      }
-      const client = getCollaborationClient();
-      if (!client || typeof client.sendEntityTransform !== 'function') {
-        return false;
-      }
-
-      const sendNow = function () {
-        refs.sharedTransformTimer = null;
-        client.sendEntityTransform({
-          entityKind: 'screen',
-          entityId: getScreenId(),
-          transform,
-        });
       };
-
       if (forceImmediate === true) {
-        if (refs.sharedTransformTimer) {
-          clearTimeout(refs.sharedTransformTimer);
-          refs.sharedTransformTimer = null;
-        }
-        sendNow();
-        return true;
+        clearTimeout(refs.sharedTransformTimer);
+        send();
+      } else if (!refs.sharedTransformTimer) {
+        refs.sharedTransformTimer = setTimeout(send, 60);
       }
-
-      if (refs.sharedTransformTimer) {
-        return true;
-      }
-
-      refs.sharedTransformTimer = setTimeout(sendNow, 60);
       return true;
     }
 
@@ -201,6 +150,9 @@
       }
 
       state.suppressSharedPublish = true;
+      // This page moved the screen, and its connection fell: the room let the screen go, and this is another id (#1378).
+      const followsAgain = snapshot.follow === false && state.follow && !!state.followTransform
+        && !!getOwnPeerId() && state.followPeerId !== getOwnPeerId();
       try {
         if (typeof snapshot.displayName === 'string' && snapshot.displayName.trim().length > 0) {
           state.displayName = snapshot.displayName.trim();
@@ -210,25 +162,22 @@
         }
         if (snapshot.presentationMode === 'minimized' || snapshot.presentationMode === 'expanded') {
           state.presentationMode = snapshot.presentationMode;
+          refs.foldedByStop = refs.foldedByStop && isMinimized();
         }
         if (typeof snapshot.screenWidth === 'number') {
           setScreenWidth(snapshot.screenWidth, { silent: true });
         }
-        if (typeof snapshot.follow === 'boolean') {
+        if (followsAgain) {
+          state.followPeerId = getOwnPeerId();
+        } else if (typeof snapshot.follow === 'boolean') {
           state.follow = snapshot.follow;
+          state.followPeerId = snapshot.follow ? String(snapshot.followPeerId || '') : '';
+          // Only the page of the person it follows moves it (#1177).
+          if (!state.follow || state.followPeerId !== getOwnPeerId()) {
+            state.followTransform = null;
+          }
         }
-        if (snapshot.followTransform?.position && global.THREE) {
-          state.followTransform = {
-            position: new global.THREE.Vector3(
-              Number(snapshot.followTransform.position.x) || 0,
-              Number(snapshot.followTransform.position.y) || 0,
-              Number(snapshot.followTransform.position.z) || 0,
-            ),
-            distance: Number(snapshot.followTransform.distance) || 0,
-          };
-        } else if (!snapshot.follow) {
-          state.followTransform = null;
-        }
+        ensureFaceCameraLoop();
         if (snapshot.transform?.position) {
           refs.root?.setAttribute('position', formatVector(snapshot.transform.position));
         }
@@ -258,7 +207,9 @@
         ) {
           state.broadcastStatus = snapshot.broadcastStatus;
         }
-        state.hasAudio = snapshot.hasAudio === true;
+        if (state.streamSourceType !== 'local') {
+          state.hasAudio = snapshot.hasAudio === true;
+        }
         const sharedBroadcast = normalizeBroadcastState(snapshot.broadcast);
         const previousBroadcasterPeerId = refs.broadcastState?.broadcasterPeerId || '';
         setSharedBroadcastState(sharedBroadcast);
@@ -308,6 +259,11 @@
         return true;
       } finally {
         state.suppressSharedPublish = false;
+        const sharesAgain = state.streamSourceType === 'local' && state.broadcastStatus === 'live' && snapshot.broadcast && !snapshot.broadcast.active;
+        if (sharesAgain || followsAgain) {
+          // The room counted this page as gone when its connection fell, and it goes on sharing (#1340) or moving the screen.
+          publishSharedScreenState();
+        }
       }
     }
 

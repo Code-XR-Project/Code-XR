@@ -14,16 +14,16 @@ These files are injected into user-facing generated pages — treat them like sh
 
 ## Two injection paths — know which one you're on
 
-**XR scenes**: each runtime is inlined into generated HTML by a matching
-`src/core/analysis/scene-assets/*ComponentAsset.ts`.
-A new XR runtime needs: the JS under `templates/components/codexr/<component>/`, a component asset TS file that reads it (a single-file runtime: a row in `SINGLE_FILE_RUNTIME_ASSETS` in `scene-assets/singleFileRuntimeAssets.ts` plus thin wrappers), wiring where assets are injected, and a row in `COMPONENTS.md` at the right load position.
+**XR scenes**: each runtime is a row of `XR_SCENE_ASSETS` in
+`src/core/analysis/scene-assets/sceneAssets.ts`; the launch writes it beside the page, which loads it by name.
+A new XR runtime needs: the JS under `templates/components/codexr/<component>/`, that row (`singleFile(…)` or `parts(…)`; also in `DOM_SCENE_ASSETS` if the DOM scene loads it), its script tag in `templates/xr/file/xr-visualization.html`, and a row in `COMPONENTS.md` at the right load position.
 
-**LivePanel shared components**: files under `templates/components/livepanel/` are bundled by `LivePanelParser.processTemplateFiles` — shared JS is concatenated **ahead of** the template's own script into `main.js`, shared CSS ahead of the template stylesheet into `style.css`. No component-asset file involved. Anything you put there reaches every LivePanel template (file and directory) automatically.
+**LivePanel shared components**: files under `templates/components/livepanel/` are bundled by `LivePanelParser.processTemplateFiles` — shared JS is concatenated **ahead of** the template's own script into `main.js`, shared CSS ahead of the template stylesheet into `style.css`. No row in `sceneAssets.ts` involved. Anything you put there reaches every LivePanel template (file and directory) automatically.
 
 ## Constraints
 
 - Generated pages are fully self-contained per analysis session — no new CDN/network dependencies without explicit user consent (project principle).
-- Live reload arrives over SSE; LivePanel is single-user (no WebSocket client), XR collaboration uses the WebSocket room. Don't blur the two.
+- Live reload arrives over the `/codexr-live` WebSocket; LivePanel is single-user (it never joins the room), XR collaboration uses the room's own WebSocket. Don't blur the two.
 - Optional chaining, ternaries and regexes have been corrupted before by tooling stripping `?` characters (see V1.2.0_STATUS.md) — after bulk edits, sanity-check with `node --check <file>`.
 
 ## Tests (required, not optional)

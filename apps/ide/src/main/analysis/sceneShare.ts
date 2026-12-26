@@ -57,41 +57,20 @@ export function sameShareState(a: SceneShareState, b: SceneShareState): boolean 
     return a.status === b.status && a.publicUrl === b.publicUrl && a.error === b.error;
 }
 
-/**
- * Runs tasks one after another. The IDE turns the core's "cross-network
- * connections" setting on only while the person's own share request runs
- * (see `startShareOnce`); serialising that with analysis launches means no
- * server is ever launched while it is on, so the core never shares a new
- * server on its own.
- */
-export class SerialQueue {
-    private tail: Promise<unknown> = Promise.resolve();
-
-    run<T>(task: () => Promise<T>): Promise<T> {
-        const result = this.tail.then(task, task);
-        this.tail = result.catch(() => undefined);
-        return result;
-    }
-}
-
-export interface ShareOnceDeps {
-    /** Turns the core's `remoteAccess.enabled` setting on or off. */
-    setEnabled(enabled: boolean): Promise<void>;
-    /** `RemoteAccessManager.startSharing(serverId)`. */
-    start(): Promise<unknown>;
+/** #1461: the person is told what the guests will see before there is a link, and may say no. */
+export async function shareIfAgreed(agree: () => Promise<boolean>, share: () => Promise<unknown>): Promise<SceneShareState> {
+    return await agree() ? toSceneShareState(await share()) : STOPPED;
 }
 
 /**
- * One explicit share: the core refuses `startSharing` unless cross-network
- * connections are enabled, and while they are enabled it shares every server
- * that starts. The IDE keeps the setting off and turns it on for exactly the
- * duration of the request the person clicked for.
+ * Starts a share when its turn comes, behind the analyses that are starting.
+ * Whether sharing is allowed is asked first, to answer at once, and again in
+ * its turn: the person may have turned it off meanwhile (#1327).
  */
-export async function startShareOnce(deps: ShareOnceDeps): Promise<SceneShareState> {
-    await deps.setEnabled(true);
-    try {
-        return toSceneShareState(await deps.start());
-    } finally {
-        await deps.setEnabled(false);
-    }
+export function shareInTurn<T>(turns: { run<R>(task: () => Promise<R>): Promise<R> }, assertAllowed: () => void, start: () => Promise<T>): Promise<T> {
+    assertAllowed();
+    return turns.run(async () => {
+        assertAllowed();
+        return start();
+    });
 }

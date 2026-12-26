@@ -1,12 +1,12 @@
 import * as vscode from 'vscode';
 import {
-    configureServer,
     startLocalServer,
     configureHttpMode,
     configurePort,
     toggleAutoOpen,
     configureOpenMode,
     configureRemoteAccess,
+    toggleLocalNetwork,
     resetToDefault,
     setExtensionContext
 } from './serverCommands';
@@ -25,7 +25,7 @@ export function getServerCommandRegistrations(
             id: 'codexr.server.configure',
             module: 'SERVER',
             description: 'Server configuration',
-            handler: configureServer,
+            handler: configureHttpMode,
             errorMessage: 'Failed to configure server'
         },
         {
@@ -62,6 +62,13 @@ export function getServerCommandRegistrations(
             description: 'Configure open mode',
             handler: configureOpenMode,
             errorMessage: 'Failed to configure open mode'
+        },
+        {
+            id: 'codexr.server.config.localNetwork',
+            module: 'SERVER',
+            description: 'Open servers to the local network, or keep them on this computer',
+            handler: toggleLocalNetwork,
+            errorMessage: 'Failed to change the local network'
         },
         {
             id: 'codexr.server.config.remoteAccess',

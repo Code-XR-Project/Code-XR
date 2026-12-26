@@ -101,6 +101,12 @@ test('a line moves through an edit: below a hunk by its growth, inside it onto t
     assert.equal(mapLineThrough(5, [{ oldStart: 4, oldLines: 0, newStart: 5, newLines: 3 }]), 8);
 });
 
+test('a line the edit left alone moves exactly, also between the changes of one hunk', () => {
+    // 1 a, 2 b, 3 c, 4 d, 5 e -> a, X, Y, b, c, D, e, with the context lines a patch carries.
+    const { hunks } = touchFromPatch('x', [{ oldStart: 1, oldLines: 5, newStart: 1, newLines: 7, lines: [' a', '+X', '+Y', ' b', ' c', '-d', '+D', ' e'] }]);
+    assert.deepEqual([1, 2, 3, 4, 5, 6].map((line) => mapLineThrough(line, hunks)), [1, 4, 5, 6, 7, 8]);
+});
+
 test('an edit inside a function lights exactly that floor, even after later edits move it', () => {
     const files = [file(0, 'src/a.ts')];
     const steps = [
@@ -285,4 +291,84 @@ test('a moved file keeps its new path\'s floors even when its old path answers [
     const functions = new Map([['src/old.ts', []], ['src/new.ts', [fn('one', 1, 4), fn('two', 6, 9)]]]);
     buildFloors(files, [], functions, new Map(), new Map([[0, 1]]));
     assert.deepEqual(files[0].floors.map((floor) => floor.name), ['one', 'two']);
+});
+
+test('the floors of all the files the agent wrote are read again, with one start of Python', async () => {
+    const { createPythonFunctionProvider } = require(path.join(projectRoot, 'out', 'core', 'server', 'analysis', 'agentFlowHostWiring.js'));
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'codexr-floors-'));
+    let runs = 0;
+    const measure = (files) => {
+        runs += 1;
+        return files.map((name) => ({
+            relativePath: path.relative(root, name).split(path.sep).join('/'), status: 'success',
+            functions: [{ functionName: 'f', lineStart: 1, lineEnd: 2 }],
+        }));
+    };
+    const python = { executeFunctionMetrics: async (target) => measure([target]), executeFunctionMetricsForFiles: async (_target, files) => measure(files) };
+    try {
+        const written = Array.from({ length: 60 }, (_, index) => `f${index}.ts`);
+        written.forEach((name) => fs.writeFileSync(path.join(root, name), 'function f() {\n}\n'));
+        const answer = await createPythonFunctionProvider(root, () => python)([...written, 'gone.ts']);
+        const floors = new Map(answer.map((entry) => [entry.path, entry.functions.length]));
+        assert.deepEqual(written.filter((name) => floors.get(name) !== 1), [], 'a chat that wrote sixty files has them all');
+        assert.equal(floors.get('gone.ts'), 0);
+        assert.equal(runs, 1);
+    } finally {
+        fs.rmSync(root, { recursive: true, force: true });
+    }
+});
+
+test('the floors follow each file that changed on disk, before the chat tells it and when somebody else did it', async () => {
+    const core = (...parts) => require(path.join(projectRoot, 'out', 'core', ...parts));
+    // Own copies, of one another: other suites of this process leave the wiring
+    // with a coordinator that is no longer the one `require` answers.
+    const loaded = () => Object.entries(require.cache).filter(([file]) => file.startsWith(path.join(projectRoot, 'out') + path.sep));
+    const evict = () => loaded().forEach(([file]) => { delete require.cache[file]; });
+    const cachedBefore = loaded();
+    evict();
+    const { wireAgentFlow } = core('server', 'analysis', 'agentFlowHostWiring.js');
+    const { analysisRefreshCoordinator } = core('analysis', 'refresh', 'analysisRefreshCoordinator.js');
+    const python = core('analysis', 'python', 'executePython.js');
+    const { PushAgentTraceSource } = out('agentTraceSources.js');
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'codexr-floors-'));
+    const staticRoot = path.join(root, '.static');
+    fs.mkdirSync(staticRoot);
+    const write = (name, ...functions) => fs.writeFileSync(path.join(root, name), functions.join('\n'));
+    const measure = (files) => files.map((name) => ({
+        relativePath: path.relative(root, name), status: 'success',
+        functions: fs.readFileSync(name, 'utf8').split('\n').map((functionName, index) => ({ functionName, lineStart: index + 1, lineEnd: index + 1 })),
+    }));
+    const RealPython = python.ExecutePython;
+    python.ExecutePython = class {
+        async executeFunctionMetrics() { return measure([path.join(root, 'mine.ts'), path.join(root, 'left.ts')]); }
+        async executeFunctionMetricsForFiles(_target, files) { return measure(files); }
+    };
+    const sessionId = `floors-${process.pid}`;
+    const disposables = [];
+    try {
+        write('mine.ts', 'one');
+        write('left.ts', 'one');
+        fs.writeFileSync(path.join(staticRoot, 'data.json'), JSON.stringify([{ relativePath: 'mine.ts', codeLines: 1 }, { relativePath: 'left.ts', codeLines: 1 }]));
+        const { service } = wireAgentFlow({ enabled: true, target: { targetType: 'directory', targetPath: root }, sessionId, staticRoot, publish: () => {}, activate: () => {}, disposables, context: {} });
+        const source = new PushAgentTraceSource('push', 'fixture', 'Test', 'L');
+        service.openSource(source);
+        await service.functionsSettled();
+        analysisRefreshCoordinator.changeActiveMode(sessionId, 'agent-flow');
+        // The person edits a file, the agent creates another one, and its chat is read later than the analysis.
+        write('mine.ts', 'one', 'two');
+        write('new.ts', 'first', 'second');
+        analysisRefreshCoordinator.publishChanges(sessionId, { changedFiles: [path.join(root, 'mine.ts')], addedFiles: [path.join(root, 'new.ts')], removedFiles: [] });
+        await analysisRefreshCoordinator.refreshMode(sessionId, 'agent-flow');
+        source.push([{ type: 'step', at: 5, id: 'w', kind: 'write', status: 'done', locations: [{ path: path.join(root, 'new.ts') }] }]);
+        await service.functionsSettled();
+        const floors = Object.fromEntries(service.rebuildNow().files.map((entry) => [entry.path, entry.floors?.map((floor) => floor.name)]));
+        assert.deepEqual(floors, { 'mine.ts': ['one', 'two'], 'left.ts': ['one'], 'new.ts': ['first', 'second'] });
+        service.dispose();
+    } finally {
+        python.ExecutePython = RealPython;
+        evict();
+        cachedBefore.forEach(([file, module]) => { require.cache[file] = module; });
+        disposables.forEach((dispose) => dispose());
+        fs.rmSync(root, { recursive: true, force: true });
+    }
 });

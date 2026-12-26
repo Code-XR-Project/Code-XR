@@ -49,6 +49,7 @@ test('the name-status and numstat parsers read renames, copies and binary files'
     const numstat = delta.parseNumstat('3\t1\tsrc/a.js\0' + '2\t0\t\0old.js\0new.js\0' + '-\t-\tlogo.png\0');
     assert.deepEqual(numstat.get('new.js'), { additions: 2, deletions: 0, binary: false });
     assert.deepEqual(numstat.get('logo.png'), { additions: 0, deletions: 0, binary: true });
+    assert.deepEqual(delta.parseUntracked(' lead.js\0src/a.js\0'), [' lead.js', 'src/a.js']);
     const files = delta.mergeChangedFiles(nameStatus.slice(0, 2), numstat, [{ path: 'a-new.js', lines: 4, binary: false }]);
     assert.deepEqual(files.map((file) => [file.path, file.status, file.additions, file.deletions]), [['a-new.js', 'added', 4, 0], ['new.js', 'renamed', 2, 0], ['src/a.js', 'modified', 3, 1]]);
     assert.equal(isSource('src/a.ts'), true);
@@ -170,4 +171,37 @@ test('the last commit mode compares the working tree with HEAD, and the limit le
     assert.match(delta.branchReportMarkdown(capped, 'demo'), /2 files not measured: only the first 2 changed source files are analysed\./);
     await assert.rejects(compareBranchMetrics({ mode: 'branch', ref: '--output=x' }, { git: run, run: fakeRun(), root }), /not a branch name/);
     await assert.rejects(compareBranchMetrics({ mode: 'branch', ref: 'nope' }, { git: run, run: fakeRun(), root }), /was not found/);
+});
+
+test('a changed file with one version that cannot be read is not measured, never counted as added or deleted', async (t) => {
+    const root = makeRepo();
+    t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+    // Grown past the size limit in one, and the old text of the other cannot be read.
+    fs.appendFileSync(path.join(root, 'src', 'keep.js'), `// ${'x'.repeat(1024 * 1024)}\n`);
+    const run = async (args) => {
+        if (args[0] === 'show' && args[1].endsWith('old.js')) {
+            throw new Error('stdout maxBuffer length exceeded');
+        }
+        return git(root, ...args);
+    };
+    const report = await compareBranchMetrics({ mode: 'branch', ref: 'main' }, { git: run, run: fakeRun(), root });
+    const rows = Object.fromEntries(report.files.map((file) => [file.path, file]));
+    for (const file of ['src/keep.js', 'src/new.js']) {
+        assert.equal(rows[file].measure, 'unsupported', file);
+        assert.equal(rows[file].delta, null, file);
+    }
+    assert.deepEqual(report.totals.delta, { complexity: -1, codeLines: -2, functions: 0 });
+});
+
+test('many long paths are measured in several runs, each short enough for a Windows command line', async () => {
+    const calls = [];
+    const folder = Array.from({ length: 6 }, (_, index) => `folder-${index}-${'n'.repeat(20)}`).join('/');
+    const versions = Array.from({ length: 80 }, (_, index) => ({ path: `${folder}/file-${index}.js`, before: 'function a() {}\n', after: 'function a() {\n  if (b) return;\n}\n' }));
+    const deltas = await measureFileVersions(versions, fakeRun(calls));
+    for (const call of calls) {
+        assert.ok(call.files.reduce((sum, file) => sum + file.length + 3, 0) < 30000);
+    }
+    assert.equal(calls.flatMap((call) => call.files).length, 160);
+    assert.equal(deltas.length, 80);
+    assert.ok(deltas.every((entry) => entry.measured && entry.delta.complexity === 1));
 });

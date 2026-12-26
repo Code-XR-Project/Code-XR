@@ -127,7 +127,7 @@ The initial architecture and limits are described in
   guest.
 - Host transfer, kicking the current connection and administrative stop of
   presentations.
-- Default anonymous identity with a Star Wars alias stable for the session.
+- Default anonymous identity with a numbered name (User1, User2).
 - Custom Unicode name of 2 to 32 characters, no control characters, with
   suffixes for duplicates.
 - Persistent, centralized profile in the extension's global storage.

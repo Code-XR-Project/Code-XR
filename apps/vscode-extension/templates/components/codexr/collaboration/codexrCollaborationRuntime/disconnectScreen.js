@@ -6,7 +6,7 @@
       },
       removed: {
         title: 'Removed from session',
-        message: 'The room host removed you from this session.',
+        message: 'The administrator of this scene expelled you. Its link does not work for you any more.',
       },
     };
 
@@ -86,11 +86,13 @@
       return code === 'forbidden' || code === 'forbidden-entity' || code === 'session-unreachable';
     }
 
-    function showNotice(message) {
+    /** `passing`: what somebody did on the table; it never covers a notice the person has to read. */
+    function showNotice(message, shownMs, passing) {
       const doc = getDocument();
-      if (!doc?.body || !message) {
+      if (!doc?.body || !message || (passing && shared.noticeTimer && !shared.noticePassing)) {
         return;
       }
+      shared.noticePassing = passing === true;
       let notice = doc.getElementById('codexrCollaborationNotice');
       if (!notice) {
         notice = doc.createElement('div');
@@ -123,7 +125,7 @@
         notice.style.display = 'none';
         vrNotice?.setAttribute('visible', 'false');
         shared.noticeTimer = null;
-      }, 6000);
+      }, shownMs || 6000);
     }
 
     // Text for the in-headset mirror: the scene font (CodeXRTextFont,

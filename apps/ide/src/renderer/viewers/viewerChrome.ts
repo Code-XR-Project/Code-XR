@@ -1,4 +1,3 @@
-import { el, icon } from '../dom.ts';
 import './viewers.css';
 
 /** #256: the toolbar icons of the PDF and image viewers (24x24 stroke paths). */
@@ -13,12 +12,3 @@ export const VIEWER_ICONS = {
     search: 'M10 4a6 6 0 1 0 0.01 0M15 15l5 5',
     close: 'M6 6l12 12M18 6L6 18',
 } as const;
-
-export function viewerButton(label: string, path: string, testId: string, run: () => void): HTMLButtonElement {
-    const button = el('button', { className: 'icon-button', attrs: { type: 'button', title: label, 'aria-label': label, 'data-testid': testId } }, [icon(path)]);
-    button.addEventListener('click', (event) => {
-        event.stopPropagation();
-        run();
-    });
-    return button;
-}

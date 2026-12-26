@@ -33,11 +33,17 @@
   const state = {
     initialized: false,
     suppressPublish: false,
+    // What the person or the room last chose: the component itself is off the
+    // element while its model is drawn again.
+    distanceLevels: null,
   };
 
   const refs = {
     htmlDom: null,
   };
+
+  // The boxes whose HTML a person clicked open, for everyone in the room (#1177).
+  let sharedBoxes = null;
 
   function getDocument() {
     return root.document || null;
@@ -60,15 +66,14 @@
     return root.CodeXRDomCollaborationHelpers || null;
   }
 
+  // A-Frame reads an angle back from radians (990.0000000000001): unrounded, a
+  // collapse would travel with a turn nobody made, over somebody else's.
+  function round(number) {
+    return Math.round((Number(number) || 0) * 1e6) / 1e6;
+  }
+
   function cloneVector(vector) {
-    if (!vector || typeof vector !== 'object') {
-      return { x: 0, y: 0, z: 0 };
-    }
-    return {
-      x: Number(vector.x) || 0,
-      y: Number(vector.y) || 0,
-      z: Number(vector.z) || 0,
-    };
+    return { x: round(vector?.x), y: round(vector?.y), z: round(vector?.z) };
   }
 
   function getBabiaHtmlState() {
@@ -114,6 +119,76 @@
     });
   }
 
+  /** The boxes of the model, one per HTML element, in the order of the document. */
+  function getBoxes() {
+    return Array.from(getHtmlDom()?.children || []).filter(isBox);
+  }
+
+  function isBox(el) {
+    return String(el.tagName).toLowerCase() === 'a-box';
+  }
+
+  function isOpen(box) {
+    return box.classList.contains('clicked');
+  }
+
+  function openBoxes() {
+    const items = {};
+    getBoxes().forEach(function (box, index) {
+      if (isOpen(box)) {
+        items['box-' + index] = 1;
+      }
+    });
+    return items;
+  }
+
+  /** Which document is on the table: how many tags it has. Its text may differ, a guest's page hides folders. */
+  function boxesContext() {
+    return 'dom@' + String(getBabiaHtmlState().html || '').split('<').length;
+  }
+
+  function applyOpenBoxes(entry) {
+    const boxes = getBoxes();
+    if (!boxes.length) {
+      return false;
+    }
+    boxes.forEach(function (box, index) {
+      if (isOpen(box) !== !!entry.items?.['box-' + index]) {
+        box.emit('click', {}, false);
+      }
+    });
+    return true;
+  }
+
+  // In the capture phase: BabiaXR's own handler stops the click and runs after this.
+  function handleBoxClick(event) {
+    const index = getBoxes().indexOf(event?.target);
+    if (index >= 0) {
+      sharedBoxes?.shareItem('box-' + index, isOpen(event.target) ? null : 1);
+    }
+  }
+
+  function shareBoxes() {
+    sharedBoxes = getCollaborationClient()?.createSharedInteraction?.({
+      facet: 'dom:open-boxes',
+      context: boxesContext,
+      items: openBoxes,
+      apply: applyOpenBoxes,
+      describe() { return 'changed the open HTML cards'; },
+    }) || null;
+    if (sharedBoxes) {
+      getDocument().addEventListener('click', handleBoxClick, true);
+      // Collapse, expand and a saved file draw the model again, with every box closed.
+      if (root.MutationObserver) {
+        new root.MutationObserver(function (changes) {
+          if (changes.some(function (change) { return Array.from(change.addedNodes).some(isBox); })) {
+            sharedBoxes.reapply();
+          }
+        }).observe(getHtmlDom(), { childList: true });
+      }
+    }
+  }
+
   function buildSharedState() {
     const entity = getHtmlDom();
     if (!entity) {
@@ -126,7 +201,7 @@
       rotation: cloneVector(entity.getAttribute('rotation')),
       position: cloneVector(entity.getAttribute('position')),
       scale: cloneVector(entity.getAttribute('scale')),
-      distanceLevels: Number(babiaState.distanceLevels) || 0.7,
+      distanceLevels: state.distanceLevels ?? (Number(babiaState.distanceLevels) || 0.7),
     };
   }
 
@@ -163,7 +238,8 @@
       if (snapshot.scale) {
         entity.setAttribute('scale', cloneVector(snapshot.scale));
       }
-      if (typeof snapshot.distanceLevels === 'number') {
+      if (typeof snapshot.distanceLevels === 'number' && snapshot.distanceLevels !== buildSharedState().distanceLevels) {
+        state.distanceLevels = snapshot.distanceLevels;
         applyBabiaHtml(snapshot.distanceLevels);
       }
       return true;
@@ -184,6 +260,7 @@
   }
 
   function setDistanceLevels(distanceLevels) {
+    state.distanceLevels = distanceLevels;
     applyBabiaHtml(distanceLevels);
     publishSharedState();
   }
@@ -218,6 +295,7 @@
       publishInitialSharedState,
     });
 
+    shareBoxes();
     state.initialized = true;
     return runtime;
   }

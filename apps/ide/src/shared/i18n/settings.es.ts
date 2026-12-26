@@ -13,6 +13,7 @@ export const SETTING_CATEGORIES_ES: Readonly<Record<string, string>> = {
     Outline: 'Esquema',
     Breadcrumbs: 'Rutas de navegación',
     Files: 'Archivos',
+    Analysis: 'Análisis',
     Problems: 'Problemas',
     Application: 'Aplicación',
     Git: 'Git',
@@ -25,6 +26,8 @@ export const SETTING_CATEGORIES_ES: Readonly<Record<string, string>> = {
     Notifications: 'Notificaciones',
     Voice: 'Voz',
     Team: 'Equipo',
+    'Agent Flow': 'Agent Flow',
+    'AI Data': 'Datos para la IA',
 };
 
 export const SETTINGS_ES: Readonly<Record<string, SettingText>> = {
@@ -228,23 +231,18 @@ export const SETTINGS_ES: Readonly<Record<string, SettingText>> = {
     },
     // #714: voz en la escena XR (compartido con codeXR.voice.* de la extensión).
     'voice.enabled': {
-        title: 'Comandos de voz',
-        description: 'Muestra el botón de micrófono y el cuadro de órdenes escritas en las escenas XR, para decir o escribir órdenes como "muestra el grafo de dependencias". Desactivado los oculta en las escenas generadas después del cambio; nunca se graba nada hasta que pulsas el botón o mantienes V.',
+        title: 'Hablar con tu chat de IA',
+        description: 'Habla desde las escenas XR con el chat de IA que tengas abierto (una sesión de Claude Code con el plugin de Code-XR, o un chat del IDE Code-XR): el botón de micrófono y el cuadro de texto envían lo que dices a ese chat, y su respuesta vuelve a la escena. Solo aparecen mientras haya un chat así abierto para el proyecto. Desactivado los oculta; nunca se graba nada hasta que pulsas el botón o mantienes V.',
     },
     'voice.language': {
         title: 'Idioma de voz',
-        description: 'El idioma en que se reconocen los comandos de voz al abrir una escena. Automático mantiene el último idioma elegido en la escena, o si no el del navegador. El selector EN/ES de la escena lo sigue cambiando hasta que se recarga la página.',
+        description: 'El idioma en que se reconoce la voz al abrir una escena. Automático mantiene el último idioma elegido en la escena, o si no el del navegador. El selector EN/ES de la escena lo sigue cambiando hasta que se recarga la página.',
         optionLabels: ['Automático (la última elección de la escena, o el idioma del navegador)', 'Inglés', 'Español'],
     },
-    'voice.engine': {
-        title: 'Reconocimiento de voz',
-        description: 'Qué convierte la voz en texto. Automático usa el servicio de voz del navegador donde funciona y el motor local en el resto (el IDE Code-XR, visores sin servicio). Local siempre transcribe en este equipo, tras una descarga única del modelo que confirmas; Navegador siempre usa el servicio del navegador, que puede enviar el audio a su proveedor.',
-        optionLabels: ['Automático', 'El servicio de voz del navegador', 'Motor local en este equipo'],
-    },
-    'voice.aiInterpretation': {
-        title: 'Interpretación con IA de los comandos de voz',
-        description: 'Cuando una orden dicha o escrita no se entiende, ofrece preguntar a un agente de IA qué significa (la escena pregunta antes de la primera vez). Desactivado nunca envía una orden a un agente.',
-        optionLabels: ['Preguntar antes del primer uso', 'Desactivado'],
+    'voice.readAloud': {
+        title: 'Leer las respuestas en voz alta',
+        description: 'Qué lee la voz propia de Code-XR: todo lo que escribe el chat, también mientras trabaja; solo su respuesta final; o nada. En la escena se muestra siempre, y su botón del altavoz sigue activando y desactivando la lectura.',
+        optionLabels: ['Todo', 'Solo la respuesta final', 'Nada'],
     },
     // #1013: cómo aparecen las personas en la ciudad del pronóstico (compartido con codeXR.team.authorNames de la extensión).
     'team.authorNames': {
@@ -256,5 +254,54 @@ export const SETTINGS_ES: Readonly<Record<string, SettingText>> = {
     'team.aiNarrator': {
         title: 'Equipo: narrador IA de la visita guiada',
         description: 'Deja que tu agente de IA (Claude Code o el modelo del editor) reescriba la narración de la visita guiada después de cada pronóstico. Recibe los textos de la visita, rutas de archivos y números, nunca un nombre, un correo ni un mensaje de commit; una parada cuya versión diga algo que el guion no dice se queda con las palabras del guion. Desactivado (por defecto) usa solo el guion.',
+    },
+    // #1154: cómo empieza Agent Flow (compartido con codeXR.agentFlow.* de la extensión y con /config de Claude Code).
+    'agentFlow.realTime': {
+        title: 'Agent Flow: tiempo real',
+        description: 'Agent Flow reproduce cada paso con la pausa que hizo de verdad el agente. Desactivado, todos los pasos van al mismo ritmo.',
+    },
+    'agentFlow.speed': {
+        title: 'Agent Flow: velocidad',
+        description: 'A qué velocidad reproduce Agent Flow al abrirse. 1x es la normal.',
+        optionLabels: ['0.5x', '1x', '2x', '4x'],
+    },
+    'agentFlow.director': {
+        title: 'Agent Flow: cámara Director',
+        description: 'Abre Agent Flow con el Director activado: la cámara sigue sola a los agentes. Solo en pantallas de escritorio, nunca en unas gafas.',
+    },
+    'agentFlow.seeThrough': {
+        title: 'Agent Flow: vecinos transparentes',
+        description: 'Los edificios que rodean a aquel en el que trabaja un agente se vuelven transparentes para no taparlo.',
+    },
+    'agentFlow.heat': {
+        title: 'Agent Flow: calor',
+        description: 'Abre Agent Flow con el calor activado: se colorean los archivos que más leen y buscan los agentes.',
+    },
+    'agentFlow.aiFace': {
+        title: 'Agent Flow: videollamada con la IA',
+        description: 'Mientras nadie comparte pantalla, la pantalla virtual muestra la cara de la IA, que se mueve al hablar, escuchar y trabajar. Desactivado, la pantalla mantiene su panel de siempre.',
+    },
+    'agentFlow.aiRobot': {
+        title: 'Agent Flow: robot de la IA',
+        description: 'El color del robot de la IA en la videollamada. Original mantiene los colores propios del robot, que no tiene ningún participante.',
+        optionLabels: ['Original', 'Azul celeste', 'Ámbar', 'Esmeralda', 'Violeta', 'Rosa', 'Pizarra'],
+    },
+    // #1215: qué puede pedir a Code-XR el chat de IA (compartido con codeXR.agentData.* y con /config de Claude Code).
+    'agentData.sceneSelection': {
+        title: 'Datos para la IA: lo que seleccionas en la escena',
+        description: 'Tu chat de IA puede preguntar a Code-XR qué edificio, función o registro pulsaste por última vez en la escena, para que "este" signifique lo mismo para los dos. Solo pregunta cuando tu pregunta lo necesita. Desactivado, la escena se guarda tus clics.',
+    },
+    'agentData.agentTurns': {
+        title: 'Datos para la IA: qué cambió cada turno del chat',
+        description: 'Tu chat de IA puede preguntar a Code-XR qué archivos creó, editó o borró cada uno de sus turnos, con las líneas y funciones, y si pasaron sus pruebas (de Agent Flow). Es un punto de partida: la IA sigue leyendo el código. Desactivado, no se ofrece.',
+    },
+    'agentData.metrics': {
+        title: 'Datos para la IA: métricas y puntos calientes',
+        description: 'Tu chat de IA puede pedir a Code-XR los puntos calientes de complejidad del proyecto y las métricas de un archivo o carpeta (líneas, funciones, complejidad), los mismos números con los que se construye la ciudad. Desactivado, no se ofrece.',
+    },
+    // #1168: compartido con codeXR.analysis.excludedFolders de la extensión y con /config de Claude Code.
+    'analysis.excludedFolders': {
+        title: 'Carpetas que no se analizan',
+        description: 'Carpetas que se saltan todos los análisis, por nombre y estén donde estén, separadas por comas (vendor, docs). Las habituales (node_modules, dist, build y similares) se saltan siempre. Se aplica desde el siguiente análisis.',
     },
 };

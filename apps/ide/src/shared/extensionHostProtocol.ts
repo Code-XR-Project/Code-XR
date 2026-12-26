@@ -15,6 +15,7 @@ import type { DiagnosticsUpdate, EditorStateData, ProviderRegistration, RangeDat
 import type { ViewNotification } from './extensionViewsProtocol.ts';
 import type { WebviewOrigins, WebviewUiEvent } from './extensionWebviewProtocol.ts';
 import type { ExtensionActivation, ExtensionId } from './extensions.ts';
+import { errorText } from './errorText.ts';
 
 export type RpcMessage =
     | { readonly kind: 'req'; readonly id: number; readonly method: string; readonly params: readonly unknown[] }
@@ -122,11 +123,11 @@ export class RpcEndpoint {
             this.reply({ kind: 'res', id, ok: false, error: `Unknown method "${message.method}".` });
             return;
         }
-        Promise.resolve()
-            .then(() => handler(...message.params))
+        // Called at once, not in a later task: Node can deliver several messages in a row, and one that comes after this must not go first.
+        new Promise((resolve) => resolve(handler(...message.params)))
             .then(
                 (result) => this.reply({ kind: 'res', id, ok: true, result: result === undefined ? null : result }),
-                (error: unknown) => this.reply({ kind: 'res', id, ok: false, error: error instanceof Error ? error.message : String(error) }),
+                (error: unknown) => this.reply({ kind: 'res', id, ok: false, error: errorText(error) }),
             );
     }
 
@@ -140,7 +141,7 @@ export class RpcEndpoint {
             if (message.kind === 'res' && message.ok) {
                 // The result could not be cloned: say so instead of leaving the caller waiting.
                 try {
-                    this.send({ kind: 'res', id: message.id, ok: false, error: `The result could not be sent: ${error instanceof Error ? error.message : String(error)}` });
+                    this.send({ kind: 'res', id: message.id, ok: false, error: `The result could not be sent: ${errorText(error)}` });
                 } catch {
                     // Gone.
                 }
@@ -236,6 +237,8 @@ export const HOST_METHODS = {
     documents: 'documents',
     /** #260 (ProvideRequest) -> the provider's answer as plain data (extensionLanguageProtocol.ts). */
     provide: 'provide',
+    /** The request with this id is not needed any more: its provider's token is cancelled. */
+    cancelProvide: 'cancelProvide',
     /** #261 (ViewRequest) -> answer (extensionViewsProtocol.ts); tree resources are absolute paths. */
     view: 'view',
     /** #261 (WebviewWorkbenchEvent) -> answer (extensionWebviewProtocol.ts). */

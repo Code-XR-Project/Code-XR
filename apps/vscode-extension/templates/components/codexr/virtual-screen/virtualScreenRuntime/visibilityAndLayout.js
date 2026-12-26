@@ -182,6 +182,12 @@
         visible: 'false',
       });
       refs.audioUnlockButton = createButton('codexrEnableAudio', refs.config.labels.audioUnlock, 1.52, 0.34, 2.6, 18);
+      if (!isFixedContent(refs.config)) {
+        const rowButton = (id, size) => createButton(id, '', size.width, SOUND_ROW.height, size.text, size.wrap);
+        refs.soundButton = rowButton('codexrScreenSound', SOUND_ROW.sound);
+        refs.languageButton = rowButton('codexrScreenLanguage', SOUND_ROW.language);
+        refs.chatButton = rowButton('codexrScreenChat', SOUND_ROW.chat);
+      }
       refs.headerButtons.lookAt = createButton(HEADER_BUTTONS.lookAt, CHROME_GLYPHS.lookAt, 0.24, 0.24, 0.48, 3);
       refs.headerButtons.follow = createButton(HEADER_BUTTONS.follow, CHROME_GLYPHS.follow, 0.24, 0.24, 0.65, 3);
       refs.headerButtons.minimize = createButton(HEADER_BUTTONS.minimize, CHROME_GLYPHS.minimize, 0.24, 0.24, 0.70, 3);
@@ -217,10 +223,14 @@
       }
       refs.root.appendChild(refs.infoOverlay);
       refs.root.appendChild(refs.audioUnlockButton);
+      [refs.soundButton, refs.languageButton, refs.chatButton].filter(Boolean).forEach((button) => refs.root.appendChild(button));
       Object.values(refs.headerButtons).forEach((button) => refs.root.appendChild(button));
       Object.values(refs.cornerHandles).forEach((handle) => refs.root.appendChild(handle));
       Object.values(refs.edgeHandles).forEach((handle) => refs.root.appendChild(handle));
       scene.appendChild(refs.root);
+
+      mountIdleContent();
+      mountSidePanels();
 
       wireControlHandlers();
       wireDragHandlers();
@@ -240,12 +250,166 @@
         refs.shareButton,
         refs.joinButton,
         refs.audioUnlockButton,
+        refs.soundButton,
+        refs.languageButton,
+        refs.chatButton,
         ...Object.values(refs.headerButtons),
         ...Object.values(refs.cornerHandles),
         ...Object.values(refs.edgeHandles),
       ].filter(Boolean).forEach(wireChromeVisibility);
       layout();
       refreshUi();
+    }
+
+    // ---- Idle content (#1165) ------------------------------------------------
+    // What a broadcast screen shows while nobody shares on it, instead of the
+    // "Share a screen" message: the AI's face in Agent Flow (agent-call). Any
+    // share, own or foreign, takes the panel; it comes back when that ends.
+    // Local to each viewer: it never travels in the shared screen entity.
+
+    // The content is designed at the default screen size and scaled with it.
+    function idleDesignWidth() {
+      return DEFAULT_CONFIG.sizeSteps[DEFAULT_CONFIG.defaultSizeIndex];
+    }
+
+    function mountIdleContent() {
+      if (refs.idleRoot || !refs.root || !refs.idleContentBuild || isFixedContent(refs.config)) {
+        return;
+      }
+      refs.idleRoot = createEntity('a-entity', {
+        id: getScopedId('codexrVirtualScreenIdleContent'),
+        position: '0 0 0.01',
+        visible: 'false',
+      });
+      refs.idleContentBuild(refs.idleRoot, {
+        width: idleDesignWidth(),
+        height: idleDesignWidth() / refs.config.aspectRatio,
+      });
+      refs.root.appendChild(refs.idleRoot);
+    }
+
+    function setIdleContent(build) {
+      refs.idleRoot?.parentElement?.removeChild(refs.idleRoot);
+      refs.idleRoot = null;
+      refs.idleContentBuild = typeof build === 'function' ? build : null;
+      if (refs.root) {
+        mountIdleContent();
+        layout();
+        refreshUi();
+      }
+      return api;
+    }
+
+    function setIdleContentActive(active) {
+      if (state.idleContentActive === !!active) {
+        return api;
+      }
+      state.idleContentActive = !!active;
+      if (active && refs.foldedByStop && isMinimized()) {
+        expand();
+        return api;
+      }
+      layout();
+      refreshUi();
+      return api;
+    }
+
+    function isIdleContentShown() {
+      return !!refs.idleRoot
+        && state.idleContentActive
+        && state.mode === 'idle'
+        && !isMinimized()
+        && !isForeignBroadcastActive();
+    }
+
+    // ---- The panels beside the screen (#1202, #1228) ----------------------------
+    // Each attached to an edge of the main screen: it moves, turns and grows with
+    // it, and folds away when it is minimized. Local to each viewer: they never
+    // travel in the shared screen entity.
+
+    function mountSidePanels() {
+      Object.keys(SIDE_PANELS).forEach(mountSidePanel);
+    }
+
+    function mountSidePanel(edge) {
+      const side = refs.sidePanels[edge];
+      if (side.root || !refs.root || !side.build || isFixedContent(refs.config)) {
+        return;
+      }
+      const { width, way } = SIDE_PANELS[edge];
+      side.root = createEntity('a-entity', {
+        id: getScopedId(`codexrVirtualScreenSidePanel-${edge}`),
+        rotation: `0 ${-way * SIDE_PANEL_TURN} 0`,
+        visible: 'false',
+      });
+      // Hinged on the edge it touches, like the second monitor of a desk.
+      const container = createEntity('a-entity', { position: `${way * width / 2} 0 0` });
+      side.root.appendChild(container);
+      side.panel = side.build(container, {
+        width,
+        height: (idleDesignWidth() / refs.config.aspectRatio) + 0.12,
+        setInteractive,
+      }) || null;
+      refs.root.appendChild(side.root);
+    }
+
+    /** `edge`: 'right' or 'left'. */
+    function setSidePanel(build, edge) {
+      const side = refs.sidePanels[edge];
+      side.root?.parentElement?.removeChild(side.root);
+      Object.assign(side, { root: null, panel: null, build: typeof build === 'function' ? build : null });
+      if (refs.root) {
+        mountSidePanel(edge);
+        layout();
+        refreshUi();
+      }
+      return api;
+    }
+
+    /** `folded`: only its header shows, so it takes no room from the other screens. */
+    function setSidePanelActive(active, edge, folded) {
+      const side = refs.sidePanels[edge];
+      if (!!side.active !== !!active || !!side.folded !== !!folded) {
+        side.active = !!active;
+        side.folded = !!folded;
+        layout();
+        refreshUi();
+      }
+      return api;
+    }
+
+    function isSidePanelShown(edge) {
+      const side = refs.sidePanels[edge];
+      return !!side.root && !!side.active && !isMinimized();
+    }
+
+    /** How far the shown panels reach past each edge of a screen of this width: { left, right }. */
+    function sidePanelExtents(width) {
+      const reach = (edge) => (isSidePanelShown(edge) && !refs.sidePanels[edge].folded
+        ? (SIDE_PANEL_GAP + SIDE_PANELS[edge].width) * (width / idleDesignWidth()) : 0);
+      return { left: reach('left'), right: reach('right') };
+    }
+
+    // Over the idle content a notice ("Sharing stopped.") passes by; on the
+    // empty panel it stays, as it always did.
+    function expireIdleNotice(shown) {
+      const message = shown && state.statusMessage !== refs.config.labels.idle ? state.statusMessage : '';
+      if (message === refs.idleNotice) {
+        return;
+      }
+      refs.idleNotice = message;
+      if (refs.idleNoticeTimer) {
+        win.clearTimeout(refs.idleNoticeTimer);
+        refs.idleNoticeTimer = null;
+      }
+      if (message) {
+        refs.idleNoticeTimer = win.setTimeout(function () {
+          refs.idleNoticeTimer = null;
+          if (state.statusMessage === message) {
+            updateStatus(refs.config.labels.idle);
+          }
+        }, 6000);
+      }
     }
 
     function findClosestSizeIndex(width) {
@@ -265,12 +429,22 @@
       if (hasDisplayedStream() || isMinimized()) {
         return '';
       }
-      if (isFixedContent(refs.config)) {
+      if (isFixedContent(refs.config) || isIdleContentShown()) {
         // Fixed screens are never "idle broadcast" — only transient hints
         // (move/resize/lock) surface over their content.
         return state.statusMessage === refs.config.labels.idle ? '' : (state.statusMessage || '');
       }
       return state.statusMessage || refs.config.labels.idle;
+    }
+
+    /** The largest picture with the proportions of what is shared that fits in the screen (#1315). */
+    function fitPicture(width, height) {
+      const video = refs.videoSource;
+      if (!video?.videoWidth || !video.videoHeight) {
+        return { width, height };
+      }
+      const scale = Math.min(width / video.videoWidth, height / video.videoHeight);
+      return { width: video.videoWidth * scale, height: video.videoHeight * scale };
     }
 
     function layout() {
@@ -280,6 +454,7 @@
       updateLegendSide();
 
       const minimized = isMinimized();
+      const idleShown = isIdleContentShown();
       const width = minimized ? refs.config.minimizedWidth : state.screenWidth;
       const height = minimized ? refs.config.minimizedHeight : (state.screenWidth / refs.config.aspectRatio);
       const frameWidth = width + 0.12;
@@ -292,15 +467,17 @@
       const legendMetrics = getLegendLayoutMetrics(width, minimized);
       const legendWidth = legendMetrics.legendWidth;
       const legendHeight = legendMetrics.legendHeight;
-      const legendOffsetX = legendSideSign * (halfWidth + (legendExpanded ? (legendWidth / 2) + 0.38 : 0.24));
-      const legendOffsetY = minimized ? 0.16 : Math.max(0.18, halfHeight - 0.32);
+      const legendAbove = state.legendSide === 'above';
+      const legendOffsetX = legendAbove ? 0 : legendSideSign * (halfWidth + (legendExpanded ? (legendWidth / 2) + 0.38 : 0.24));
+      const legendOffsetY = minimized ? 0.16 : legendAbove ? halfHeight + 0.55 + (legendExpanded ? legendHeight / 2 : 0) : Math.max(0.18, halfHeight - 0.32);
       const legendToggleOffset = legendExpanded ? (-legendSideSign * ((legendWidth / 2) + 0.16)) : 0;
 
       refs.frame.setAttribute('width', String(frameWidth));
       refs.frame.setAttribute('height', String(frameHeight));
       if (refs.display) {
-        refs.display.setAttribute('width', String(width));
-        refs.display.setAttribute('height', String(height));
+        const picture = fitPicture(width, height);
+        refs.display.setAttribute('width', String(picture.width));
+        refs.display.setAttribute('height', String(picture.height));
       }
       if (refs.contentRoot) {
         // Fixed content designs at contentDesignWidth; scale it with the screen
@@ -324,8 +501,24 @@
       // classic centered placement over the empty idle surface.
       refs.status.setAttribute('position', minimized
         ? '0 0.28 0.04'
-        : (isFixedContent(refs.config) ? `0 ${halfHeight + 0.34} 0.04` : '0 0.95 0.04'));
-      refs.shareButton?.setAttribute('position', '0 0 0.04');
+        : (isFixedContent(refs.config) ? `0 ${halfHeight + 0.34} 0.04`
+          : (idleShown ? `0 ${halfHeight - 0.3} 0.05` : '0 0.95 0.04')));
+      // Over the idle content the share button steps aside to a corner.
+      const idleScale = width / idleDesignWidth();
+      refs.idleRoot?.setAttribute('scale', `${idleScale} ${idleScale} ${idleScale}`);
+      Object.keys(SIDE_PANELS).forEach(function (edge) {
+        const sideRoot = refs.sidePanels[edge].root;
+        sideRoot?.setAttribute('scale', `${idleScale} ${idleScale} ${idleScale}`);
+        sideRoot?.setAttribute('position', `${SIDE_PANELS[edge].way * (halfWidth + (SIDE_PANEL_GAP * idleScale))} 0 0.01`);
+      });
+      // Read by the other screens, which keep clear of them too (getScreenObstacles).
+      refs.root.__codexrSideExtents = sidePanelExtents(width);
+      refs.shareButton?.setAttribute('position', idleShown
+        ? `${halfWidth - (0.4 * idleScale)} ${-halfHeight + (0.4 * idleScale)} 0.05`
+        : '0 0 0.04');
+      if (refs.idleRoot) {
+        refs.shareButton?.setAttribute('scale', idleShown ? `${0.62 * idleScale} ${0.62 * idleScale} 1` : '1 1 1');
+      }
       refs.joinButton?.setAttribute('position', '0 0 0.04');
       refs.audioUnlockButton.setAttribute('position', minimized ? '0 -0.06 0.04' : `0 ${-(halfHeight - 0.28)} 0.04`);
       refs.legendRoot.setAttribute('position', `${legendOffsetX} ${legendOffsetY} 0.05`);
@@ -337,17 +530,21 @@
       refs.legendText.setAttribute('position', `${-(legendWidth / 2) + legendMetrics.horizontalPadding} ${legendHeight / 2 - legendMetrics.verticalPadding} 0.02`);
       refs.legendToggle.setAttribute('position', `${legendToggleOffset} 0 0.03`);
 
-      refs.headerButtons.lookAt.setAttribute('position', `${halfWidth - 0.80} ${headerY} 0.05`);
-      refs.headerButtons.follow.setAttribute('position', `${halfWidth - 0.54} ${headerY} 0.05`);
-      refs.headerButtons.minimize.setAttribute('position', `${halfWidth - 0.28} ${headerY} 0.05`);
-      refs.headerButtons.stop.setAttribute('position', `${halfWidth - 0.02} ${headerY} 0.05`);
+      refreshSoundRow();
+      // The last one ends where the handle of the corner begins (#1460); minimized, there are no handles.
+      const headerEnd = halfWidth - (minimized ? 0.02 : 0.14);
+      refs.headerButtons.lookAt.setAttribute('position', `${headerEnd - 0.78} ${headerY} 0.05`);
+      refs.headerButtons.follow.setAttribute('position', `${headerEnd - 0.52} ${headerY} 0.05`);
+      refs.headerButtons.minimize.setAttribute('position', `${headerEnd - 0.26} ${headerY} 0.05`);
+      refs.headerButtons.stop.setAttribute('position', `${headerEnd} ${headerY} 0.05`);
 
       refs.cornerHandles.topLeft.setAttribute('position', `${-(halfWidth + 0.08)} ${halfHeight + 0.08} 0.05`);
       refs.cornerHandles.topRight.setAttribute('position', `${halfWidth + 0.08} ${halfHeight + 0.08} 0.05`);
       refs.cornerHandles.bottomLeft.setAttribute('position', `${-(halfWidth + 0.08)} ${-(halfHeight + 0.08)} 0.05`);
       refs.cornerHandles.bottomRight.setAttribute('position', `${halfWidth + 0.08} ${-(halfHeight + 0.08)} 0.05`);
 
-      refs.edgeHandles.top.setAttribute('width', String(Math.max(0.65, width * 0.36)));
+      // Nor under the buttons: they take the last 0.9 of the header.
+      refs.edgeHandles.top.setAttribute('width', String(Math.min(Math.max(0.65, width * 0.36), 2 * (headerEnd - 0.9))));
       refs.edgeHandles.bottom.setAttribute('width', String(Math.max(0.65, width * 0.36)));
       refs.edgeHandles.left.setAttribute('height', String(Math.max(0.65, height * 0.42)));
       refs.edgeHandles.right.setAttribute('height', String(Math.max(0.65, height * 0.42)));
@@ -376,7 +573,7 @@
       const showJoinButton = !fixedContent && expanded && foreignBroadcast && !watchingBroadcast;
       const showInfoOverlay = state.infoOverlayVisible && expanded && (foreignBroadcast || watchingBroadcast);
       const showStatus = !active && !minimized && !!getDisplayedStatusText();
-      const showAudioUnlock = state.audioUnlockRequired && state.streamSourceType === 'remote' && state.hasAudio;
+      const showAudioUnlock = state.audioUnlockRequired && state.streamSourceType === 'remote' && state.hasAudio && !state.soundMuted;
       const showLegend = (active || minimized || fixedContent) && chromeVisible;
 
       return {
@@ -394,6 +591,7 @@
         showStatus,
         showAudioUnlock,
         showLegend,
+        showIdleContent: isIdleContentShown(),
       };
     }
 
@@ -402,6 +600,11 @@
       setEntityVisible(refs.display, active && expanded);
       // Fixed content is the screen's permanent face: visible whenever expanded.
       setEntityVisible(refs.contentRoot, fixedContent && expanded);
+      setEntityVisible(refs.idleRoot, flags.showIdleContent);
+      Object.keys(SIDE_PANELS).forEach(function (edge) {
+        setEntityVisible(refs.sidePanels[edge].root, isSidePanelShown(edge));
+        refs.sidePanels[edge].panel?.setShown?.(isSidePanelShown(edge));
+      });
       setEntityVisible(refs.frame, true);
       // Interactive chrome goes through setInteractive so hidden elements also
       // leave the raycaster's world (raycastable ⇔ visible).
@@ -449,9 +652,10 @@
 
     function applyUiStyles(flags) {
       const { minimized, expanded, chromeVisible, headerVisible, showJoinButton, showAudioUnlock, showLegend } = flags;
-      setButtonStyle(refs.shareButton, 0.20, '#F8FAFC', '#0F172A');
+      setButtonStyle(refs.shareButton, flags.showIdleContent ? 0.86 : 0.20, '#F8FAFC', '#0F172A');
       setButtonStyle(refs.joinButton, showJoinButton ? 0.92 : 0.0, '#16A34A', '#F8FAFC');
       setButtonStyle(refs.audioUnlockButton, showAudioUnlock ? 0.92 : 0.0, '#0EA5E9', '#F8FAFC');
+      refreshSoundRow();
       setMaterial(refs.legendPanel, `color: #020617; opacity: ${showLegend && !state.legendCollapsed ? 0.84 : 0.0}; transparent: true; shader: flat;`);
       setButtonStyle(refs.legendToggle, showLegend ? 0.88 : 0.0, state.legendCollapsed ? '#16A34A' : '#F59E0B', '#111827');
       setButtonStyle(refs.headerButtons.lookAt, headerVisible ? 0.82 : 0.0, state.lookAtCameraEnabled ? '#7C3AED' : '#C08497', state.lookAtCameraEnabled ? '#F8FAFC' : '#111827');
@@ -469,9 +673,15 @@
       }
 
       const flags = computeUiFlags();
+      if (refs.idleLaidOut !== flags.showIdleContent) {
+        // The share button and the notice line move when the idle content comes or goes.
+        refs.idleLaidOut = flags.showIdleContent;
+        layout();
+      }
       applyUiVisibility(flags);
       applyUiGlyphs(flags);
       applyUiStyles(flags);
+      expireIdleNotice(flags.showIdleContent);
     }
 
     function updateStatus(message) {
@@ -497,6 +707,7 @@
       showChrome();
       updateStatus(state.currentSourceLabel || (state.lookAtCameraEnabled ? 'Look-at enabled.' : 'Look-at disabled.'));
       publishSharedScreenState();
+      publishSharedTransform(true);
     }
 
     function normalizeBroadcastState(snapshot) {

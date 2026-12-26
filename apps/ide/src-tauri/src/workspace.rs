@@ -1,6 +1,6 @@
-//! One open project folder, served in Rust (#485): the port of
-//! src/main/workspace/workspace.ts and workspacePath.ts, with the same
-//! answers, limits and refusals. Every path comes from the renderer and is
+//! One open project folder, served in Rust (#485). The sidecar's services read
+//! and write through src/main/workspace/workspace.ts, with the same answers,
+//! limits and refusals. Every path comes from the renderer and is
 //! workspace-relative (`/`-separated, `''` is the root); every file touched
 //! is checked, by real path, to be inside the folder, so neither `..` nor a
 //! symlink can lead out.
@@ -351,7 +351,7 @@ impl Workspace {
         if bytes[..bytes.len().min(BINARY_SNIFF_BYTES)].contains(&0) {
             return Ok(json!({ "kind": "binary", "path": entry_path, "size": metadata.len() }));
         }
-        Ok(json!({ "kind": "text", "path": entry_path, "text": String::from_utf8_lossy(&bytes), "mtimeMs": mtime_ms(&metadata) }))
+        Ok(json!({ "kind": "text", "path": entry_path, "text": crate::text_encoding::decode_text(bytes), "mtimeMs": mtime_ms(&metadata) }))
     }
 
     /// #179: an image of the folder as a data: URL; null for another kind of file or one too large.
@@ -405,7 +405,9 @@ impl Workspace {
             }
         }
         // #507: a temporary file renamed over it, so a full disk or a crash never leaves it truncated.
-        crate::atomic_file::write_file(&absolute, text.as_bytes()).map_err(|error| io_error(error, "open", &absolute))?;
+        let existing = fs::read(&absolute).map_err(|error| io_error(error, "open", &absolute))?;
+        crate::atomic_file::write_file(&absolute, &crate::text_encoding::encode_text_like(text, &existing))
+            .map_err(|error| io_error(error, "open", &absolute))?;
         let after = fs::metadata(&absolute).map_err(|error| io_error(error, "stat", &absolute))?;
         Ok(json!({ "mtimeMs": mtime_ms(&after) }))
     }
@@ -925,6 +927,17 @@ pub mod tests {
         assert!(ws.trashable_path(&s("leak.txt")).unwrap().ends_with("leak.txt"));
     }
 
+    /// #1506: the window sends the modification time back as JSON, and one digit off means "changed on disk".
+    #[test]
+    fn a_modification_time_comes_back_from_the_window_as_it_went() {
+        for step in 0..10_000u32 {
+            let time = 1_798_274_000_000.0 + f64::from(step) * 1000.0 + f64::from(step * 99_991) / 1e6;
+            let sent = serde_json::to_string(&json!({ "mtimeMs": time })).unwrap();
+            let back: Value = serde_json::from_str(&sent).unwrap();
+            assert_eq!(back["mtimeMs"].as_f64(), Some(time), "{sent}");
+        }
+    }
+
     #[test]
     fn saves_and_refuses_a_file_that_changed_on_disk() {
         let dir = Scratch::new("ws-write");
@@ -1038,5 +1051,131 @@ pub mod tests {
         assert_eq!(ws.read_image(&s("b.svg")).unwrap(), Value::Null);
         assert_eq!(ws.read_document(&s("c.pdf")).unwrap()["$bytes"], "JVBERi0xLjQ=");
         assert_eq!(ws.read_document(&s("a.png")).unwrap(), Value::Null);
+    }
+
+    /// A project with a folder beside it that nothing may reach.
+    fn project(name: &str) -> (Scratch, Workspace) {
+        let base = Scratch::new(name);
+        base.write("secret/key.txt", "top secret");
+        base.write("project/src/main.ts", "main");
+        base.write("project/src/lib/util.ts", "util");
+        base.write("project/docs/readme.md", "docs");
+        base.write("project/.env", "X=1");
+        let ws = Workspace::open(&base.0.join("project")).unwrap();
+        (base, ws)
+    }
+
+    fn names(folder: &Path) -> Vec<String> {
+        let mut names: Vec<String> = fs::read_dir(folder).unwrap().map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned()).collect();
+        names.sort();
+        names
+    }
+
+    #[test]
+    fn a_copy_never_overwrites_and_folders_and_dotfiles_have_no_extension() {
+        let (base, ws) = project("ws-copy-names");
+        assert_eq!(ws.copy_entry(&s("src/lib"), &s("src"), COPY_LIMITS).unwrap(), "src/lib copy");
+        assert_eq!(ws.copy_entry(&s("src/lib"), &s("src"), COPY_LIMITS).unwrap(), "src/lib copy 2");
+        assert_eq!(base.read("project/src/lib copy 2/util.ts"), "util");
+        assert_eq!(ws.copy_entry(&s(".env"), &s(""), COPY_LIMITS).unwrap(), ".env copy");
+        // A folder beside itself is a duplicate; inside itself is refused and writes nothing.
+        assert!(ws.copy_entry(&s("docs"), &s("docs"), COPY_LIMITS).unwrap_err().contains("into itself"));
+        assert_eq!(names(&ws.root.join("docs")), vec!["readme.md"]);
+        assert_eq!(ws.copy_entry(&s("docs"), &s(""), COPY_LIMITS).unwrap(), "docs copy");
+        assert_eq!(base.read("project/src/main.ts"), "main");
+    }
+
+    #[test]
+    fn a_copy_over_the_limits_writes_nothing() {
+        let (_base, ws) = project("ws-copy-limits");
+        let limits = |max_entries, max_bytes| CopyLimits { max_entries, max_bytes };
+        assert!(ws.copy_entry(&s("src"), &s("docs"), limits(100, 5)).unwrap_err().contains("larger than"));
+        assert!(ws.copy_entry(&s("src/main.ts"), &s("docs"), limits(100, 2)).unwrap_err().contains("larger than"));
+        assert!(ws.copy_entry(&s("src"), &s("docs"), limits(3, 1024)).unwrap_err().contains("more than 3"));
+        assert_eq!(names(&ws.root.join("docs")), vec!["readme.md"]);
+        // src, main.ts, lib and util.ts are exactly four.
+        assert_eq!(ws.copy_entry(&s("src"), &s("docs"), limits(4, 1024)).unwrap(), "docs/src");
+    }
+
+    #[test]
+    fn copy_move_reveal_and_trash_refuse_paths_out_of_the_folder_and_the_folder_itself() {
+        let (base, ws) = project("ws-paths-out");
+        for (from, to) in [("../secret/key.txt", ""), ("src/main.ts", "../secret")] {
+            assert!(ws.copy_entry(&s(from), &s(to), COPY_LIMITS).unwrap_err().contains("Invalid workspace path"), "copy {from} to {to:?}");
+            assert!(ws.move_entry(&s(from), &s(to), COPY_LIMITS).unwrap_err().contains("Invalid workspace path"), "move {from} to {to:?}");
+        }
+        assert!(ws.copy_entry(&s(""), &s("docs"), COPY_LIMITS).unwrap_err().contains("cannot be renamed, moved, copied"));
+        assert!(ws.move_entry(&s(""), &s("docs"), COPY_LIMITS).unwrap_err().contains("cannot be renamed, moved, copied"));
+        assert!(ws.copy_entry(&s("missing.txt"), &s("docs"), COPY_LIMITS).is_err());
+        assert!(ws.trashable_path(&s("")).unwrap_err().contains("cannot be renamed, moved, copied"));
+        assert!(ws.trashable_path(&s("../secret/key.txt")).is_err());
+        assert!(ws.trashable_path(&s("docs/missing.txt")).is_err());
+        assert!(ws.revealable_path(&s("../secret")).is_err());
+        assert!(ws.terminal_folder(&s("../secret")).is_err());
+        assert!(ws.read_image(&s("../secret/x.png")).is_err());
+        assert!(ws.read_document(&s("../secret/x.pdf")).is_err());
+        assert_eq!(names(&base.0.join("secret")), vec!["key.txt"]);
+        assert_eq!(ws.revealable_path(&s("src/main.ts")).unwrap(), plain_path(ws.root.join("src").join("main.ts")));
+        assert_eq!(ws.revealable_path(&s("")).unwrap(), plain_path(ws.root.clone()));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn no_link_leads_a_copy_a_move_or_a_terminal_out() {
+        use std::os::unix::fs::symlink;
+        let (base, ws) = project("ws-links-out");
+        let secret = base.0.join("secret");
+        symlink(secret.join("key.txt"), ws.root.join("key-link.txt")).unwrap();
+        symlink(&secret, ws.root.join("out")).unwrap();
+        for result in [
+            ws.copy_entry(&s("key-link.txt"), &s("docs"), COPY_LIMITS),
+            ws.copy_entry(&s("src/main.ts"), &s("out"), COPY_LIMITS),
+            ws.move_entry(&s("src/main.ts"), &s("out"), COPY_LIMITS),
+            ws.move_entry(&s("out/key.txt"), &s(""), COPY_LIMITS),
+        ] {
+            assert!(result.unwrap_err().contains("leaves the workspace"));
+        }
+        assert!(ws.revealable_path(&s("out")).unwrap_err().contains("leaves the workspace"));
+        assert!(ws.terminal_folder(&s("out")).unwrap_err().contains("leaves the workspace"));
+        // Inside a copied folder, a link that leads out is left out; one that stays in is copied as its target.
+        symlink(secret.join("key.txt"), ws.root.join("src/key-link.txt")).unwrap();
+        symlink(ws.root.join("docs/readme.md"), ws.root.join("src/readme-link.md")).unwrap();
+        assert_eq!(ws.copy_entry(&s("src"), &s("docs"), COPY_LIMITS).unwrap(), "docs/src");
+        assert_eq!(names(&ws.root.join("docs/src")), vec!["lib", "main.ts", "readme-link.md"]);
+        assert_eq!(base.read("project/docs/src/readme-link.md"), "docs");
+        assert_eq!(names(&secret), vec!["key.txt"]);
+        assert_eq!(base.read("project/src/main.ts"), "main");
+    }
+
+    #[test]
+    fn saves_a_latin_1_file_without_destroying_its_accents() {
+        let (_base, ws) = project("ws-latin-1");
+        let file = ws.root.join("old.c");
+        std::fs::write(&file, b"// a\xF1o\n").unwrap();
+        assert_eq!(ws.read_file(&s("old.c")).unwrap()["text"], "// a\u{F1}o\n");
+        ws.write_file(&s("old.c"), &s("// a\u{F1}os\n"), &Value::Null).unwrap();
+        assert_eq!(std::fs::read(&file).unwrap(), b"// a\xF1os\n");
+    }
+
+    #[test]
+    fn renames_a_change_of_case_and_refuses_a_name_some_os_reserves() {
+        let (base, ws) = project("ws-rename-case");
+        assert_eq!(ws.rename(&s("src/main.ts"), &s("MAIN.ts")).unwrap(), "src/MAIN.ts");
+        assert_eq!(names(&ws.root.join("src")), vec!["MAIN.ts", "lib"]);
+        assert_eq!(ws.rename(&s("src"), &s("code")).unwrap(), "code");
+        assert_eq!(base.read("project/code/lib/util.ts"), "util");
+        assert!(ws.rename(&s("missing.txt"), &s("x.txt")).is_err());
+        assert!(ws.rename(&s("docs/readme.md"), &s("CON")).unwrap_err().contains("reserved"));
+        assert!(ws.create_entry(&s("docs/readme.md"), &s("x"), &s("file")).unwrap_err().starts_with("Not a folder"));
+        assert!(ws.create_entry(&s("../secret"), &s("x"), &s("file")).is_err());
+    }
+
+    #[test]
+    fn image_types_follow_the_extension_alone() {
+        assert_eq!(image_mime_type("a/b.JPG"), Some("image/jpeg"));
+        assert_eq!(image_mime_type("a.b/c"), None);
+        let (_base, ws) = project("ws-document-types");
+        assert_eq!(ws.read_document(&s("docs")).unwrap(), Value::Null);
+        assert!(ws.read_document(&json!(42)).is_err());
     }
 }

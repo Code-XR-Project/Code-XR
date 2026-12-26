@@ -13,20 +13,14 @@ PYTHON_ROOT = BACKEND_ROOT / 'src'
 for extra_path in [
     PYTHON_ROOT,
     PYTHON_ROOT / 'utils',
-    PYTHON_ROOT / 'livePanels',
-    PYTHON_ROOT / 'XR',
     PYTHON_ROOT / 'html',
 ]:
     if str(extra_path) not in sys.path:
         sys.path.insert(0, str(extra_path))
 
 from html_dom_parser import extract_html_content
-from livePanel_directory_analysis_coordinator import analyze_directory_comprehensive
-from livePanel_directory_deep_analysis_coordinator import analyze_directory_deep_comprehensive
-from livePanel_file_analysis_coordinator import analyze_file_comprehensive
+from main import run_code_analysis
 from metric_language_contract import get_metric_language
-from xr_directory_analysis_coordinator import analyze_directory_xr
-from xr_file_analysis_coordinator import analyze_file_for_xr
 
 MANUAL_TEST_ROOT = BACKEND_ROOT / 'manual_test'
 REPORT_ROOT = BACKEND_ROOT / 'artifacts' / 'manual_test_reports'
@@ -53,13 +47,13 @@ def main():
     root_files = get_root_code_fixtures()
     for file_path in root_files:
         fixture_dir = REPORT_ROOT / 'files' / file_path.stem
-        write_json(fixture_dir / 'livepanel.json', analyze_file_comprehensive(str(file_path)))
-        write_json(fixture_dir / 'xr.json', analyze_file_for_xr(str(file_path)))
+        write_json(fixture_dir / 'livepanel.json', run_code_analysis('livePanel', 'file', str(file_path)))
+        write_json(fixture_dir / 'xr.json', run_code_analysis('xr', 'file', str(file_path)))
 
-    write_json(REPORT_ROOT / 'directory' / 'livepanel.json', analyze_directory_comprehensive(str(MANUAL_TEST_ROOT)))
-    write_json(REPORT_ROOT / 'directory' / 'xr.json', analyze_directory_xr(str(MANUAL_TEST_ROOT), is_deep=False))
-    write_json(REPORT_ROOT / 'directory_deep' / 'livepanel.json', analyze_directory_deep_comprehensive(str(MANUAL_TEST_ROOT)))
-    write_json(REPORT_ROOT / 'directory_deep' / 'xr.json', analyze_directory_xr(str(MANUAL_TEST_ROOT), is_deep=True))
+    write_json(REPORT_ROOT / 'directory' / 'livepanel.json', run_code_analysis('livePanel', 'directory', str(MANUAL_TEST_ROOT)))
+    write_json(REPORT_ROOT / 'directory' / 'xr.json', run_code_analysis('xr', 'directory', str(MANUAL_TEST_ROOT), deep=False))
+    write_json(REPORT_ROOT / 'directory_deep' / 'livepanel.json', run_code_analysis('livePanel', 'directory', str(MANUAL_TEST_ROOT), deep=True))
+    write_json(REPORT_ROOT / 'directory_deep' / 'xr.json', run_code_analysis('xr', 'directory', str(MANUAL_TEST_ROOT), deep=True))
     write_json(REPORT_ROOT / 'dom' / 'html.json', extract_html_content(str(HTML_FIXTURE)))
 
     summary = {

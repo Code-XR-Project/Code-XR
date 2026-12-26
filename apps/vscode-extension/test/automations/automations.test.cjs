@@ -253,3 +253,25 @@ test('a failed measurement is logged as skipped; a failed run as failed', async 
     assert.equal(byId.c.detail, 'agent crashed');
     engine.dispose();
 });
+
+test('two automations due at the same moment both run, and a change just before a late timer loses no run', async () => {
+    const start = new Date(2026, 11, 14, 8, 59, 0).getTime();
+    const real = fakeClock(start);
+    // As in real life: a timer never runs at the exact millisecond.
+    const clock = { ...real, setTimer: (callback, ms) => real.setTimer(callback, ms + 5) };
+    const host = makeHost();
+    const engine = new AutomationEngine(host, clock);
+    const daily = { kind: 'daily', time: '09:00' };
+    engine.save({ ...automation(daily), id: 'a' });
+    engine.save({ ...automation(daily), id: 'b' });
+    real.advance(MIN + 1);
+    assert.equal(host.runs.length, 0, 'the timer has not run yet');
+    engine.save({ ...automation({ kind: 'commit' }), id: 'c' });
+    real.advance(100);
+    await engine.settled();
+    assert.deepEqual(host.runs.map((run) => run.automation.id), ['a', 'b']);
+    real.advance(24 * 60 * MIN);
+    await engine.settled();
+    assert.equal(host.runs.length, 4, 'and once more the next day');
+    engine.dispose();
+});

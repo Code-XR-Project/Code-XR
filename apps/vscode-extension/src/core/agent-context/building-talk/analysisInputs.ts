@@ -15,23 +15,12 @@
  */
 import * as fs from 'fs';
 import * as path from 'path';
-import {
-    readDependencyGraph, readEvolutionManifest, readForecast, readMetrics,
-    type DependencyGraph, type EvolutionMovie, type FileMetrics,
-} from '../analysisFiles';
-import type { ForecastDataset } from '../../forecast/forecastModels';
-
-export interface AnalysisInputs {
-    readonly records: readonly FileMetrics[];
-    readonly forecast: ForecastDataset | null;
-    readonly graph: DependencyGraph | null;
-    readonly movie: EvolutionMovie | null;
-}
+import { latestEvolutionManifestFile, readAnalysisArtefacts, type AnalysisArtefacts } from '../analysisFiles';
 
 /** Analysis folders kept parsed at once (a person rarely has more open). */
 export const ANALYSIS_INPUTS_KEPT = 3;
 
-const inputsCache = new Map<string, { stamp: string; inputs: Promise<AnalysisInputs> }>();
+const inputsCache = new Map<string, { stamp: string; inputs: Promise<AnalysisArtefacts> }>();
 
 async function statStamp(file: string): Promise<string> {
     try {
@@ -42,22 +31,9 @@ async function statStamp(file: string): Promise<string> {
     }
 }
 
-/** The last evolution revision's manifest, as the reader picks it (highest revision-N). */
-async function movieManifest(root: string): Promise<string> {
-    try {
-        const revisions = (await fs.promises.readdir(path.join(root, 'evolution')))
-            .map((name) => /^revision-(\d+)$/.exec(name)?.[1])
-            .filter((value): value is string => !!value)
-            .map(Number);
-        return revisions.length > 0 ? path.join(root, 'evolution', `revision-${Math.max(...revisions)}`, 'manifest.json') : '';
-    } catch {
-        return '';
-    }
-}
-
 /** A string that changes whenever any artefact the dossier reads changes. */
 export async function analysisInputsStamp(root: string): Promise<string> {
-    const manifest = await movieManifest(root);
+    const manifest = await latestEvolutionManifestFile(root) ?? '';
     const stamps = await Promise.all([
         statStamp(path.join(root, 'data.json')),
         statStamp(path.join(root, 'forecast', 'forecast.json')),
@@ -67,24 +43,17 @@ export async function analysisInputsStamp(root: string): Promise<string> {
     return `${manifest}|${stamps.join('|')}`;
 }
 
-async function readInputs(root: string): Promise<AnalysisInputs> {
-    const [records, forecast, graph, movie] = await Promise.all([
-        readMetrics(root), readForecast(root), readDependencyGraph(root), readEvolutionManifest(root),
-    ]);
-    return { records, forecast, graph, movie };
-}
-
 /**
  * The parsed artefacts of the analysis in `root`, reused while none of them
  * changed. Rejects like `readMetrics` when there is no analysis (not cached).
  */
-export async function readAnalysisInputs(root: string): Promise<AnalysisInputs> {
+export async function readAnalysisInputs(root: string): Promise<AnalysisArtefacts> {
     const stamp = await analysisInputsStamp(root);
     const hit = inputsCache.get(root);
     if (hit && hit.stamp === stamp) {
         return hit.inputs;
     }
-    const inputs = readInputs(root);
+    const inputs = readAnalysisArtefacts(root);
     inputsCache.delete(root);
     inputsCache.set(root, { stamp, inputs });
     inputs.catch(() => {

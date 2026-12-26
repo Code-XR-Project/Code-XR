@@ -658,7 +658,7 @@ test('project evolution builds a chronological Git movie and publishes shared XR
     assert.match(runtime, /function setCountdownSeconds\(seconds\)/);
     assert.match(runtime, /setCountdownSeconds\(seconds\);\s*setStatus\('Next frame in '/);
     // Pausing clears it, or the last tick stays frozen on the companion.
-    assert.match(runtime, /state\.nextFrameSeconds = 0;[^}]*PLAYBACK_PROGRESS_STATUS\.test\(state\.status[^}]*setStatus\('', 'info'\); }\s*hidePlaybackOverlay\(\);/);
+    assert.match(runtime, /state\.nextFrameSeconds = 0;[^}]*clearCountdownStatus\(\);\s*hidePlaybackOverlay\(\);/);
     // Boats is the mode's identity chart; the scene's chartId (the normal
     // analysis' chart) opened the movie as a pie.
     assert.match(runtime, /hasBoats \? 'boats' : \(toolingConfig\.chartId \|\| 'boats'\)/);
@@ -689,8 +689,9 @@ test('project evolution builds a chronological Git movie and publishes shared XR
     // movie remembers whether it was playing and resumes on re-entry.
     assert.match(runtime, /function releaseEvolutionOnLeave\(\)/);
     assert.match(runtime, /deactivate: function \(\) \{\s*releaseEvolutionOnLeave\(\);/);
-    // Leaving preserves the running flag before stop() so re-entry can resume.
-    assert.match(runtime, /state\.resumePlayback = state\.resumePlayback \|\| state\.playing/);
+    // Leaving preserves the running flag before stop() so re-entry can resume
+    // (only on the page that drives the movie, #1177).
+    assert.match(runtime, /state\.resumePlayback = state\.resumePlayback \|\| \(state\.playing && !state\.follows\)/);
     // Resume is deferred, not one-shot: re-entry re-applies the chart mapping,
     // whose safety lock silently rejected a plain play(); the flag survives and
     // setMappingApplying(false) retries once the change settles.
@@ -735,8 +736,8 @@ test('project evolution builds a chronological Git movie and publishes shared XR
     assert.match(portablePaths, /toPortableRelativePath\(analyzedTargetPath, sourcePath\)/, 'canary: the service still routes paths through the shared helper');
     assert.match(portablePaths, /if \(!isAbsoluteOnAnyPlatform\(candidate\)\)/);
     assert.ok(portablePaths.includes(".replace(/\\\\/g, '/')"));
-    assert.match(runtime, /play: play/);
-    assert.match(runtime, /seek: seek/);
+    assert.match(runtime, /play: function \(\) \{ return movieByPerson\(play\); \}/);
+    assert.match(runtime, /seek: function \(index\) \{ return movieByPerson\(seek, index\); \}/);
     assert.doesNotMatch(runtime, /data\.data = prepared\.payload/);
     assert.doesNotMatch(runtime, /buildEvolutionVisualPayload/);
     assert.match(runtime, /beginChartDataTransition/);
@@ -836,6 +837,8 @@ test('XR historical runtime renders two contained charts and restores the single
     assert.match(runtime, /mappingState\.lastKnownGoodMapping/);
     assert.match(runtime, /state\.selectedMapping = getLiveMapping\(\)/);
     assert.match(runtime, /getMappedMetricDeltas\(state\.selectedMapping, state\.payloads\)/);
+    // The counts of a single file are of its functions.
+    assert.match(runtime, /targetType === 'file' \? 'Functions \(right vs left\)' : 'Files \(right vs left\)'/);
     assert.match(runtime, /function handleMappingConfirmed\(event\)[\s\S]*updateMappingCompanion\(\)/);
     assert.match(runtime, /refs\.companionRows/);
     // The companion is a framed card that fills the whole column: registered
@@ -879,7 +882,7 @@ test('XR historical runtime renders two contained charts and restores the single
     assert.match(runtime, /function getNormalMappingTargetIds\(config\)/);
     assert.match(runtime, /function parkOriginalChart\(original\)/);
     assert.doesNotMatch(runtime, /originalChartParent|originalChartNextSibling/);
-    assert.match(runtime, /refs\.originalCharts = uniqueElements\(roots\)/);
+    assert.match(runtime, /refs\.originalCharts = root\.CodeXRCommonRuntime\.uniqueElements\(roots\)/);
     assert.match(runtime, /element\.setAttribute\?\.\('visible', false\)/);
     assert.match(runtime, /function restoreOriginalChart\(\)/);
     assert.match(runtime, /getState\?\.\(\)\.mode === 'single'/);

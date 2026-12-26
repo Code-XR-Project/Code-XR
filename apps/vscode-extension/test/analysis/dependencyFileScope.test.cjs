@@ -51,7 +51,7 @@ async function withService(sessionOf, callback) {
             const written = () => fs.existsSync(path.join(staticRoot, 'dependencies'))
                 ? fs.readdirSync(path.join(staticRoot, 'dependencies')).sort()
                 : [];
-            return await callback({ run, root, pythonCalls, progress, written, setResponse: (fn) => { respond = fn; } });
+            return await callback({ service, staticRoot, run, root, pythonCalls, progress, written, setResponse: (fn) => { respond = fn; } });
         });
     } finally {
         context.cleanup();
@@ -204,5 +204,92 @@ test('#110: a re-created service continues the revision counter after the files 
         assert.equal(dataset.revision, 42);
         // The file just written survives the pruning that follows it.
         assert.deepEqual(written(), ['dependency-graph-41.json', 'dependency-scope-40.json', 'dependency-scope-42.json']);
+    });
+});
+
+test('a file graph is made again after the project changed around it', async () => {
+    await withService(directorySession, async ({ root, pythonCalls, setResponse }) => {
+        const { DependencyGraphService } = require(path.join(projectRoot, 'out', 'core', 'dependencies', 'dependencyGraphService.js'));
+        const service = new DependencyGraphService(fakeExtensionContext(), 's1', path.join(root, 'static'));
+        service.getSession = () => directorySession(root);
+        setResponse(() => ({ nodes: [{ id: 'external:b' }], edges: [] }));
+        assert.equal((await service.analyzeFileScope('a.py')).nodes[0].id, 'external:b');
+        // b.py is created: a.py itself has not changed, what it imports has.
+        setResponse(() => ({ nodes: [{ id: 'file:b.py' }], edges: [] }));
+        await service.analyze({ sourceRevision: 1, changedFiles: [], addedFiles: ['b.py'], removedFiles: [], forceFullScan: false });
+        assert.equal((await service.analyzeFileScope('a.py')).nodes[0].id, 'file:b.py');
+        assert.equal(pythonCalls.length, 3);
+    });
+});
+
+test('changes that arrive during a run are analysed after it, not lost in it', async () => {
+    await withService(directorySession, async ({ root, setResponse }) => {
+        const { DependencyGraphService } = require(path.join(projectRoot, 'out', 'core', 'dependencies', 'dependencyGraphService.js'));
+        const service = new DependencyGraphService(fakeExtensionContext(), 's1', path.join(root, 'static'));
+        service.getSession = () => directorySession(root);
+        let finish;
+        let runs = 0;
+        setResponse(() => {
+            runs += 1;
+            const answer = { nodes: [{ id: `run-${runs}` }], edges: [] };
+            return runs === 1 ? new Promise((resolve) => { finish = () => resolve(answer); }) : answer;
+        });
+        const first = service.analyze();
+        const joined = service.analyze();
+        while (!finish) {
+            await new Promise((resolve) => { setTimeout(resolve, 5); });
+        }
+        const refresh = service.analyze({ sourceRevision: 7, changedFiles: ['a.py'], addedFiles: [], removedFiles: [], forceFullScan: false });
+        finish();
+        assert.equal((await first).nodes[0].id, 'run-1');
+        assert.equal((await joined).nodes[0].id, 'run-1', 'a plain start still joins the run');
+        const refreshed = await refresh;
+        assert.equal(refreshed.nodes[0].id, 'run-2');
+        assert.equal(refreshed.sourceRevision, 7);
+    });
+});
+
+test('a file graph that was being made while the project changed is not kept', async () => {
+    await withService(directorySession, async ({ root, setResponse }) => {
+        const { DependencyGraphService } = require(path.join(projectRoot, 'out', 'core', 'dependencies', 'dependencyGraphService.js'));
+        const service = new DependencyGraphService(fakeExtensionContext(), 's1', path.join(root, 'static'));
+        service.getSession = () => directorySession(root);
+        let finish;
+        setResponse(() => new Promise((resolve) => { finish = () => resolve({ nodes: [{ id: 'external:b' }], edges: [] }); }));
+        const early = service.analyzeFileScope('a.py');
+        while (!finish) {
+            await new Promise((resolve) => { setTimeout(resolve, 5); });
+        }
+        // b.py is created while Python is still reading a.py.
+        setResponse(() => ({ nodes: [{ id: 'file:b.py' }], edges: [] }));
+        await service.analyze({ sourceRevision: 1, changedFiles: [], addedFiles: ['b.py'], removedFiles: [], forceFullScan: false });
+        finish();
+        assert.equal((await early).nodes[0].id, 'external:b');
+        assert.equal((await service.analyzeFileScope('a.py')).nodes[0].id, 'file:b.py');
+    });
+});
+
+test('who reads dependency-graph.json while the next graph is written finds the one before, whole', async () => {
+    await withService(directorySession, async ({ service, staticRoot }) => {
+        await service.analyze();
+        const file = path.join(staticRoot, 'dependency-graph.json');
+        const { writeFile } = fs.promises;
+        const found = [];
+        fs.promises.writeFile = async (target, text, options) => {
+            // As a big file: a part of it is on the disk first.
+            await writeFile(target, String(text).slice(0, 10), options);
+            found.push(fs.readFileSync(file, 'utf8'));
+            await writeFile(target, text, options);
+        };
+        try {
+            await service.analyze({ sourceRevision: 1, changedFiles: ['a.py'], addedFiles: [], removedFiles: [], forceFullScan: false });
+        } finally {
+            fs.promises.writeFile = writeFile;
+        }
+        assert.ok(found.length > 1);
+        for (const text of found) {
+            assert.equal(JSON.parse(text).revision, 1);
+        }
+        assert.equal(JSON.parse(fs.readFileSync(file, 'utf8')).revision, 2);
     });
 });

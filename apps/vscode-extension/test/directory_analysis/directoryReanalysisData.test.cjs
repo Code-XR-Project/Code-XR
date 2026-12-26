@@ -175,3 +175,10 @@ test('withRootRelativePaths keys re-analysed entries by their path in the analys
     // A result without a matching path is left as it is.
     assert.deepEqual(withRootRelativePaths([entries[0], entries[1]], [files[0]], root).map((entry) => entry.relativePath), ['backend/services/loans.py', '__init__.py']);
 });
+
+test('an emptied file keeps the language the analysis gave it', () => {
+    const languages = { 'a.mjs': 'JavaScript', 'a.pyi': 'Python', 'a.h': 'C', 'a.hpp': 'C++', 'a.kts': 'Kotlin', 'a.lua': 'Lua', 'A.PL': 'Perl', 'a.sol': 'Solidity', 'a.R': 'R', 'a.bin': 'Unknown' };
+    for (const [file, language] of Object.entries(languages)) {
+        assert.equal(createEmptyFileEntry(`/workspace/${file}`).language, language, file);
+    }
+});

@@ -1,4 +1,5 @@
 import path from 'node:path';
+import { isBelow } from '@codexr/core/common/containment';
 import type { HostIconData, IconData } from '../../shared/extensionViewsProtocol.ts';
 import { imageDataUrl } from './contributions.ts';
 
@@ -12,10 +13,7 @@ import { imageDataUrl } from './contributions.ts';
 
 function inside(file: string, roots: readonly string[]): boolean {
     const resolved = path.resolve(file);
-    return roots.some((root) => {
-        const relative = path.relative(root, resolved);
-        return relative !== '' && !relative.startsWith('..') && !path.isAbsolute(relative);
-    });
+    return roots.some((root) => isBelow(root, resolved));
 }
 
 export function inlineIcon(icon: HostIconData, roots: readonly string[], cache: Map<string, string | null>): IconData | undefined {

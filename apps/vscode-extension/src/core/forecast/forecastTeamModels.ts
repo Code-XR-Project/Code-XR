@@ -12,6 +12,8 @@
  */
 
 /** How authors are shown (the `team.authorNames` preference, packages/user-preferences). */
+import type { Lang } from '../common/lang';
+
 export type TeamAuthorNames = 'initials' | 'names' | 'anonymous';
 
 export const TEAM_AUTHOR_NAMES: readonly TeamAuthorNames[] = ['initials', 'names', 'anonymous'];
@@ -20,7 +22,7 @@ export function teamAuthorNamesOf(value: unknown): TeamAuthorNames {
     return value === 'names' || value === 'anonymous' ? value : 'initials';
 }
 
-export type TeamLocale = 'en' | 'es';
+export type TeamLocale = Lang;
 
 export interface TeamAuthor {
     /** The name Git records (aliases merged), or a pseudonym ("Dev 3") when anonymised. */

@@ -1,4 +1,4 @@
-import { SPEECH_SAMPLE_RATE, downsampleTo16k } from './speechProtocol';
+import { SPEECH_SAMPLE_RATE, createResampler, downsampleTo16k } from './speechProtocol';
 import type { DictationAudio, DictationTimers } from './dictationSession';
 
 /**
@@ -8,7 +8,9 @@ import type { DictationAudio, DictationTimers } from './dictationSession';
  * scene captures a voice command (#687): getUserMedia, a ScriptProcessor (a
  * worklet would be a module the pages' CSP must allow), the same
  * windowed-sinc downsampling to 16 kHz as the host (speechProtocol.ts), and a
- * piece of new audio every 0.8 s for the live transcript (#697). The page is
+ * piece of new audio every 0.25 s for the live transcript (#697, #1175),
+ * downsampled as it arrives with no edge between pieces (createResampler), so
+ * the pieces joined are exactly what stop() returns. The page is
  * typed structurally, so this module stays free of the DOM library and runs
  * in the IDE's workbench, the extension's webview and the unit tests alike.
  *
@@ -18,7 +20,7 @@ import type { DictationAudio, DictationTimers } from './dictationSession';
  * extension transcribes a WAV file where its webview cannot record.
  */
 
-export const DICTATION_PIECE_SECONDS = 0.8;
+export const DICTATION_PIECE_SECONDS = 0.25;
 
 interface AudioNodeLike {
     connect(target: unknown): void;
@@ -85,7 +87,6 @@ export function createMicrophoneAudio(page: AudioPage): DictationAudio {
     let source: AudioNodeLike | null = null;
     let processor: ProcessorLike | null = null;
     let frames: Float32Array[] = [];
-    let sent = 0;
     let unsent = 0;
 
     function release(): void {
@@ -99,7 +100,6 @@ export function createMicrophoneAudio(page: AudioPage): DictationAudio {
     return {
         async start(onPiece) {
             frames = [];
-            sent = 0;
             unsent = 0;
             const devices = page.navigator?.mediaDevices;
             const Context = page.AudioContext ?? page.webkitAudioContext;
@@ -115,6 +115,8 @@ export function createMicrophoneAudio(page: AudioPage): DictationAudio {
             source = audio.createMediaStreamSource(media);
             processor = audio.createScriptProcessor(4096, 1, 1);
             const rate = audio.sampleRate;
+            const pieces = createResampler(rate);
+            let pending: Float32Array[] = [];
             processor.onaudioprocess = (event) => {
                 // A block can still arrive after release while the context closes: it is not part of the recording.
                 if (context !== audio) {
@@ -122,12 +124,13 @@ export function createMicrophoneAudio(page: AudioPage): DictationAudio {
                 }
                 const block = new Float32Array(event.inputBuffer.getChannelData(0));
                 frames.push(block);
+                pending.push(block);
                 unsent += block.length;
                 if (unsent >= DICTATION_PIECE_SECONDS * rate) {
-                    const piece = joined(frames.slice(sent));
-                    sent = frames.length;
+                    const piece = pieces.push(joined(pending));
+                    pending = [];
                     unsent = 0;
-                    onPiece(downsampleTo16k(piece, rate));
+                    onPiece(piece);
                 }
             };
             source.connect(processor);
@@ -148,7 +151,7 @@ export function createMicrophoneAudio(page: AudioPage): DictationAudio {
     };
 }
 
-/** Plays `samples` (16 kHz) as if they were being spoken: a piece every 0.8 s, stop() returns what was "heard" so far. */
+/** Plays `samples` (16 kHz) as if they were being spoken: a piece every 0.25 s, stop() returns what was "heard" so far. */
 export function createRecordedAudio(samples: Float32Array, timers: DictationTimers, now: () => number = Date.now): DictationAudio {
     let started = 0;
     let handle: unknown = null;

@@ -54,6 +54,7 @@ Prior work suggests effects will depend on the kind of task: code cities helped 
 | Task | correctness and score against the ground truth; duration, active time (pauses excluded), paused time; confidence; number and length of agent prompts (never their text); agent turns; scene opens and time the scene was visible; XR entries; files opened; test runs; condition violations |
 | Block | raw NASA-TLX (6 subscales, 0-100); SUS (10 items, 0-100) |
 | Session | preferred condition and an optional comment; host and version; group; completion |
+| Agent process (optional) | the Agent Flow session open at export time: per step, per turn and per session process metrics (time to first write, permission waits, idle time, test runs and results, sub-agents, MCP calls), no prompt text; see [../agent-flow/process-metrics.md](../agent-flow/process-metrics.md) |
 
 Questionnaires: SUS is free to use with acknowledgement of Brooke (1996); NASA-TLX is free to use, modify and translate (Hart & Staveland 1988). The Spanish SUS wording in the tool is a working translation: a validated Spanish version should replace it before the study. SSQ (simulator sickness) and IPQ (presence) are **not** embedded because their licences could not be verified; if the headset is used, add SSQ on paper after confirming its terms.
 

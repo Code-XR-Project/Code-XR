@@ -131,17 +131,7 @@
     if (refs.panel || !root.CodeXRMappingUiRuntime?.registerPanelView || !root.CodeXRGitRefPickerRuntime?.createPicker) {
       return !!refs.panel;
     }
-    if (!root.CodeXRMappingUiRuntime.isPanelReady?.()) {
-      // Event-driven: register as soon as the controller panel exists.
-      if (!refs.panelMountQueued) {
-        refs.panelMountQueued = true;
-        root.CodeXRMappingUiRuntime.whenPanelReady?.(function () {
-          refs.panelMountQueued = false;
-          buildPanel();
-        });
-      }
-      return false;
-    }
+    if (!common().controllerPanelReady(refs, buildPanel)) { return false; }
     refs.panel = entity('a-entity', { position: '0 0 0.04' });
     // No title here: the controller's own header already names the view. It was
     // printed twice.
@@ -199,10 +189,10 @@
     });
     refs.panel.appendChild(refs.mappingButton);
     refs.transportRoot = entity('a-entity', { position: '0 0 0.02' });
-    refs.transportRoot.appendChild(transportButton('Prev', '-1.65 0 0', previousFrame));
-    refs.playButton = transportButton('Play', '0 0 0', togglePlay);
+    refs.transportRoot.appendChild(transportButton('Prev', '-1.65 0 0', previousFrameByPerson));
+    refs.playButton = transportButton('Play', '0 0 0', togglePlayByPerson);
     refs.transportRoot.appendChild(refs.playButton);
-    refs.transportRoot.appendChild(transportButton('Next', '1.65 0 0', nextFrame));
+    refs.transportRoot.appendChild(transportButton('Next', '1.65 0 0', nextFrameByPerson));
     refs.panel.appendChild(refs.transportRoot);
     refs.speedRoot = entity('a-entity', { position: '0 0 0.02' });
     refs.speedRoot.appendChild(speedButton('0.5x', '-1.35 0 0', 0.5));

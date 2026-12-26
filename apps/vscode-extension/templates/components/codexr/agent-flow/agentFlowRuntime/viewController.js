@@ -66,6 +66,7 @@
     destroyWorkers(v);
     destroyAirfield(v);
     destroyMcpSky(v);
+    removeBeacon(v);
     replaceArcTubes(v, 'blastLines', [], 0);
     replaceArcLines(v, 'pathLines', []);
     updateUnreadHalos(v, []);
@@ -80,7 +81,7 @@
     trackLeaderLines(v);
     var legendParts = legendNodes(v);
     v.city?.dispose();
-    [v.cityEl, v.label?.el, v.lectern?.el, v.pillarLabel].concat(legendParts).forEach(removeNode);
+    [v.cityEl, v.label?.el, v.lectern?.el, v.pillarLabel].concat(legendParts, summaryNodes(v)).forEach(removeNode);
     v.rootEl.removeObject3D?.('agentFlowCity');
     disposeTracked(v);
   }
@@ -90,11 +91,18 @@
     view = null;
   }
 
+  /** The bays of a hangar, and who has which: a second sub-agent out at once needs another. */
+  function sameHangar(a, b) {
+    return a?.bays === b?.bays && Object.keys(a?.slots || {}).every(function (actor) {
+      return a.slots[actor].bay === b.slots[actor]?.bay && a.slots[actor].row === b.slots[actor]?.row;
+    });
+  }
+
   /** True when two timelines have the same crew (same lanes, same looks): their workers carry over. */
   function sameCrew(before, after) {
     var a = before?.actors || [];
     var b = after?.actors || [];
-    if (a.length !== b.length) { return false; }
+    if (a.length !== b.length || !sameHangar(before.hangar, after.hangar)) { return false; }
     return a.every(function (lane, i) {
       return lane.kind === b[i].kind && lane.color === b[i].color && lane.label === b[i].label && lane.parentActor === b[i].parentActor;
     });
@@ -108,12 +116,15 @@
    */
   function refreshViewDataset(dataset) {
     var previousTimeline = view.timeline;
+    var filesBefore = view.files;
     view.dataset = dataset;
     view.files = dataset.files;
     view.timeline = buildTimeline(dataset);
     view.outside = dataset.files.map(function (file) { return isOutsideFile(file, dataset.districts); });
     // Same layout, maybe new functions: the floors are swapped in, what stood keeps standing.
     view.city.rebuildFloors(dataset.files);
+    refreshFileMarks(view);
+    refreshTurnRings(view);
     renderRefactorMarkers(view);
     var kept = sameCrew(previousTimeline, view.timeline);
     if (kept) {
@@ -139,7 +150,12 @@
       view.workerInfo = workersAt(view.timeline, view.cityState.stepIndex);
       applyColors(view, view.cityState);
       updateForecastWeather(view, view.cityState);
+      // #1127: a card showing takes the fresher numbers; a turn that just closed under the playhead opens its own.
+      refreshTurnSummary(view);
+      syncTurnSummaryClosed(view, previousTimeline);
+      keepPinOnFloor(view, filesBefore);
     }
+    keepCarriedFloor(view, filesBefore);
     return kept;
   }
 
@@ -187,6 +203,8 @@
     var workers = workersAt(v.timeline, cityState.stepIndex);
     v.workerInfo = workers;
     syncAccordion(v, cityState, animate);
+    // A seek opens or folds a building at once: the proposals' frames go with its floors.
+    if (refactorState.markers.length) { renderRefactorMarkers(v); }
     if (animate) {
       var hopMs = hopDuration(cityState.stepIndex);
       state.playback?.hopStarted();
@@ -219,6 +237,8 @@
       updateFloatingLabel(v, cityState);
     }
     refreshLegends(v);
+    // #1127: the turn that ended at this step shows its summary (a card from another step goes).
+    syncTurnSummary(v, cityState.stepIndex, options?.reason);
     updatePillarIdle(v, cityState.stepIndex);
     updateTimelineLectern(v, cityState);
     renderPanel();
@@ -352,11 +372,15 @@
     // What rides on the roofs (turn rings, delta caps, legend leaders, the
     // step label) follows a growing city at OVERLAY_FOLLOW_MS, plus one last
     // pass when it stops: every frame was enough work to drop the frame rate.
-    if (heightsMoving) { v.overlaysDirty = true; }
+    // The floor accordion opening or folding moves them too (#1137): its
+    // floors carry the legends' leader ends and its stack lifts the band.
+    // accordionMoving is the previous frame's, so the last pass still runs.
+    var overlaysMoving = heightsMoving || !!v.accordionMoving;
+    if (overlaysMoving) { v.overlaysDirty = true; }
     var followRoofs = !!v.overlaysDirty && !!v.cityState
-      && (!heightsMoving || Math.abs((time || 0) - (v.overlaysAt || 0)) >= OVERLAY_FOLLOW_MS);
+      && (!overlaysMoving || Math.abs((time || 0) - (v.overlaysAt || 0)) >= OVERLAY_FOLLOW_MS);
     if (followRoofs) {
-      v.overlaysDirty = heightsMoving;
+      v.overlaysDirty = overlaysMoving;
       v.overlaysAt = time || 0;
       updateTurnRings(v, v.cityState);
       updateDeltaCaps(v, v.cityState);
@@ -383,6 +407,8 @@
     }
     // Before the camera-facing passes: they turn to where the director put the camera this frame.
     guardTick(v, 'director', tickDirector, dt, now);
+    guardTick(v, 'turnSummary', tickTurnSummary, now, camera);
+    guardTick(v, 'pointer', tickPointer, now);
     faceLegends(v, camera);
     faceRefactorCard(v, camera);
     followViewer(v);

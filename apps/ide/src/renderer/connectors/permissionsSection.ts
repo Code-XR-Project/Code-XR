@@ -2,6 +2,7 @@ import { t } from '../../shared/i18n/i18n.ts';
 import type { AgentSessionsApi, RememberedDecision } from '../../shared/agentSession.ts';
 import { el, icon } from '../dom.ts';
 import { decisionLabel, groupByAgent, rememberedWhen, toolKindLabel } from './permissionsModel.ts';
+import { errorText } from '../../shared/errorText.ts';
 
 /**
  * #770: the remembered "always allow" / "always reject" answers, one card per
@@ -33,10 +34,6 @@ const ICONS = {
 } as const;
 
 let sectionCounter = 0;
-
-function errorText(error: unknown): string {
-    return error instanceof Error ? error.message : String(error);
-}
 
 export function createPermissionsSection(api: PermissionsApi, callbacks: PermissionsCallbacks): PermissionsSection {
     const id = ++sectionCounter;

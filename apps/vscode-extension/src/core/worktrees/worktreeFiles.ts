@@ -1,5 +1,6 @@
 import { promises as fs } from 'fs';
 import * as path from 'path';
+import { replaceFile } from '../common/replaceFile';
 import type { WorktreeInfo } from './worktreeTypes';
 
 const SIDECAR_VERSION = 1;
@@ -20,11 +21,6 @@ export async function exists(target: string): Promise<boolean> {
     return fs.access(target).then(() => true, () => false);
 }
 
-export function isInside(child: string, parent: string): boolean {
-    const relative = path.relative(parent, child);
-    return relative === '' || (!relative.startsWith('..') && !path.isAbsolute(relative));
-}
-
 /** A path in a form two spellings of one folder compare equal in (real path, case-folded where the file system is). */
 export async function comparablePath(target: string): Promise<string> {
     const resolved = await fs.realpath(path.resolve(target)).catch(() => path.resolve(target));
@@ -36,11 +32,8 @@ export function sidecarPath(worktreePath: string): string {
 }
 
 export async function writeSidecar(info: WorktreeInfo): Promise<void> {
-    const target = sidecarPath(info.path);
-    const temporary = `${target}.tmp`;
     const { sessionId, label, path: worktreePath, cwd, branch, baseCommit, createdAt } = info;
-    await fs.writeFile(temporary, JSON.stringify({ version: SIDECAR_VERSION, sessionId, label, path: worktreePath, cwd, branch, baseCommit, createdAt }, null, 2));
-    await fs.rename(temporary, target);
+    await replaceFile(sidecarPath(info.path), JSON.stringify({ version: SIDECAR_VERSION, sessionId, label, path: worktreePath, cwd, branch, baseCommit, createdAt }, null, 2));
 }
 
 export async function readSidecar(worktreePath: string, branch: string): Promise<Omit<WorktreeInfo, 'repoRoot'> | null> {

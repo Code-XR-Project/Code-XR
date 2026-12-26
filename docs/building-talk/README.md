@@ -1,7 +1,8 @@
 # Talk to the buildings
 
 Epic #994. In any Code-XR city a file's building can be asked about itself, by
-voice, by typing or by picking a question, on the desktop and in a headset:
+typing or by picking a question (the voice path went with the voice
+commands in #1159: the scene's microphone now talks to the AI chat), on the desktop and in a headset:
 *"why are you so complex?"*, *"who knows you best?"*, *"¿por qué fallas
 tanto?"*. The building answers in the first person, in a speech bubble above
 it, and can read the answer aloud. The same answers are available in the
@@ -14,7 +15,7 @@ coding agents (the `get_file_story` MCP tool).
 | #996 T2 | Local answers in English and Spanish, composed from the facts, offline |
 | #998 T3 | Optional answers from the person's own AI, checked against the facts they cite |
 | #1000 T4 | The scene: **Ask** on a file's card, the speech bubble, suggestion chips, read aloud |
-| #1002 T5 | Voice: "ask parser why…", "parser, why are you…", "who knows you?" |
+| #1002 T5 | Voice: "ask parser why…" (removed in #1159; the microphone now talks to the open AI chat) |
 | #1005 T6 | The editors: *Code-XR: Ask This File...* in VS Code and in the IDE |
 
 ## Why this design
@@ -81,8 +82,7 @@ panel.
 
 | Surface | How |
 |---|---|
-| XR scene (`drillDownRuntime/buildingTalk.js`) | **Ask** on a file's inspector card (or the voice) opens a bubble above the pinned card or the building: the answer, the facts it cites, three question chips, *My AI: on/off*, *Read aloud: on/off*, and on the desktop *Ask...* (a typed box with suggestions). Up to three bubbles at once; they close with the card, on a mode change and on Escape. |
-| Voice (`codexrVoiceRuntime`) | The `ask` intent: a named building ("ask parser why…", "pregúntale al servidor por qué…", "parser, why are you…") or a pronoun question to the pinned / last asked building ("who knows you?", "¿quién te conoce?"). After **Ask** in a headset the bubble waits: hold Y or B and any phrase goes to that building. |
+| XR scene (`drillDownRuntime/buildingTalk.js`) | **Ask** on a file's inspector card opens a bubble above the pinned card or the building: the answer, the facts it cites, three question chips, *My AI: on/off*, *Read aloud: on/off*, and on the desktop *Ask...* (a typed box with suggestions). Up to three bubbles at once; they close with the card, on a mode change and on Escape. |
 | VS Code | *Code-XR: Ask This File...* (palette, editor and tab context menus while a scene runs): suggested questions or your own, the answer as Markdown beside the editor with the facts it rests on. Setting `codeXR.editor.askFile.useAi` (off by default). |
 | Code-XR IDE | The same command in the palette and the tab menu, answered in the main process from the window's analysis; the answer opens in an *Ask* tab with follow-up questions. |
 | Agents | `get_file_story` in the Code-XR MCP server (both hosts): the dossier as text. |
@@ -91,7 +91,7 @@ panel.
 
 - With the AI off (the default everywhere) nothing leaves the machine: the
   dossier is read from the analysis folder and the local Git repository.
-- The AI consent is separate from the voice AI consent: in the scene it is
+- The AI consent is its own: in the scene it is
   stored as `codexr:talk:ai` and asked the first time *My AI* is pressed; in
   VS Code it is the setting above. With it on, the question, the dossier text
   (metrics, commit subjects, author names) and the earlier turns are sent to
@@ -110,7 +110,6 @@ panel.
 |---|---|
 | Core (shared by both hosts) | `apps/vscode-extension/src/core/agent-context/building-talk/` (`fileHistory.ts`, `analysisInputs.ts`, `fileDossier.ts`, `questionIntent.ts`, `localAnswer.ts`, `aiAnswer.ts`, `buildingTalk.ts`), `core/server/analysis/buildingTalkBridge.ts` (room handler), `core/agent-context/analysisQueries.ts` (`get_file_story`) |
 | Scene | `templates/components/codexr/drill-down/drillDownRuntime/buildingTalk.js` (after `sceneNotes.js` in the manifest), `inspectorCard.js` (Ask), `modeLifecycle.js` (lifecycle, API `askBuilding` / `talk`) |
-| Voice | `codexrVoiceRuntime/grammar.js` (ask rules), `executor.js` (`runAsk`), `registration.js` (armed building), `interpreter.js` (labels) |
 | VS Code | `features/ai-agents/commands/askFileCommands.ts` |
 | IDE | `apps/ide/src/main/analysis/askFileService.ts`, `apps/ide/src/renderer/askFileView.ts` |
 
@@ -121,7 +120,6 @@ panel.
   answers in both languages, the AI checks, the room handler, `get_file_story`.
 - `test/building_talk/askFileCommand.test.cjs`: the VS Code command.
 - `test/analysis/buildingTalkRuntime.test.cjs`: the scene part in a sandbox.
-- `test/analysis/buildingTalkVoice.test.cjs`: the voice grammar and executor.
 - IDE: `apps/ide/test/askFile*.test.ts`.
 
 Manual: see the numbered checks in the night report
@@ -131,7 +129,4 @@ and a headset are needed for the voice and VR parts.
 ## Open decisions
 
 - Reading typed answers aloud is off by default.
-- Whether "ask" should join the voice AI action catalogue, so free language
-  that the grammar misses ("hey parser, what's up with you") also reaches a
-  building.
 - Quest Browser's `speechSynthesis` local voices are unverified.

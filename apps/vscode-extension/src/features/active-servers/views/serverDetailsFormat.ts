@@ -1,6 +1,6 @@
 import * as path from 'path';
+import type { ConnectedParticipantSummary } from '../../../core/collaboration/connectedParticipant';
 import type { ActiveServer } from '../../../core/server/registry/activeServerModel';
-import { NetworkUtils } from '../../../core/server/networkUtils';
 import { formatDetailSections, formatDuration } from '../../../platform/ui/detailDialog';
 
 /*
@@ -8,6 +8,13 @@ import { formatDetailSections, formatDuration } from '../../../platform/ui/detai
  * remote-status lines and the dialog titles. Pure formatting over an
  * ActiveServer; ServerActionHandlers shows it.
  */
+
+/** Where somebody in a scene connects from. */
+export const CONNECTION_LABELS: Readonly<Record<ConnectedParticipantSummary['connectionScope'], string>> = {
+    local: 'This computer',
+    network: 'Local network',
+    remote: 'Another network',
+};
 
 /** Friendly server name used as dialog titles. */
 export function getServerLabel(server: ActiveServer): string {
@@ -20,14 +27,12 @@ export function getServerLabel(server: ActiveServer): string {
 export function formatServerDetails(server: ActiveServer): string {
     const metadata = (server.metadata ?? {}) as Record<string, unknown>;
     const remote = server.remoteAccess;
-    const protocol = server.certMode === 'http' ? 'http' : 'https';
-    const lanUrl = NetworkUtils.getPrimaryExternalUrl(server.port, protocol);
 
     return formatDetailSections([
         [
             ['Status', `${formatServerStatus(server)} · up ${formatDuration(Date.now() - server.timestamp)}`],
             ['Address', server.url],
-            ['Network', lanUrl],
+            ...networkRows(server.lan),
             ['Port', String(server.port)],
             ['Security', formatCertMode(server.certMode)],
             ['Mode', server.launchMode === 'browser' ? 'Browser' : 'Panel'],
@@ -45,6 +50,15 @@ export function formatServerDetails(server: ActiveServer): string {
             ['Invitation', remote?.invitationUrl],
         ],
     ]);
+}
+
+/** The link of the local network, and the same one by its other addresses. */
+function networkRows(lan: ActiveServer['lan']): Array<[string, string | undefined]> {
+    return lan ? [
+        ['Network', lan.url],
+        ['By name', lan.named.join(', ') || undefined],
+        ['Other networks', lan.others.map(({ url, name }) => `${url} (${name})`).join(', ') || undefined],
+    ] : [['Network', 'Closed: only this computer']];
 }
 
 function formatServerStatus(server: ActiveServer): string {

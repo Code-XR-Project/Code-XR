@@ -15,9 +15,8 @@ export { ideScenePreferences, isScenePreference, type IdeScenePreferences } from
  *
  * A scene loaded after a change gets the new values (the server writes them
  * into the page it serves). With `live`, the scenes already open are told
- * too (`scene-preferences` to their rooms): the reduced motion follows at
- * once; the voice runtime reads its values when it mounts, so a change there
- * reaches the scene when it is next loaded.
+ * too (`scene-preferences` to their rooms), and the reduced motion, Agent Flow
+ * and voice (#1168) follow at once.
  */
 export function applyScenePreferences(userEffective: SettingValues, { live = false }: { readonly live?: boolean } = {}): void {
     const payload = ideScenePreferences(userEffective);

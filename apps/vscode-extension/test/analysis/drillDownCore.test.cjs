@@ -67,6 +67,8 @@ function fakeAnalyzer() {
     return {
         calls,
         listFolderFiles: async (folder, deep) => listFiles(folder, deep),
+        measures: () => true,
+        scaleHeat: () => undefined,
         analyzeFiles: async (files) => {
             calls.files.push([...files]);
             return files.map((file) => ({ filePath: file, fileName: path.basename(file), functionCount: 1, totalLines: 1 }));
@@ -262,6 +264,102 @@ test('an edited file is analysed again after the session reports a change', asyn
     }
 });
 
+test('#1440 a save refreshes the drilled city and leaves on the table what is there', async () => {
+    const project = makeProject();
+    try {
+        const { service, last, modes } = makeService(project, { analyzer: sizeAnalyzer() });
+        await service.open('src', 'directory');
+        assert.deepEqual(modes, ['drill-down']);
+        const before = last();
+        project.write('src/b.ts', 'export const b = 200;\n');
+        await service.handleSourcesChanged();
+        assert.notEqual(last().datasetUrl, before.datasetUrl, 'its data is new');
+        assert.deepEqual(modes, ['drill-down'], 'somebody may be on another analysis by now');
+        await service.open('src/util', 'directory');
+        assert.deepEqual(modes, ['drill-down', 'drill-down']);
+    } finally {
+        project.cleanup();
+    }
+});
+
+test('a file saved while it is being analysed is analysed again, not served from the cache', async () => {
+    const project = makeProject();
+    try {
+        const analyzer = sizeAnalyzer();
+        const { analyzeFiles, analyzeFunctions } = analyzer;
+        const saveDuring = (analyze, relative, text) => async (...args) => {
+            const rows = await analyze(...args);
+            project.write(relative, text);
+            return rows;
+        };
+        analyzer.analyzeFiles = saveDuring(analyzeFiles, 'src/b.ts', 'export const b = 200;\n');
+        analyzer.analyzeFunctions = saveDuring(analyzeFunctions, 'src/a.ts', 'export const a = 100;\n');
+        const { service, staticRoot, last } = makeService(project, { analyzer });
+        await service.open('src', 'directory');
+        await service.open('src/a.ts', 'file');
+        Object.assign(analyzer, { analyzeFiles, analyzeFunctions });
+
+        const rowsOf = () => JSON.parse(fs.readFileSync(path.join(staticRoot, last().datasetUrl), 'utf8'));
+        await service.open('src/util', 'directory');
+        await service.open('src/a.ts', 'file');
+        assert.equal(rowsOf()[0].lineEnd, 'export const a = 100;\n'.length);
+        await service.open('src', 'directory');
+        assert.equal(rowsOf().find((row) => row.fileName === 'b.ts').totalLines, 'export const b = 200;\n'.length);
+    } finally {
+        project.cleanup();
+    }
+});
+
+test('a file that has other content for a moment while it is analysed keeps no result of it', async () => {
+    const project = makeProject();
+    try {
+        const file = path.join(project.root, 'src', 'a.ts');
+        const cache = new DrillFileCache(realIo);
+        const marks = await cache.mark([file]);
+        const text = fs.readFileSync(file, 'utf8');
+        project.write('src/a.ts', 'export {};\n'); // as git stash does, and git stash pop undoes
+        const value = fs.readFileSync(file, 'utf8');
+        await new Promise((resolve) => setTimeout(resolve, 20));
+        project.write('src/a.ts', text);
+        await cache.store([{ filePath: file, value }], marks);
+        assert.deepEqual((await cache.check([file])).stale, [file]);
+    } finally {
+        project.cleanup();
+    }
+});
+
+test('a save during a jump is shown when the jump ends', async () => {
+    const project = makeProject();
+    try {
+        const analyzer = sizeAnalyzer();
+        const { analyzeFiles } = analyzer;
+        let jumping = true;
+        const setup = makeService(project, { analyzer, loadingDelayMs: 0 });
+        analyzer.analyzeFiles = async (files) => {
+            const rows = await analyzeFiles(files);
+            if (jumping) {
+                jumping = false;
+                await new Promise((resolve) => { setTimeout(resolve, 30); });
+                project.write('src/b.ts', 'export const b = 200;\n');
+                await setup.service.handleSourcesChanged();
+            }
+            return rows;
+        };
+        await setup.service.open('src', 'directory');
+        const rowsOf = () => JSON.parse(fs.readFileSync(path.join(setup.staticRoot, setup.last().datasetUrl), 'utf8'));
+        const shown = () => rowsOf().find((row) => row.fileName === 'b.ts').totalLines;
+        const deadline = Date.now() + 2000;
+        while (shown() !== 22 && Date.now() < deadline) {
+            await new Promise((resolve) => { setTimeout(resolve, 10); });
+        }
+        assert.equal(shown(), 'export const b = 200;\n'.length);
+        assert.equal(setup.last().target.relativePath, 'src');
+        assert.equal(setup.last().status, 'ready');
+    } finally {
+        project.cleanup();
+    }
+});
+
 test('a file jump uses the function cache by hash, and back, forward and home walk the history', async () => {
     const project = makeProject();
     try {
@@ -306,6 +404,72 @@ test('a refused jump leaves the history as it was and names the reason', async (
         assert.equal(failing.last().status, 'error');
         assert.equal(failing.service.current.relativePath, '', 'the failed target was taken off the history');
         assert.equal(last().status, 'ready');
+    } finally {
+        project.cleanup();
+    }
+});
+
+/** Runs `next` while the first dataset is being written, as a second click in a fast scene. */
+async function jumpedDuringWrite(service, open, next) {
+    const { writeFile } = fs.promises;
+    let second = null;
+    fs.promises.writeFile = async (...args) => {
+        fs.promises.writeFile = writeFile;
+        second = next();
+        // The second jump goes as far as it can before the first file is on disk.
+        await second;
+        return writeFile(...args);
+    };
+    try {
+        await open();
+        await second;
+    } finally {
+        fs.promises.writeFile = writeFile;
+    }
+}
+
+test('going home while a dataset is being written leaves the home on the table', async () => {
+    const project = makeProject();
+    try {
+        const { service, last, modes, staticRoot } = makeService(project);
+        await jumpedDuringWrite(service, () => service.open('src/a.ts', 'file'), () => service.goHome());
+        assert.equal(last().atHome, true);
+        assert.equal(last().datasetUrl, null, 'the functions of the file are not the data of the project');
+        assert.equal(modes.at(-1), 'single');
+        assert.deepEqual(fs.readdirSync(path.join(staticRoot, 'drilldown')), []);
+    } finally {
+        project.cleanup();
+    }
+});
+
+test('a second jump while a dataset is being written keeps its own rows', async () => {
+    const project = makeProject();
+    try {
+        const { service, last, staticRoot } = makeService(project);
+        await jumpedDuringWrite(service, () => service.open('src/a.ts', 'file'), () => service.open('docs', 'directory'));
+        const rows = JSON.parse(fs.readFileSync(path.join(staticRoot, last().datasetUrl), 'utf8'));
+        assert.equal(last().target.relativePath, 'docs');
+        assert.deepEqual(rows.map((row) => row[last().treeField]), ['docs/readme.ts'], 'every row has the path the city is built on');
+    } finally {
+        project.cleanup();
+    }
+});
+
+test('a jump that fails goes back to what the table shows, not to a jump that was overtaken', async () => {
+    const project = makeProject();
+    try {
+        const analyzer = fakeAnalyzer();
+        let release;
+        analyzer.analyzeFiles = () => new Promise((resolve) => { release = () => resolve([]); });
+        analyzer.analyzeFunctions = async () => { throw new Error('boom'); };
+        const { service, last } = makeService(project, { analyzer });
+        const overtaken = service.open('src', 'directory');
+        await assert.rejects(service.open('src/a.ts', 'file'), /boom/);
+        release?.();
+        await overtaken;
+        assert.equal(last().status, 'error');
+        assert.equal(last().target.relativePath, '', 'the table never left the project');
+        assert.equal(last().atHome, true);
     } finally {
         project.cleanup();
     }
@@ -436,7 +600,7 @@ test('the wiring makes home current only when the room really leaves the drilled
 test('a save while the table is drilled re-analyses in the background and refreshes the drilled view', async () => {
     const { wireDrillDown, releaseDrillDown } = out('server', 'analysis', 'drillDownHostWiring.js');
     const { analysisRefreshCoordinator } = out('analysis', 'refresh', 'analysisRefreshCoordinator.js');
-    const { analysisUpdateEvents } = out('history', 'analysisUpdateEvents.js');
+    const { analysisUpdateEvents } = out('analysis', 'refresh', 'analysisUpdateEvents.js');
     const project = makeProject();
     const sessionId = `drill-watch-${Date.now()}`;
     const disposables = [];
@@ -476,6 +640,66 @@ test('a save while the table is drilled re-analyses in the background and refres
         assert.ok(published.length > before, 'the drilled view was published again');
         assert.equal(published.at(-1).target.relativePath, 'src', 'still on the drilled folder');
         assert.equal(published.at(-1).atHome, false);
+        releaseDrillDown(slot);
+    } finally {
+        disposables.forEach((dispose) => dispose());
+        analysisRefreshCoordinator.disposeSession(sessionId);
+        project.cleanup();
+    }
+});
+
+test('a save is not covered by the old row of the session while its re-analysis runs', async () => {
+    const { wireDrillDown, releaseDrillDown } = out('server', 'analysis', 'drillDownHostWiring.js');
+    const { analysisRefreshCoordinator } = out('analysis', 'refresh', 'analysisRefreshCoordinator.js');
+    const { analysisUpdateEvents } = out('analysis', 'refresh', 'analysisUpdateEvents.js');
+    const project = makeProject();
+    const sessionId = `drill-stale-seed-${Date.now()}`;
+    const saved = path.join(project.root, '.saved');
+    const analyzer = sizeAnalyzer();
+    const files = ['src/a.ts', 'src/b.ts', 'src/util/c.ts'].map((name) => path.join(project.root, name));
+    const session = { targetType: 'directory', targetPath: project.root, isDeep: true, savedFilesPath: saved, filesToHash: [] };
+    // As the session's watcher does: the hashes first, data.json when Python ends.
+    const readHashes = async () => { session.filesToHash = await Promise.all(files.map(async (filePath) => ({ filePath, hash: await realIo.hash(filePath), ...await realIo.stat(filePath) }))); };
+    const writeRows = async () => fs.writeFileSync(path.join(saved, 'data.json'), JSON.stringify(await analyzer.analyzeFiles(files)));
+    fs.mkdirSync(saved, { recursive: true });
+    await readHashes();
+    await writeRows();
+    let python;
+    const disposables = [analysisRefreshCoordinator.registerHandler(sessionId, 'single', async () => {
+        await new Promise((resolve) => { python = resolve; });
+        await writeRows();
+        analysisUpdateEvents.emit({ sessionId, targetPath: project.root, updatedAt: new Date().toISOString() });
+    })];
+    const published = [];
+    try {
+        const slot = wireDrillDown({
+            enabled: true,
+            session,
+            sessionId,
+            staticRoot: path.join(project.root, '.static'),
+            context: { globalState: { get: (_key, fallback) => fallback, update: async () => undefined } },
+            publish: (entity) => published.push(entity),
+            activate: (mode) => { analysisRefreshCoordinator.changeActiveMode(sessionId, mode); },
+            disposables,
+            analyzer,
+            watchTarget: () => () => undefined,
+            resolveChart: async () => ({ chartId: 'boats', mapping: {} }),
+            workspaceFolders: [project.root],
+        });
+        const linesOfA = () => JSON.parse(fs.readFileSync(path.join(project.root, '.static', published.at(-1).datasetUrl), 'utf8')).find((row) => row.fileName === 'a.ts').totalLines;
+        await slot.service.open('src', 'directory');
+
+        const edited = project.write('src/a.ts', 'export const a = 1;\nexport const more = 2;\n');
+        await readHashes();
+        analysisRefreshCoordinator.publishChanges(sessionId, { changedFiles: [edited], addedFiles: [], removedFiles: [] });
+        // The drilled folder's own watcher does not wait for the session's Python.
+        await slot.service.handleSourcesChanged();
+        assert.equal(linesOfA(), fs.statSync(edited).size, 'the drilled folder shows the saved file');
+
+        python();
+        await new Promise((resolve) => setTimeout(resolve, 600));
+        assert.equal(linesOfA(), fs.statSync(edited).size, 'and still does once data.json is written');
+        assert.deepEqual(analysisRefreshCoordinator.getUnappliedFiles(sessionId, 'single'), []);
         releaseDrillDown(slot);
     } finally {
         disposables.forEach((dispose) => dispose());
@@ -540,6 +764,182 @@ test('the drilled target is watched itself: a save refreshes a drilled file with
     } finally {
         disposables.forEach((dispose) => dispose());
         analysisRefreshCoordinator.disposeSession(sessionId);
+        project.cleanup();
+    }
+});
+
+test('what changed in an opened folder while auto-analysis was off shows when it is on again', async () => {
+    const { wireDrillDown, releaseDrillDown } = out('server', 'analysis', 'drillDownHostWiring.js');
+    const { analysisRefreshCoordinator } = out('analysis', 'refresh', 'analysisRefreshCoordinator.js');
+    const { AnalysisConfigurationStorage } = out('analysis', 'configuration', 'analysisConfigurationStorage.js');
+    const getInstance = AnalysisConfigurationStorage.getInstance;
+    let enabled = false;
+    AnalysisConfigurationStorage.getInstance = () => ({
+        getAutoAnalysisEnabled: async () => enabled,
+        loadConfiguration: async () => ({ autoAnalysisDelay: { type: 'RealTime' } }),
+    });
+    const project = makeProject();
+    const sessionId = `drill-paused-${Date.now()}`;
+    const disposables = [];
+    const published = [];
+    let changedOnDisk;
+    try {
+        const slot = wireDrillDown({
+            enabled: true,
+            session: { targetType: 'directory', targetPath: project.root, isDeep: true, savedFilesPath: project.root, filesToHash: [] },
+            sessionId,
+            staticRoot: path.join(project.root, '.static'),
+            context: {},
+            publish: (entity) => published.push(entity),
+            activate: (mode) => { analysisRefreshCoordinator.changeActiveMode(sessionId, mode); },
+            disposables,
+            analyzer: sizeAnalyzer(),
+            watchTarget: (_path, _kind, onChange) => { changedOnDisk = onChange; return () => undefined; },
+            readSessionSeed: () => null,
+            resolveChart: async () => ({ chartId: 'boats', mapping: {} }),
+            workspaceFolders: [project.root],
+        });
+        await slot.service.open('src', 'directory');
+        const before = published.length;
+        project.write('src/a.ts', 'export const a = 1;\nexport const more = 2;\n');
+        changedOnDisk();
+        await new Promise((resolve) => setTimeout(resolve, 600));
+        assert.equal(published.length, before, 'off: the table does not follow');
+        enabled = true;
+        for (const end = Date.now() + 8000; published.length === before && Date.now() < end;) {
+            await new Promise((resolve) => setTimeout(resolve, 50));
+        }
+        assert.ok(published.length > before, 'on again: it catches up');
+        releaseDrillDown(slot);
+    } finally {
+        AnalysisConfigurationStorage.getInstance = getInstance;
+        disposables.forEach((dispose) => dispose());
+        analysisRefreshCoordinator.disposeSession(sessionId);
+        project.cleanup();
+    }
+});
+
+test('a folder opened from the scene has the files of its own analysis, and those that a save brought in', async () => {
+    const { createPythonDrillAnalyzer } = out('server', 'analysis', 'drillDownHostWiring.js');
+    const { DrillDatasetBuilder } = out('drilldown', 'drillDownDatasetBuilder.js');
+    const project = makeProject();
+    try {
+        const saved = project.write('src/saved.css', '.a {}\n');
+        ['src/styles.scss', 'src/App.jsx', 'src/theme.less'].forEach((name) => project.write(name, 'x\n'));
+        const analyzed = [];
+        const builder = new DrillDatasetBuilder({
+            analyzer: {
+                ...createPythonDrillAnalyzer({}),
+                analyzeFiles: async (files) => {
+                    analyzed.push(...files.map((file) => path.basename(file)));
+                    return files.map((filePath) => ({ filePath, relativePath: path.basename(filePath), totalLines: 1 }));
+                },
+            },
+            readSessionSeed: () => ({ rows: [{ filePath: saved, fileName: 'saved.css', relativePath: 'src/saved.css', totalLines: 1 }], hashes: [] }),
+            deep: true,
+            batchSize: 20,
+            caseInsensitive: false,
+            staticRoot: path.join(project.root, '.static'),
+        });
+        const { rows } = await builder.compute(path.join(project.root, 'src'), 'directory', new AbortController().signal);
+        assert.deepEqual(rows.map((row) => row.relativePath).sort(), ['a.ts', 'b.ts', 'saved.css', 'util/c.ts']);
+        assert.deepEqual(analyzed.filter((name) => !name.endsWith('.ts') && name !== 'saved.css'), [], 'nothing else is sent to Python');
+    } finally {
+        project.cleanup();
+    }
+});
+
+test('the heat of an opened folder has one scale, whatever is measured again', async () => {
+    const { createPythonDrillAnalyzer } = out('server', 'analysis', 'drillDownHostWiring.js');
+    const { DrillDatasetBuilder } = out('drilldown', 'drillDownDatasetBuilder.js');
+    const project = makeProject();
+    const commits = { 'a.ts': 1, 'b.ts': 4, 'c.ts': 2 };
+    let sessionRows = [];
+    const builder = () => new DrillDatasetBuilder({
+        analyzer: {
+            ...createPythonDrillAnalyzer({}),
+            // As Python answers: the heat is against the hottest file of what it was asked for.
+            analyzeFiles: async (files) => {
+                const recent = files.map((file) => commits[path.basename(file)]);
+                return files.map((filePath, index) => ({ filePath, fileName: path.basename(filePath), recentCommits: recent[index], heat: recent[index] / Math.max(...recent) }));
+            },
+        },
+        readSessionSeed: () => ({ rows: sessionRows, hashes: [] }),
+        deep: true, batchSize: 1, caseInsensitive: false, staticRoot: path.join(project.root, '.static'),
+    });
+    const heats = async () => Object.fromEntries((await builder().compute(path.join(project.root, 'src'), 'directory', new AbortController().signal)).rows.map((row) => [row.fileName, row.heat]));
+    try {
+        assert.deepEqual(await heats(), { 'a.ts': 0.25, 'b.ts': 1, 'c.ts': 0.5 });
+        sessionRows = [{ filePath: path.join(project.root, 'docs', 'readme.ts'), fileName: 'readme.ts', recentCommits: 8, heat: 1 }];
+        assert.deepEqual(await heats(), { 'a.ts': 0.125, 'b.ts': 0.5, 'c.ts': 0.25 }, 'the scale of the city it was opened from');
+    } finally {
+        project.cleanup();
+    }
+});
+
+/** A project that is only a list of files: nothing of it is on the disk. */
+function listedAnalyzer(root, names) {
+    const calls = [];
+    return {
+        ...fakeAnalyzer(),
+        batches: calls,
+        listFolderFiles: async () => names.map((name) => path.join(root, ...name.split('/'))),
+        analyzeFiles: async (files) => {
+            calls.push(files.length);
+            return files.map((filePath) => ({ filePath, fileName: path.basename(filePath), totalLines: 1 }));
+        },
+        io: { stat: async () => ({ size: 1, mtimeMs: 1, ctimeMs: 1 }), hash: async (file) => file },
+    };
+}
+
+test('a big folder opened from a file starts Python a few times, and keeps what was measured when it is stopped', async () => {
+    const project = makeProject();
+    try {
+        const names = Array.from({ length: 3037 }, (_, index) => `src/f${String(index).padStart(4, '0')}.ts`);
+        const analyzer = listedAnalyzer(project.root, names);
+        const { service, last } = makeService(project, { analyzer });
+        await service.open('src', 'directory');
+        assert.equal(last().rowCount, 3037);
+        assert.ok(analyzer.batches.length <= 4, `Python was started ${analyzer.batches.length} times`);
+
+        const stopped = listedAnalyzer(project.root, names);
+        const measure = stopped.analyzeFiles;
+        const second = makeService(project, { analyzer: stopped });
+        stopped.analyzeFiles = async (files, signal) => {
+            const rows = await measure(files, signal);
+            if (stopped.batches.length === 2) {
+                stopped.analyzeFiles = measure;
+                await second.service.goHome();
+                throw new Error('killed');
+            }
+            return rows;
+        };
+        await second.service.open('src', 'directory');
+        const [first] = stopped.batches;
+        stopped.batches.length = 0;
+        await second.service.open('src', 'directory');
+        assert.equal(second.last().rowCount, 3037);
+        assert.equal(second.last().reusedCount, first, 'the first group is not measured again');
+    } finally {
+        project.cleanup();
+    }
+});
+
+test('a folder over the limit opens with the files, and in the order, of its own analysis, and says it', async () => {
+    const project = makeProject();
+    try {
+        // As the folders are read: the files of `b` stand between those of the folder over it.
+        const inside = Array.from({ length: 5000 }, (_, index) => `src/b/f${String(index).padStart(4, '0')}.ts`);
+        const analyzer = listedAnalyzer(project.root, ['src/a.ts', ...inside, 'src/b-c/late.ts', 'src/b.ts', 'src/z.ts']);
+        const { service, staticRoot, last } = makeService(project, { analyzer });
+        await service.open('src', 'directory');
+        const rows = JSON.parse(fs.readFileSync(path.join(staticRoot, ...last().datasetUrl.split('/')), 'utf8'));
+        const names = rows.map((row) => row.relativePath);
+        assert.equal(names.length, 5000);
+        assert.deepEqual(names.filter((name) => !name.startsWith('b/')), ['a.ts', 'b.ts', 'z.ts'], 'the files of a folder go before its subfolders');
+        assert.deepEqual(names, [...names].sort());
+        assert.equal(last().message, '5,000 of 5,004 source files: the others are not shown. Open a subfolder to see them.');
+    } finally {
         project.cleanup();
     }
 });

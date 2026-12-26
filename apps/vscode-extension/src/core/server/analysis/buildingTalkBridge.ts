@@ -17,7 +17,7 @@ const logger = getLogger('BUILDING_TALK');
  * question, lang, ai, turns }) and the server answers that peer only with
  * `building-answer` { requestId, ok, stage, answer, facts, ... }: first the
  * local answer (stage 'local', when the AI will follow), then the final one.
- * Shared by every host, like voice-interpret (voiceInterpretBridge.ts); the
+ * Shared by every host, like agent-voice (agentVoiceBridge.ts); the
  * host's part is `CodeXRHost.interpretWithAi`.
  *
  * Only a peer on this machine may ask: the answer carries author names and
@@ -80,7 +80,7 @@ function refusalOf(sender: BuildingTalkSender, payload: unknown, roots: Building
 }
 
 /** Answers one `building-ask` room message. Always returns true: the message is ours. */
-export async function handleBuildingAskMessage(sender: BuildingTalkSender, payload: unknown, roots: BuildingTalkRoots, host: CodeXRHost = getHost()): Promise<boolean> {
+export async function handleBuildingAskMessage(sender: BuildingTalkSender, payload: unknown, roots: BuildingTalkRoots, givenHost?: CodeXRHost): Promise<boolean> {
     const checked = refusalOf(sender, payload, roots);
     if (!('request' in checked)) {
         reply(sender, checked.id, checked.reply);
@@ -89,6 +89,7 @@ export async function handleBuildingAskMessage(sender: BuildingTalkSender, paylo
     const { request } = checked;
     inFlight.add(sender.peerId);
     try {
+        const host = givenHost ?? getHost();
         const result = await askBuilding({
             analysisRoot: roots.analysisRoot as string,
             folder: roots.folder,

@@ -103,6 +103,7 @@ import { fileUriOf, guessLanguageId, resourceContext, splitActions, type MenuAct
 import { extensionIcon } from './extensions/extensionIcons.ts';
 import { contextMenuItems } from './extensions/viewsController.ts';
 import type { ContributedTheme } from '../shared/extensions.ts';
+import { errorText } from '../shared/errorText.ts';
 const EXTENSION_THEME_SETTING = 'workbench.colorThemeExtension';
 /** #499: how long the window stays quiet after its first paint before the editor's and the terminal's chunks load. */
 const WARM_UP_DELAY_MS = 200;
@@ -439,7 +440,13 @@ function switchTabsFolder(root: string | null): void {
             return;
         }
         void editorGroup().then(async (group) => {
+            if (workspaceRoot !== root) {
+                return;
+            }
             await group.restore(saved);
+            if (workspaceRoot !== root) {
+                return; // Another folder opened meanwhile: its tabs are not this one's.
+            }
             sessionRoot = root;
             saveSession();
         });
@@ -705,6 +712,7 @@ const workspaceTrust = createWorkspaceTrustView({
 /** #139: the main process stops the old folder's scene; the panel follows, and the new folder may be analysed. */
 function folderOpened(root: string): void {
     folderIsOpen = true;
+    compareSelection = null;
     workbenchContextChanged();
     void workspaceTrust.refresh();
     quickOpenFiles.reset();
@@ -1536,8 +1544,8 @@ const agentWorkbench = installAgentWorkbench({
             }
             api.codexr.switchSceneMode(FUTURES_SCENE_MODE).then((result) => {
                 workbench.setStatus(result.ok ? t('futures.xr.switched') : result.message);
-            }, (error: unknown) => workbench.setStatus(error instanceof Error ? error.message : String(error)));
-        }, (error: unknown) => workbench.setStatus(error instanceof Error ? error.message : String(error)));
+            }, (error: unknown) => workbench.setStatus(errorText(error)));
+        }, (error: unknown) => workbench.setStatus(errorText(error)));
     },
     registry,
     notifications,

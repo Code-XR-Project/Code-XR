@@ -89,48 +89,83 @@ class CodexrDependencySummaryPanel {
   // ── Dataset derivations ────────────────────────────────────────────
 
   // Cycle membership isn't grouped server-side (only per-node cycleSize is
-  // known), so cycles are grouped client-side via union-find over edges
-  // linking cycle nodes.
+  // known), so the cycles are the strongly connected components of the cycle
+  // nodes: a one-way dependency between two cycles does not join them.
   groupCycles(dataset) {
     const nodes = Array.isArray(dataset.nodes) ? dataset.nodes : [];
     const edges = Array.isArray(dataset.edges) ? dataset.edges : [];
-    const cycleNodeIds = new Set(
-      nodes.filter((node) => Number(node && node.metrics && node.metrics.cycleSize) > 0).map((node) => node.id),
-    );
-    if (cycleNodeIds.size === 0) {
-      return [];
-    }
-    const parents = {};
-    cycleNodeIds.forEach((id) => { parents[id] = id; });
-    const findRoot = (id) => {
-      while (parents[id] !== id) {
-        parents[id] = parents[parents[id]];
-        id = parents[id];
-      }
-      return id;
-    };
+    const nodesById = new Map(nodes.map((node) => [node.id, node]));
+    const targets = new Map();
+    const sources = new Map();
+    nodes.filter((node) => Number(node && node.metrics && node.metrics.cycleSize) > 0).forEach((node) => {
+      targets.set(node.id, []);
+      sources.set(node.id, []);
+    });
     edges.forEach((edge) => {
-      if (cycleNodeIds.has(edge.source) && cycleNodeIds.has(edge.target)) {
-        const rootA = findRoot(edge.source);
-        const rootB = findRoot(edge.target);
-        if (rootA !== rootB) {
-          parents[rootA] = rootB;
+      if (targets.has(edge.source) && targets.has(edge.target)) {
+        targets.get(edge.source).push(edge.target);
+        sources.get(edge.target).push(edge.source);
+      }
+    });
+
+    // Kosaraju, without recursion: a cycle can have thousands of files.
+    const finished = [];
+    const visited = new Set();
+    targets.forEach((_unused, start) => {
+      if (visited.has(start)) {
+        return;
+      }
+      visited.add(start);
+      const stack = [{ id: start, next: 0 }];
+      while (stack.length > 0) {
+        const top = stack[stack.length - 1];
+        const neighbours = targets.get(top.id);
+        if (top.next === neighbours.length) {
+          finished.push(top.id);
+          stack.pop();
+          continue;
+        }
+        const id = neighbours[top.next];
+        top.next += 1;
+        if (!visited.has(id)) {
+          visited.add(id);
+          stack.push({ id, next: 0 });
         }
       }
     });
-    const groups = new Map();
-    cycleNodeIds.forEach((id) => {
-      const root = findRoot(id);
-      if (!groups.has(root)) {
-        groups.set(root, []);
+    const groups = [];
+    const grouped = new Set();
+    finished.reverse().forEach((start) => {
+      if (grouped.has(start)) {
+        return;
       }
-      groups.get(root).push(id);
+      grouped.add(start);
+      const members = [start];
+      for (let index = 0; index < members.length; index += 1) {
+        sources.get(members[index]).forEach((id) => {
+          if (!grouped.has(id)) {
+            grouped.add(id);
+            members.push(id);
+          }
+        });
+      }
+      groups.push(members);
     });
-    const nodesById = new Map(nodes.map((node) => [node.id, node]));
-    return Array.from(groups.values())
+    // The members in the order of the dataset.
+    const order = new Map([...targets.keys()].map((id, index) => [id, index]));
+    groups.forEach((members) => members.sort((a, b) => order.get(a) - order.get(b)));
+    return groups
       .filter((memberIds) => memberIds.length > 1)
-      .map((memberIds) => memberIds.map((id) => nodesById.get(id)).filter(Boolean))
+      .map((memberIds) => memberIds.map((id) => nodesById.get(id)))
       .sort((a, b) => b.length - a.length);
+  }
+
+  // In the graph of one file the nodes are its functions and types, all with the path of the file.
+  nodeName(node) {
+    if (node.kind !== 'symbol') {
+      return node.relativePath || node.label || node.id;
+    }
+    return node.label === '(anonymous)' && node.lineStart ? `(anonymous), line ${node.lineStart}` : node.label || node.id;
   }
 
   // Flatten the internal (non-external) nodes into plain rows the DataTable
@@ -140,7 +175,7 @@ class CodexrDependencySummaryPanel {
     return nodes
       .filter((node) => !node.external)
       .map((node) => ({
-        label: node.relativePath || node.label || node.id,
+        label: this.nodeName(node),
         language: node.language || '-',
         fanIn: Number(node && node.metrics && node.metrics.fanIn) || 0,
         fanOut: Number(node && node.metrics && node.metrics.fanOut) || 0,
@@ -220,7 +255,7 @@ class CodexrDependencySummaryPanel {
     const rows = cycleGroups.map((members, index) => ({
       index: index + 1,
       size: members.length,
-      members: members.map((node) => node.relativePath || node.label || node.id).join(', '),
+      members: members.map((node) => this.nodeName(node)).join(', '),
     }));
 
     this.upsertTable('dependency-cycles-table', {

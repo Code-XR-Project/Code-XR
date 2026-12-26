@@ -7,6 +7,7 @@
       if (getDocument()) {
         ensureCursorTracking();
         ensurePresenceLoop();
+        shareChartPins();
       }
       void ensureSocket();
       return client;
@@ -30,20 +31,47 @@
       return runtime;
     }
 
+    /** `seenRevision` tells the server what this page knew: it answers when somebody changed it meanwhile. */
+    function sendAboutEntity(type, entityKind, entityId, change) {
+      return send({
+        type,
+        roomId: shared.roomId,
+        entityKind,
+        entityId,
+        seenRevision: shared.entityRevisions.get(getEntityKey(entityKind, entityId)),
+        payload: { ...change, entityKind, entityId },
+      });
+    }
+
     function sendEntityState(entityState, eventType) {
       if (!entityState?.entityKind || !entityState?.entityId) {
         return false;
       }
-      return send({
-        type: eventType || 'entity-updated',
-        roomId: shared.roomId,
-        payload: {
-          ...entityState,
-          transform: cloneTransform(entityState.transform),
-          updatedAt: new Date().toISOString(),
-        },
+      const key = getEntityKey(entityState.entityKind, entityState.entityId);
+      const known = shared.roomEntities.get(key);
+      // Only what changed: two people who change two things of one object at
+      // the same moment keep both. Where it stands has its own message.
+      const change = {};
+      Object.keys(entityState).forEach(function (field) {
+        if (field === 'transform' && known?.transform) {
+          return;
+        }
+        if (!known || JSON.stringify(known[field]) !== JSON.stringify(entityState[field])) {
+          change[field] = entityState[field];
+        }
       });
+      if (!Object.keys(change).length) {
+        return true;
+      }
+      const sent = sendAboutEntity(eventType || 'entity-updated', entityState.entityKind, entityState.entityId, change);
+      if (sent) {
+        shared.roomEntities.set(key, { ...known, ...entityState });
+      }
+      return sent;
     }
+
+    // Over a second of voice waiting to leave.
+    const MAX_VOICE_WAITING_BYTES = 16 * 1024;
 
     const client = {
       connect,
@@ -87,6 +115,18 @@
         }
       },
       sendEntityState,
+      // #1177: what one person does on the table, seen by everyone (sharedInteractions.js).
+      createSharedInteraction,
+      createSharedPlayback,
+      tableEpoch,
+      /** #1164: { open, closes, lastCloseCode }: whether the room socket is up and how often it dropped. */
+      connection() {
+        return {
+          open: !!shared.socket && shared.socket.readyState === 1,
+          closes: shared.closes || 0,
+          lastCloseCode: shared.lastCloseCode ?? null,
+        };
+      },
       sendMessage(type, payload) {
         if (!type) {
           return false;
@@ -96,6 +136,19 @@
           roomId: shared.roomId,
           payload: payload || {},
         });
+      },
+      /** #367: a frame of this person's voice; false when it is not sent (no room, or a connection so slow that it would arrive late). */
+      sendBinary(bytes) {
+        const socket = shared.socket;
+        if (!shared.joinedRoom || socket?.readyState !== win.WebSocket.OPEN || socket.bufferedAmount > MAX_VOICE_WAITING_BYTES) {
+          return false;
+        }
+        socket.send(bytes);
+        return true;
+      },
+      /** The voices of the others, as they arrive (voice/roomVoice.js, the only listener). */
+      onBinary(listener) {
+        shared.binaryListener = listener;
       },
       onMessage(type, listener) {
         const messageType = String(type || '');
@@ -114,48 +167,26 @@
           }
         };
       },
-      sendEntityTransform(payload) {
-        if (!payload?.entityKind || !payload?.entityId) {
-          return false;
-        }
-        return send({
-          type: 'entity-transform',
-          roomId: shared.roomId,
-          entityKind: payload.entityKind,
-          entityId: payload.entityId,
-          payload: {
-            entityKind: payload.entityKind,
-            entityId: payload.entityId,
-            transform: cloneTransform(payload.transform),
-          },
+      /** The server said no to one of these messages: the panel must not go on waiting for it. */
+      onRefused(types, listener) {
+        return client.onMessage('error', function (message) {
+          if (types.includes(message?.payload?.messageType)) {
+            listener(message.payload.message);
+          }
         });
+      },
+      sendEntityTransform(payload) {
+        return !!payload?.entityKind && !!payload?.entityId
+          && sendAboutEntity('entity-transform', payload.entityKind, payload.entityId, { transform: cloneTransform(payload.transform) });
       },
       lockEntity(entityKind, entityId) {
-        return send({
-          type: 'entity-lock',
-          roomId: shared.roomId,
-          entityKind,
-          entityId,
-          payload: { entityKind, entityId },
-        });
+        return sendAboutEntity('entity-lock', entityKind, entityId);
       },
       unlockEntity(entityKind, entityId) {
-        return send({
-          type: 'entity-unlock',
-          roomId: shared.roomId,
-          entityKind,
-          entityId,
-          payload: { entityKind, entityId },
-        });
+        return sendAboutEntity('entity-unlock', entityKind, entityId);
       },
       removeEntity(entityKind, entityId) {
-        return send({
-          type: 'entity-removed',
-          roomId: shared.roomId,
-          entityKind,
-          entityId,
-          payload: { entityKind, entityId },
-        });
+        return sendAboutEntity('entity-removed', entityKind, entityId);
       },
       getPeerId() {
         return shared.peerId || '';

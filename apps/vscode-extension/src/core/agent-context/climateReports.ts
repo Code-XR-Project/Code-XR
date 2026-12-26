@@ -1,7 +1,7 @@
+import { normalize, percent } from '../artefacts/readings';
 import type { ForecastDataset, ForecastFile } from '../forecast/forecastModels';
 import type { ClimateCondition, ClimateEntry, ClimateFile, ClimateFolder, ForecastClimate } from '../forecast/climateModels';
-import { inScope, normalize } from './analysisFiles';
-import { percent } from './queryArgs';
+import { inScope } from './analysisFiles';
 
 /**
  * get_city_climate (#993): the city climate of Code Forecast (#988) for an AI

@@ -13,7 +13,6 @@
 import * as path from 'path';
 import * as fs from 'fs';
 import { generateNonce } from '../../../shared/nonceGenerator';
-import { ThemeUtils } from '../utils/themeUtils';
 import { getLogger } from '../../../platform/logging/sink';
 import { resolveTemplatePath } from '../../../platform/templatePaths';
 import type { CoreContext } from '../../host/hostPaths';
@@ -151,7 +150,7 @@ export class LivePanelParser {
 
         for (const [fileName, content] of templateFiles) {
             if (fileName.endsWith('.html')) {
-                processedFiles.set(fileName, await this.processHtmlTemplate(content, nonce, theme));
+                processedFiles.set(fileName, this.processHtmlTemplate(content, nonce, theme));
             } else if (fileName.endsWith('.js') || fileName.endsWith('.css')) {
                 // Already folded into main.js / style.css above.
                 continue;
@@ -181,40 +180,14 @@ export class LivePanelParser {
 
     // ── HTML placeholder replacement ─────────────────────────────────
 
-    private async processHtmlTemplate(
-        content: string,
-        nonce: string,
-        theme?: string,
-    ): Promise<string> {
-        const resolvedTheme = await this.resolveTheme(theme);
+    private processHtmlTemplate(content: string, nonce: string, theme?: string): string {
+        // The launcher passes the stored view theme.
+        const resolvedTheme = theme?.toLowerCase() === 'dark' ? 'dark' : 'light';
 
         return content
             .replace(/\$\{nonce\}/g, nonce)
             .replace(/\$\{styleUri\}/g, 'style.css')
             .replace(/\$\{scriptUri\}/g, 'main.js')
             .replace(/\$\{theme\}/g, resolvedTheme);
-    }
-
-    // ── Theme resolution ─────────────────────────────────────────────
-
-    /**
-     * Normalise a theme value to `'dark'` or `'light'`.
-     * Falls back to the user preference stored in configuration,
-     * and ultimately defaults to `'light'`.
-     */
-    private async resolveTheme(theme?: string): Promise<string> {
-        if (!theme) {
-            try {
-                return await ThemeUtils.getUserTheme();
-            } catch {
-                return 'light';
-            }
-        }
-
-        const lower = theme.toLowerCase();
-        if (lower === 'dark' || lower === 'light') {
-            return lower;
-        }
-        return 'light';
     }
 }

@@ -7,6 +7,8 @@ import type * as XtermModule from './xtermView.ts';
 import { startupMark } from '../startup/startupMarks.ts';
 import { tablistKeyTarget } from '../tablistKeyModel.ts';
 import type { XtermView } from './xtermView.ts';
+import { errorText } from '../../shared/errorText.ts';
+import { iconButton } from '../ui/buttons.ts';
 
 /**
  * The terminal panel (#137): the Terminal view of the bottom panel (#174),
@@ -69,6 +71,9 @@ export interface TerminalLinkTargets {
     openUrl(url: string): void;
 }
 
+/** The core hears of drawn output in steps of this many characters (it pauses a program 1,000,000 ahead). */
+const DRAWN_STEP = 100_000;
+
 interface TerminalTab {
     readonly id: number;
     readonly tab: HTMLElement;
@@ -76,6 +81,10 @@ interface TerminalTab {
     readonly host: HTMLElement;
     readonly view: XtermView;
     exited: boolean;
+    /** Output handed to the terminal and not drawn yet. */
+    waiting: number;
+    /** Output drawn and not told to the core yet. */
+    untold: number;
     /** #176: the task this terminal runs, or null for a shell. */
     readonly task: string | null;
 }
@@ -102,13 +111,11 @@ export function createTerminalPanel(host: PanelHost, api: CodeXRApi['terminal'],
     let starting = 0;
 
     const tabList = el('div', { className: 'terminal-tabs', attrs: { role: 'tablist', 'aria-label': 'Terminals', 'data-testid': 'terminal-tabs' } });
-    const button = (label: string, path: string, testId: string): HTMLButtonElement =>
-        el('button', { className: 'icon-button', attrs: { type: 'button', title: label, 'aria-label': label, 'data-testid': testId } }, [icon(path)]);
-    const newButton = button('New Terminal (Ctrl+Shift+`)', ICONS.plus, 'terminal-new');
-    const menuButton = button('Terminal profiles', ICONS.menu, 'terminal-menu-button');
+    const newButton = iconButton('New Terminal (Ctrl+Shift+`)', ICONS.plus, 'terminal-new');
+    const menuButton = iconButton('Terminal profiles', ICONS.menu, 'terminal-menu-button');
     menuButton.setAttribute('aria-haspopup', 'menu');
     menuButton.setAttribute('aria-expanded', 'false');
-    const killButton = button('Kill Terminal', ICONS.trash, 'terminal-kill');
+    const killButton = iconButton('Kill Terminal', ICONS.trash, 'terminal-kill');
     const body = el('div', { className: 'terminal-body', attrs: { 'data-testid': 'terminal-body' } });
     const empty = el('p', { className: 'muted terminal-empty', text: 'No terminal is running. Start one with + or Ctrl+Shift+`.' });
     body.append(empty);
@@ -215,7 +222,8 @@ export function createTerminalPanel(host: PanelHost, api: CodeXRApi['terminal'],
         input.focus();
     }
 
-    function removeTab(id: number): void {
+    /** `focusView` false: the focus stays where the person is typing. */
+    function removeTab(id: number, focusView: boolean): void {
         const entry = tabs.get(id);
         if (!entry) { return; }
         tabs.delete(id);
@@ -224,9 +232,9 @@ export function createTerminalPanel(host: PanelHost, api: CodeXRApi['terminal'],
         entry.host.remove();
         if (activeId === id) {
             const next = [...tabs.keys()].at(-1) ?? null;
-            activate(next);
+            activate(next, focusView);
         } else {
-            activate(activeId);
+            activate(activeId, focusView);
         }
         // As in VS Code: closing the last terminal closes the panel.
         if (tabs.size === 0 && host.isShowing('terminal')) {
@@ -239,7 +247,7 @@ export function createTerminalPanel(host: PanelHost, api: CodeXRApi['terminal'],
         if (entry && !entry.exited) {
             void api.kill(id).catch(() => undefined);
         }
-        removeTab(id);
+        removeTab(id, true);
     }
 
     async function newTerminal(profileId: string | null = null, folder?: string): Promise<void> {
@@ -297,7 +305,7 @@ export function createTerminalPanel(host: PanelHost, api: CodeXRApi['terminal'],
         } catch (error) {
             view.dispose();
             host.remove();
-            hooks.onError(`Could not start ${task === null ? 'a terminal' : `"${task}"`}: ${error instanceof Error ? error.message : String(error)}`);
+            hooks.onError(`Could not start ${task === null ? 'a terminal' : `"${task}"`}: ${errorText(error)}`);
             activate(activeId);
             return null;
         } finally {
@@ -313,7 +321,7 @@ export function createTerminalPanel(host: PanelHost, api: CodeXRApi['terminal'],
         if (task !== null) {
             tab.classList.add('is-task');
         }
-        const entry: TerminalTab = { id: terminalId, tab, label, host, view, exited: false, task };
+        const entry: TerminalTab = { id: terminalId, tab, label, host, view, exited: false, waiting: 0, untold: 0, task };
         tabs.set(terminalId, entry);
         tab.addEventListener('click', () => activate(terminalId));
         tab.addEventListener('dblclick', () => startRename(entry));
@@ -338,6 +346,10 @@ export function createTerminalPanel(host: PanelHost, api: CodeXRApi['terminal'],
             earlyExit.delete(terminalId);
             exited(entry, exit);
         }
+        if (starting === 0) {
+            early.clear();
+            earlyExit.clear();
+        }
         return terminalId;
     }
 
@@ -350,19 +362,55 @@ export function createTerminalPanel(host: PanelHost, api: CodeXRApi['terminal'],
             entry.view.write(`\r\n\x1b[2m[Task "${entry.task}" finished with exit code ${exitCode}. Close this tab or run the task again.]\x1b[0m\r\n`);
         } else if (exitCode === 0) {
             // A clean `exit` closes the tab, as in VS Code; a failure stays readable.
-            removeTab(entry.id);
+            removeTab(entry.id, body.contains(document.activeElement));
         } else {
             entry.tab.classList.add('is-exited');
             entry.view.write(`\r\n\x1b[2m[The process exited with code ${exitCode}.]\x1b[0m\r\n`);
         }
     }
 
+    /** Tells the core a terminal's output is drawn, in steps, so a burst is not a call per chunk. */
+    function drawn(entry: TerminalTab, length: number): void {
+        entry.untold += length;
+        if (entry.untold >= DRAWN_STEP) {
+            const total = entry.untold;
+            entry.untold = 0;
+            // It may have ended meanwhile: nothing waits then.
+            api.drawn(entry.id, total).catch(() => undefined);
+        }
+    }
+
     api.onData(({ id, data }) => {
         const entry = tabs.get(id);
         if (entry) {
-            entry.view.write(data);
+            if (document.hidden) {
+                // A hidden page draws in slow steps: a build must not wait for it.
+                entry.view.write(data);
+                drawn(entry, data.length);
+            } else {
+                entry.waiting += data.length;
+                entry.view.write(data, () => {
+                    const length = Math.min(entry.waiting, data.length);
+                    entry.waiting -= length;
+                    drawn(entry, length);
+                });
+            }
         } else {
-            early.set(id, (early.get(id) ?? '') + data);
+            // No tab draws it (yet): the core must not wait for that.
+            api.drawn(id, data.length).catch(() => undefined);
+            if (starting > 0) {
+                // With none starting, it is the last output of a terminal that was closed: kept, it would pile up.
+                early.set(id, (early.get(id) ?? '') + data);
+            }
+        }
+    });
+    document.addEventListener('visibilitychange', () => {
+        if (document.hidden) {
+            for (const entry of tabs.values()) {
+                const length = entry.waiting;
+                entry.waiting = 0;
+                drawn(entry, length);
+            }
         }
     });
     api.onExit(({ id, exitCode }) => {
@@ -416,7 +464,7 @@ export function createTerminalPanel(host: PanelHost, api: CodeXRApi['terminal'],
         const argsInput = el('input', { className: 'terminal-menu-input', attrs: { type: 'text', placeholder: 'Arguments (optional)', 'aria-label': 'Arguments for the custom profile' } });
         const add = el('button', { className: 'secondary-button', attrs: { type: 'button' }, text: 'Choose executable…' });
         add.addEventListener('click', () => {
-            void api.addCustomProfile(argsInput.value).then((list) => { profiles = list; renderMenu(); }, (error: unknown) => hooks.onError(error instanceof Error ? error.message : String(error)));
+            void api.addCustomProfile(argsInput.value).then((list) => { profiles = list; renderMenu(); }, (error: unknown) => hooks.onError(errorText(error)));
         });
         argsInput.addEventListener('keydown', (event) => { if (event.key === 'Enter') { add.click(); } });
         items.push(

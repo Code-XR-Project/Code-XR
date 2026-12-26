@@ -125,6 +125,11 @@
         "enablement": "!codeXR.pythonEnv.uiLocked"
       },
       {
+        "command": "codexr.server.config.localNetwork",
+        "title": "Open Servers to the Local Network, or Close Them",
+        "enablement": "!codeXR.pythonEnv.uiLocked"
+      },
+      {
         "command": "codexr.server.config.remoteAccess",
         "title": "Configure Cross-Network Connections",
         "enablement": "!codeXR.pythonEnv.uiLocked"
@@ -385,6 +390,54 @@
         "enablement": "!codeXR.pythonEnv.uiLocked"
       },
       {
+        "command": "codeXR.analysis.chooseFirstView",
+        "title": "Code-XR: Choose What Opens When an Analysis Starts"
+      },
+      {
+        "command": "codeXR.agentFlow.openProject",
+        "title": "Code-XR: Open Project in Agent Flow",
+        "enablement": "!codeXR.pythonEnv.uiLocked"
+      },
+      {
+        "command": "codeXR.scene.commands",
+        "title": "Code-XR: Commands on the Open XR Scene",
+        "enablement": "codeXR.analysis.sceneRunning"
+      },
+      {
+        "command": "codeXR.scene.goToFile",
+        "title": "Code-XR: Go to File in XR Scene",
+        "enablement": "codeXR.analysis.sceneRunning"
+      },
+      {
+        "command": "codeXR.scene.replay",
+        "title": "Code-XR: Replay the Last Turns in Agent Flow",
+        "enablement": "codeXR.analysis.sceneRunning"
+      },
+      {
+        "command": "codeXR.scene.measureAgain",
+        "title": "Code-XR: Measure Again in the Open XR Scene",
+        "enablement": "codeXR.analysis.sceneRunning"
+      },
+      {
+        "command": "codeXR.scene.hotspots",
+        "title": "Code-XR: Show Hotspots",
+        "enablement": "codeXR.analysis.sceneRunning"
+      },
+      {
+        "command": "codeXR.scene.fileMetrics",
+        "title": "Code-XR: Show Metrics of This File",
+        "enablement": "codeXR.analysis.sceneRunning"
+      },
+      {
+        "command": "codeXR.scene.lastTurn",
+        "title": "Code-XR: Show What the Last Prompt Changed",
+        "enablement": "!codeXR.pythonEnv.uiLocked"
+      },
+      {
+        "command": "codeXR.agentSessions.cleanChats",
+        "title": "Code-XR: Delete Old Claude Code Chats of This Project..."
+      },
+      {
         "command": "codeXR.agentFlow.watch",
         "title": "Code-XR: Watch an Agent in XR (Agent Flow)",
         "enablement": "!codeXR.pythonEnv.uiLocked"
@@ -547,6 +600,11 @@
         "enablement": "!codeXR.pythonEnv.uiLocked"
       },
       {
+        "command": "codeXR.analysis.activeAnalyses.retry",
+        "title": "Try Again",
+        "category": "Code-XR"
+      },
+      {
         "command": "codeXR.analysis.activeAnalyses.close",
         "title": "Close Analysis",
         "icon": "$(close)",
@@ -656,6 +714,11 @@
           "default": true,
           "markdownDescription": "List the chats of the workspace that you start in Codex under AI AGENTS > Agent chats (the same setting as the Code-XR IDE's `agents.chatSync.codex`). On by default; it lists nothing until Codex has chats in this folder. Codex stays the source of truth: Code-XR reads its session list and never writes into its files."
         },
+        "codeXR.agents.pointing": {
+          "type": "boolean",
+          "default": true,
+          "markdownDescription": "When an answer of VS Code's AI chat is mainly about one file, the chat lights its building up in the open Code-XR scene. It only points: it gets no measurement of your code. Off, only you move the scene, with **Reveal in XR Scene** and **Go to File in XR Scene**."
+        },
         "codeXR.ide.path": {
           "type": "string",
           "default": "",
@@ -665,6 +728,29 @@
           "type": "boolean",
           "default": false,
           "description": "Enable verbose Code-XR debug logging in the dedicated output channel."
+        },
+        "codeXR.analysis.firstView": {
+          "type": "string",
+          "enum": ["default", "single", "dependency-graph", "historical-compare", "project-evolution", "agent-flow"],
+          "enumItemLabels": ["Scene's default", "Classic analysis", "Dependency graph", "Historical comparison", "Project evolution", "Agent Flow"],
+          "enumDescriptions": [
+            "The scene starts as it always did.",
+            "The classic city of the analysis.",
+            "The dependency graph; it is computed when the scene opens.",
+            "The historical comparison. Needs Git history.",
+            "The project evolution. Needs Git history. XR only.",
+            "Agent Flow on the newest live chat of Claude Code or Codex in the folder, or its last one. XR, folders and projects only."
+          ],
+          "default": "default",
+          "markdownDescription": "What a new analysis shows first in the XR scene; the LivePanel does not use it. When that analysis is not available, the scene keeps its default start and a notification says why. Whether the page opens by itself is **Auto-Open** in the Server Configuration. Applies from the next analysis."
+        },
+        "codeXR.analysis.excludedFolders": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": [],
+          "markdownDescription": "Folders every analysis leaves out, by name and wherever they are, like `vendor` or `docs`. The usual ones (`node_modules`, `dist`, `build` and the like) are always left out. Applies from the next analysis."
         },
         "codeXR.automations.metricThresholds": {
           "type": "array",
@@ -722,7 +808,7 @@
         "codeXR.voice.enabled": {
           "type": "boolean",
           "default": true,
-          "markdownDescription": "Show the microphone button and the typed command box in XR scenes, so you can say or type commands such as \"show the dependency graph\". Off hides them in the scenes generated after the change; nothing is ever recorded until you press the button or hold V."
+          "markdownDescription": "Talk to the AI chat you have open (a Claude Code session with the Code-XR plugin, or a chat of the Code-XR IDE) from XR scenes: the microphone button and the typed box send what you say to that chat, and its answer comes back to the scene. They only appear while such a chat is open for the project. Off hides them; nothing is ever recorded until you press the button or hold V."
         },
         "codeXR.voice.language": {
           "type": "string",
@@ -737,35 +823,22 @@
             "Spanish"
           ],
           "default": "auto",
-          "markdownDescription": "The language voice commands are recognised in when a scene opens. Auto keeps the language last chosen in the scene, else the browser's language. The scene's own EN/ES switch still changes it until the page reloads."
+          "markdownDescription": "The language voice is recognised in when a scene opens. Auto keeps the language last chosen in the scene, else the browser's language. The scene's own EN/ES switch still changes it until the page reloads."
         },
-        "codeXR.voice.engine": {
+        "codeXR.voice.readAloud": {
           "type": "string",
           "enum": [
-            "auto",
-            "browser",
-            "local"
-          ],
-          "enumItemLabels": [
-            "Auto",
-            "The browser's speech service",
-            "Local engine on this computer"
-          ],
-          "default": "auto",
-          "markdownDescription": "What turns speech into text. Auto uses the browser's speech service where it works and the local engine elsewhere (the Code-XR IDE, headsets without a service). Local always transcribes on this computer, after a one-time model download you confirm; Browser always uses the browser's service, which may send audio to its vendor."
-        },
-        "codeXR.voice.aiInterpretation": {
-          "type": "string",
-          "enum": [
-            "ask",
+            "all",
+            "answer",
             "off"
           ],
           "enumItemLabels": [
-            "Ask before the first use",
-            "Off"
+            "Everything",
+            "Only the final answer",
+            "Nothing"
           ],
-          "default": "ask",
-          "markdownDescription": "When a spoken or typed command is not understood, offer to ask an AI agent what it means (the scene asks before the first time). Off never sends a command to an agent."
+          "default": "all",
+          "markdownDescription": "What Code-XR's own voice reads: everything the chat writes, also while it works; only its final answer; or nothing. It is shown in the scene either way, and the scene's speaker button still turns the reading on and off."
         },
         "codeXR.team.authorNames": {
           "type": "string",
@@ -786,6 +859,86 @@
           "type": "boolean",
           "default": false,
           "markdownDescription": "Let your AI agent (Claude Code, or the editor's language model) reword the newcomer tour's narration after each forecast. It receives the tour's texts, file paths and numbers, never a name, an email or a commit message; a stop whose rewording states anything the script does not keep the script's words. Off (the default) uses the script alone."
+        },
+        "codeXR.agentFlow.realTime": {
+          "type": "boolean",
+          "default": true,
+          "markdownDescription": "Agent Flow replays each step with the pause the agent really took. Off plays every step at the same pace."
+        },
+        "codeXR.agentFlow.speed": {
+          "type": "string",
+          "enum": [
+            "0.5",
+            "1",
+            "2",
+            "4"
+          ],
+          "enumItemLabels": [
+            "0.5x",
+            "1x",
+            "2x",
+            "4x"
+          ],
+          "default": "1",
+          "markdownDescription": "How fast Agent Flow replays when it opens. 1x is the normal speed."
+        },
+        "codeXR.agentFlow.director": {
+          "type": "boolean",
+          "default": false,
+          "markdownDescription": "Open Agent Flow with the Director on: the camera follows the agents by itself. On desktop screens only, never in a headset."
+        },
+        "codeXR.agentFlow.seeThrough": {
+          "type": "boolean",
+          "default": true,
+          "markdownDescription": "The buildings around the one an agent works on turn transparent, so they do not hide it."
+        },
+        "codeXR.agentFlow.heat": {
+          "type": "boolean",
+          "default": false,
+          "markdownDescription": "Open Agent Flow with the heat on: the files the agents read and search the most are colored."
+        },
+        "codeXR.agentFlow.aiFace": {
+          "type": "boolean",
+          "default": true,
+          "markdownDescription": "While nobody shares a screen, the virtual screen shows the AI's face, which moves as it speaks, listens and works. Off, the screen keeps its usual panel."
+        },
+        "codeXR.agentFlow.aiRobot": {
+          "type": "string",
+          "enum": [
+            "original",
+            "azure",
+            "amber",
+            "emerald",
+            "violet",
+            "rose",
+            "slate"
+          ],
+          "enumItemLabels": [
+            "Original",
+            "Azure",
+            "Amber",
+            "Emerald",
+            "Violet",
+            "Rose",
+            "Slate"
+          ],
+          "default": "original",
+          "markdownDescription": "The color of the AI's robot in the video call. Original keeps the robot's own colors, which no participant has."
+        },
+        "codeXR.agentData.sceneSelection": {
+          "type": "boolean",
+          "default": true,
+          "markdownDescription": "Your AI chat may ask Code-XR which building, function or record you last clicked in the scene, so \"this one\" means the same to both of you. It only asks when your question needs it. Off, the scene keeps your clicks to itself."
+        },
+        "codeXR.agentData.agentTurns": {
+          "type": "boolean",
+          "default": true,
+          "markdownDescription": "Your AI chat may ask Code-XR which files each of its turns created, edited or deleted, with the lines and functions, and whether its tests passed (from Agent Flow). It is a starting point: the AI still reads the code. Off, it is not offered."
+        },
+        "codeXR.agentData.metrics": {
+          "type": "boolean",
+          "default": true,
+          "markdownDescription": "Your AI chat may ask Code-XR for the complexity hot spots of the project and the metrics of a file or folder (lines, functions, complexity), the same numbers the city is built from. Off, it is not offered."
         }
       }
     },
@@ -823,12 +976,12 @@
       "explorer/context": [
         {
           "command": "codeXR.analysis.runLast.analyzeFile",
-          "when": "codeXR.analysis.lastKind == analyzeFile && resourceExtname =~ /\\.(py|pyw|pyi|rb|rbw|java|c|h|cpp|cxx|cc|hpp|hxx|cs|erl|hrl|f|f90|f95|f03|f08|gd|go|js|mjs|cjs|kt|kts|lua|m|mm|php|phtml|php3|php4|php5|pl|pm|scala|sc|sol|swift|ts|tsx|ttcn|ttcn3|vue|zig)$/ && !codeXR.pythonEnv.uiLocked",
+          "when": "codeXR.analysis.lastKind == analyzeFile && resourceExtname =~ /\\.(py|pyw|pyi|rb|rbw|java|c|h|cpp|cxx|cc|hpp|hxx|cs|erl|hrl|f|f90|f95|f03|f08|gd|go|js|mjs|cjs|kt|kts|lua|m|mm|php|phtml|php3|php4|php5|pl|pm|scala|sc|sol|swift|ts|tsx|ttcn|ttcn3|vue|zig|rs|dart|sh|bash|ps1|psm1|r)$/i && !codeXR.pythonEnv.uiLocked",
           "group": "codexr@1"
         },
         {
           "command": "codeXR.analysis.runLast.analyzeFileXR",
-          "when": "codeXR.analysis.lastKind == analyzeFileXR && resourceExtname =~ /\\.(py|pyw|pyi|rb|rbw|java|c|h|cpp|cxx|cc|hpp|hxx|cs|erl|hrl|f|f90|f95|f03|f08|gd|go|js|mjs|cjs|kt|kts|lua|m|mm|php|phtml|php3|php4|php5|pl|pm|scala|sc|sol|swift|ts|tsx|ttcn|ttcn3|vue|zig)$/ && !codeXR.pythonEnv.uiLocked",
+          "when": "codeXR.analysis.lastKind == analyzeFileXR && resourceExtname =~ /\\.(py|pyw|pyi|rb|rbw|java|c|h|cpp|cxx|cc|hpp|hxx|cs|erl|hrl|f|f90|f95|f03|f08|gd|go|js|mjs|cjs|kt|kts|lua|m|mm|php|phtml|php3|php4|php5|pl|pm|scala|sc|sol|swift|ts|tsx|ttcn|ttcn3|vue|zig|rs|dart|sh|bash|ps1|psm1|r)$/i && !codeXR.pythonEnv.uiLocked",
           "group": "codexr@2"
         },
         {
@@ -882,6 +1035,11 @@
           "group": "codexr@98"
         },
         {
+          "command": "codeXR.scene.goToFile",
+          "when": "codeXR.analysis.sceneRunning && resourceScheme == file && !explorerResourceIsFolder && !codeXR.pythonEnv.uiLocked",
+          "group": "codexr@94"
+        },
+        {
           "command": "codeXR.analysis.analyzeInScene",
           "when": "codeXR.analysis.sceneRunning && resourceScheme == file && !codeXR.pythonEnv.uiLocked",
           "group": "codexr@97"
@@ -895,12 +1053,12 @@
       "editor/context": [
         {
           "command": "codeXR.analysis.runLast.analyzeFile",
-          "when": "codeXR.analysis.lastKind == analyzeFile && resourceExtname =~ /\\.(py|pyw|pyi|rb|rbw|java|c|h|cpp|cxx|cc|hpp|hxx|cs|erl|hrl|f|f90|f95|f03|f08|gd|go|js|mjs|cjs|kt|kts|lua|m|mm|php|phtml|php3|php4|php5|pl|pm|scala|sc|sol|swift|ts|tsx|ttcn|ttcn3|vue|zig)$/ && !codeXR.pythonEnv.uiLocked",
+          "when": "codeXR.analysis.lastKind == analyzeFile && resourceExtname =~ /\\.(py|pyw|pyi|rb|rbw|java|c|h|cpp|cxx|cc|hpp|hxx|cs|erl|hrl|f|f90|f95|f03|f08|gd|go|js|mjs|cjs|kt|kts|lua|m|mm|php|phtml|php3|php4|php5|pl|pm|scala|sc|sol|swift|ts|tsx|ttcn|ttcn3|vue|zig|rs|dart|sh|bash|ps1|psm1|r)$/i && !codeXR.pythonEnv.uiLocked",
           "group": "codexr@1"
         },
         {
           "command": "codeXR.analysis.runLast.analyzeFileXR",
-          "when": "codeXR.analysis.lastKind == analyzeFileXR && resourceExtname =~ /\\.(py|pyw|pyi|rb|rbw|java|c|h|cpp|cxx|cc|hpp|hxx|cs|erl|hrl|f|f90|f95|f03|f08|gd|go|js|mjs|cjs|kt|kts|lua|m|mm|php|phtml|php3|php4|php5|pl|pm|scala|sc|sol|swift|ts|tsx|ttcn|ttcn3|vue|zig)$/ && !codeXR.pythonEnv.uiLocked",
+          "when": "codeXR.analysis.lastKind == analyzeFileXR && resourceExtname =~ /\\.(py|pyw|pyi|rb|rbw|java|c|h|cpp|cxx|cc|hpp|hxx|cs|erl|hrl|f|f90|f95|f03|f08|gd|go|js|mjs|cjs|kt|kts|lua|m|mm|php|phtml|php3|php4|php5|pl|pm|scala|sc|sol|swift|ts|tsx|ttcn|ttcn3|vue|zig|rs|dart|sh|bash|ps1|psm1|r)$/i && !codeXR.pythonEnv.uiLocked",
           "group": "codexr@2"
         },
         {
@@ -932,6 +1090,11 @@
           "command": "codeXR.analysis.revealInScene",
           "when": "codeXR.analysis.sceneRunning && resourceScheme == file && !codeXR.pythonEnv.uiLocked",
           "group": "codexr@98"
+        },
+        {
+          "command": "codeXR.scene.goToFile",
+          "when": "codeXR.analysis.sceneRunning && resourceScheme == file && !codeXR.pythonEnv.uiLocked",
+          "group": "codexr@94"
         },
         {
           "command": "codeXR.agents.askAboutFunction",
@@ -983,6 +1146,11 @@
           "group": "activeAnalyses@3"
         },
         {
+          "command": "codeXR.analysis.activeAnalyses.retry",
+          "when": "view == codexrTree && viewItem =~ /^activeAnalysis\\.(error|failed)$/ && !codeXR.pythonEnv.uiLocked",
+          "group": "activeAnalyses@5"
+        },
+        {
           "command": "codeXR.analysis.activeAnalyses.close",
           "when": "view == codexrTree && viewItem =~ /^activeAnalysis\\.(creating|analyzing|monitoring|completed|error|failed)$/ && !codeXR.pythonEnv.uiLocked",
           "group": "activeAnalyses@4"
@@ -1021,12 +1189,12 @@
       "codeXR.analysis.contextMenu": [
         {
           "command": "codeXR.analysis.analyzeFile",
-          "when": "resourceExtname =~ /\\.(py|pyw|pyi|rb|rbw|java|c|h|cpp|cxx|cc|hpp|hxx|cs|erl|hrl|f|f90|f95|f03|f08|gd|go|js|mjs|cjs|kt|kts|lua|m|mm|php|phtml|php3|php4|php5|pl|pm|scala|sc|sol|swift|ts|tsx|ttcn|ttcn3|vue|zig)$/ && !codeXR.pythonEnv.uiLocked",
+          "when": "resourceExtname =~ /\\.(py|pyw|pyi|rb|rbw|java|c|h|cpp|cxx|cc|hpp|hxx|cs|erl|hrl|f|f90|f95|f03|f08|gd|go|js|mjs|cjs|kt|kts|lua|m|mm|php|phtml|php3|php4|php5|pl|pm|scala|sc|sol|swift|ts|tsx|ttcn|ttcn3|vue|zig|rs|dart|sh|bash|ps1|psm1|r)$/i && !codeXR.pythonEnv.uiLocked",
           "group": "codexr@1"
         },
         {
           "command": "codeXR.analysis.analyzeFileXR",
-          "when": "resourceExtname =~ /\\.(py|pyw|pyi|rb|rbw|java|c|h|cpp|cxx|cc|hpp|hxx|cs|erl|hrl|f|f90|f95|f03|f08|gd|go|js|mjs|cjs|kt|kts|lua|m|mm|php|phtml|php3|php4|php5|pl|pm|scala|sc|sol|swift|ts|tsx|ttcn|ttcn3|vue|zig)$/ && !codeXR.pythonEnv.uiLocked",
+          "when": "resourceExtname =~ /\\.(py|pyw|pyi|rb|rbw|java|c|h|cpp|cxx|cc|hpp|hxx|cs|erl|hrl|f|f90|f95|f03|f08|gd|go|js|mjs|cjs|kt|kts|lua|m|mm|php|phtml|php3|php4|php5|pl|pm|scala|sc|sol|swift|ts|tsx|ttcn|ttcn3|vue|zig|rs|dart|sh|bash|ps1|psm1|r)$/i && !codeXR.pythonEnv.uiLocked",
           "group": "codexr@2"
         },
         {
@@ -1151,6 +1319,18 @@
         {
           "command": "codeXR.editor.askFile",
           "when": "false"
+        },
+        {
+          "command": "codeXR.analysis.showTeamGhosts",
+          "when": "false"
+        },
+        {
+          "command": "codeXR.analysis.replayTeamHistory",
+          "when": "false"
+        },
+        {
+          "command": "codeXR.analysis.newcomerTour",
+          "when": "false"
         }
       ]
     },
@@ -1158,6 +1338,34 @@
       {
         "id": "codeXR.analysis.contextMenu",
         "label": "Code-XR: Analysis"
+      }
+    ],
+    "languageModelTools": [
+      {
+        "name": "codexr_point_at_file",
+        "displayName": "Point at a File in the Code-XR Scene",
+        "userDescription": "Lights up the building of a file in the open Code-XR scene",
+        "modelDescription": "Points at one file in the Code-XR XR scene the person has open: its building lights up (their camera does not move), so they see which file you are talking about. Call it once when your answer is mainly about one file, or one function of it. Do not announce it, and do not call it for every file you read or edit. It only points: it returns no metrics, never starts an analysis and does not open anything.",
+        "toolReferenceName": "codexrPoint",
+        "canBeReferencedInPrompt": true,
+        "icon": "$(target)",
+        "when": "config.codeXR.agents.pointing && codeXR.analysis.sceneRunning",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "path": {
+              "type": "string",
+              "description": "The file, absolute or relative to the workspace folder."
+            },
+            "function": {
+              "type": "string",
+              "description": "The function of the file you are talking about, by name. Agent Flow marks its floor of the building."
+            }
+          },
+          "required": [
+            "path"
+          ]
+        }
       }
     ],
     "mcpServerDefinitionProviders": [
@@ -1212,8 +1420,10 @@
     "copy-webpack-plugin": "^13.0.0",
     "eslint": "^9.25.1",
     "globals": "^14.0.0",
+    "node-pty": "1.2.0-beta.18",
     "playwright": "^1.61.1",
     "selfsigned": "^5.5.0",
+    "sherpa-onnx": "2.0.4",
     "ts-loader": "^9.5.2",
     "typescript": "^5.8.3",
     "webpack": "^5.100.2",

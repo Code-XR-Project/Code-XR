@@ -1,6 +1,8 @@
+import { measured, nodePath, normalize, numeric } from '../artefacts/readings';
 import type { FunctionRecord, FunctionsSnapshot } from './analysisState';
-import { inScope, nodePath, normalize, type DependencyGraph, type EvolutionFrame, type FileMetrics, frameWhen } from './analysisFiles';
+import { inScope, type DependencyGraph, type EvolutionFrame, type FileMetrics, frameWhen } from './analysisFiles';
 import { round } from './queryArgs';
+import { combineMetric } from '../analysis/utils/combinedMetric';
 
 /**
  * The measurement reports of the agent queries (#632), ported from the IDE's
@@ -17,11 +19,6 @@ export const KEY_METRICS = [
     'maxCognitiveComplexity', 'averageMaintainabilityIndex', 'totalHalsteadBugs',
 ] as const;
 
-export function numeric(record: FileMetrics, metric: string): number | null {
-    const value = record[metric];
-    return typeof value === 'number' && Number.isFinite(value) ? value : null;
-}
-
 /** Totals and averages over `records`: what "how big / how complex is this folder" asks. */
 export function summarize(records: readonly FileMetrics[]): Record<string, number> {
     const summary: Record<string, number> = { files: records.length };
@@ -32,7 +29,7 @@ export function summarize(records: readonly FileMetrics[]): Record<string, numbe
         }
         const sum = values.reduce((a, b) => a + b, 0);
         if (/Ratio|average|cyclomaticComplexityNumber/.test(metric)) {
-            summary[`avg ${metric}`] = round(sum / values.length);
+            summary[`avg ${metric}`] = round(combineMetric(records, metric) ?? 0);
         } else {
             summary[`total ${metric}`] = round(sum);
             summary[`max ${metric}`] = Math.max(...values);
@@ -42,7 +39,7 @@ export function summarize(records: readonly FileMetrics[]): Record<string, numbe
 }
 
 export function formatRecord(record: FileMetrics): string {
-    const parts = KEY_METRICS.map((metric) => [metric, numeric(record, metric)] as const)
+    const parts = KEY_METRICS.map((metric) => [metric, measured(record, metric)] as const)
         .filter(([, value]) => value !== null)
         .map(([metric, value]) => `${metric}=${value}`);
     return `${record.relativePath}${record.language ? ` (${record.language})` : ''}: ${parts.join(', ')}`;
@@ -52,7 +49,13 @@ function formatSummary(summary: Record<string, number>): string {
     return Object.entries(summary).map(([key, value]) => `${key}: ${value}`).join('\n');
 }
 
+/** #1215: an analysis that measured no file (an Agent Flow scene opened on its own). */
+export const NO_FILE_METRICS = 'This Code-XR scene has no file metrics: it was opened to watch an agent, not to analyse the project. Ask the person to analyse the project in Code-XR first.';
+
 export function metricsReport(records: readonly FileMetrics[], scopeArg: string | undefined): string {
+    if (records.length === 0) {
+        throw new Error(NO_FILE_METRICS);
+    }
     const scope = normalize(scopeArg);
     const exact = records.find((record) => record.relativePath === scope);
     if (exact) {
@@ -74,6 +77,9 @@ export function metricsReport(records: readonly FileMetrics[], scopeArg: string 
 }
 
 export function hotspotsReport(records: readonly FileMetrics[], metric: string, limit: number, scopeArg: string | undefined): string {
+    if (records.length === 0) {
+        throw new Error(NO_FILE_METRICS);
+    }
     const scope = normalize(scopeArg);
     const ranked = records
         .filter((record) => inScope(record.relativePath, scope))
@@ -194,8 +200,8 @@ export function evolutionReport(frames: readonly { frame: EvolutionFrame; record
             if (inside.length === 0) {
                 return `- ${when}: (not present)`;
             }
-            const total = inside.map((record) => numeric(record, metric)).filter((value): value is number => value !== null).reduce((a, b) => a + b, 0);
-            return `- ${when}: ${metric}=${round(total)}${inside.length > 1 ? ` over ${inside.length} files` : ''}`;
+            const value = combineMetric(inside.filter((record) => measured(record, metric) !== null), metric);
+            return `- ${when}: ${metric}=${value === null ? 'not measured' : round(value)}${inside.length > 1 ? ` over ${inside.length} files` : ''}`;
         }
         const summary = summarize(records);
         return `- ${when}: files=${summary['files']}, codeLines=${summary['total codeLines'] ?? '?'}, avg complexity=${summary['avg cyclomaticComplexityNumber'] ?? '?'}, max complexity=${summary['max maxComplexity'] ?? '?'}`;

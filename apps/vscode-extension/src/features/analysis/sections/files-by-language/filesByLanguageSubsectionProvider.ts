@@ -7,12 +7,16 @@ import * as path from 'path';
 import * as vscode from 'vscode';
 import { CodeAnalysisTreeItem } from '../../views/analysisItems';
 import { WorkspaceFileScanner } from '../../workspace/workspaceFileScanner';
-import { FilesByLanguageSortingUtils } from '../settings/files-by-language-sorting/filesByLanguageSortingUtils';
+import { FilesByLanguageSortingUtils } from './filesByLanguageSorting';
 import { AnalysisConfigurationStorage } from '../../../../core/analysis/configuration/analysisConfigurationStorage';
 import { WorkspaceSnapshotService } from '../../workspace/workspaceSnapshotService';
 import { CodeXRLogger } from '../../../../platform/logging/logger';
 
 const logger = CodeXRLogger.getLogger('FILES_BY_LANGUAGE');
+
+function plural(count: number, noun: string): string {
+    return `${count} ${noun}${count === 1 ? '' : 's'}`;
+}
 
 export class FilesByLanguageSubsectionProvider {
     private readonly storage: AnalysisConfigurationStorage;
@@ -43,7 +47,7 @@ export class FilesByLanguageSubsectionProvider {
             );
         }
 
-        const description = `(${snapshot.totalLanguages} languages - ${snapshot.totalFiles} files) - Individual files organized by programming language`;
+        const description = `(${plural(snapshot.totalLanguages, 'language')} - ${plural(snapshot.totalFiles, 'file')}) - Individual files organized by programming language`;
 
         return new CodeAnalysisTreeItem(
             'Files by Language',
@@ -78,8 +82,8 @@ export class FilesByLanguageSubsectionProvider {
                 'subsection',
                 undefined,
                 iconUri,
-                `${languageGroup.fileCount} files`,
-                `${languageGroup.fileCount} files of ${languageGroup.languageName}`,
+                plural(languageGroup.fileCount, 'file'),
+                `${plural(languageGroup.fileCount, 'file')} of ${languageGroup.languageName}`,
                 `languageGroup_${languageGroup.languageName}`,
             ));
         }
@@ -91,8 +95,8 @@ export class FilesByLanguageSubsectionProvider {
                 'subsection',
                 undefined,
                 new vscode.ThemeIcon('file-text', new vscode.ThemeColor('editorWarning.foreground')),
-                `${snapshot.unsupportedFiles.length} files`,
-                `${snapshot.unsupportedFiles.length} files not supported for analysis`,
+                plural(snapshot.unsupportedFiles.length, 'file'),
+                `${plural(snapshot.unsupportedFiles.length, 'file')} not supported for analysis`,
                 'unsupportedFilesGroup',
             ));
         }

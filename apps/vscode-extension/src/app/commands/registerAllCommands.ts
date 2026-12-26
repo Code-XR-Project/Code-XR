@@ -16,6 +16,8 @@ import { getAgentInstructionsCommandRegistrations } from '../../features/ai-agen
 import { getUnsavedImpactCommandRegistrations } from '../../features/metrics-in-editor/unsavedImpactCommand';
 import { getRiskLensCommandRegistrations } from '../../features/ai-agents/commands/riskLensCommands';
 import { getAskFileCommandRegistrations } from '../../features/ai-agents/commands/askFileCommands';
+import { getCleanChatsCommandRegistrations } from '../../features/ai-agents/commands/cleanChatsCommand';
+import { getSceneCommandRegistrations } from '../../features/ai-agents/commands/sceneCommands';
 import { getBriefingCommandRegistrations } from '../../features/ai-agents/commands/briefingCommands';
 import { getConnectorsCommandRegistrations } from '../../features/ai-agents/commands/connectorsCommands';
 import { getDictatePromptCommandRegistrations } from '../../features/ai-agents/commands/dictatePromptCommand';
@@ -31,17 +33,17 @@ import { getExperimentCommandRegistrations } from '../../features/experiment/exp
 import { getCollaborationCommandRegistrations } from '../../features/collaboration/commands/collaborationCommands';
 import { ExtensionCommandRegistration, assertUniqueCommandIds } from '../../platform/commands/commandRegistry';
 import { CommandBuilder } from '../../platform/commands/commandBuilder';
-import { BabiaExamplesTreeDataProvider } from '../../features/examples/views/babiaExamplesTreeView';
+import { BabiaExamplesSectionProvider } from '../../features/examples/views/BabiaExamplesSectionProvider';
 import { CodeXRLogger } from '../../platform/logging/logger';
 interface RefreshableTreeProvider {
     refresh(): void;
     refreshSection?(sectionName: string): void;
+    getSectionProvider?(sectionName: string): unknown;
 }
 const logger = CodeXRLogger.getLogger('COMMAND_REGISTRATION');
 export function registerAllCommands(
     context: vscode.ExtensionContext,
     treeDataProvider?: RefreshableTreeProvider,
-    babiaExamplesTreeDataProvider?: BabiaExamplesTreeDataProvider,
 ): void {
     const analysisRefreshCallback = () => {
         if (!treeDataProvider) {
@@ -58,11 +60,20 @@ export function registerAllCommands(
         logger.debug('Refreshing the modular tree through the shared tree provider.');
         treeDataProvider.refresh();
     };
+    const rescanBabiaExamples = async () => {
+        const section = treeDataProvider?.getSectionProvider?.('babiaExamples');
+        if (!(section instanceof BabiaExamplesSectionProvider)) {
+            return false;
+        }
+        await section.rescan();
+        return true;
+    };
+
     const registrations: ExtensionCommandRegistration[] = [
         ...getGeneralCommandRegistrations(),
         ...getServerCommandRegistrations(context),
         ...getActiveServersCommandRegistrations(treeDataProvider),
-        ...getBabiaExamplesCommandRegistrations(context, babiaExamplesTreeDataProvider),
+        ...getBabiaExamplesCommandRegistrations(context, rescanBabiaExamples),
         ...getVisualizeDataCommandRegistrations(context),
         ...getAnalysisCommandRegistrations(context, analysisRefreshCallback),
         ...getPythonEnvCommandRegistrations(context),
@@ -70,6 +81,8 @@ export function registerAllCommands(
         ...getCollaborationCommandRegistrations(context, treeDataProvider),
         ...getLearnMoreCommandRegistrations(context),
         ...getAgentFlowCommandRegistrations(context),
+        ...getSceneCommandRegistrations(context),
+        ...getCleanChatsCommandRegistrations(() => treeDataProvider?.refresh()),
         ...getClaudeSessionCommandRegistrations(),
         ...getAgentChatsCommandRegistrations(),
         // #536: "Ask agent" and the prompt library read the metric checks' measured functions.

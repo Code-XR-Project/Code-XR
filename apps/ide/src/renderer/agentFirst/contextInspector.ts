@@ -2,6 +2,7 @@ import type { AgentSessionState, ContextFileView, ContextInspectionView } from '
 import { t } from '../../shared/i18n/i18n.ts';
 import { el, icon } from '../dom.ts';
 import { compactTokens, contextFileGroups, lastMessageAttachments } from './contextModel.ts';
+import { errorText } from '../../shared/errorText.ts';
 
 /**
  * #944 (M3): the context inspector, a popover under the chat's context meter.
@@ -216,7 +217,7 @@ export function createContextInspector(deps: ContextInspectorDeps): ContextInspe
             }
         }, (error: unknown) => {
             if (mine === generation && !panel.hidden) {
-                draw(null, error instanceof Error ? error.message : String(error));
+                draw(null, errorText(error));
             }
         });
     }

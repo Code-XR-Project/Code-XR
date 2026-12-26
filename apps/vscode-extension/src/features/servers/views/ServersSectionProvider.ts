@@ -1,5 +1,6 @@
 import * as vscode from 'vscode';
 import { BaseSectionProvider } from '../../../platform/tree/baseInterfaces';
+import { describeHttpMode } from './configurationItems';
 import { ServerTreeItem, ServerItemFactory } from './serverItems';
 import { ServerSettingsManager } from '../../../core/server/serverSettingsManager';
 import { getLogger } from '../../../platform/logging/sink';
@@ -13,23 +14,6 @@ export class ServersSectionProvider extends BaseSectionProvider<ServerTreeItem> 
     constructor(context: vscode.ExtensionContext) {
         super(context);
         logger.debug('Servers section provider initialized');
-    }
-
-    getSectionName(): string {
-        return 'SERVERS';
-    }
-
-    getSectionItem(): ServerTreeItem {
-        logger.debug('Creating main SERVERS section item');
-        
-        return new ServerTreeItem(
-            'SERVERS',
-            vscode.TreeItemCollapsibleState.Expanded,
-            'config-group',
-            undefined,
-            new vscode.ThemeIcon('server-environment'),
-            'Server configuration and launch options'
-        );
     }
 
     /**
@@ -62,13 +46,10 @@ export class ServersSectionProvider extends BaseSectionProvider<ServerTreeItem> 
     private getMainSectionChildren(): ServerTreeItem[] {
         logger.debug('Creating main section children');
         
-        // Get current server configuration for the start server option
-        const port = this.getServerPort();
-        const httpMode = this.getHttpMode();
-        
+        const settings = ServerSettingsManager.getInstance().getServerSettings();
         return [
             ServerItemFactory.createConfigurationGroup(),
-            ServerItemFactory.createStartServerOption(port, httpMode)
+            ServerItemFactory.createStartServerOption(settings.defaultPort, describeHttpMode(settings))
         ];
     }
 
@@ -78,21 +59,5 @@ export class ServersSectionProvider extends BaseSectionProvider<ServerTreeItem> 
     private getConfigurationChildren(): ServerTreeItem[] {
         logger.debug('Creating configuration children');
         return ServerItemFactory.createConfigurationOptions();
-    }
-
-    /**
-     * Get current server port from configuration
-     */
-    private getServerPort(): number {
-        const config = ServerSettingsManager.getInstance().getLegacyConfig();
-        return config.port;
-    }
-
-    /**
-     * Get current HTTP mode from configuration
-     */
-    private getHttpMode(): string {
-        const config = ServerSettingsManager.getInstance().getLegacyConfig();
-        return config.httpMode;
     }
 }

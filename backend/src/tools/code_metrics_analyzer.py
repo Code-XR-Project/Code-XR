@@ -29,13 +29,14 @@ from code_metrics import (  # noqa: E402
     language_for_extension,
     maintainability_index,
 )
-
-_VUE_SCRIPT = re.compile(r'<script(?P<attrs>[^>]*)>(?P<body>.*?)</script>', re.IGNORECASE | re.DOTALL)
+from source_text import read_source_text  # noqa: E402
+from source_text import source_lines as split_lines  # noqa: E402
+from vue_script import find_vue_script  # noqa: E402
 
 
 def _vue_script(content: str) -> tuple[str, str] | None:
     """The first <script> block, kept at its original line numbers (everything else blanked)."""
-    match = _VUE_SCRIPT.search(content)
+    match = find_vue_script(content)
     if not match:
         return None
     attrs = match.group('attrs') or ''
@@ -86,7 +87,7 @@ def analyze_file(file_path: str) -> dict[str, Any]:
         return {'error': f'File not found: {file_path}', 'status': 'error'}
     extension = Path(file_path).suffix.lower()
     try:
-        content = Path(file_path).read_text(encoding='utf-8', errors='ignore')
+        content = read_source_text(file_path)
     except OSError as error:
         return {'error': str(error), 'status': 'error'}
 
@@ -107,7 +108,7 @@ def analyze_file(file_path: str) -> dict[str, Any]:
     except Exception as error:  # a parser bug must not take the whole analysis down
         return {'error': str(error), 'status': 'error'}
 
-    source_lines = content.splitlines()
+    source_lines = split_lines(content)
     records = []
     for func in functions:
         raw = func.to_record()

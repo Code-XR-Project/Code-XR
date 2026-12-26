@@ -21,10 +21,11 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
+const { readAssembledRuntime } = require('../helpers/runtimeAssembly.cjs');
 
 const projectRoot = path.resolve(__dirname, '..', '..');
 const templatesRoot = path.join(projectRoot, 'templates');
-const commonSource = fs.readFileSync(path.join(templatesRoot, 'components', 'common', 'codexrCommonRuntime.js'), 'utf8');
+const commonSource = readAssembledRuntime('common', 'codexrCommonRuntime.js');
 
 function fakeTimers() {
     let now = 0;
@@ -154,7 +155,8 @@ test('nextSceneFrame resolves on the session frame', async () => {
 const ALLOWED = new Map([
     // The helper itself, and the camera flight (desktop only: it refuses to
     // start in a headset and ends on enter-vr).
-    ['components/common/codexrCommonRuntime.js', 'requestSceneFrame + desktop camera flight'],
+    ['components/common/codexrCommonRuntime/sceneFrames.js', 'requestSceneFrame'],
+    ['components/common/codexrCommonRuntime/cameraFlight.js', 'desktop camera flight'],
     // Samples the XR session's own frames while presenting (#471).
     ['components/codexr/render-budget/renderBudgetRuntime.js', 'session-aware sampler'],
     // Local copy of requestSceneFrame: the DOM scene does not load common/.
@@ -206,7 +208,7 @@ test('the allowlisted files are still the session-aware ones', () => {
 // ---- DOM visualization: Collapse / Expand inside a headset ---------------------
 
 /** The DOM template's inline babia-html script, run against a fake page. */
-function loadDomTemplateScript({ xrSession }) {
+function loadDomTemplateScript({ xrSession, copies = [], onModel = () => {} }) {
     const html = fs.readFileSync(path.join(templatesRoot, 'xr/html/dom-visualization-template.html'), 'utf8');
     const script = [...html.matchAll(/<script>\r?\n([\s\S]*?)<\/script>/g)]
         .map((match) => match[1])
@@ -218,7 +220,7 @@ function loadDomTemplateScript({ xrSession }) {
         attributes: { 'babia-html': { html: '<p>model</p>', distanceLevels: 0.7 } },
         getAttribute(name) { return this.attributes[name] || null; },
         removeAttribute(name) { delete this.attributes[name]; writes.push(['remove', name]); },
-        setAttribute(name, value) { this.attributes[name] = value; writes.push(['set', name, value.distanceLevels]); },
+        setAttribute(name, value) { this.attributes[name] = value; writes.push(['set', name, value.distanceLevels]); onModel(value); },
     };
     const scene = { xrSession };
     const windowFrames = [];
@@ -231,6 +233,7 @@ function loadDomTemplateScript({ xrSession }) {
         document: {
             getElementById: () => null,
             querySelector: (selector) => (selector === '#htmlDOM' ? entity : selector === 'a-scene' ? scene : null),
+            querySelectorAll: () => [...copies],
             addEventListener() {},
         },
     };
@@ -254,4 +257,136 @@ test('DOM scene: the model never stays removed, even with no frame at all', () =
     helpers.applyBabiaHtml(0.7, '<p>model</p>');
     timers.advance(50);
     assert.deepEqual(writes.at(-1), ['set', 'babia-html', 0.7]);
+});
+
+test('DOM scene: of two updates before the same frame, only the page of the last one stays to be drawn', () => {
+    const copies = [];
+    // BabiaXR adds a copy of the page when the model is set, and another one when it updates it.
+    const onModel = ({ html }) => {
+        for (let added = 0; added < 2; added += 1) {
+            const copy = { html, remove() { copies.splice(copies.indexOf(copy), 1); } };
+            copies.push(copy);
+        }
+    };
+    const { helpers, timers } = loadDomTemplateScript({ xrSession: null, copies, onModel });
+    helpers.applyBabiaHtml(0.7, '<p>first</p>');
+    helpers.applyBabiaHtml(0.7, '<p>second</p>');
+    timers.advance(50);
+    assert.deepEqual(copies.map((copy) => copy.html), ['<p>second</p>']);
+});
+
+/** The page's html2canvas, with `draw` in place of the library's. */
+function loadPictureQueue(draw) {
+    const html = fs.readFileSync(path.join(templatesRoot, 'xr/html/dom-visualization-template.html'), 'utf8');
+    const script = [...html.matchAll(/<script>\r?\n([\s\S]*?)<\/script>/g)].map((match) => match[1]).find((body) => body.includes('previousOldData'));
+    const context = { AFRAME: { components: { 'babia-html': { Component: class {} } } }, document: { body: {} }, setTimeout, html2canvas: draw };
+    context.window = context;
+    vm.runInNewContext(script, context, { filename: 'dom-visualization-template.html' });
+    return context.html2canvas;
+}
+
+test('DOM scene: pictures that wait for an image that never arrives do not hold those of the next save', async () => {
+    const draw = loadPictureQueue((element) => (element.stuck ? new Promise(() => {}) : Promise.resolve('picture')));
+    const page = Array.from({ length: 20 }, () => ({ localName: 'p', isConnected: true, stuck: true }));
+    page.forEach((leaf) => { void draw(leaf); });
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    page.forEach((leaf) => { leaf.isConnected = false; }); // saved without the image
+    const next = draw({ localName: 'p', isConnected: true });
+    assert.equal(await Promise.race([next, new Promise((resolve) => setTimeout(resolve, 5000, 'nothing'))]), 'picture');
+});
+
+test('DOM scene: a save that arrives before the collapsed model is drawn keeps it collapsed', () => {
+    const { helpers, timers, writes } = loadDomTemplateScript({ xrSession: null });
+    helpers.applyBabiaHtml(0.01);
+    helpers.applyBabiaHtml(helpers.getCurrentBabiaHtmlState().distanceLevels, '<p>saved</p>'); // liveReloadDOM.js
+    timers.advance(50);
+    assert.deepEqual(writes.at(-1), ['set', 'babia-html', 0.01]);
+});
+
+test('DOM scene: a fixed header is placed in the page, not in the window of the scene', () => {
+    // Without it, in Chromium, a header with position: fixed was 10.9 units above a page that starts at 0.
+    const html = fs.readFileSync(path.join(templatesRoot, 'xr/html/dom-visualization-template.html'), 'utf8');
+    assert.match(html, /#babiaHtmlDiv \{ contain: layout; \}/);
+});
+
+test('DOM scene: the pictures of a page are drawn a few at a time, without the scene in each', async () => {
+    const html = fs.readFileSync(path.join(templatesRoot, 'xr/html/dom-visualization-template.html'), 'utf8');
+    const script = [...html.matchAll(/<script>\r?\n([\s\S]*?)<\/script>/g)]
+        .map((match) => match[1])
+        .find((body) => body.includes('previousOldData'));
+    const body = {};
+    const inBody = (localName, holds = []) => ({ localName, parentElement: body, contains: (node) => holds.includes(node) });
+    const leaves = Array.from({ length: 60 }, (_, index) => ({ localName: 'p', isConnected: true, index }));
+    leaves[7].isConnected = false; // the page was saved again meanwhile
+    leaves[8].ownerSVGElement = {};
+    let running = 0;
+    let most = 0;
+    const ignored = [];
+    const context = {
+        AFRAME: { components: { 'babia-html': { Component: class {} } } },
+        document: { body },
+        setTimeout,
+        html2canvas: async (element, options) => {
+            running += 1;
+            most = Math.max(most, running);
+            ignored.push([inBody('a-scene'), inBody('style'), inBody('div', leaves)].map((node) => Boolean(options?.ignoreElements(node))));
+            await new Promise((resolve) => setTimeout(resolve));
+            running -= 1;
+            if (element.index === 9) { throw new Error('Unable to find element in cloned iframe'); }
+            return `picture ${element.index}`;
+        },
+    };
+    context.window = context;
+    vm.runInNewContext(script, context, { filename: 'dom-visualization-template.html' });
+
+    const drawn = [];
+    let failed = 0;
+    for (const leaf of leaves) {
+        context.html2canvas(leaf).then((picture) => drawn.push(picture), () => { failed += 1; });
+    }
+    for (let wait = 0; wait < 200 && drawn.length < 57; wait += 1) { await new Promise((resolve) => setTimeout(resolve, 10)); }
+    assert.equal(drawn.length, 57, 'every leaf but the gone one, the part of a drawing and the failed one');
+    assert.equal(failed, 1);
+    assert.ok(most <= 4, `${most} copies of the document at once`);
+    assert.ok(ignored.every((flags) => flags.join() === 'true,false,false'), 'the scene stays out of the copy, the page and its styles stay in');
+});
+
+test('DOM scene: the parts of a page are drawn one below another, not all from the same corner', () => {
+    const html = fs.readFileSync(path.join(templatesRoot, 'xr/html/dom-visualization-template.html'), 'utf8');
+    const script = [...html.matchAll(/<script>\r?\n([\s\S]*?)<\/script>/g)]
+        .map((match) => match[1])
+        .find((body) => body.includes('previousOldData'));
+    const drawn = [];
+    // As in BabiaXR 1.5.0: without an offset an element is measured from its own corner.
+    class Component {
+        processNodeNoOffset(node, offset, level) {
+            const { left, top } = node.getBoundingClientRect();
+            const from = offset || { x: left * 0.01, y: top * 0.01 };
+            drawn.push([node.name, level, Math.round(left - from.x * 100), Math.round(top - from.y * 100)]);
+            node.children.forEach((child) => this.processNodeNoOffset(child, from, level + 1));
+        }
+    }
+    const context = { AFRAME: { components: { 'babia-html': { Component } } }, document: { body: {} }, setTimeout };
+    context.window = context;
+    vm.runInNewContext(script, context, { filename: 'dom-visualization-template.html' });
+
+    const node = (name, left, top, width, height, children = []) => {
+        const made = { name, children, getBoundingClientRect: () => ({ left, top, width, height }) };
+        children.forEach((child) => { child.parentElement = made; });
+        return made;
+    };
+    const page = node('page', 8, 750, 600, 300, [
+        node('title', 0, 0, 0, 0),
+        node('header', 8, 750, 600, 80, [node('h1', 28, 770, 560, 40)]),
+        node('main', 8, 830, 600, 200, [node('h2', 8, 840, 600, 30)]),
+        node('footer', 8, 1030, 600, 20),
+    ]);
+    const component = new Component();
+    page.children.forEach((child) => component.processNodeNoOffset(child, null, 0));
+    assert.deepEqual(drawn, [
+        ['title', 0, 0, 0],
+        ['header', 0, 0, 0], ['h1', 1, 20, 20],
+        ['main', 0, 0, 80], ['h2', 1, 0, 90],
+        ['footer', 0, 0, 280],
+    ]);
 });

@@ -11,7 +11,11 @@ from __future__ import annotations
 
 import os
 import re
+from bisect import bisect_left
 from typing import Any
+
+from source_text import read_source_text
+from vue_script import find_vue_script
 
 
 # Python: dataclasses first (they would otherwise also match the plain class pattern)
@@ -79,17 +83,19 @@ _SCALA_PATTERNS: list[tuple[str, str]] = [
 ]
 
 # C++ classes, structs, unions, templates
+_ATTRIBUTES = r'(?:\[\[[^\]\n]*\]\]\s*)*'            # `class [[nodiscard]] A {`
 _CPP_PATTERNS: list[tuple[str, str]] = [
-    (r'^\s*class\s+(\w+)', 'class'),
-    (r'^\s*struct\s+(\w+)', 'struct'),
-    (r'^\s*union\s+(\w+)', 'union'),
-    (r'^\s*template\s*<.*>\s*class\s+(\w+)', 'template_class'),
-    (r'^\s*template\s*<.*>\s*struct\s+(\w+)', 'template_struct'),
+    (rf'^\s*class\s+{_ATTRIBUTES}(\w+)', 'class'),
+    (rf'^\s*struct\s+{_ATTRIBUTES}(\w+)', 'struct'),
+    (rf'^\s*union\s+{_ATTRIBUTES}(\w+)', 'union'),
+    (rf'^\s*template\s*<.*>[ \t]*class\s+{_ATTRIBUTES}(\w+)', 'template_class'),
+    (rf'^\s*template\s*<.*>[ \t]*struct\s+{_ATTRIBUTES}(\w+)', 'template_struct'),
     (r'^\s*namespace\s+(\w+)', 'namespace'),
     (r'^\s*enum\s+class\s+(\w+)', 'enum_class'),
     (r'^\s*enum\s+struct\s+(\w+)', 'enum_struct'),
     (r'^\s*enum\s+(\w+)', 'enum'),
-    (r'^\s*typedef\s+(?:class|struct)\s+(\w+)', 'typedef_class'),
+    (r'^\s*typedef\s+(?:class|struct|enum|union)\s+(\w+)', 'typedef_class'),
+    (r'^\s*typedef\s+(?:struct|enum|union)\s*(?={)', 'typedef_unnamed'),
 ]
 
 # C# classes, interfaces, structs, enums, delegates, records
@@ -140,19 +146,19 @@ _PHP_PATTERNS: list[tuple[str, str]] = [
     (r'^\s*enum\s+(\w+)', 'enum'),
 ]
 
-# Swift classes, structs, protocols, enums
+# Swift classes, structs, protocols, enums (`class func` and `class var` are members)
 _SWIFT_PATTERNS: list[tuple[str, str]] = [
-    (r'^\s*class\s+(\w+)', 'class'),
+    (r'^\s*class\s+(?!(?:func|var|let|subscript)\b)(\w+)', 'class'),
     (r'^\s*struct\s+(\w+)', 'struct'),
     (r'^\s*protocol\s+(\w+)', 'protocol'),
     (r'^\s*enum\s+(\w+)', 'enum'),
     (r'^\s*actor\s+(\w+)', 'actor'),
     (r'^\s*extension\s+(\w+)', 'extension'),
-    (r'^\s*public\s+class\s+(\w+)', 'public_class'),
-    (r'^\s*private\s+class\s+(\w+)', 'private_class'),
-    (r'^\s*internal\s+class\s+(\w+)', 'internal_class'),
-    (r'^\s*open\s+class\s+(\w+)', 'open_class'),
-    (r'^\s*final\s+class\s+(\w+)', 'final_class'),
+    (r'^\s*public\s+class\s+(?!(?:func|var|let|subscript)\b)(\w+)', 'public_class'),
+    (r'^\s*private\s+class\s+(?!(?:func|var|let|subscript)\b)(\w+)', 'private_class'),
+    (r'^\s*internal\s+class\s+(?!(?:func|var|let|subscript)\b)(\w+)', 'internal_class'),
+    (r'^\s*open\s+class\s+(?!(?:func|var|let|subscript)\b)(\w+)', 'open_class'),
+    (r'^\s*final\s+class\s+(?!(?:func|var|let|subscript)\b)(\w+)', 'final_class'),
 ]
 
 # Go structs, interfaces, types
@@ -210,6 +216,7 @@ _KOTLIN_PATTERNS: list[tuple[str, str]] = [
     (r'^\s*annotation\s+class\s+(\w+)', 'annotation_class'),
     (r'^\s*inline\s+class\s+(\w+)', 'inline_class'),
     (r'^\s*value\s+class\s+(\w+)', 'value_class'),
+    (r'^\s*(?:(?:inner|private|internal|open|abstract)[ \t]+){0,3}class[ \t]+`([^`\n]+)`', 'class'),
 ]
 
 # Objective-C classes, protocols, categories
@@ -252,6 +259,8 @@ _C_PATTERNS: list[tuple[str, str]] = [
     (r'^\s*typedef\s+union\s+(\w+)', 'typedef_union'),
     (r'^\s*union\s+(\w+)\s*{', 'union'),
     (r'^\s*typedef\s+.*\s+(\w+);', 'typedef'),
+    # `typedef struct {`, unless the pattern above has it, all on one line
+    (r'^\s*typedef\s+(?:struct|enum|union)\s*(?={)(?!.*\s\w+;)', 'typedef_unnamed'),
 ]
 
 # Solidity contracts (equivalent to classes)
@@ -264,10 +273,13 @@ _SOLIDITY_PATTERNS: list[tuple[str, str]] = [
 
 # Fortran types (equivalent to classes/structs)
 _FORTRAN_PATTERNS: list[tuple[str, str]] = [
-    (r'^\s*type\s*::\s*(\w+)', 'type'),
-    (r'^\s*type\s+(\w+)', 'type'),
-    (r'^\s*module\s+(\w+)', 'module'),
-    (r'^\s*interface\s+(\w+)', 'interface'),
+    # `type, extends(shape), public :: circle`, `type :: point`, `type point`; not the `type is (integer)` of a
+    # `select type`, nor `module procedure add` and `module subroutine s(a)`, which name a procedure.
+    # An `&` goes on in the next line; each blank has one way to be read, and the length a limit, or a file of `&` hangs.
+    (r'^\s*type[ \t]*(?:,(?:[^:\n&]|&(?:[ \t]*(?:![^\n]*)?\n)?){0,2000})?::[ \t]*(\w+)', 'type'),
+    (r'^\s*type[ \t]+(\w+)[ \t]*(?=[!;\n]|$)', 'type'),
+    (r'^\s*module[ \t]+(\w+)[ \t]*(?=[!;\n]|$)', 'module'),
+    (r'^\s*interface[ \t]+(\w+)', 'interface'),
 ]
 
 # GDScript classes and class_name declarations
@@ -312,13 +324,43 @@ _CLASS_PATTERN_ARMS: list[tuple[list[str], list[tuple[str, str]], int]] = [
     (['.pl', '.pm', '.pod', '.t'], _PERL_PATTERNS, re.MULTILINE | re.DOTALL),
     (['.c'], _C_PATTERNS, re.MULTILINE),
     (['.sol'], _SOLIDITY_PATTERNS, re.MULTILINE),
-    (['.f', '.f90', '.f95', '.f03', '.f08'], _FORTRAN_PATTERNS, re.MULTILINE),
+    (['.f', '.f90', '.f95', '.f03', '.f08'], _FORTRAN_PATTERNS, re.MULTILINE | re.IGNORECASE),
     (['.gd'], _GDSCRIPT_PATTERNS, re.MULTILINE),
     (['.dart'], _DART_PATTERNS, re.MULTILINE),
     (['.ps1', '.psm1'], _POWERSHELL_PATTERNS, re.MULTILINE | re.IGNORECASE),
     (['.r'], _R_PATTERNS, re.MULTILINE),
     (['.sh', '.bash'], _SHELL_PATTERNS, re.MULTILINE),
 ]
+
+# The same declarations with the modifiers the lists above do not name one by one
+# (`private static final class`, `public sealed record`, `internal data class`, `@Suite struct`).
+# Scanned after them, and only for a declaration none of them reported.
+_ANNOTATION = r'@[\w.]+(?:\([^()\n]*\))?'
+
+
+def _modified(modifiers: str, keywords: str) -> tuple[str, str]:
+    return rf'^\s*(?:(?:{modifiers})[ \t]+)*(?:{keywords})\s+(\w+)', 'modified_type'
+
+
+_MODIFIED_PATTERNS: dict[str, tuple[str, str]] = {
+    '.java': _modified(rf'{_ANNOTATION}|public|protected|private|static|final|abstract|sealed|non-sealed|strictfp',
+                       r'class|interface|enum|record(?=\s+\w+\s*[(<])|@interface'),
+    '.cs': _modified(r'public|protected|private|internal|static|sealed|abstract|partial|readonly|ref|unsafe|new|file',
+                     r'class|interface|struct|enum|record\s+struct|record\s+class|record(?=\s+\w+\s*[(<:{;\n])'),
+    '.swift': _modified(rf'{_ANNOTATION}|public|private|fileprivate|internal|package|open|final|indirect|nonisolated|distributed',
+                        r'class(?!\s+(?:func|var|let|subscript)\b)|struct|protocol|enum|actor|extension'),
+    '.kt': _modified(rf'{_ANNOTATION}|public|private|protected|internal|open|abstract|final|sealed|data|inner|enum|annotation|inline'
+                     r'|value|expect|actual|external', r'class|(?:fun\s+)?interface|object'),
+    '.scala': _modified(r'(?:private|protected)(?:\[\w+\])?|final|sealed|abstract|implicit|case|open|inline|transparent',
+                        r'class|object|trait|enum(?=\s+\w+\s*[(:{\[])'),
+    '.php': _modified(r'abstract|final|readonly', 'class'),
+    '.ts': (r'^\s*(?:(?:export|default|declare|abstract|const)[ \t]+)*(?:class|interface|enum|type(?=\s+\w+\s*[=<]))\s+(\w+)',
+            'modified_type'),
+}
+for _extension, _same_as in (('.kts', '.kt'), ('.sc', '.scala'), ('.js', '.ts'), ('.jsx', '.ts'), ('.tsx', '.ts'),
+                             ('.phtml', '.php'), ('.php3', '.php'), ('.php4', '.php'), ('.php5', '.php'),
+                             ('.phps', '.php')):
+    _MODIFIED_PATTERNS[_extension] = _MODIFIED_PATTERNS[_same_as]
 
 CLASS_PATTERNS_BY_EXTENSION: dict[str, tuple[list[tuple[str, str]], int]] = {
     extension: (patterns, flags)
@@ -327,18 +369,85 @@ CLASS_PATTERNS_BY_EXTENSION: dict[str, tuple[list[tuple[str, str]], int]] = {
 }
 
 
+# What can stand between the name of a C or C++ type and its body: words (an export macro comes before the name),
+# the arguments of a macro or of `alignas`, `::`, the arguments of a template; then the bases, after one `:`.
+_CPP_GAP = re.compile(r'(?:[^\S\n]+|\\\n|//[^\n]*|/\*(?:[^*]|\*(?!/))*\*/|\n[ \t]*#[^\n]*|\n)')
+_CPP_WORD = re.compile(r'\w+|::|\[\[[^\]\n]*\]\]')
+_AFTER_PARAMETERS = frozenset(('const', 'noexcept', 'override', 'final', 'volatile'))
+_ANOTHER_CPP_DECLARATION = frozenset(('class', 'struct', 'union', 'enum', 'namespace', 'typedef', 'template'))
+_LONGEST_CPP_HEAD = 4000
+_DEEPEST_CPP_HEAD = 20
+
+
+def _defines_a_cpp_type(content: str, position: int) -> bool:
+    """Whether a `{` opens the body of the type whose name ends at `position`: `struct a;`, `struct a *f(struct a *)`
+    and the field `struct a b;` only name it."""
+    end = min(len(content), position + _LONGEST_CPP_HEAD)
+    angles = rounds = 0                          # `<` is a comparison inside `(...)`
+    bases = after_arguments = False
+    while position < end:
+        gap = _CPP_GAP.match(content, position, end)
+        if gap:
+            position = gap.end()
+            continue
+        char = content[position]
+        word = _CPP_WORD.match(content, position, end)
+        if char == '(' or (char == '{' and angles + rounds):
+            rounds += 1
+        elif rounds:
+            if char == ';':
+                return False
+            rounds -= char in ')}'
+            after_arguments = char == ')'
+        elif char == '<':
+            angles += 1
+        elif char == '>':
+            angles -= 1
+            if angles < 0:
+                return False
+            after_arguments = False
+        elif char == '{':
+            return bases or not after_arguments  # `struct a f(int b) {` is a function
+        elif char in ';})' or (angles == 0 and not bases and not word and char != ':'):
+            return False
+        elif angles == 0:
+            if word and word.group() in _ANOTHER_CPP_DECLARATION and not (bases and word.group() == 'template'):
+                return False
+            bases = bases or (char == ':' and not word)
+            after_arguments = after_arguments and bool(word) and word.group() in _AFTER_PARAMETERS
+        if angles + rounds > _DEEPEST_CPP_HEAD:
+            return False
+        position = word.end() if word else position + 1
+    return False
+
+
 def _scan(content: str, patterns: list[tuple[str, str]], flags: int) -> list[dict[str, Any]]:
     """Every match of every pattern, pattern by pattern, with its 1-based line."""
+    newlines = [match.start() for match in re.finditer('\n', content)]
     class_details = []
     for pattern, class_type in patterns:
+        # Only the blanks of its own line: with `\s*`, thousands of blank lines are read again from each of them.
+        pattern = pattern.replace(r'^\s*', r'^[^\S\n]*', 1)
         for match in re.finditer(pattern, content, flags):
+            if patterns is _CPP_PATTERNS and class_type != 'namespace' and not _defines_a_cpp_type(content, match.end()):
+                continue
             class_name = match.group(1) if match.groups() else 'Unknown'
+            start = match.end() - len(match.group().lstrip())
             class_details.append({
                 'name': class_name,
                 'type': class_type,
-                'line': content[:match.start()].count('\n') + 1
+                'line': bisect_left(newlines, start) + 1
             })
     return class_details
+
+
+def _with_modifiers(content: str, class_details: list[dict[str, Any]], ext: str, flags: int) -> list[dict[str, Any]]:
+    """`class_details` plus the declarations only their modifiers kept out of it."""
+    if ext not in _MODIFIED_PATTERNS:
+        return class_details
+    seen = {(detail['line'], detail['name']) for detail in class_details}
+    return class_details + [detail for detail in _scan(content, [_MODIFIED_PATTERNS[ext]], flags)
+                            if (detail['line'], detail['name']) not in seen]
 
 
 def _python_classes(content: str) -> list[dict[str, Any]]:
@@ -353,17 +462,17 @@ def _python_classes(content: str) -> list[dict[str, Any]]:
 
 def _vue_classes(content: str) -> list[dict[str, Any]]:
     """Vue single-file components: the first <script> block, lines relative to it."""
-    script_content = extract_script_from_vue(content)
+    script = find_vue_script(content)
+    script_content = script.group('body').strip() if script else ''
     if not script_content:
         return []
-    return _scan(script_content, _VUE_PATTERNS, re.MULTILINE)
+    return _with_modifiers(script_content, _scan(script_content, _VUE_PATTERNS, re.MULTILINE), '.ts', re.MULTILINE)
 
 
 def analyze_classes(file_path):
     """Analyze a file to count class declarations."""
     try:
-        with open(file_path, encoding='utf-8') as file:
-            content = file.read()
+        content = read_source_text(file_path)
     except Exception as e:
         return {"error": f"Error reading file: {e!s}"}
 
@@ -375,7 +484,7 @@ def analyze_classes(file_path):
         class_details = _vue_classes(content)
     elif ext in CLASS_PATTERNS_BY_EXTENSION:
         patterns, flags = CLASS_PATTERNS_BY_EXTENSION[ext]
-        class_details = _scan(content, patterns, flags)
+        class_details = _with_modifiers(content, _scan(content, patterns, flags), ext, flags)
     else:
         # Unsupported file type
         return {
@@ -390,23 +499,3 @@ def analyze_classes(file_path):
         "classCount": len(class_details),
         "classes": class_details
     }
-
-
-def extract_script_from_vue(content):
-    """
-    Extract JavaScript/TypeScript content from Vue.js <script> blocks
-    
-    Args:
-        content (str): Vue file content
-        
-    Returns:
-        str: Script content or empty string if no script found
-    """
-    script_pattern = r'<script[^>]*>(.*?)</script>'
-    matches = re.findall(script_pattern, content, re.DOTALL | re.IGNORECASE)
-    
-    if matches:
-        # Return the first script block content
-        return matches[0].strip()
-    
-    return ""

@@ -47,6 +47,9 @@
         syncRemoteAudioPlayback(state.stream);
         showChrome();
       });
+      refs.soundButton?.addEventListener('click', pressSoundButton);
+      refs.languageButton?.addEventListener('click', function () { refs.soundSource?.nextLanguage?.(); });
+      refs.chatButton?.addEventListener('click', function () { refs.soundSource?.nextChat?.(); });
       refs.headerButtons.lookAt.addEventListener('click', function () {
         toggleLookAtCamera();
       });
@@ -64,7 +67,13 @@
         }
       });
       refs.headerButtons.stop.addEventListener('click', function () {
-        stopCapture('Sharing stopped.', { minimizeAfterStop: true });
+        // With idle content waiting (#1165), ending one's own share gives the
+        // panel back to it instead of folding the screen away.
+        const backToIdleContent = state.streamSourceType === 'local' && state.idleContentActive && !!refs.idleRoot;
+        const foldsForStop = state.streamSourceType === 'local' && !backToIdleContent;
+        stopCapture('Sharing stopped.', { minimizeAfterStop: !backToIdleContent });
+        // Nobody asked to fold it: it opens again when the idle content returns (#1401).
+        refs.foldedByStop = foldsForStop;
         showChrome();
       });
     }
@@ -195,6 +204,12 @@
         win.clearTimeout(refs.infoOverlayTimer);
         refs.infoOverlayTimer = null;
       }
+      if (refs.idleNoticeTimer) {
+        win.clearTimeout(refs.idleNoticeTimer);
+        refs.idleNoticeTimer = null;
+      }
+      refs.idleRoot = null;
+      Object.values(refs.sidePanels).forEach(function (side) { side.root = null; });
       closeSignalingSocket();
       getCollaborationClient()?.unregisterEntityRuntime?.('screen', getScreenId());
       if (refs.root?.parentElement) {
@@ -231,12 +246,24 @@
       adjustSize,
       setScreenWidth,
       setDisplayName,
+      setIdleContent,
+      setIdleContentActive,
+      isIdleContentShown,
+      setSidePanel,
+      setSidePanelActive,
+      isSidePanelShown,
+      sidePanelExtents,
+      setSoundSource,
+      setSoundMuted,
+      refreshSound() {
+        refreshUi();
+        return api;
+      },
       placeInFrontOfUser,
       publishInitialSharedState,
       flushInitialSharedState,
       applySharedScreenState,
       handleCollaborationMessage,
-      getSharedScreenState: buildSharedScreenState,
       setManagerCallbacks(callbacks) {
         refs.managerCallbacks = callbacks || null;
         return api;
@@ -264,6 +291,9 @@
           broadcastRole: state.broadcastRole,
           broadcastStatus: state.broadcastStatus,
           hasAudio: state.hasAudio,
+          soundPresent: getSounds().length > 0,
+          soundMuted: isSoundMuted(),
+          soundRow: getSoundRow().map(([, label]) => label),
           viewerOptOut: state.viewerOptOut,
           audioUnlockRequired: state.audioUnlockRequired,
           gestureOwnerPeerId: state.gestureOwnerPeerId,

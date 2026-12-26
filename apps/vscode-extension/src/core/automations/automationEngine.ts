@@ -95,8 +95,8 @@ export class AutomationEngine {
     private readonly running = new Set<string>();
     private readonly pending = new Set<Promise<void>>();
     private timer: unknown = null;
-    /** When the timer was last set: a tick fires what fell due since then, even when the timer ran late. */
-    private checkedAt = 0;
+    /** When a tick last looked: the next one fires what fell due since then, even when its timer ran late. */
+    private checkedAt: number;
     private disposed = false;
     private readonly host: EngineHost;
     private readonly clock: EngineClock;
@@ -104,6 +104,7 @@ export class AutomationEngine {
     constructor(host: EngineHost, clock: EngineClock, state?: Partial<EngineState>) {
         this.host = host;
         this.clock = clock;
+        this.checkedAt = clock.now();
         this.automations = [...(state?.automations ?? [])];
         this.runs = Object.fromEntries(Object.entries(state?.runs ?? {}).map(([id, log]) => [id, [...log]]));
         this.anchors = { ...(state?.anchors ?? {}) };
@@ -313,11 +314,10 @@ export class AutomationEngine {
             return;
         }
         const now = this.clock.now();
-        this.checkedAt = now;
         let soonest = Number.POSITIVE_INFINITY;
         for (const automation of this.automations) {
             if (!automation.paused && isScheduled(automation.trigger)) {
-                soonest = Math.min(soonest, nextScheduledRun(automation.trigger, this.anchorOf(automation), now) ?? Number.POSITIVE_INFINITY);
+                soonest = Math.min(soonest, nextScheduledRun(automation.trigger, this.anchorOf(automation), Math.min(this.checkedAt, now)) ?? Number.POSITIVE_INFINITY);
             }
         }
         if (soonest === Number.POSITIVE_INFINITY) {
@@ -331,20 +331,16 @@ export class AutomationEngine {
 
     private tick(): void {
         const now = this.clock.now();
-        let fired = false;
-        for (const automation of this.automations) {
-            if (automation.paused || !isScheduled(automation.trigger)) {
-                continue;
-            }
-            const due = nextScheduledRun(automation.trigger, this.anchorOf(automation), Math.min(this.checkedAt, now));
-            if (due !== null && due <= now) {
-                this.anchors[automation.id] = now;
-                fired = true;
-                this.fire(automation, describeTrigger(automation.trigger), {});
-            }
+        const since = Math.min(this.checkedAt, now);
+        const due = this.automations.filter((automation) => !automation.paused && isScheduled(automation.trigger)
+            && (nextScheduledRun(automation.trigger, this.anchorOf(automation), since) ?? Number.POSITIVE_INFINITY) <= now);
+        this.checkedAt = now;
+        for (const automation of due) {
+            this.anchors[automation.id] = now;
         }
-        if (!fired) {
-            this.schedule();
+        for (const automation of due) {
+            this.fire(automation, describeTrigger(automation.trigger), {});
         }
+        this.schedule();
     }
 }

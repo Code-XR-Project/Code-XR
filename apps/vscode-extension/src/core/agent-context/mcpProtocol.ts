@@ -13,6 +13,8 @@
  * state between calls beyond what the client said in `initialize`.
  */
 
+import { asRecord } from '../common/jsonRecord';
+
 export const LATEST_PROTOCOL_VERSION = '2025-06-18';
 export const SUPPORTED_PROTOCOL_VERSIONS: readonly string[] = ['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05'];
 
@@ -162,12 +164,22 @@ const RESOURCE_METHODS = {
     read: `${RESOURCES_NAMESPACE}/read`,
 } as const;
 
+/** `initialize`'s clientInfo, when it names the client. */
+function clientInfoOf(value: unknown): { readonly name: string; readonly version: string | null } | null {
+    const info = value && typeof value === 'object' ? value as { name?: unknown; version?: unknown } : null;
+    if (!info || typeof info.name !== 'string') {
+        return null;
+    }
+    return { name: info.name, version: typeof info.version === 'string' ? info.version : null };
+}
+
 export class McpToolServer {
     private readonly info: McpServerInfo;
     private readonly handlers = new Map<string, McpToolHandler>();
     private readonly resources = new Map<string, McpResource>();
     private transport: McpTransport | null = null;
     private clientCapabilitiesSeen: Readonly<Record<string, unknown>> = {};
+    private clientInfoSeen: { readonly name: string; readonly version: string | null } | null = null;
 
     public constructor(info: McpServerInfo, handlers: readonly McpToolHandler[], resources: readonly McpResource[] = []) {
         this.info = info;
@@ -184,10 +196,16 @@ export class McpToolServer {
         return this.clientCapabilitiesSeen;
     }
 
+    /** Who the client said it is in `initialize` (`claude-code`, `codex-mcp-client`…), null before it. */
+    public clientInfo(): { readonly name: string; readonly version: string | null } | null {
+        return this.clientInfoSeen;
+    }
+
     public async connect(transport: McpTransport): Promise<void> {
         this.transport = transport;
         transport.onMessage((message) => {
-            void this.handle(message).then((reply) => (reply ? transport.send(reply) : undefined));
+            // The client may be gone by the time there is an answer: the host closes, and that has to finish (#1332).
+            void this.handle(message).then((reply) => (reply ? transport.send(reply) : undefined)).catch(() => undefined);
         });
     }
 
@@ -216,7 +234,8 @@ export class McpToolServer {
     private initializeResult(params: Record<string, unknown>): Record<string, unknown> {
         const asked = typeof params['protocolVersion'] === 'string' ? params['protocolVersion'] : '';
         const capabilities = params['capabilities'];
-        this.clientCapabilitiesSeen = capabilities && typeof capabilities === 'object' && !Array.isArray(capabilities) ? capabilities as Record<string, unknown> : {};
+        this.clientCapabilitiesSeen = asRecord(capabilities) ?? {};
+        this.clientInfoSeen = clientInfoOf(params['clientInfo']);
         return {
             protocolVersion: SUPPORTED_PROTOCOL_VERSIONS.includes(asked) ? asked : LATEST_PROTOCOL_VERSION,
             capabilities: { tools: { listChanged: false }, ...(this.resources.size ? { resources: { listChanged: false } } : {}) },
@@ -266,7 +285,7 @@ export class McpToolServer {
             throw new RpcError(JSONRPC_INVALID_PARAMS, `Unknown tool: ${String(name)}`);
         }
         const raw = params['arguments'];
-        const args = (raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {}) as Record<string, unknown>;
+        const args = asRecord(raw) ?? {};
         const invalid = validateArguments(handler.tool.inputSchema, args);
         if (invalid) {
             return { content: [{ type: 'text', text: invalid }], isError: true };

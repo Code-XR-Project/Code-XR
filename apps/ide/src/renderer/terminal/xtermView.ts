@@ -22,7 +22,8 @@ export interface XtermView {
     readonly rows: number;
     /** Fits the terminal to its container; true when the size changed. */
     fit(): boolean;
-    write(data: string): void;
+    /** `drawn` runs once the data is in the terminal. */
+    write(data: string, drawn?: () => void): void;
     focus(): void;
     /** #18: the terminal.integrated.fontSize setting. */
     setFontSize(size: number): void;
@@ -310,7 +311,7 @@ export function createXtermView(container: HTMLElement, options: XtermOptions): 
             fitAddon.fit();
             return `${term.cols}x${term.rows}` !== before;
         },
-        write: (data) => term.write(data),
+        write: (data, drawn) => term.write(data, drawn),
         focus: () => term.focus(),
         dispose(): void {
             disposed = true;

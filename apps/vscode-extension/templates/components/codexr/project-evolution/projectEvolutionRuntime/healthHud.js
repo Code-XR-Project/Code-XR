@@ -76,7 +76,11 @@
 
   /** What the HUD shows for a frame (pure: tests read it). */
   function healthHudModel(health, frame) {
-    if (!health) { return { line: HEALTH_HINT, window: -1, visible: false }; }
+    if (!health) {
+      // While the forecast is paused (#1113) no menu offers it: nothing to ask for.
+      var paused = root.CodeXRAnalysisModeRuntime?.isModePaused?.('forecast') === true;
+      return { line: paused ? '' : HEALTH_HINT, window: -1, visible: false };
+    }
     var windows = health.windows;
     var at = root.CodeXRCommonRuntime?.healthWindowAt?.(health, frameTimeMs(frame));
     var window = Number.isInteger(at) ? at : -1;

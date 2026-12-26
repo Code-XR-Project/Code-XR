@@ -1,6 +1,6 @@
 /** #714: declarations of scenePreferences.js (see the module comment there). */
 
-export type ScenePreferenceCategory = 'Voice' | 'Team';
+export type ScenePreferenceCategory = 'Voice' | 'Team' | 'Agent Flow' | 'AI Data';
 
 interface DefinitionBase<T> {
     /** Host-neutral key; the extension prefixes it with `codeXR.`. */
@@ -20,14 +20,31 @@ export interface ScenePreferencesPayload {
     readonly voice: {
         readonly enabled: boolean;
         readonly language: 'auto' | 'en' | 'es';
-        readonly engine: 'auto' | 'browser' | 'local';
-        readonly aiInterpretation: 'ask' | 'off';
+        /** #1168: everything the chat writes, only its final answer, or nothing. */
+        readonly readAloud: 'all' | 'answer' | 'off';
     };
     /** #1013: how authors appear in the forecast city (team ghosts, Knowledge layer, newcomer tour). */
     readonly team: {
         readonly authorNames: 'initials' | 'names' | 'anonymous';
         /** #1012: the newcomer tour's AI narrator (opt-in). */
         readonly aiNarrator: boolean;
+    };
+    /** #1154: how Agent Flow starts. */
+    readonly agentFlow: {
+        readonly realTime: boolean;
+        readonly speed: number;
+        readonly director: boolean;
+        readonly seeThrough: boolean;
+        readonly heat: boolean;
+        /** #1168: the video call with the AI and the color of its robot. */
+        readonly aiFace: boolean;
+        readonly aiRobot: string;
+    };
+    /** #1215: what the person's AI chat may ask Code-XR for. */
+    readonly agentData: {
+        readonly sceneSelection: boolean;
+        readonly agentTurns: boolean;
+        readonly metrics: boolean;
     };
 }
 

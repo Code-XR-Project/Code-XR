@@ -5,7 +5,10 @@ import { UnifiedAnalysisSession } from '../analysis/session/analysisSession';
 import { UnifiedSessionRegistry } from '../analysis/session/sessionRegistry';
 import { decorateDirectoryEntries } from './gitAnalysisShared';
 import { CachedPayload, GitAnalysisSessionContext } from './gitAnalysisSessionContext';
+import { combineMetric } from '../analysis/utils/combinedMetric';
 import { JobRunner, JobTicket } from '../analysis/launch/jobRunner';
+import { pythonWorkFolder } from '../analysis/launch/workFolders';
+import { entriesHaveMetricChanges, isComparable } from './historicalEntryChanges';
 import { describeComparisonStatus } from './historicalComparisonStatus';
 import { GitRepositoryService } from './gitRepositoryService';
 import { GitAnalysisSourceCatalog } from './gitAnalysisEligibility';
@@ -66,6 +69,10 @@ export function describeHistoricalComparisonError(error: unknown): string {
     return `The analysis failed (${raw}).`;
 }
 
+function readsWorkingCopy(request: HistoricalComparisonRequest | null): boolean {
+    return request?.leftSourceId === 'working-copy' || request?.rightSourceId === 'working-copy';
+}
+
 export class HistoricalComparisonService {
     private readonly gitService: GitRepositoryService;
     private readonly analysis: GitAnalysisSessionContext;
@@ -98,7 +105,7 @@ export class HistoricalComparisonService {
             'historical-comparisons',
             sessionId,
         );
-        const snapshotRoot = path.join(this.sessionStorageRoot, 'snapshots');
+        const snapshotRoot = pythonWorkFolder(this.sessionStorageRoot, ['snapshots']);
         this.gitService = new GitRepositoryService(session.targetPath, snapshotRoot);
         this.analysis = new GitAnalysisSessionContext(session, this.gitService, staticRoot, sourceCatalog, context, {
             cacheVersion: ANALYZER_CACHE_VERSION,
@@ -213,12 +220,10 @@ export class HistoricalComparisonService {
         this.liveRefreshSuspended = true;
     }
 
+    /** Also for the comparison being made: it may have read the working copy before the save. */
     public hasLiveSource(): boolean {
-        if (this.liveRefreshSuspended) {
-            return false;
-        }
-        return this.activeRequest?.leftSourceId === 'working-copy'
-            || this.activeRequest?.rightSourceId === 'working-copy';
+        return readsWorkingCopy(this.jobs.currentRequest)
+            || (!this.liveRefreshSuspended && readsWorkingCopy(this.activeRequest));
     }
 
     public async refreshActiveComparison(
@@ -305,9 +310,11 @@ export class HistoricalComparisonService {
             delta,
             generatedAt: new Date().toISOString(),
         };
+        // Only in the file: the LivePanel lists the items by status, and a large folder has thousands.
+        const modifiedKeys = this.modifiedKeys(leftPayload.payload, rightPayload.payload, session);
         await fs.promises.writeFile(
             path.join(comparisonDirectory, `revision-${revision}.json`),
-            JSON.stringify(result, null, 2),
+            JSON.stringify({ ...result, delta: { ...delta, modifiedKeys } }, null, 2),
             'utf8',
         );
         await this.pruneComparisonRevisions(comparisonDirectory, revision);
@@ -356,8 +363,8 @@ export class HistoricalComparisonService {
             const functionName = String(entry.functionName || 'unknown').trim() || 'unknown';
             const parameters = Number(entry.parameters || 0);
             const signature = `${functionName}#${parameters}`;
-            const ordinal = (occurrences.get(signature) || 0) + 1;
-            occurrences.set(signature, ordinal);
+            const ordinal = (occurrences.get(signature.toLocaleLowerCase()) || 0) + 1;
+            occurrences.set(signature.toLocaleLowerCase(), ordinal);
             return {
                 ...entry,
                 filePath: targetKey,
@@ -383,7 +390,7 @@ export class HistoricalComparisonService {
             const rightEntry = rightByKey.get(key);
             if (!rightEntry) {
                 removed += 1;
-            } else if (this.entriesHaveMetricChanges(leftEntry, rightEntry, session)) {
+            } else if (entriesHaveMetricChanges(leftEntry, rightEntry, session)) {
                 modified += 1;
             } else {
                 unchanged += 1;
@@ -395,67 +402,39 @@ export class HistoricalComparisonService {
             }
         }
 
+        // The axes of bars, cylinders and pies are names: they have no difference to show.
+        const isText = (metric: string) => {
+            const types = new Set([...left, ...right].map((entry) => typeof entry[metric]));
+            return types.has('string') && !types.has('number');
+        };
         const metrics = Array.from(new Set(selectedMetrics))
+            .filter((metric) => !isText(metric))
             .map((metric) => {
-                const leftValue = this.sumMetric(left, metric);
-                const rightValue = this.sumMetric(right, metric);
+                const leftValue = combineMetric(left, metric) ?? 0;
+                const rightValue = combineMetric(right, metric) ?? 0;
                 return {
                     metric,
                     left: leftValue,
                     right: rightValue,
                     delta: rightValue - leftValue,
                 };
-            });
+            })
+            .filter((metric) => left.length === 0 || right.length === 0 || isComparable(metric));
         return { added, removed, modified, unchanged, metrics };
     }
 
-    private entriesHaveMetricChanges(
-        left: Record<string, unknown>,
-        right: Record<string, unknown>,
+    /** The entries of both sides whose code changed. */
+    private modifiedKeys(
+        left: Record<string, unknown>[],
+        right: Record<string, unknown>[],
         session: UnifiedAnalysisSession,
-    ): boolean {
-        const ignored = new Set([
-            'comparisonKey',
-            'filePath',
-            'treePath',
-            'timestamp',
-            'status',
-            'lineStart',
-            'lineEnd',
-            'fileName',
-            'functionName',
-            'relativePath',
-        ]);
-        const keys = new Set([...Object.keys(left), ...Object.keys(right)]);
-        for (const key of keys) {
-            if (ignored.has(key)) {
-                continue;
-            }
-            const leftValue = left[key];
-            const rightValue = right[key];
-            if (
-                (typeof leftValue === 'number' || typeof rightValue === 'number')
-                && Number(leftValue || 0) !== Number(rightValue || 0)
-            ) {
-                return true;
-            }
-            if (
-                session.targetType === 'file'
-                && typeof leftValue === 'string'
-                && typeof rightValue === 'string'
-                && leftValue !== rightValue
-            ) {
-                return true;
-            }
-        }
-        return false;
-    }
-
-    private sumMetric(payload: Record<string, unknown>[], metric: string): number {
-        return payload.reduce((sum, entry) => {
-            const value = Number(entry[metric]);
-            return sum + (Number.isFinite(value) ? value : 0);
-        }, 0);
+    ): string[] {
+        const leftByKey = new Map(left.map((entry) => [String(entry.comparisonKey || ''), entry]));
+        const rightByKey = new Map(right.map((entry) => [String(entry.comparisonKey || ''), entry]));
+        return [...leftByKey].filter(([key, leftEntry]) => {
+            const rightEntry = rightByKey.get(key);
+            return rightEntry !== undefined && entriesHaveMetricChanges(leftEntry, rightEntry, session);
+        }).map(([key]) => key);
     }
 
     private async getSelectedMetricFields(session: UnifiedAnalysisSession): Promise<string[]> {

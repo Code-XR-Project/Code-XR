@@ -3,6 +3,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { launchServerWithFile } from '../../../core/server/launchServerWithFile';
 import { getActiveServerRegistry } from '../../../core/server/registry/activeServerRegistry';
+import { completeStoredVisualization } from './visualizationScene';
 import { getLogger } from '../../../platform/logging/sink';
 
 const logger = getLogger('VISUALIZATION_RESTORER');
@@ -122,11 +123,8 @@ export class VisualizationRestorer {
             const activeRegistry = getActiveServerRegistry();
             const activeServers = activeRegistry.getAllServers();
             
-            // Check by custom name or by path
-            const alreadyActive = activeServers.some((server: any) => 
-                server.customName === visualization.name || 
-                server.filePath === visualization.indexPath
-            );
+            // By path: several visualizations may have the same name (the suggested one, to begin with).
+            const alreadyActive = activeServers.some(server => server.htmlFile === visualization.indexPath);
 
             if (alreadyActive) {
                 logger.debug(() => `BROWSE-VISUALIZATIONS: Visualization "${visualization.name}" is already active`);
@@ -137,11 +135,15 @@ export class VisualizationRestorer {
             // Launch the visualization using the existing server launcher
             logger.debug(() => `BROWSE-VISUALIZATIONS: Launching server for visualization "${visualization.name}" with file: ${visualization.indexPath}`);
             
-            await launchServerWithFile(
+            await completeStoredVisualization(this.context, visualization.folderPath, visualization.name);
+            const launch = await launchServerWithFile(
                 this.context,
                 visualization.indexPath,
                 visualization.name // Use the extracted name as customName
             );
+            if (!launch.success) {
+                throw new Error(launch.error || 'Unknown error');
+            }
 
             logger.debug(() => `BROWSE-VISUALIZATIONS: Successfully launched visualization "${visualization.name}"`);
             void vscode.window.showInformationMessage(`Launched visualization: ${visualization.name}`);
@@ -179,7 +181,6 @@ export class VisualizationRestorer {
                 `Delete all ${folders.length} stored visualizations? This action cannot be undone.`,
                 { modal: true },
                 'Delete All',
-                'Cancel'
             );
 
             if (confirmResult !== 'Delete All') {
@@ -209,12 +210,5 @@ export class VisualizationRestorer {
             logger.error('BROWSE-VISUALIZATIONS: Error during reset:', error);
             void vscode.window.showErrorMessage(`Failed to reset visualizations: ${error instanceof Error ? error.message : String(error)}`);
         }
-    }
-
-    /**
-     * Get the visualize-data directory path
-     */
-    public getVisualizeDataPath(): string {
-        return this.visualizeDataPath;
     }
 }

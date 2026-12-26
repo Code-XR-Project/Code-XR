@@ -59,7 +59,8 @@ export interface DrillDownServiceOptions {
 }
 
 const DEFAULT_LOADING_DELAY_MS = 150;
-const DEFAULT_BATCH_SIZE = 80;
+/** Each run starts Python and asks git again, and shares its files out among the cores; a run that is stopped is lost. */
+const DEFAULT_BATCH_SIZE = 1000;
 // A drilled folder's city is built on `drillPath` (`<folder>/<path re-rooted
 // at the folder>`), so it starts at the folder instead of climbing every level
 // of the absolute path, and the folder is its one top district.
@@ -72,6 +73,19 @@ export class DrillRequestError extends Error {
     }
 }
 
+function emptyMessage(kind: DrillTarget['kind']): string {
+    return kind === 'file' ? 'No functions were found in this file.' : 'No analysable files in this folder.';
+}
+
+/** What the bar says of a dataset instead of its counts. */
+function readyMessage(kind: DrillTarget['kind'], { rows, found }: DrillDataset): string {
+    const count = (value: number): string => value.toLocaleString('en-US');
+    if (found !== undefined) {
+        return `${count(rows.length)} of ${count(found)} source files: the others are not shown. Open a subfolder to see them.`;
+    }
+    return rows.length ? '' : emptyMessage(kind);
+}
+
 export class DrillDownService {
     private readonly options: DrillDownServiceOptions;
     private readonly boundaryRoot: string;
@@ -79,6 +93,8 @@ export class DrillDownService {
     private readySignature = '';
     private readonly rootLabel: string;
     private readonly history: DrillHistory;
+    /** The history as of what the table shows: a jump that was overtaken never got there. */
+    private shown: { entries: DrillTarget[]; index: number };
     private readonly datasets: DrillDatasetBuilder;
     private readonly caseInsensitive: boolean;
     private readonly now: () => number;
@@ -87,6 +103,9 @@ export class DrillDownService {
     private requestSeq = 0;
     private running: AbortController | null = null;
     private disposed = false;
+    /** A jump the person asked for is being computed (not a background refresh). */
+    private moving = false;
+    private refreshAfterMove = false;
 
     constructor(options: DrillDownServiceOptions) {
         this.options = options;
@@ -96,6 +115,7 @@ export class DrillDownService {
         this.rootLabel = rootLabelOf(this.boundaryRoot);
         const homeRelative = toRelative(this.boundaryRoot, options.targetPath) ?? '';
         this.history = new DrillHistory({ kind: options.targetType, relativePath: homeRelative });
+        this.shown = this.history.snapshot();
         this.datasets = new DrillDatasetBuilder({
             analyzer: options.analyzer,
             readSessionSeed: options.readSessionSeed,
@@ -109,10 +129,6 @@ export class DrillDownService {
 
     public get root(): string {
         return this.boundaryRoot;
-    }
-
-    public get home(): DrillTarget {
-        return this.history.home;
     }
 
     public get current(): DrillTarget {
@@ -134,25 +150,21 @@ export class DrillDownService {
      */
     public async open(input: string, kind: DrillTargetKind): Promise<DrillDownEntity> {
         const target = this.resolveTarget(input, kind);
-        const before = this.history.snapshot();
         this.history.push(target);
-        return this.show(before);
+        return this.show();
     }
 
     public async back(): Promise<DrillDownEntity> {
-        const before = this.history.snapshot();
-        return this.history.back() ? this.show(before) : this.entity;
+        return this.history.back() ? this.show() : this.entity;
     }
 
     public async forward(): Promise<DrillDownEntity> {
-        const before = this.history.snapshot();
-        return this.history.forward() ? this.show(before) : this.entity;
+        return this.history.forward() ? this.show() : this.entity;
     }
 
     public async goHome(): Promise<DrillDownEntity> {
-        const before = this.history.snapshot();
         this.history.goHome();
-        return this.show(before);
+        return this.show();
     }
 
     /** A breadcrumb jump: `relativePath` comes from the entity's own crumbs. */
@@ -167,10 +179,15 @@ export class DrillDownService {
      */
     public async handleSourcesChanged(): Promise<void> {
         this.datasets.invalidateSeed();
-        if (this.disposed || this.history.atHome || this.entity.status === 'loading') {
+        if (this.disposed || this.history.atHome) {
             return;
         }
-        await this.show(null, { quiet: true });
+        if (this.moving) {
+            // The jump may have read the files before the save: refresh when it ends.
+            this.refreshAfterMove = true;
+            return;
+        }
+        await this.show({ quiet: true });
     }
 
     /**
@@ -185,7 +202,9 @@ export class DrillDownService {
         this.requestSeq++;
         this.running?.abort();
         this.running = null;
+        this.stopMove();
         this.history.goHome();
+        this.shown = this.history.snapshot();
         this.publish(this.homeEntity());
     }
 
@@ -219,24 +238,24 @@ export class DrillDownService {
     }
 
     /**
-     * Shows the history's current target. `before` is the history to put back
-     * if it cannot be shown (null for a refresh, which keeps the history).
+     * Shows the history's current target. If it cannot be shown, the history
+     * goes back to what the table has (a refresh keeps it as it is).
      */
-    private async show(
-        before: { entries: DrillTarget[]; index: number } | null,
-        options: { quiet?: boolean } = {},
-    ): Promise<DrillDownEntity> {
+    private async show(options: { quiet?: boolean } = {}): Promise<DrillDownEntity> {
         const target = this.history.current;
         const seq = ++this.requestSeq;
         this.running?.abort();
         this.running = null;
         if (this.history.atHome) {
+            this.stopMove();
+            this.shown = this.history.snapshot();
             this.publish(this.homeEntity());
             await this.options.activate('single');
             return this.entity;
         }
         const controller = new AbortController();
         this.running = controller;
+        this.moving = options.quiet !== true;
         const loadingTimer = options.quiet ? null : this.scheduleLoading(target, seq);
         try {
             const [dataset, chart] = await Promise.all([
@@ -246,18 +265,33 @@ export class DrillDownService {
             if (this.isSuperseded(seq)) {
                 return this.entity;
             }
-            await this.publishReady(target, dataset, chart, options.quiet === true);
+            await this.publishReady(target, dataset, chart, seq, options.quiet === true);
             return this.entity;
         } catch (error) {
-            return this.handleShowError(error, target, seq, before);
+            return this.handleShowError(error, target, seq, options.quiet === true);
         } finally {
             if (loadingTimer) {
                 clearTimeout(loadingTimer);
             }
             if (this.running === controller) {
                 this.running = null;
+                this.endMove();
             }
         }
+    }
+
+    private endMove(): void {
+        this.moving = false;
+        if (this.refreshAfterMove) {
+            this.refreshAfterMove = false;
+            void this.handleSourcesChanged();
+        }
+    }
+
+    /** Home is on the table: there is no drilled target left to refresh. */
+    private stopMove(): void {
+        this.moving = false;
+        this.refreshAfterMove = false;
     }
 
     private isSuperseded(seq: number): boolean {
@@ -286,7 +320,8 @@ export class DrillDownService {
         target: DrillTarget,
         dataset: DrillDataset,
         chart: DrillChart,
-        quiet = false,
+        seq: number,
+        quiet: boolean,
     ): Promise<void> {
         // A refresh can be asked twice for one save (the drilled target's own
         // watcher, then the session's re-analysis): the second finds the same
@@ -295,9 +330,14 @@ export class DrillDownService {
         if (quiet && signature === this.readySignature && this.entity.status === 'ready') {
             return;
         }
+        const datasetUrl = await this.datasets.write(dataset.rows, () => !this.isSuperseded(seq));
+        if (!datasetUrl || this.isSuperseded(seq)) {
+            // Somebody jumped while the file was being written. The history is
+            // already theirs: these rows would be drawn as their target.
+            return;
+        }
         this.readySignature = signature;
-        const datasetUrl = await this.datasets.write(dataset.rows);
-        const empty = target.kind === 'file' ? 'No functions were found in this file.' : 'No analysable files in this folder.';
+        this.shown = this.history.snapshot();
         this.publish(this.buildEntity({
             status: 'ready',
             datasetUrl,
@@ -309,9 +349,12 @@ export class DrillDownService {
             source: dataset.source,
             analyzed: dataset.analyzed,
             reused: dataset.reused,
-            message: dataset.rows.length ? '' : empty,
+            message: readyMessage(target.kind, dataset),
         }));
-        await this.options.activate('drill-down');
+        // A refresh changes the data only: the room may be on another analysis (#1440).
+        if (!quiet) {
+            await this.options.activate('drill-down');
+        }
     }
 
     /** The table keeps what it showed; only the bar reports the failure. A user move also rejects. */
@@ -319,13 +362,13 @@ export class DrillDownService {
         error: unknown,
         target: DrillTarget,
         seq: number,
-        before: { entries: DrillTarget[]; index: number } | null,
+        quiet: boolean,
     ): DrillDownEntity {
         if (this.isSuperseded(seq)) {
             return this.entity;
         }
-        if (before) {
-            this.history.reset(before);
+        if (!quiet) {
+            this.history.reset(this.shown);
         }
         const message = describeDrillError(error, target, this.rootLabel);
         this.publish({
@@ -337,7 +380,7 @@ export class DrillDownService {
             message,
             startedAt: null,
         });
-        if (!before) {
+        if (quiet) {
             return this.entity;
         }
         throw new DrillRequestError(message);

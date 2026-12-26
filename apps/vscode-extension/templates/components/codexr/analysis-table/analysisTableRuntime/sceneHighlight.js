@@ -311,7 +311,7 @@
   }
 
   function registerSceneHighlight(attempt) {
-    if (highlightState.registered || !revealIsLocalPage()) { return; }
+    if (highlightState.registered || !root.CodeXRCommonRuntime?.isHostComputerPage?.()) { return; }
     var client = root.CodeXRCollaborationRuntime?.getClient?.(root);
     if (typeof client?.onMessage !== 'function') {
       if (attempt < 60) { root.setTimeout?.(function () { registerSceneHighlight(attempt + 1); }, attempt < 30 ? 100 : 1000)?.unref?.(); }

@@ -1,3 +1,4 @@
+import type { LanLink } from '../lanLinks';
 import { EventEmitter } from 'events';
 import { ActiveServer, ActiveServerMetadata, ActiveServerRuntime, RegistryEvent, RegistryEventType, LaunchMode, CertMode } from './activeServerModel';
 import { RemoteAccessState } from '../../remote-access/remoteAccessModel';
@@ -172,6 +173,19 @@ export class ActiveServerRegistry {
         return true;
     }
 
+    /** The local network's link of a server as it is now; null when it is closed. Another address is news, the rest is only kept. */
+    public updateLanLink(serverId: string, link: LanLink | null): void {
+        const server = this.servers.get(serverId);
+        if (!server) {
+            return;
+        }
+        const moved = server.lan?.url !== link?.url;
+        server.lan = link ?? undefined;
+        if (moved) {
+            this.emitEvent('serverUpdated', serverId, server);
+        }
+    }
+
     /**
      * Get server by ID
      */
@@ -198,20 +212,6 @@ export class ActiveServerRegistry {
      */
     public getServerByPort(port: number): ActiveServer | undefined {
         return this.getAllServers().find(server => server.port === port);
-    }
-
-    /**
-     * Check if a server is registered
-     */
-    public hasServer(serverId: string): boolean {
-        return this.servers.has(serverId);
-    }
-
-    /**
-     * Get count of active servers
-     */
-    public getServerCount(): number {
-        return this.servers.size;
     }
 
     /**
@@ -253,42 +253,6 @@ export class ActiveServerRegistry {
         }
 
         return removedCount;
-    }
-
-    /**
-     * Get registry statistics
-     */
-    public getStats(): {
-        total: number;
-        running: number;
-        stopped: number;
-        error: number;
-        byMode: { [mode: string]: number };
-        byCertMode: { [mode: string]: number };
-    } {
-        const servers = this.getAllServers();
-        
-        const stats = {
-            total: servers.length,
-            running: 0,
-            stopped: 0,
-            error: 0,
-            byMode: {} as { [mode: string]: number },
-            byCertMode: {} as { [mode: string]: number }
-        };
-
-        for (const server of servers) {
-            // Count by status
-            stats[server.status]++;
-            
-            // Count by launch mode
-            stats.byMode[server.launchMode] = (stats.byMode[server.launchMode] || 0) + 1;
-            
-            // Count by cert mode
-            stats.byCertMode[server.certMode] = (stats.byCertMode[server.certMode] || 0) + 1;
-        }
-
-        return stats;
     }
 
     /**

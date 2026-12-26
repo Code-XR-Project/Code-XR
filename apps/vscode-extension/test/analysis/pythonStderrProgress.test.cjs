@@ -71,21 +71,21 @@ const EXPECTED_REPORTS = [
     { message: 'File analysis completed!' },
 ];
 
-function writeFakeBackend(extensionPath, stderrLines, exitCode) {
+function writeFakeBackend(extensionPath, stderrLines, exitCode, payload = { files: [1, 2], summary: {} }) {
     const scriptDirectory = path.join(extensionPath, 'dist', 'code_analysis', 'python');
     fs.mkdirSync(scriptDirectory, { recursive: true });
     const script = [
         `const lines = ${JSON.stringify(stderrLines)};`,
         "process.stderr.write(lines.join('\\n') + '\\n');",
-        "process.stdout.write('noise\\n=== JSON_START ===\\n' + JSON.stringify({ files: [1, 2], summary: {} }) + '\\n=== JSON_END ===\\n');",
+        `process.stdout.write('noise\\n=== JSON_START ===\\n' + JSON.stringify(${JSON.stringify(payload)}) + '\\n=== JSON_END ===\\n');`,
         `process.exitCode = ${exitCode};`,
     ].join('\n');
     fs.writeFileSync(path.join(scriptDirectory, 'main.py'), script);
 }
 
-async function runFileAnalysis(stderrLines, exitCode = 0) {
+async function runFileAnalysis(stderrLines, exitCode = 0, options = undefined, { payload, ...target } = {}) {
     const extensionPath = fs.mkdtempSync(path.join(os.tmpdir(), 'codexr-stderr-'));
-    writeFakeBackend(extensionPath, stderrLines, exitCode);
+    writeFakeBackend(extensionPath, stderrLines, exitCode, payload);
     const fake = createFakeVscode();
     const context = fakeExtensionContext({ extensionPath, extensionMode: ExtensionMode.Production });
     const silence = muteConsole();
@@ -101,11 +101,12 @@ async function runFileAnalysis(stderrLines, exitCode = 0) {
                     analysisMode: 'LivePanel',
                     targetType: 'file',
                     targetPath: path.join(extensionPath, 'target.py'),
-                }) };
+                    ...target,
+                }, options) };
             } catch (error) {
                 outcome = { error };
             }
-            return { ...outcome, reports: fake.progressReports.map((entry) => entry.report) };
+            return { ...outcome, reports: fake.progressReports.map((entry) => entry.report), messages: fake.messages };
         });
     } finally {
         silence.restore();
@@ -141,4 +142,32 @@ test('stderr is split on newlines inside one chunk, and a non-zero exit still re
         'three',
         'Analysis failed',
     ]);
+});
+
+test('a folder with more files than one analysis takes says so once, and never in a silent re-analysis', async () => {
+    const line = '{"fileLimit":{"kept":5000,"found":18487}}';
+
+    const { messages, reports } = await runFileAnalysis([line]);
+    assert.deepEqual(messages.map(({ kind, message }) => [kind, message]), [[
+        'warning',
+        'This folder has 18,487 source files and one analysis takes 5,000: the others are not shown. Analyze a subfolder to see them.',
+    ]]);
+    assert.deepEqual(reports.map((report) => report.message), ['Starting LivePanel analysis...', 'File analysis completed!']);
+
+    assert.deepEqual((await runFileAnalysis([line], 0, { silent: true })).messages, []);
+});
+
+test('a folder without code says so, and says when its subfolders were not analyzed', async () => {
+    const run = async (target, options) => (await runFileAnalysis([], 0, options, { targetType: 'directory', targetPath: '/work/shop', payload: [], ...target }))
+        .messages.map(({ kind, message }) => [kind, message]);
+
+    // The usual project: everything is in src/, and "Analyze Project (XR)" reads the top folder only.
+    assert.deepEqual(await run({ analysisMode: 'XR', isDeep: false }), [[
+        'warning',
+        'There are no source files directly in "shop", and its subfolders were not analyzed. Use the Deep analysis to include them.',
+    ]]);
+    assert.deepEqual(await run({ isDeep: true }), [['warning', 'There are no source files that Code-XR can analyze in "shop".']]);
+    assert.deepEqual(await run({ isDeep: false }, { silent: true }), [], 'a silent re-analysis says nothing');
+    assert.deepEqual(await run({ isDeep: false, payload: [{ fileName: 'a.py' }] }), []);
+    assert.deepEqual(await run({ targetType: 'file' }), [], 'a file without functions has its own summary');
 });

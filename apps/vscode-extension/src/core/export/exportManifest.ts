@@ -5,6 +5,7 @@ import { ExportGitData } from './gitRevisionExportCore';
 import type { ExportSelection } from './exportModeSelection';
 import { resolveTemplatePath } from '../../platform/templatePaths';
 import { readLiveReloadScript } from '../../platform/liveReloadScripts';
+import { EXPORT_MANIFEST_FILE_NAME } from '../analysis/watchers/analysisFilePolicy';
 
 /**
  * Self-contained export support.
@@ -31,7 +32,7 @@ import { readLiveReloadScript } from '../../platform/liveReloadScripts';
  * compiled module directly.
  */
 
-export const EXPORT_MANIFEST_FILE_NAME = 'codexr-export-manifest.json';
+export { EXPORT_MANIFEST_FILE_NAME };
 export const EXPORT_README_FILE_NAME = 'README-EXPORT.md';
 
 /** Root-level file that unmistakably marks an XR scene folder. */
@@ -234,6 +235,23 @@ function relativizeField(record: Record<string, unknown>, key: string): boolean 
     return true;
 }
 
+/** Tells an exported LivePanel page that no server answers it: no live channel, no Git comparison. */
+async function markOfflineLivePanel(destinationPath: string): Promise<boolean> {
+    for (const page of ['directoryAnalysis.html', 'fileAnalysis.html']) {
+        const pagePath = path.join(destinationPath, page);
+        if (!fs.existsSync(pagePath)) {
+            continue;
+        }
+        const original = await fs.promises.readFile(pagePath, 'utf8');
+        const updated = original.replace('window.initialTheme = ', 'window.codexrOfflineExport = true;\n    window.initialTheme = ');
+        if (updated !== original) {
+            await fs.promises.writeFile(pagePath, updated, 'utf8');
+            return true;
+        }
+    }
+    return false;
+}
+
 /**
  * Stamp export-only runtime configuration into the copied HTML. Collaboration
  * remains enabled long enough to load the offline manifest, but live screen
@@ -243,7 +261,7 @@ function relativizeField(record: Record<string, unknown>, key: string): boolean 
 export async function configureOfflineExportHtml(destinationPath: string): Promise<boolean> {
     const indexPath = path.join(destinationPath, 'index.html');
     if (!fs.existsSync(indexPath)) {
-        return false;
+        return markOfflineLivePanel(destinationPath);
     }
     const original = await fs.promises.readFile(indexPath, 'utf8');
     const updateConfig = (
@@ -400,6 +418,10 @@ async function collectDependencyEntity(
             revision: newest.revision,
             ...(dataset && dataset.sourceRevision !== undefined
                 ? { sourceRevision: dataset.sourceRevision }
+                : {}),
+            // Without its scope the graph of one file is drawn as an empty folder.
+            ...(dataset?.targetType === 'file'
+                ? { scope: { kind: 'file', relativePath: String(dataset.targetRelativePath ?? '') } }
                 : {}),
         },
     };
@@ -626,17 +648,17 @@ function projectEvolutionReason(
         : `No evolution movie was generated before export.${suffixes.missing}`;
 }
 
-/** Overwrites, from `components/common/`, each of `fileNames` that folder ships; returns the ones it refreshed. */
-async function refreshSharedRuntimeCopies(destinationPath: string, extensionPath: string, fileNames: string[]): Promise<string[]> {
-    const refreshed: string[] = [];
-    for (const fileName of fileNames) {
-        const sharedFilePath = resolveTemplatePath(extensionPath, 'components', 'common', fileName);
-        if (fs.existsSync(sharedFilePath)) {
-            await fs.promises.copyFile(sharedFilePath, path.join(destinationPath, fileName));
-            refreshed.push(fileName);
-        }
+/** The runtime `fileName` as the templates folder `folder` ships it today, joined from its parts or as one file; null when it has none. */
+async function readTemplateRuntime(folder: string, fileName: string): Promise<string | null> {
+    const partsDir = path.join(folder, fileName.replace(/\.js$/, ''));
+    const manifestPath = path.join(partsDir, 'manifest.json');
+    if (fs.existsSync(manifestPath)) {
+        const manifest = JSON.parse(await fs.promises.readFile(manifestPath, 'utf8')) as { parts: string[] };
+        const contents = await Promise.all(manifest.parts.map((part) => fs.promises.readFile(path.join(partsDir, part), 'utf8')));
+        return contents.join('\n');
     }
-    return refreshed;
+    const singleFilePath = path.join(folder, fileName);
+    return fs.existsSync(singleFilePath) ? fs.promises.readFile(singleFilePath, 'utf8') : null;
 }
 
 /**
@@ -659,40 +681,25 @@ export async function refreshRuntimeCopies(
     if (!fs.existsSync(componentsRoot)) {
         return [];
     }
-    const componentFolders = fs.readdirSync(componentsRoot, { withFileTypes: true })
+    const runtimeFolders = fs.readdirSync(componentsRoot, { withFileTypes: true })
         .filter((entry) => entry.isDirectory())
-        .map((entry) => entry.name);
+        .map((entry) => path.join(componentsRoot, entry.name));
+    runtimeFolders.push(resolveTemplatePath(extensionPath, 'components', 'common'));
 
     const refreshed: string[] = [];
     const rootJsFiles = fs.readdirSync(destinationPath)
         .filter((name) => name.endsWith('.js'));
 
     for (const fileName of rootJsFiles) {
-        const runtimeBase = fileName.replace(/\.js$/, '');
-        for (const componentFolder of componentFolders) {
-            const partsDir = path.join(componentsRoot, componentFolder, runtimeBase);
-            const manifestPath = path.join(partsDir, 'manifest.json');
-            const singleFilePath = path.join(componentsRoot, componentFolder, fileName);
-
-            if (fs.existsSync(manifestPath)) {
-                const manifest = JSON.parse(await fs.promises.readFile(manifestPath, 'utf8')) as {
-                    parts: string[];
-                };
-                const contents = await Promise.all(manifest.parts.map(
-                    (part) => fs.promises.readFile(path.join(partsDir, part), 'utf8'),
-                ));
-                await fs.promises.writeFile(path.join(destinationPath, fileName), contents.join('\n'), 'utf8');
-                refreshed.push(fileName);
-                break;
-            }
-            if (fs.existsSync(singleFilePath)) {
-                await fs.promises.copyFile(singleFilePath, path.join(destinationPath, fileName));
+        for (const folder of runtimeFolders) {
+            const content = await readTemplateRuntime(folder, fileName);
+            if (content !== null) {
+                await fs.promises.writeFile(path.join(destinationPath, fileName), content, 'utf8');
                 refreshed.push(fileName);
                 break;
             }
         }
     }
-    refreshed.push(...await refreshSharedRuntimeCopies(destinationPath, extensionPath, rootJsFiles.filter((name) => !refreshed.includes(name))));
 
     // The live reload bootstrap ships as main.js; refresh it from the XR source only
     // when the folder is unmistakably an XR scene (a LivePanel folder also has

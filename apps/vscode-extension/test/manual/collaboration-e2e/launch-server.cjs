@@ -1,6 +1,7 @@
 'use strict';
 // Launches a real directory XR analysis (HTTPS server) through the core, no VS Code.
-// Usage: node launch-server.cjs <targetFolder>   -> prints "URL <url>" and stays alive.
+// Usage: node launch-server.cjs <targetFolder> [kind]   -> prints "URL <url>" and stays alive.
+// kind: directory-deep (default), directory, file, dom.
 // Needs `npm run compile-tests` first (it loads out/) and a Python venv with the
 // backend's requirements (CODEXR_VENV, default backend/artifacts/analysis-test-venv).
 // Control API on 127.0.0.1:3999: /invite /code /participants /kick?id= /touch /info
@@ -12,6 +13,8 @@ const target = path.resolve(process.argv[2] || path.join(repoRoot, 'backend', 'm
 const storage = fs.mkdtempSync(path.join(os.tmpdir(), 'codexr-e2e-'));
 fs.mkdirSync(path.join(storage, 'python-env'), { recursive: true });
 fs.symlinkSync(process.env.CODEXR_VENV || path.join(repoRoot, 'backend', 'artifacts', 'analysis-test-venv'), path.join(storage, 'python-env', 'venv'), 'dir');
+// The voice models of this computer, for agent-voice.cjs.
+if (process.env.CODEXR_SPEECH_MODELS) { fs.symlinkSync(path.resolve(process.env.CODEXR_SPEECH_MODELS), path.join(storage, 'speech-models'), 'dir'); }
 const state = new Map();
 const globalState = { get: (k, f) => (state.has(k) ? state.get(k) : f), update: async (k, v) => { state.set(k, v); }, keys: () => [...state.keys()] };
 const stubHost = {
@@ -37,7 +40,8 @@ async function main() {
   require(out('core','remote-access','remoteAccessManager.js')).RemoteAccessManager.initialize(context);
   require(out('core','server','serverControl.js')).ServerControl.initialize(context);
   const { AnalysisOrchestrator } = require(out('core', 'analysis', 'analysisOrchestrator.js'));
-  await AnalysisOrchestrator.orchestrateAnalysis(target, 'XR', 'directory', context, true);
+  const kind = process.argv[3] || 'directory-deep';
+  await AnalysisOrchestrator.orchestrateAnalysis(target, kind === 'dom' ? 'VisualizeDOM' : 'XR', /^directory/.test(kind) ? 'directory' : 'file', context, kind === 'directory-deep');
   const reg = require(out('core', 'server', 'registry', 'activeServerRegistry.js'));
   const servers = reg.getActiveServerRegistry().getServers ? reg.getActiveServerRegistry().getServers() : [];
   console.log('SERVERS', JSON.stringify(servers.map(s => ({ id: s.id, url: s.url, port: s.port })), null, 0));

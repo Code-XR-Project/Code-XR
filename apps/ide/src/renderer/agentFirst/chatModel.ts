@@ -4,7 +4,8 @@ import { startsTurn, type AgentSessionState, type PromptAttachment, type PromptC
 import type { ChatAttachment } from '../../shared/agents.ts';
 import { CONTEXT_BUDGET_CHARS, contextMentionLabel, findContextMentions, MAX_PROMPT_IMAGE_BYTES, MAX_PROMPT_IMAGES, PROMPT_IMAGE_TYPES } from '@codexr/core/agent-prompts/contextMentions';
 import { matchPromptCommand, type PromptPlaceholder } from '@codexr/core/agent-prompts/promptLibrary';
-import { diffLines, splitLines } from '../../shared/lineDiff.ts';
+import { reviewLines } from '@codexr/core/agent-review/hunkReview';
+import { diffLines } from '../../shared/lineDiff.ts';
 import { t, type MessageKey } from '../../shared/i18n/i18n.ts';
 
 /**
@@ -64,12 +65,12 @@ export function diffLinesForCard(oldText: string | null, newText: string, contex
     const before = oldText ?? '';
     const lines: DiffLine[] = [];
     if (oldText === null) {
-        for (const text of splitLines(newText)) {
+        for (const text of reviewLines(newText)) {
             lines.push({ kind: 'add', text });
         }
         return cap(lines, maxLines);
     }
-    const original = splitLines(before);
+    const original = reviewLines(before);
     const hunks = diffLines(before, newText);
     let cursor = 0;
     hunks.forEach((hunk, hunkIndex) => {
@@ -112,7 +113,7 @@ function cap(lines: DiffLine[], maxLines: number): DiffLine[] {
 /** Added and removed line counts of a change, for the "+3 -1" labels. */
 export function changeCounts(oldText: string | null, newText: string): { readonly added: number; readonly removed: number } {
     if (oldText === null) {
-        return { added: splitLines(newText).length, removed: 0 };
+        return { added: reviewLines(newText).length, removed: 0 };
     }
     let added = 0;
     let removed = 0;

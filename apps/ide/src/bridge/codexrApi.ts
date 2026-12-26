@@ -151,6 +151,7 @@ export function createCodexrApi(shell: IpcAdapter): CodeXRApi {
             rename: (sessionId: string, title: string) => ipc.invoke(AGENT_SESSION_CHANNELS.rename, sessionId, title),
             remove: (sessionId: string, options?: { readonly removeWorktree?: boolean }) => ipc.invoke(AGENT_SESSION_CHANNELS.remove, sessionId, { removeWorktree: options?.removeWorktree === true }),
             markRead: (sessionId: string) => ipc.invoke(AGENT_SESSION_CHANNELS.markRead, sessionId),
+            reconnect: (sessionId: string) => ipc.invoke(AGENT_SESSION_CHANNELS.reconnect, sessionId),
             // #942: the kind is checked in main, which computes the time itself.
             snooze: (sessionId: string, kind: string) => ipc.invoke(AGENT_SESSION_CHANNELS.snooze, sessionId, kind),
             unsnooze: (sessionId: string) => ipc.invoke(AGENT_SESSION_CHANNELS.unsnooze, sessionId),
@@ -312,6 +313,7 @@ export function createCodexrApi(shell: IpcAdapter): CodeXRApi {
             onHostUi: (listener: (event: HostUiEvent) => void) => ipc.on(EXTENSION_IPC_EVENTS.extensionsHostUi, listener),
             documentEvents: (events: readonly DocumentEvent[]) => ipc.invoke(EXTENSION_IPC_CHANNELS.extensionsDocuments, events),
             provide: (request: ProvideRequest) => ipc.invoke(EXTENSION_IPC_CHANNELS.extensionsProvide, request),
+            cancelProvide: (requestId: number) => ipc.invoke(EXTENSION_IPC_CHANNELS.extensionsCancelProvide, requestId),
             view: (request: ViewRequest) => ipc.invoke(EXTENSION_IPC_CHANNELS.extensionsView, request),
             webview: (event: WebviewWorkbenchEvent) => ipc.invoke(EXTENSION_IPC_CHANNELS.extensionsWebview, event),
         }),
@@ -452,6 +454,7 @@ export function createCodexrApi(shell: IpcAdapter): CodeXRApi {
             input: (id: number, data: string) => terminalInput(id, data),
             resize: (id: number, cols: number, rows: number) => ipc.invoke(IPC_CHANNELS.terminalResize, id, cols, rows),
             kill: (id: number) => ipc.invoke(IPC_CHANNELS.terminalKill, id),
+            drawn: (id: number, length: number) => ipc.invoke(IPC_CHANNELS.terminalDrawn, id, length),
             onData: (listener: (event: TerminalDataEvent) => void) => ipc.on(IPC_EVENTS.terminalData, listener),
             onExit: (listener: (event: TerminalExitEvent) => void) => ipc.on(IPC_EVENTS.terminalExit, listener),
         }),

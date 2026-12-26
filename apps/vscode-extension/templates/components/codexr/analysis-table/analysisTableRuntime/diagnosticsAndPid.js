@@ -206,8 +206,12 @@
     // The dead zone is RELATIVE to the current scale (with the absolute value
     // as a floor): a fixed epsilon meant 0.1 % of a flat chart's scale (hyper
     // sensitive) but 15 % of boats' 0.01 X scale (numb) — same knob, opposite
-    // behaviour per chart.
-    var epsilon = Math.max(profile.epsilon, Math.abs(currentValue) * PID_PROFILE.relativeEpsilonRatio);
+    // behaviour per chart. The floor is never more than a part of the scale:
+    // areas in the millions need one far below it.
+    var epsilon = Math.max(
+      Math.min(profile.epsilon, Math.abs(currentValue) * PID_PROFILE.epsilonShareOfScale),
+      Math.abs(currentValue) * PID_PROFILE.relativeEpsilonRatio
+    );
     if (Math.abs(error) <= epsilon) {
       resetPidAxisState(axisState);
       return {
@@ -239,7 +243,7 @@
 
     return {
       nextValue: nextValue,
-      changed: Math.abs(nextValue - currentValue) > 0.0001,
+      changed: isScaleChange(nextValue, currentValue),
       stable: false,
       error: error
     };

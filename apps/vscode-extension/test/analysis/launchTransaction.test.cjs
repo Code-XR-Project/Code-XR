@@ -231,7 +231,7 @@ async function withPipeline(body) {
             return true;
         };
         const { SessionWatcherManager } = requireOut('core/analysis/watchers/sessionWatcherManager.js');
-        SessionWatcherManager.prototype.stopWatchingSession = async () => {
+        SessionWatcherManager.stopSession = async () => {
             events.push('watcher:stop');
         };
         const { LaunchControl } = requireOut('core/analysis/launch/launchControl.js');
@@ -242,7 +242,6 @@ async function withPipeline(body) {
             id: 'session-1',
             targetPath: '/tmp/a.ts',
             outputDirectory: 'a_XR_file_session-1',
-            requiredFiles: new Map(),
         };
         const config = (overrides = {}) => ({
             logPrefix: 'TEST',
@@ -383,7 +382,19 @@ test('resolveLauncher dispatches every supported kind and refuses the rest by na
 test('cleanup sweeps every folder the launchers write, plus the legacy root', async () => {
     await withOut(async ({ requireOut }) => {
         const { ANALYSIS_STORAGE_FOLDERS, getSweptStorageFolders } = requireOut('core/analysis/launch/storageFolders.js');
-        assert.deepEqual(getSweptStorageFolders(), ['fileAnalysis', 'directoryAnalysis', 'visualizeDOMAnalysis', 'analysis', 'historical-comparisons']);
+        assert.deepEqual(getSweptStorageFolders(), [
+            'fileAnalysis', 'directoryAnalysis', 'visualizeDOMAnalysis', 'analysis',
+            'historical-comparisons', 'dependency-graphs', 'project-evolution', 'export-git',
+        ]);
+
+        // The caches of the other modes write where the table says.
+        for (const file of ['dependencies/dependencyGraphService.ts', 'history/projectEvolutionService.ts', 'export/gitRevisionExporter.ts']) {
+            const source = fs.readFileSync(path.join(__dirname, '..', '..', 'src', 'core', ...file.split('/')), 'utf8');
+            assert.match(source, /(?:join|pythonWorkFolder)\(\s*storageRoot,\s*\[?[A-Z_]+_STORAGE_FOLDER/, file);
+        }
+        // pythonWorkFolder joins like path.join, except on Windows, where its own sweep deletes them.
+        const { pythonWorkFolder } = requireOut('core/analysis/launch/workFolders.js');
+        assert.equal(pythonWorkFolder('/s', ['project-evolution', 'id'], 'linux'), path.join('/s', 'project-evolution', 'id'));
 
         // Every folder name a launcher passes to the pipeline is swept.
         const launcherSources = ['launcherXRAnalysis.ts', 'launcherLivePanel.ts', 'launcherVisualizeDOM.ts']
@@ -448,5 +459,42 @@ test('the host tables derived from the analysis types are unchanged', async () =
         assert.equal(dep.isAvailable({ datasetUrl: '/d.json' }), true);
         assert.equal(dep.isAvailable({}), false);
         assert.equal(dep.isAvailable(null), false);
+    });
+});
+
+test('#1478 the server of a session says what kind of analysis it serves', async () => {
+    await withOut(async ({ requireOut, context }) => {
+        const { ServerLaunchOrchestrator } = requireOut('core/analysis/session-servers/serverLaunchOrchestrator.js');
+        const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'codexr-launch-dom-'));
+        try {
+            fs.writeFileSync(path.join(folder, 'index.html'), '<html></html>');
+            const orchestrator = new ServerLaunchOrchestrator(context);
+            let told;
+            orchestrator.multiServerLauncher = { launchServer: async (_file, _name, metadata) => { told = metadata; return { success: false }; } };
+            await orchestrator.launchServerForSession({ sessionId: 's-1', targetPath: '/p/page.html', serverType: 'http' }, { savedFilesPath: folder, analysisMode: 'VisualizeDOM', targetType: 'file' });
+            assert.deepEqual(told, { sessionId: 's-1', analysisMode: 'VisualizeDOM' });
+        } finally {
+            fs.rmSync(folder, { recursive: true, force: true });
+        }
+    });
+});
+
+test('closing while the watcher starts stops that watcher once it has started', async () => {
+    await withPipeline(async ({ executeLaunchPipeline, control, session, context, config, events, markServerLive }) => {
+        let started;
+        const launch = executeLaunchPipeline(session, context, config({
+            startWatcher: () => new Promise((resolve) => { // a big folder: listing it takes a while
+                markServerLive();
+                started = () => { events.push('watcher:start'); resolve('watcher-1'); };
+            }),
+        }), { control, timeoutMs: 0 });
+        while (!started) {
+            await tick();
+        }
+        await control.close(session.id);
+        await launch;
+        started();
+        await tick();
+        assert.deepEqual(events.slice(-2), ['watcher:start', 'watcher:stop']);
     });
 });

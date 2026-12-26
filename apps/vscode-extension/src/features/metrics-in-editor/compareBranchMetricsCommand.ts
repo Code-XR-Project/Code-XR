@@ -1,5 +1,5 @@
 import * as vscode from 'vscode';
-import { execFile } from 'child_process';
+import { runGit } from '../../core/common/gitCli';
 import { ExecutePython } from '../../core/analysis/python/executePython';
 import { branchReportMarkdown } from '../../core/metrics/branchMetricsDelta';
 import { isSupportedExtension } from '../../core/analysis/languages/supportedLanguages';
@@ -23,15 +23,7 @@ interface BaseItem extends vscode.QuickPickItem {
 }
 
 function gitIn(cwd: string): GitTextRunner {
-    return (args) => new Promise((resolve, reject) => {
-        execFile('git', [...args], { cwd, maxBuffer: 64 * 1024 * 1024, timeout: 60_000, windowsHide: true }, (error, stdout, stderr) => {
-            if (error) {
-                reject(new Error(String(stderr || error.message).trim()));
-                return;
-            }
-            resolve(stdout);
-        });
-    });
+    return async (args) => (await runGit(cwd, args, { timeoutMs: 60_000 })).stdout;
 }
 
 async function pickFolder(): Promise<vscode.WorkspaceFolder | undefined> {
@@ -59,9 +51,12 @@ export function baseItems(bases: { readonly branches: readonly string[]; readonl
 }
 
 export async function compareBranchMetricsCommand(context: vscode.ExtensionContext): Promise<void> {
+    if (!vscode.workspace.workspaceFolders?.length) {
+        void vscode.window.showInformationMessage('Open a folder under Git to compare its branch metrics.');
+        return;
+    }
     const folder = await pickFolder();
     if (!folder) {
-        void vscode.window.showInformationMessage('Open a folder under Git to compare its branch metrics.');
         return;
     }
     const root = folder.uri.fsPath;

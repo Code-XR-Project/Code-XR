@@ -5,6 +5,8 @@ import { UnifiedSessionRegistry } from '../analysis/session/sessionRegistry';
 import { decorateDirectoryEntries } from './gitAnalysisShared';
 import { CachedPayload, GitAnalysisSessionContext } from './gitAnalysisSessionContext';
 import { JobRunner, JobTicket } from '../analysis/launch/jobRunner';
+import { PROJECT_EVOLUTION_STORAGE_FOLDER } from '../analysis/launch/storageFolders';
+import { pythonWorkFolder } from '../analysis/launch/workFolders';
 import { GitRepositoryService } from './gitRepositoryService';
 import {
     GitAnalysisSourceCatalog,
@@ -74,7 +76,7 @@ export class ProjectEvolutionService {
         const storageRoot = privateStorageRoot(hostPathsFromContext(context));
         this.gitService = new GitRepositoryService(
             session.targetPath,
-            path.join(storageRoot, 'project-evolution', sessionId, 'snapshots'),
+            pythonWorkFolder(storageRoot, [PROJECT_EVOLUTION_STORAGE_FOLDER, sessionId, 'snapshots']),
         );
         this.analysis = new GitAnalysisSessionContext(session, this.gitService, staticRoot, sourceCatalog, context, {
             cacheVersion: ANALYZER_CACHE_VERSION,
@@ -122,10 +124,14 @@ export class ProjectEvolutionService {
 
     /**
      * Takes the job slot synchronously (before the caller's first await), or
-     * returns null when a movie is already being generated.
+     * returns null when a movie is already being generated. The background
+     * movie gives way; what it has analysed is in the cache.
      */
-    public reserveGeneration(request: ProjectEvolutionRequest): JobTicket<ProjectEvolutionResult> | null {
-        return this.jobs.tryReserve(request);
+    public reserveGeneration(
+        request: ProjectEvolutionRequest,
+        options?: { background?: boolean },
+    ): JobTicket<ProjectEvolutionResult> | null {
+        return this.jobs.tryReserve(request, options);
     }
 
     /** Runs a reserved generation. Rejects with project-evolution-cancelled/-timeout when stopped. */
@@ -141,8 +147,9 @@ export class ProjectEvolutionService {
     public generate(
         request: ProjectEvolutionRequest,
         onProgress: (progress: ProjectEvolutionProgress) => void,
+        options?: { background?: boolean },
     ): Promise<ProjectEvolutionResult> {
-        const ticket = this.reserveGeneration(request);
+        const ticket = this.reserveGeneration(request, options);
         if (!ticket) {
             return Promise.reject(new Error('project-evolution-busy'));
         }
@@ -412,6 +419,8 @@ export class ProjectEvolutionService {
         }
         return payload.map((entry) => ({
             ...entry,
+            // The analysed file, not its snapshot in the storage of Code-XR, which is in the home of the user (#1489).
+            filePath: session.targetPath,
             evolutionKey: `function:${String(entry.functionName || entry.name || 'unknown').toLocaleLowerCase()}`,
         }));
     }

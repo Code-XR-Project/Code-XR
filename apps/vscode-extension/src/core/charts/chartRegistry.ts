@@ -39,14 +39,6 @@ export class BabiaChartRegistry {
     }
 
     /**
-     * Register a new chart type
-     */
-    public registerChart(chart: ChartMetadata): void {
-        this.charts.set(chart.id, chart);
-        logger.debug(() => `Registered chart type '${chart.id}'`);
-    }
-
-    /**
      * Get a chart by ID
      */
     public getChart(chartId: string): ChartMetadata | undefined {
@@ -61,34 +53,9 @@ export class BabiaChartRegistry {
     }
 
     /**
-     * Get charts by category
-     */
-    public getChartsByCategory(category: string): ChartMetadata[] {
-        return Array.from(this.charts.values()).filter(chart => chart.category === category);
-    }
-
-    /**
      * Check if a chart type exists
      */
     public hasChart(chartId: string): boolean {
         return this.charts.has(chartId);
-    }
-
-    /**
-     * Get all available chart IDs
-     */
-    public getChartIds(): string[] {
-        return Array.from(this.charts.keys());
-    }
-
-    /**
-     * Get chart names for display
-     */
-    public getChartNames(): Array<{ id: string; name: string; description: string }> {
-        return Array.from(this.charts.values()).map(chart => ({
-            id: chart.id,
-            name: chart.name,
-            description: chart.description
-        }));
     }
 }

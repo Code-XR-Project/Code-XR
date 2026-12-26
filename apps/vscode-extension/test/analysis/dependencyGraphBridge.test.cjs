@@ -14,7 +14,7 @@
  *     vocabularies, the String() coercion they apply, the relation-filter
  *     and mapping filters, and a table of hostile scopes (absolute paths,
  *     `..` segments, backslashes, the 1024-character limit, wrong kinds);
- *   - start: the three refusals, the exact entity written for an empty room
+ *   - start: the two refusals, a start during the run made on opening, the exact entity written for an empty room
  *     (the defaults table, compared with deepEqual), the per-field fallbacks
  *     from an existing entity, and when a refresh is requested.
  */
@@ -46,13 +46,9 @@ function createMessageContext() {
 function createService(overrides = {}) {
     return {
         availability: { enabled: true, reason: null },
-        busy: false,
         initialScope: { kind: 'directory', relativePath: '' },
         getAvailability() {
             return this.availability;
-        },
-        isBusy() {
-            return this.busy;
         },
         getInitialScope() {
             return this.initialScope;
@@ -126,6 +122,14 @@ test('settings: an absent or empty payload writes only the entity key', async ()
         assert.deepEqual(settingsEntity(DependencyGraphBridge, undefined), key);
         assert.deepEqual(settingsEntity(DependencyGraphBridge, {}), key);
         assert.deepEqual(settingsEntity(DependencyGraphBridge, { relationFilters: {}, mapping: {} }), key);
+    });
+});
+
+test('settings: two people changing two filters or two metrics at once keep both (#1177)', async () => {
+    await withBridge(async ({ DependencyGraphBridge }) => {
+        const existing = { relationFilters: { import: false, call: true }, mapping: { size: 'cycleSize' } };
+        assert.deepEqual(settingsEntity(DependencyGraphBridge, { relationFilters: { call: false } }, existing).relationFilters, { import: false, call: false });
+        assert.deepEqual(settingsEntity(DependencyGraphBridge, { mapping: { color: 'cycleSize' } }, existing).mapping, { size: 'cycleSize', color: 'cycleSize' });
     });
 });
 
@@ -331,7 +335,7 @@ async function runStart(DependencyGraphBridge, { service, existing, payload }) {
     return { handled, host, log: messageContext.log };
 }
 
-test('start: no service, an unavailable service and a busy service each answer with an error and stop', async () => {
+test('start: no service and an unavailable service each answer with an error and stop', async () => {
     await withBridge(async ({ DependencyGraphBridge, coordinatorCalls }) => {
         const noService = await runStart(DependencyGraphBridge, { service: null });
         assert.equal(noService.handled, true);
@@ -348,13 +352,81 @@ test('start: no service, an unavailable service and a busy service each answer w
             payload: { message: 'Not a directory analysis.' },
         }]]);
 
-        const busy = await runStart(DependencyGraphBridge, { service: createService({ busy: true }) });
-        assert.deepEqual(busy.log, [['send', {
-            type: 'dependency-graph-error',
-            payload: { message: 'A dependency analysis is already running.' },
-        }]]);
         assert.deepEqual(coordinatorCalls, []);
-        assert.deepEqual([...noService.host.calls, ...unavailable.host.calls, ...busy.host.calls], []);
+        assert.deepEqual([...noService.host.calls, ...unavailable.host.calls], []);
+    });
+});
+
+test('start: during the run every server makes as it opens, it waits for that run and ends with the graph on show (#1217)', async () => {
+    const fake = createFakeVscode();
+    await withFakeVscode(fake, async ({ requireOut }) => {
+        const { analysisRefreshCoordinator } = requireOut('core/analysis/refresh/analysisRefreshCoordinator.js');
+        const { DependencyGraphBridge } = requireOut(BRIDGE_MODULE);
+        const id = 'sess-seed';
+        let finish;
+        let runs = 0;
+        const service = createService({
+            hasGeneratedDataset: () => false,
+            analyze: () => { runs += 1; return new Promise((resolve) => { finish = () => resolve({ revision: 1, sourceRevision: 0, targetType: 'directory' }); }); },
+        });
+        const host = { ...createHost(service), sessionId: id };
+        host.setDependencyRefreshHandler = (handler) => { analysisRefreshCoordinator.registerHandler(id, 'dependency-graph', handler); };
+        host.activateAnalysisViewMode = async (mode, view) => { analysisRefreshCoordinator.changeActiveMode(id, mode, view); };
+        let entity;
+        const room = {
+            getServerEntity: () => entity,
+            upsertServerEntity: (_room, patch) => { entity = { ...entity, ...patch }; },
+            broadcastServerMessage() {},
+        };
+        const bridge = new DependencyGraphBridge(host, { getRoom: () => room, getRoomId: () => 'room-1' });
+        const seed = analysisRefreshCoordinator.forceRefreshMode(id, 'dependency-graph');
+        await new Promise((resolve) => { setImmediate(resolve); });
+        assert.equal(runs, 1);
+
+        const messageContext = { ...createMessageContext(), upsertSharedEntity: (patch) => room.upsertServerEntity('room-1', patch) };
+        await bridge.handleDependencyGraphStartMessage(messageContext, { type: 'dependency-graph-start' });
+        assert.deepEqual(messageContext.log, [], 'no refusal');
+        assert.equal(entity.status, 'analyzing');
+        assert.equal(analysisRefreshCoordinator.getViewState(id).mode, 'dependency-graph');
+
+        finish();
+        await seed;
+        assert.equal(entity.status, 'ready');
+        assert.equal(entity.mode, 'dependency-graph');
+        assert.equal(entity.datasetUrl, '/dependencies/dependency-graph-1.json');
+        assert.equal(entity.layout, 'force-3d', 'and the settings of the start');
+        assert.equal(runs, 1, 'the project is read once');
+        analysisRefreshCoordinator.disposeSession(id);
+    });
+});
+
+test('opening: the graph every server makes as it opens carries the scope and the defaults of a start', async () => {
+    await withBridge(async ({ DependencyGraphBridge }) => {
+        const initialScope = { kind: 'file', relativePath: 'a.java' };
+        const service = createService({
+            initialScope,
+            hasGeneratedDataset: () => false,
+            analyze: async () => ({ revision: 1, sourceRevision: 0, targetType: 'file' }),
+        });
+        const host = createHost(service);
+        let entity;
+        const room = {
+            getServerEntity: () => entity,
+            upsertServerEntity: (_room, patch) => { entity = { ...entity, ...patch }; },
+            broadcastServerMessage() {},
+        };
+        new DependencyGraphBridge(host, { getRoom: () => room, getRoomId: () => 'room-1' });
+        await host.refreshHandler({ sourceRevision: 0, changedFiles: [], addedFiles: [], removedFiles: [] });
+        assert.equal(entity.status, 'ready');
+        assert.deepEqual(entity.scope, initialScope, 'the graph of a file is not drawn as an empty folder');
+        assert.deepEqual(entity.relationFilters, DEFAULT_START_ENTITY.relationFilters);
+        assert.equal(entity.layout, 'force-3d');
+
+        // What the room has chosen since then stays in the next refresh.
+        entity = { ...entity, layout: 'layers', relationFilters: { ...entity.relationFilters, call: true } };
+        await host.refreshHandler({ sourceRevision: 1, changedFiles: ['a.java'], addedFiles: [], removedFiles: [] });
+        assert.equal(entity.layout, 'layers');
+        assert.equal(entity.relationFilters.call, true);
     });
 });
 
@@ -466,5 +538,37 @@ test('start: forceFull re-analyzes over a cached dataset', async () => {
             payload: { forceFull: 'true' },
         });
         assert.deepEqual(coordinatorCalls, [['setSnapshotAvailable', 'sess-1', 'dependency-graph', true]]);
+    });
+});
+
+test('refresh: a long analysis repeats its last progress, so that the scene does not say that it did not respond', async (t) => {
+    await withBridge(async ({ DependencyGraphBridge }) => {
+        t.mock.timers.enable({ apis: ['setInterval'] });
+        let finish;
+        const service = createService({
+            hasGeneratedDataset: () => false,
+            analyze(_request, onProgress) {
+                onProgress('Scanning project dependencies...');
+                return new Promise((resolve) => { finish = resolve; });
+            },
+        });
+        const host = createHost(service);
+        const said = [];
+        const room = {
+            getServerEntity: () => null,
+            upsertServerEntity() {},
+            broadcastServerMessage: (_room, message) => said.push([message.type, message.payload.message]),
+        };
+        new DependencyGraphBridge(host, { getRoom: () => room, getRoomId: () => 'room-1' });
+        const running = host.refreshHandler({ sourceRevision: 1, changedFiles: [], addedFiles: [], removedFiles: [], forceRefresh: true });
+        // The scene waits 20 seconds for an answer (setTransitionLocked).
+        for (let second = 0; second < 40; second += 1) { t.mock.timers.tick(1000); }
+        const progress = ['dependency-graph-progress', 'Scanning project dependencies...'];
+        assert.deepEqual(said, [...Array(6).fill(progress)]);
+
+        finish({ targetType: 'directory', revision: 1, sourceRevision: 1 });
+        await running;
+        t.mock.timers.tick(60_000);
+        assert.equal(said.length, 6, 'nothing more once it is ready');
     });
 });

@@ -1,7 +1,6 @@
 import * as vscode from 'vscode';
 import { SectionProvider } from '../../../platform/tree/baseInterfaces';
 import { VisualizationSettingsModularTreeItem, VisualizationSettingsModularItemFactory } from './visualizationSettingsSectionItems';
-import { VisualizationSettingsClickHandler } from './handleVisualizationSettingsClicks';
 import { VisualizationSettingsStorage } from '../../../core/charts/settings/settingsStorage';
 import { getLogger } from '../../../platform/logging/sink';
 
@@ -17,36 +16,11 @@ export class VisualizationSettingsSectionProvider implements SectionProvider<Vis
     readonly onDidChangeTreeData: vscode.Event<VisualizationSettingsModularTreeItem | undefined | null | void> = 
         this._onDidChangeTreeData.event;
 
-    private clickHandler: VisualizationSettingsClickHandler;
     private visualizationSettingsStorage: VisualizationSettingsStorage;
 
     constructor(private context: vscode.ExtensionContext) {
         logger.debug('Initializing Visualization Settings section provider');
-        this.clickHandler = new VisualizationSettingsClickHandler(context);
         this.visualizationSettingsStorage = new VisualizationSettingsStorage(context);
-    }
-
-    /**
-     * Get the section name for identification
-     */
-    getSectionName(): string {
-        return 'visualizationSettings';
-    }
-
-    /**
-     * Get the section header item
-     */
-    getSectionItem(): VisualizationSettingsModularTreeItem {
-        return new VisualizationSettingsModularTreeItem(
-            'VISUALIZATION SETTINGS',
-            vscode.TreeItemCollapsibleState.Collapsed,
-            'error', // Using this as section header type
-            undefined,
-            new vscode.ThemeIcon('settings-gear'),
-            'Configure visualization rendering preferences',
-            undefined,
-            'visualizationSettingsSection'
-        );
     }
 
     /**
@@ -85,34 +59,5 @@ export class VisualizationSettingsSectionProvider implements SectionProvider<Vis
     refresh(): void {
         logger.debug('Refreshing Visualization Settings section');
         this._onDidChangeTreeData.fire();
-    }
-
-    /**
-     * Handle item clicks (additional method for interaction)
-     */
-    async handleClick(item: VisualizationSettingsModularTreeItem): Promise<void> {
-        await this.clickHandler.handleVisualizationSettingsClick(item);
-    }
-
-    /**
-     * Handle context menu actions (additional method for interaction)
-     */
-    async handleContextMenu(action: string, item: VisualizationSettingsModularTreeItem): Promise<void> {
-        await this.clickHandler.handleContextMenuAction(action, item);
-    }
-
-    /**
-     * Get current settings (for external access)
-     */
-    getCurrentSettings() {
-        return this.visualizationSettingsStorage.getSettings();
-    }
-
-    /**
-     * Update a single setting (for external access)
-     */
-    async updateSetting(key: string, value: any): Promise<void> {
-        await this.visualizationSettingsStorage.updateSetting(key as any, value);
-        this.refresh();
     }
 }

@@ -64,6 +64,13 @@
     return Object.assign({ key: key, kind: kind, subject: { type: type, index: index }, priority: priority, reason: 'step', label: label }, extra || {});
   }
 
+  /** Where a file went: its new name, or its new folder when the name is the same. */
+  function movedTo(files, move) {
+    var name = directorFileName(files, move[1]);
+    var folder = String(files?.[move[1]]?.path || '').split('/').slice(0, -1).pop();
+    return name === directorFileName(files, move[0]) && folder ? folder + '/' : name;
+  }
+
   /**
    * The shot for the step at `index`: { key, kind, subject: { type, index },
    * priority (0-3), label }. Shots with the same `key` look at the same thing,
@@ -78,6 +85,11 @@
     var follow = function (verb, priority) {
       return shot('worker:' + step.actor, 'follow', 'worker', step.actor, priority, 'Following ' + who + ' → ' + verb, { actor: step.actor });
     };
+    var move = (step.moves || []).find(function (pair) { return pair?.[0] === step.deletes?.[0]; });
+    if (move) {
+      return shot('building:' + move[0], 'demolition', 'building', move[0], 3,
+        'Move → ' + who + ' moves ' + directorFileName(files, move[0]) + ' to ' + movedTo(files, move), { actor: step.actor });
+    }
     if (step.deletes?.length) {
       return shot('building:' + step.deletes[0], 'demolition', 'building', step.deletes[0], 3,
         'Demolition → ' + who + ' deletes ' + directorFileName(files, step.deletes[0]), { actor: step.actor });

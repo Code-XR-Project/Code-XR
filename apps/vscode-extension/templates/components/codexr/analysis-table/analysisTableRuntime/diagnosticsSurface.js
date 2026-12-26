@@ -81,16 +81,18 @@
     return true;
   }
 
+  // An empty chart hides itself, but its "no data" state is still what the
+  // table should report, as long as its analysis is on screen.
+  function isChartOnTable(chart) {
+    if (isEntityVisible(chart)) {
+      return true;
+    }
+    var containment = chart && chart.components && chart.components[COMPONENT_NAME];
+    return !!(containment && containment.emptyState && isEntityVisible(chart.parentNode));
+  }
+
   function getVisibleContainmentCharts(doc) {
-    // An empty chart hides itself, but its "no data" state is still what the
-    // table should report, as long as its analysis is on screen.
-    return getContainmentCharts(doc).filter(function (chart) {
-      if (isEntityVisible(chart)) {
-        return true;
-      }
-      var containment = chart && chart.components && chart.components[COMPONENT_NAME];
-      return !!(containment && containment.emptyState && isEntityVisible(chart.parentNode));
-    });
+    return getContainmentCharts(doc).filter(isChartOnTable);
   }
 
   function getVisibleDependencyGraphRoots(doc) {
@@ -158,12 +160,12 @@
       return targets.map(function (target) {
         return resolveWaitTarget(target, doc);
       }).filter(function (chart) {
-        return !!chart && isEntityVisible(chart);
+        return !!chart && isChartOnTable(chart);
       });
     }
     if (targets) {
       var chart = resolveWaitTarget(targets, doc);
-      return chart && isEntityVisible(chart) ? [chart] : [];
+      return chart && isChartOnTable(chart) ? [chart] : [];
     }
     return getVisibleContainmentCharts(doc);
   }

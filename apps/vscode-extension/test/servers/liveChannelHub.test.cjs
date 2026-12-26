@@ -54,8 +54,6 @@ test('protocol: envelope fields win over the payload and every message type is k
     assert.deepEqual(message, {
         state: 'running', v: 1, type: 'historical-progress', channel: 's1', revision: 3, epoch: 'e', timestamp: '1970-01-01T00:00:00.000Z',
     });
-    assert.equal(protocol.isLiveMessageType('dataRefresh'), true);
-    assert.equal(protocol.isLiveMessageType('reload'), false);
 });
 
 test('protocol: back-off doubles from 1 s to a 30 s cap, jitter adds at most 20%', () => {
@@ -127,6 +125,20 @@ test('hub: greeting, fan-out per channel and revision counting', () => {
     assert.deepEqual(hub.activeChannels().sort(), ['s1', 's2']);
 });
 
+test('hub: the greeting says how long ago the channel had its last update', () => {
+    let now = 1000;
+    const hub = new LiveChannelHub({ ...manualTimers().options, now: () => now });
+    const first = new FakeSocket();
+    hub.attach('s1', first);
+    assert.equal(first.sent[0].updatedAgoMs, undefined, 'no update yet');
+    hub.publishDataRefresh('s1');
+    now += 80;
+    hub.heartbeat();
+    const late = new FakeSocket();
+    hub.attach('s1', late);
+    assert.equal(late.sent[0].updatedAgoMs, 80);
+});
+
 test('hub: closed, failing and non-open sockets are dropped', () => {
     const { options } = manualTimers();
     const hub = new LiveChannelHub(options);
@@ -192,6 +204,25 @@ function nextMessage(socket) {
         socket.once('error', reject);
     });
 }
+
+test('#1492 a guest gets the live messages through the same view as every other answer', async () => {
+    const server = http.createServer();
+    const hub = new LiveChannelHub({ epoch: 'E' });
+    const view = { document: (text) => text.replaceAll('/home/ana', '/-/-') };
+    const endpoint = attachLiveChannelEndpoint(server, { authorize: () => true, resolveChannel: () => 'session-1', hub, guestViewOf: (request) => (request.headers['x-guest'] ? view : undefined) });
+    const port = await listen(server);
+    try {
+        const pages = [{ 'x-guest': '1' }, {}].map((headers) => new WebSocket(`ws://127.0.0.1:${port}/codexr-live`, { headers }));
+        await Promise.all(pages.map(nextMessage));
+        const told = Promise.all(pages.map(nextMessage));
+        hub.publish('session-1', 'historical-progress', { message: "mkdir '/home/ana/x'" });
+        assert.deepEqual((await told).map(({ payload, message }) => (payload ?? { message }).message), ["mkdir '/-/-/x'", "mkdir '/home/ana/x'"]);
+    } finally {
+        endpoint.dispose();
+        hub.dispose();
+        await new Promise((resolve) => server.close(resolve));
+    }
+});
 
 test('endpoint: /codexr-live joins the served channel, refuses unauthorised upgrades, closes with no analysis', async () => {
     const server = http.createServer((_req, res) => { res.writeHead(404); res.end(); });

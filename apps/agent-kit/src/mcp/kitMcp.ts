@@ -8,7 +8,11 @@ import cityViewScript from '@codexr-kit-view/cityView.js?raw';
 import cityViewTemplate from '@codexr-kit-assets/cityView.html?raw';
 import type { KitRuntime } from '../runtime/kitRuntime';
 import { cityPayload, cityText } from './cityPayload';
-import { agentDataToolsPaused } from '@codexr/core/agent-context/agentDataTools';
+import { AGENT_DATA_KINDS, agentDataToolsPaused, type AgentDataKind } from '@codexr/core/agent-context/agentDataTools';
+import { DEFAULT_KIT_SETTINGS, sharedPreference, type KitSettings } from '../settings/kitSettings';
+import { cleanChatsHandler } from './cleanChats';
+import { launcherHandler, pluginEventHandler, tellChatGoesOn } from './launcherCommand';
+import { agentVoiceHandlers } from './agentVoice';
 
 /**
  * The Agent Kit's MCP server (#1100): the shared read-only queries (#632),
@@ -48,6 +52,17 @@ export interface KitMcpOptions {
     readonly root: string;
     readonly stateFile: string;
     readonly runtime: KitRuntime | null;
+    /** The agent session the server runs in (Claude Code's), kept by clean_chats when the call names none. */
+    readonly sessionId?: () => string | null;
+    /** Also serve the tool the Claude Code plugin's hooks answer /code-xr with (#1144). */
+    readonly launcher?: boolean;
+    /** The person's settings when the server started (#1154); the defaults when nothing gave any. */
+    readonly settings?: KitSettings | null;
+}
+
+/** #1215: the kinds of data the person's settings let Claude ask for. */
+export function agentDataKindsOf(settings: KitSettings): readonly AgentDataKind[] {
+    return AGENT_DATA_KINDS.filter((kind) => sharedPreference(settings, `agentData.${kind}`) !== false);
 }
 
 function showCityHandler(options: KitMcpOptions, server: () => McpToolServer | null): McpToolHandler {
@@ -97,12 +112,33 @@ function showCityHandler(options: KitMcpOptions, server: () => McpToolServer | n
 export function createKitMcpServer(options: KitMcpOptions): McpToolServer {
     let server: McpToolServer | null = null;
     server = createAgentMcpServer(
-        { root: options.root, analysisDir: null, stateFile: options.stateFile },
+        {
+            root: options.root, analysisDir: null, stateFile: options.stateFile,
+            chat: () => {
+                const session = options.runtime?.chatHere() ?? options.sessionId?.() ?? null;
+                return session && `claude-code:${session}`;
+            },
+        },
         ANALYSIS_QUERIES,
         {
             ...(options.runtime ? { actions: options.runtime } : {}),
-            // #1120: no city (it is analysis data) while the agents' data tools are paused.
-            ...(agentDataToolsPaused() ? {} : { handlers: [showCityHandler(options, () => server)], resources: [CITY_VIEW_RESOURCE] }),
+            // #1215: the data Claude may ask for, as the person set it in /config (or /code-xr config while it runs).
+            dataKinds: agentDataKindsOf(options.settings ?? DEFAULT_KIT_SETTINGS),
+            // The kit measures no per-function snapshot for the server: get_functions could only say so.
+            servesFunctions: false,
+            dataAllowed: (kind) => agentDataKindsOf(options.runtime?.currentSettings() ?? options.settings ?? DEFAULT_KIT_SETTINGS).includes(kind),
+            handlers: [
+                // #1139: an action like the scene's, left out of --read-only with them.
+                ...(options.runtime ? [cleanChatsHandler(options.root, options.sessionId ?? (() => null))] : []),
+                ...(options.runtime && options.launcher ? [launcherHandler, pluginEventHandler].map((handler) => handler({ root: options.root, runtime: options.runtime as KitRuntime })) : []),
+                // #1159: the scene's microphone talks to this Claude Code session, through the plugin's hooks.
+                ...(options.runtime && options.launcher ? agentVoiceHandlers({
+                    root: options.root, onGoesOn: (from, to) => tellChatGoesOn(options.runtime as KitRuntime, from, to),
+                }) : []),
+                // #1120: no city (it is analysis data) while the agents' data tools are paused.
+                ...(agentDataToolsPaused() ? [] : [showCityHandler(options, () => server)]),
+            ],
+            ...(agentDataToolsPaused() ? {} : { resources: [CITY_VIEW_RESOURCE] }),
         },
     );
     return server;

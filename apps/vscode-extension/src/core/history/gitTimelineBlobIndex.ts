@@ -1,10 +1,12 @@
 import * as path from 'path';
 import {
+    EXPORT_MANIFEST_FILE_NAME,
     isDirectoryAnalysisFile,
     isMetricAnalysisFile,
     shouldIgnoreDirectoryName,
 } from '../analysis/watchers/analysisFilePolicy';
 import { ComparisonSource } from './historicalComparisonModels';
+import { GIT_SYMLINK_MODE, checksOutSymlinks, resolveGitSymlinks } from './gitSymlinks';
 import {
     GitBatchObject,
     GitBatchObjectReader,
@@ -40,6 +42,8 @@ interface RawIndexedFile {
     blobSha: string;
     extension: string;
     metricAnalyzable: boolean;
+    /** A symbolic link: the blob is the text of the link. */
+    link?: boolean;
 }
 
 interface TreeEntry {
@@ -47,6 +51,11 @@ interface TreeEntry {
     name: string;
     objectName: string;
     kind: 'tree' | 'blob' | 'commit';
+}
+
+/** What a folder holds of the project: nothing when it is an exported scene, as in the analysis (#1393). */
+function ownEntries(entries: TreeEntry[], prefix: string): TreeEntry[] {
+    return prefix && entries.some((entry) => entry.name === EXPORT_MANIFEST_FILE_NAME) ? [] : entries;
 }
 
 function parseTreeObject(object: GitBatchObject): TreeEntry[] {
@@ -95,9 +104,11 @@ export class GitTimelineBlobIndex {
     private readonly treeCache = new Map<string, Promise<TreeEntry[]>>();
     private readonly metadataCache = new Map<string, Promise<{ size: number; objectType: string }>>();
     private disposed = false;
+    /** Whether this repository's checkout has real symbolic links (asked when a link is met). */
+    private realLinks: Promise<boolean> | undefined;
 
     public constructor(
-        repositoryRoot: string,
+        private readonly repositoryRoot: string,
         private readonly targetRelativePath: string,
         private readonly targetType: string,
         private readonly recursive: boolean,
@@ -127,7 +138,8 @@ export class GitTimelineBlobIndex {
                     const source = sources[index];
                     try {
                         const rawFiles = await this.indexSource(source);
-                        indexed[index] = await this.applyLimits(source, rawFiles);
+                        const warnings = await this.followLinks(source, rawFiles);
+                        indexed[index] = await this.applyLimits(source, rawFiles, warnings);
                     } catch (error) {
                         const reason = error instanceof Error ? error.message : String(error);
                         indexed[index] = {
@@ -222,8 +234,7 @@ export class GitTimelineBlobIndex {
 
     private async flattenDirectory(treeSha: string, prefix: string): Promise<RawIndexedFile[]> {
         const result: RawIndexedFile[] = [];
-        const entries = await this.readTree(treeSha);
-        for (const entry of entries) {
+        for (const entry of ownEntries(await this.readTree(treeSha), prefix)) {
             this.throwIfCancelled();
             const relativePath = portableJoin(prefix, entry.name);
             if (entry.kind === 'tree') {
@@ -243,6 +254,7 @@ export class GitTimelineBlobIndex {
                 blobSha: entry.objectName,
                 extension: path.extname(relativePath).toLowerCase(),
                 metricAnalyzable: isMetricAnalysisFile(relativePath),
+                ...(entry.mode === GIT_SYMLINK_MODE ? { link: true } : {}),
             });
             if (result.length > MAX_SNAPSHOT_FILES) {
                 throw new Error('comparison-snapshot-file-limit');
@@ -251,19 +263,48 @@ export class GitTimelineBlobIndex {
         return result;
     }
 
+    /**
+     * Points each symbolic link at the file it ends at, as the checkout does,
+     * and drops the links with no file in this revision. Returns the warnings.
+     */
+    private async followLinks(source: ComparisonSource, rawFiles: RawIndexedFile[]): Promise<string[]> {
+        const links = rawFiles.filter((file) => file.link);
+        if (!links.length || source.kind !== 'gitRef') {
+            return [];
+        }
+        this.realLinks ??= checksOutSymlinks(this.repositoryRoot);
+        if (!await this.realLinks) {
+            return [];
+        }
+        const prefix = this.targetRelativePath === '.' ? '' : this.targetRelativePath;
+        const pathOf = (file: RawIndexedFile): string => portableJoin(prefix, file.relativePath);
+        const targets = await resolveGitSymlinks(this.repositoryRoot, source.commitSha, links.map(pathOf));
+        const warnings: string[] = [];
+        for (const file of links) {
+            const target = targets.get(pathOf(file));
+            if (target) {
+                file.blobSha = target.blobSha;
+            } else {
+                rawFiles.splice(rawFiles.indexOf(file), 1);
+                warnings.push(`Skipped symbolic link: ${file.relativePath}`);
+            }
+        }
+        return warnings;
+    }
+
     private async applyLimits(
         source: ComparisonSource,
         rawFiles: RawIndexedFile[],
+        warnings: string[],
     ): Promise<IndexedGitRevision> {
         if (rawFiles.length === 0) {
             return {
                 source,
                 files: [],
                 missingTarget: false,
-                warnings: [],
+                warnings,
             };
         }
-        const warnings: string[] = [];
         const files: IndexedGitFile[] = [];
         let totalBytes = 0;
         for (const file of rawFiles) {

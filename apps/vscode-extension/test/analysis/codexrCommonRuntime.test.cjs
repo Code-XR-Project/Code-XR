@@ -5,14 +5,8 @@ const path = require('node:path');
 const vm = require('node:vm');
 
 const projectRoot = path.resolve(__dirname, '..', '..');
-const runtimePath = path.join(
-    projectRoot,
-    'templates',
-    'components',
-    'common',
-    'codexrCommonRuntime.js',
-);
-const runtimeSource = fs.readFileSync(runtimePath, 'utf8');
+const { readAssembledRuntime } = require('../helpers/runtimeAssembly.cjs');
+const runtimeSource = readAssembledRuntime('common', 'codexrCommonRuntime.js');
 const componentsInventoryPath = path.join(projectRoot, 'templates', 'components', 'COMPONENTS.md');
 const manualHarnessPath = path.join(projectRoot, 'test', 'manual', 'xr-mode-cycle-harness.html');
 
@@ -96,7 +90,7 @@ function loadRuntime() {
     };
     context.window = context;
     context.globalThis = context;
-    vm.runInNewContext(runtimeSource, context, { filename: runtimePath });
+    vm.runInNewContext(runtimeSource, context, { filename: 'codexrCommonRuntime.js' });
     return context;
 }
 
@@ -317,6 +311,13 @@ test('common faceCamera and hitbox helpers tolerate missing scene state', () => 
     assert.equal(entity.getAttribute('data-codexr-interactive'), 'true');
 });
 
+test('the assembled common runtime keeps the lint rules its single file had (its parts do not parse alone)', async () => {
+    const { ESLint } = require('eslint');
+    const eslint = new ESLint({ cwd: projectRoot });
+    const [result] = await eslint.lintText(runtimeSource, { filePath: 'templates/components/common/codexrCommonRuntime.js' });
+    assert.deepEqual(result.messages.map((message) => `${message.line}: ${message.message}`), []);
+});
+
 test('components inventory documents common runtime and load-order rules', () => {
     const inventory = fs.readFileSync(componentsInventoryPath, 'utf8');
 
@@ -331,9 +332,10 @@ test('components inventory documents common runtime and load-order rules', () =>
 test('manual XR mode harness loads common runtime before component runtimes that consume it', () => {
     const harness = fs.readFileSync(manualHarnessPath, 'utf8');
 
-    assert.ok(harness.indexOf('templates/components/common/codexrCommonRuntime.js') < harness.indexOf('xrChartMappingUiRuntime.js'));
-    assert.ok(harness.indexOf('templates/components/common/codexrCommonRuntime.js') < harness.indexOf('historicalComparisonRuntime.js'));
-    assert.ok(harness.indexOf('templates/components/common/codexrCommonRuntime.js') < harness.indexOf('dependencyGraphRuntime.js'));
+    assert.ok(harness.includes('assembled/codexrCommonRuntime.js'));
+    assert.ok(harness.indexOf('assembled/codexrCommonRuntime.js') < harness.indexOf('xrChartMappingUiRuntime.js'));
+    assert.ok(harness.indexOf('assembled/codexrCommonRuntime.js') < harness.indexOf('historicalComparisonRuntime.js'));
+    assert.ok(harness.indexOf('assembled/codexrCommonRuntime.js') < harness.indexOf('dependencyGraphRuntime.js'));
 });
 
 // XR epic, story S1 (audit PANELS-1 and PANELS-4). A-Frame 1.7.1 draws

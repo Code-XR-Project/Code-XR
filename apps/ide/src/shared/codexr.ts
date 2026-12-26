@@ -91,7 +91,7 @@ export interface AvatarChoice {
 
 /** #400 (CI8): the server and collaboration settings the Code-XR view edits. */
 export interface CodeXrSettings {
-    /** The name guests see; '' for a random name per session (the core's anonymous identity). */
+    /** The name guests see; '' for User1, User2... (the core's anonymous identity). */
     readonly displayName: string;
     readonly avatarId: string;
     readonly avatars: readonly AvatarChoice[];
@@ -119,7 +119,7 @@ export const SERVER_ACTIONS = ['open-browser', 'copy-local', 'copy-lan', 'copy-i
 export type ServerAction = (typeof SERVER_ACTIONS)[number];
 
 export type RemoveParticipantResult =
-    | { readonly removed: true; readonly sessionRevoked: boolean }
+    | { readonly removed: true; readonly keptOut: boolean }
     | { readonly removed: false; readonly reason: 'gone' | 'host' | 'unsupported' };
 
 export interface StopAllResult {

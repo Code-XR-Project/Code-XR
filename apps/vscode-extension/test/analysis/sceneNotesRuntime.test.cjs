@@ -96,7 +96,7 @@ test('a note carries the node (relative to the analysed folder), the card\'s met
     assert.deepEqual(plain(t.noteMetrics({ type: 'folder' }, [], tree)), ['files: 3'], 'a district counts its files');
 });
 
-test('on a desktop Add note opens a box; Add note in it sends through the IDE bridge and marks the building', () => {
+test('on a desktop Add note opens a box; Add note in it sends through the IDE bridge', () => {
     const page = fakePage();
     const notes = [];
     const runtime = loadRuntime({ bridge: { addSceneNote: (note) => notes.push(note) }, page });
@@ -112,7 +112,7 @@ test('on a desktop Add note opens a box; Add note in it sends through the IDE br
     add.listeners.click[0]();
     assert.deepEqual(plain(notes), [{ kind: 'file', path: 'src/a.ts', metrics: ['totalLines (height): 500'], text: 'Why is this so long?' }]);
     assert.equal(page.document.getElementById('codexr-scene-note-editor'), null, 'the box closes');
-    assert.deepEqual(plain(t.noteState.paths), ['src/a.ts'], 'the file is marked until the host says otherwise');
+    assert.deepEqual(plain(t.noteState.paths), [], 'the room marks the building for everyone, not this page by itself');
     assert.match(runtime.getState().lastError || '', /^$/);
 });
 
@@ -149,6 +149,7 @@ test('the host\'s marker list replaces the page\'s own, and each noted building 
     const t = runtime.__testing;
     assert.equal(t.notePathMatches(`${ROOT}/src/a.ts`, 'src/a.ts'), true);
     assert.equal(t.notePathMatches(`${ROOT}/src/xa.ts`, 'a.ts'), false, 'only at a folder boundary');
+    assert.equal(t.notePathMatches('apps/web/package.json', 'package.json'), false, 'another file of that name in the project');
     t.setNoteMarkers(['src/a.ts', '../escape.ts', 'src/a.ts']);
     assert.deepEqual(plain(t.noteState.paths), ['src/a.ts'], 'cleaned and deduplicated');
     assert.deepEqual(plain(t.noteMarkerTargets()), [{ x: 1, y: 3, z: 2 }], 'one marker, over a.ts only');
@@ -158,4 +159,14 @@ test('the host\'s marker list replaces the page\'s own, and each noted building 
     t.setNoteMarkers([]);
     assert.deepEqual(plain(t.noteState.paths), []);
     assert.equal(page.find('scene-note markers').length, 0);
+});
+
+test('a note that went out on the second try says so, not the error of the first', () => {
+    let online = false;
+    const { __testing: t } = loadRuntime({ client: { sendMessage: () => online } });
+    t.sendNote(fileTarget(t), [], 'Look here');
+    assert.match(t.statusLine(t.state.entity).text, /^Not connected/);
+    online = true;
+    t.sendNote(fileTarget(t), [], 'Look here');
+    assert.match(t.statusLine(t.state.entity).text, /^Note added/);
 });

@@ -57,7 +57,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest, ubuntu-latest, macos-latest]
+        # No macOS on pull requests (#1206): GitHub often has no machine to give.
+        os: ${{ fromJSON(github.event_name == 'pull_request' && '["windows-latest", "ubuntu-latest"]' || '["windows-latest", "ubuntu-latest", "macos-latest"]') }}
     env:
       # No signing identity is looked up on macOS (mac.identity in the baseline's config).
       CSC_IDENTITY_AUTO_DISCOVERY: 'false'
@@ -124,7 +125,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest, ubuntu-latest, macos-latest]
+        # No macOS on pull requests (#1206): GitHub often has no machine to give.
+        os: ${{ fromJSON(github.event_name == 'pull_request' && '["windows-latest", "ubuntu-latest"]' || '["windows-latest", "ubuntu-latest", "macos-latest"]') }}
     env:
       CARGO_TERM_COLOR: never
     steps:

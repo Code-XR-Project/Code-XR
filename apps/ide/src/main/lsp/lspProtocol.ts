@@ -1,4 +1,5 @@
 import { isLspLanguage, isLspRequestMethod, type LspLanguage, type LspRequestMethod, type LspServerId } from '../../shared/lsp.ts';
+import { isRecord } from '../../shared/records.ts';
 
 /**
  * What the renderer may ask a language server (#21), checked and rebuilt in
@@ -246,10 +247,6 @@ export class CompletionDataStore {
         }
         return { server: entry.server, item: { ...item, data: entry.data }, token };
     }
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-    return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
 /**

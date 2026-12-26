@@ -136,13 +136,14 @@ class FileBackedPreparedRevisionStore implements PreparedGitRevisionStore {
             const targetFileName = path.basename(this.originalTargetPath);
             const entries = (Array.isArray(raw) ? raw : []).map((entry) => {
                 const record = entry as Record<string, unknown>;
-                const functionName = record.functionName || 'unknown';
+                // The analysis gives each function a segment of its own (`draw`, `draw (2)`): only the file is renamed.
+                const segment = String(record.treePath || '').split('/').pop() || record.functionName;
                 return {
                     ...record,
                     ...timestamps,
                     fileName: targetFileName,
                     filePath: targetFileName,
-                    treePath: `${safeTreeSegment(targetFileName)}/${safeTreeSegment(functionName)}`,
+                    treePath: `${safeTreeSegment(targetFileName)}/${safeTreeSegment(segment)}`,
                 };
             });
             return {

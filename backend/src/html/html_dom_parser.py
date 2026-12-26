@@ -14,11 +14,13 @@ import os
 from typing import Dict, Any
 from pathlib import Path
 
-UTILS_DIR = Path(__file__).resolve().parent.parent / "utils"
-if str(UTILS_DIR) not in sys.path:
-    sys.path.insert(0, str(UTILS_DIR))
+PYTHON_ROOT = Path(__file__).resolve().parent.parent
+for _extra in (PYTHON_ROOT / "utils", PYTHON_ROOT / "tools"):
+    if str(_extra) not in sys.path:
+        sys.path.insert(0, str(_extra))
 
 from babia_path_utils import normalize_output_paths
+from source_text import decode_source
 
 
 def extract_html_content(file_path: str) -> Dict[str, Any]:
@@ -41,16 +43,17 @@ def extract_html_content(file_path: str) -> Dict[str, Any]:
 
 
 def read_html_file(file_path: str) -> str:
-    """Read an HTML file with a robust UTF-8-first strategy."""
-    for encoding in ('utf-8', 'utf-8-sig', 'latin-1'):
-        try:
-            with open(file_path, encoding=encoding, errors='strict') as file:
-                return file.read()
-        except UnicodeDecodeError:
-            continue
+    """The text of an HTML file: the encoding its byte order mark names, else UTF-8, else Latin-1.
 
-    with open(file_path, encoding='utf-8', errors='ignore') as file:
-        return file.read()
+    The mark itself never stays: a character before `<!DOCTYPE>` makes a browser
+    open the body there, and the whole head ends up inside it.
+    """
+    with open(file_path, 'rb') as file:
+        data = file.read()
+    try:
+        return decode_source(data, 'strict')
+    except UnicodeDecodeError:
+        return data.decode('latin-1')
 
 
 def prepare_html_for_visualization(html_content: str) -> str:

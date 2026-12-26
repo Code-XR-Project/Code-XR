@@ -3,6 +3,7 @@ import { coreRequest, shell, type BrowserWindow } from '../host/desktop.ts';
 import { log } from '../log.ts';
 import { sanitizeBounds } from '../analysis/sceneUrl.ts';
 import { PREVIEW_ACTIONS, PREVIEW_IPC_EVENTS, isPreviewId, previewScript, toPreviewPageMessage, type PreviewAction, type PreviewEvent, type PreviewScreenshot } from '../../shared/preview.ts';
+import { errorText } from '../../shared/errorText.ts';
 
 /**
  * #949 (M9): the local preview. Each preview tab of a window gets a webview
@@ -145,7 +146,7 @@ async function screenshotOf(preview: Preview, element: PageElementInput): Promis
         const shot = (await coreRequest('preview.capture', { webview: preview.label, rect: element.box, viewport: element.viewport })) as { mimeType?: unknown; data?: unknown } | null;
         return shot && shot.mimeType === 'image/png' && typeof shot.data === 'string' && shot.data.length > 0 ? { mimeType: 'image/png', data: shot.data } : undefined;
     } catch (error) {
-        log.info(`Preview: no screenshot of the picked element (${error instanceof Error ? error.message : String(error)})`);
+        log.info(`Preview: no screenshot of the picked element (${errorText(error)})`);
         return undefined;
     }
 }

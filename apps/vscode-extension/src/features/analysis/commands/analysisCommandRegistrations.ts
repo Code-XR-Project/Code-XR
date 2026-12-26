@@ -1,6 +1,7 @@
 /**
  * Analysis Commands Registration
- * Converts analysis registrations to the shared command format.
+ * Adds what is around the analysis commands: the last analysis run, and the
+ * experiment mode gate.
  */
 import * as vscode from 'vscode';
 import { CodeAnalysisCommands } from './analysisCommands';
@@ -49,13 +50,8 @@ function createRunLastRegistrations(context: vscode.ExtensionContext): Extension
         module: 'ANALYSIS',
         description: `Run last analysis (${action.kind})`,
         handler: async (...args: any[]) => {
-            const targetKind = getLastAnalysisKind(context);
-            const targetCommandId = ANALYSIS_ACTION_BY_KIND.get(targetKind as any)
-                || ANALYSIS_ACTION_BY_KIND.get(DEFAULT_LAST_ANALYSIS_KIND);
-            if (!targetCommandId) {
-                throw new Error('No Code-XR analysis command is available to run.');
-            }
-            await vscode.commands.executeCommand(targetCommandId, ...args);
+            // The kind of the entry, not the stored one, which another window may have changed.
+            await vscode.commands.executeCommand(action.commandId, ...args);
         },
         errorMessage: 'Failed to run last Code-XR analysis',
     }));
@@ -65,20 +61,16 @@ export function getAnalysisCommandRegistrations(
     context: vscode.ExtensionContext,
     refreshCallback?: () => void,
 ): ExtensionCommandRegistration[] {
-    const registrations = CodeAnalysisCommands.getCommandRegistrations(context, refreshCallback).map((registration) => ({
-        id: registration.commandId,
-        module: registration.module ?? 'ANALYSIS',
-        description: registration.description,
-        handler: async (...args: any[]) => {
-            const lastKind = ANALYSIS_KIND_BY_COMMAND.get(registration.commandId);
-            await registration.callback(...args);
-            if (lastKind) {
+    const registrations = CodeAnalysisCommands.getCommandRegistrations(context, refreshCallback).map((registration) => {
+        const lastKind = ANALYSIS_KIND_BY_COMMAND.get(registration.id);
+        return !lastKind ? registration : {
+            ...registration,
+            handler: async (...args: any[]) => {
+                await registration.handler(...args);
                 await setLastAnalysisKind(context, lastKind);
-            }
-        },
-        errorMessage: registration.errorMessage,
-        silentErrors: registration.silentErrors,
-    }));
+            },
+        };
+    });
     // #1028: experiment mode refuses these in a study block without the scene.
     // "Run last" is left out: it runs one of the gated commands, which records it.
     return [

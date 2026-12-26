@@ -1,27 +1,5 @@
 // == dependencyGraphRuntime.js | datasetProjection (assembled per manifest.json; see COMPONENTS.md) ==
-  function getNormalVisualizationRoots() {
-    var document = doc();
-    if (!document) { return []; }
-    var cfg = config();
-    var roots = [];
-    collectConfiguredIds(cfg, [
-      'normalEntityIds',
-      'visualizationEntityIds',
-      'chartEntityIds',
-      'chartEntityId',
-      'chartId'
-    ]).forEach(function (id) {
-      var element = document.getElementById?.(id);
-      if (element) { roots.push(element); }
-    });
-    if (cfg?.chartSelector && typeof document.querySelector === 'function') {
-      var selected = document.querySelector(cfg.chartSelector);
-      if (selected) { roots.push(selected); }
-    }
-    document.querySelectorAll?.('[data-codexr-normal-root="true"], [data-codexr-normal-visualization="true"]')
-      .forEach(function (element) { roots.push(element); });
-    return uniqueElements(roots);
-  }
+  function getNormalVisualizationRoots() { return common().getNormalChartRoots(config()); }
   // A-Frame's raycaster still intersects entities hidden via `visible`, so a
   // parked chart must also give up its raycast classes or its invisible nodes
   // keep stealing clicks from the graph. Suspended classes are marked on the
@@ -476,11 +454,11 @@
       + budget.shownEdges + ' of ' + budget.totalEdges + ' relations (render budget). Open a folder or hide externals for the rest.';
   }
   // An empty scope said only "Dependency graph refreshed." over a bare table,
-  // which reads as a broken view. Portals and the externals summary are not
-  // modules of the scope, so a scope holding only those is empty too.
+  // which reads as a broken view. The way up and the externals summary are not
+  // part of the scope, so a scope holding only those is empty too; its folders are.
   function emptyScopeNotice(dataset, view) {
     var modules = (dataset?.nodes || []).filter(function (node) {
-      return !node.syntheticKind && !node.syntheticExternal;
+      return (!node.syntheticKind || node.syntheticKind === 'directory') && !node.syntheticExternal;
     });
     if (modules.length) { return ''; }
     if (view?.scope?.kind === 'file') {
@@ -517,6 +495,7 @@
     };
   }
 
+  /** The person changed a setting: `patch` is that setting alone. */
   function publishState(patch) {
     if (!state.snapshot) { return; }
     if (state.transitionLocked) {
@@ -525,17 +504,14 @@
       setStatus(BUSY_STATUS_MESSAGE, false);
       return;
     }
-    state.snapshot = Object.assign({}, state.snapshot, patch || {});
-    client()?.sendMessage?.('dependency-graph-settings', {
-      layout: state.snapshot.layout,
-      showExternal: state.snapshot.showExternal,
-      edgeEncoding: state.snapshot.edgeEncoding || 'relation-type',
-      flowSize: state.snapshot.flowSize || FLOW_DEFAULTS.flowSize,
-      flowSpeed: state.snapshot.flowSpeed || FLOW_DEFAULTS.flowSpeed,
-      relationFilters: state.snapshot.relationFilters,
-      mapping: state.snapshot.mapping,
-      scope: state.snapshot.scope
+    // Only what the person changed: with the whole state, one of two people
+    // changing two settings at the same moment undid the other's.
+    client()?.sendMessage?.('dependency-graph-settings', patch);
+    var merged = Object.assign({}, patch);
+    ['relationFilters', 'mapping'].forEach(function (key) {
+      if (patch[key]) { merged[key] = Object.assign({}, state.snapshot[key], patch[key]); }
     });
+    state.snapshot = Object.assign({}, state.snapshot, merged);
     renderControls();
     renderGraph();
   }

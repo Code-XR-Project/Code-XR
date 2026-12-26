@@ -3,14 +3,17 @@
  * analysis table: which files it reads, searches, edits and runs, in which
  * order, turn by turn, with the metric deltas its edits cause.
  *
- * This module is the contract shared by every producer and consumer:
- * - the normalized trace event every agent source is mapped to (ACP chats in
- *   the Code-XR IDE, Claude Code transcripts, Codex rollouts);
- * - the dataset the browser runtime draws (`agent-flow/agent-flow-<rev>.json`).
+ * The contract of every producer and consumer: the normalized trace event each
+ * agent source is mapped to (ACP chats of the IDE, Claude Code transcripts, Codex
+ * rollouts) and the dataset the browser draws (`agent-flow/agent-flow-<rev>.json`).
  *
- * Pure types and constants, zero imports: the IDE reads it through
+ * Pure types and constants, no runtime imports: the IDE reads it through
  * `@codexr/core/agent-flow/agentFlowModels` and the tests from `out/`.
  */
+import type { AgentFlowTurnSummary } from './agentFlowTurnSummaryTypes';
+import type { AgentTraceLineTouch } from './traceLines';
+
+export type { AgentTraceHunk, AgentTraceLineTouch } from './traceLines';
 
 /**
  * What an agent step did to the code, the visual verb of the scene.
@@ -40,44 +43,6 @@ export interface AgentTraceLocation {
 }
 
 /**
- * One hunk of an edit, in the file's line numbers before (`old*`) and after
- * (`new*`) the step, 1-based, as a unified diff states it (context included).
- * `added` lists the runs of lines it introduced and `removedAt` where it took
- * lines out (both in the new numbering); without them the whole new range
- * counts as written.
- */
-export interface AgentTraceHunk {
-    oldStart: number;
-    oldLines: number;
-    newStart: number;
-    newLines: number;
-    added?: Array<[number, number]>;
-    removedAt?: number[];
-    /** Functions the added lines define, as [name, line] (new numbering): best effort, any language. */
-    addedDefs?: Array<[string, number]>;
-    /** Functions the removed lines defined, as [name, removal point] (new numbering). */
-    removedDefs?: Array<[string, number]>;
-}
-
-/**
- * Which lines of a file a step wrote (`hunks`) or looked at (`start`..`end`,
- * a Read with an offset). Function floors are lit from these; a step without
- * them lights its whole building.
- */
-export interface AgentTraceLineTouch {
-    path: string;
-    hunks?: AgentTraceHunk[];
-    start?: number;
-    end?: number;
-    /**
-     * Identifiers on the lines the edit removed (capped): a function whose
-     * signature line was added is new unless its name was among them (then
-     * it was rewritten, not created).
-     */
-    removedIdentifiers?: string[];
-}
-
-/**
  * One normalized event of an agent session. Producers emit these; the builder
  * folds them into a dataset. `id` identifies a tool step across its updates
  * (an ACP toolCallId, a Claude Code tool_use id, a Codex call_id): a second
@@ -96,16 +61,24 @@ export type AgentTraceEvent =
         title?: string;
         status?: AgentStepStatus;
         locations?: AgentTraceLocation[];
+        /** The folder the relative paths of the event start from, when it is not the analysed root. */
+        cwd?: string;
         /** Files created by this step (a Write to a new path, an "Add File" patch). */
         created?: string[];
         /** Files removed by this step. */
         deleted?: string[];
+        /** Files that changed place, [from, to], when the source says so; a shell command says it itself. */
+        moved?: Array<[string, string]>;
         /** Lines added/removed when the source knows them (a diff). */
         added?: number;
         removed?: number;
         /** The command of an execute step. */
         command?: string;
         exitCode?: number | null;
+        /** What a test run printed of its result, when the exit code is that of another command (`npm test | tail`); `unknown` when it was stopped. */
+        printed?: 'pass' | 'fail' | 'unknown';
+        /** A failed call that never ran: the person rejected it, or the agent's own checks did. */
+        notRun?: boolean;
         /** True for a step a sub-agent ran. */
         subagent?: boolean;
         /** Who ran the step: `main` (default) or a sub-agent's id (the id of its delegate step when known). */
@@ -134,6 +107,8 @@ export type AgentTraceEvent =
     | {
         type: 'metric-delta';
         at: number;
+        /** When the measured turn ended, if the source knows: the measure can arrive once the next turn is open. */
+        turnEndedAt?: number;
         /** Per-file deltas of the turn that just ended, paths as the source names them. */
         files: Array<{ path: string; codeLines?: number; complexity?: number }>;
     };
@@ -231,6 +206,8 @@ export interface AgentFlowFile {
     deleted: boolean;
     /** It existed before the session's first step (false: a step of the session created it). */
     existed?: boolean;
+    /** The analysis did not cover it: it stands in the strip beside the city. */
+    outside?: boolean;
     /** Net metric change the session caused, null when unknown. */
     delta: AgentFlowMetricDelta | null;
     /** Files that import this one (from the dependency graph), -1 when unknown. */
@@ -264,6 +241,14 @@ export interface AgentFlowStep {
     line?: number;
     command?: string;
     exitCode?: number | null;
+    /** What a test run printed of its result, when the exit code is that of another command (`npm test | tail`); `unknown` when it was stopped. */
+    printed?: 'pass' | 'fail' | 'unknown';
+    /** A failed call that changed nothing (a rejected edit, a `rm` that found no file): it touches no file. */
+    noEffect?: boolean;
+    /** A failed call that never ran at all (the person rejected it): it is no test run and checks no edit. */
+    notRun?: boolean;
+    /** A `wait` step the person answered: how long the answer took, in milliseconds. */
+    waitMs?: number;
     subagent?: boolean;
     added?: number;
     removed?: number;
@@ -331,6 +316,8 @@ export interface AgentFlowTurn {
     prompt: string;
     startedAt: number;
     endedAt: number | null;
+    /** The last turn, still open: when the agent last did something. */
+    activeAt?: number;
     /** First and last step seq of the turn, -1 when the turn has none. */
     stepStart: number;
     stepEnd: number;
@@ -341,6 +328,7 @@ export interface AgentFlowTurn {
     filesTouched: number;
     delta: AgentFlowMetricDelta | null;
     stopReason?: string;
+    summary?: AgentFlowTurnSummary; // What the turn left behind (#1127, turn-summary.md); absent in older datasets.
 }
 
 /** A move of the agent from one file to the next (consecutive touched steps). */
@@ -388,7 +376,6 @@ export interface AgentFlowSessionInfo {
 
 export const AGENT_FLOW_SCHEMA_VERSION = 1;
 
-/** The table box the city is laid out in (metres), the dependency graph's box. */
 /** Table size in metres; maxHeight keeps the skyline under a standing viewer's eye line (runtime CITY mirrors it). */
 export const AGENT_FLOW_TABLE = Object.freeze({ width: 4.7, depth: 2.35, maxHeight: 0.55, minHeight: 0.04 });
 
@@ -483,8 +470,8 @@ export interface AgentFlowEntity {
     sourceId: string | null;
     live: boolean;
     message?: string;
-    /** Bumped when the session list changes (a chat started or deleted): the picker asks again. */
-    sourcesRevision?: number;
+    sourcesRevision?: number; // Bumped when the session list changes (a chat started or deleted): the picker asks again.
+    replay?: { turns: number; at: number }; // #1148: play the last turns again, asked at `at` (epoch ms); each page answers once, while recent.
 }
 
 /** One entry of the source picker. */

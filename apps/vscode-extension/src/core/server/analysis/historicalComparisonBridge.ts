@@ -111,6 +111,7 @@ export class HistoricalComparisonBridge {
             try {
                 try {
                     await SessionWatcherManager.reconcileSession(this.host.sessionId);
+                    await analysisRefreshCoordinator.refreshMode(this.host.sessionId, 'single');
                 } catch (error) {
                     ticket.release();
                     throw error;

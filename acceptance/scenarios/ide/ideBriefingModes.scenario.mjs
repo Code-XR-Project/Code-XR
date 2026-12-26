@@ -90,6 +90,13 @@ export default {
             const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 2 });
             await page.goto(address, { waitUntil: 'domcontentloaded', timeout: 60000 });
             await page.waitForFunction(() => document.querySelector('a-scene')?.hasLoaded && typeof window.CodeXRSceneReveal?.lastReveal === 'function', undefined, { timeout: 90000 });
+            // The scene's entry pose, to come back to it later (#1159 removed the voice "reset view" that did it).
+            await page.evaluate(() => {
+                const rig = document.getElementById('rig');
+                const position = rig?.getAttribute('position');
+                const rotation = rig?.getAttribute('rotation');
+                window.__entryPose = position && rotation ? { position: { ...position }, rotation: { ...rotation } } : null;
+            });
             await closeToasts(ide).catch(() => undefined);
 
             await evidence.check('The scene computes the dependency graph (its cycles) and the Code forecast, and stays on the forecast', async () => {
@@ -262,8 +269,17 @@ export default {
             await page.waitForTimeout(1200);
             await evidence.shot(page, 'knowledge-close-range-after-fly', `The Knowledge layer right after the fly-to: ${flownPath || 'the file'}'s card in sight, the truck-factor banner not covered`);
 
-            await evidence.check('#651: from the scene\'s entry pose (voice "reset view") the pinned file card never covers the truck-factor banner, for every file of the city, and the banner never has to step back', async () => {
-                await page.evaluate(() => window.CodeXRVoiceRuntime.run('reset view'));
+            await evidence.check('#651: from the scene\'s entry pose the pinned file card never covers the truck-factor banner, for every file of the city, and the banner never has to step back', async () => {
+                await page.evaluate(() => {
+                    window.CodeXRCommonRuntime?.cancelCameraFlight?.();
+                    window.CodeXRSceneReveal?.clear?.();
+                    const rig = document.getElementById('rig');
+                    const pose = window.__entryPose;
+                    if (rig && pose) {
+                        rig.setAttribute('position', `${pose.position.x} ${pose.position.y} ${pose.position.z}`);
+                        rig.setAttribute('rotation', `${pose.rotation.x} ${pose.rotation.y} ${pose.rotation.z}`);
+                    }
+                });
                 await page.waitForTimeout(800);
                 const result = await checkFromHere(null);
                 assert.ok(result.files > 0);

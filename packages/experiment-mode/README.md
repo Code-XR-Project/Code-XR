@@ -25,6 +25,7 @@ Experiment mode (epic #1024): the shared core of the user-study tool that measur
 - Sessions live only on the researcher's machine (IDE user data folder, or VS Code global storage). There is no network code in this package.
 - A red **REC** indicator is visible in the host's status bar for the whole recording; *Withdraw* deletes the session file immediately.
 - CSV cells that start with `= + - @` are prefixed so spreadsheets do not run them as formulas.
+- A host may attach more files to the export (`exportAttachments`): both hosts attach the Agent Flow process metrics of the sessions open in their scenes (#1129, `docs/agent-flow/process-metrics.md`), which keep the same rules (no prompt text, relative paths, no time of day).
 
 ## Hosts
 

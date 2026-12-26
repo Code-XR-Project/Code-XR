@@ -23,9 +23,9 @@ function createFakeWebSocketClass(registry) {
             this.readyState = 3;
         }
         /** Server side: greet the page (the first message of every socket). */
-        greet(revision = 0, epoch = 'E1') {
+        greet(revision = 0, epoch = 'E1', payload = {}) {
             this.readyState = 1;
-            this.receive({ type: 'connected', revision, epoch });
+            this.receive({ type: 'connected', revision, epoch, ...payload });
         }
         /** Server side: one message in the live envelope. */
         receive(message) {

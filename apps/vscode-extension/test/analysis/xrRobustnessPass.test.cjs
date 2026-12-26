@@ -160,6 +160,40 @@ test('CHARTS-18: buildFilteredBounds skips the subtree under a hidden ancestor',
     assert.equal(testing.buildFilteredBounds(three, chart, null).size.x, 2);
 });
 
+test('the bounds of a chart read each entity once, however deep its folders, and leave out the same meshes', () => {
+    const { testing } = loadAnalysisTableWithBabiaPie();
+    const three = fakeThree();
+    let reads = 0;
+    const entity = (attributes, tagName = 'A-ENTITY') => ({
+        tagName, id: '',
+        getAttribute: (name) => attributes[name] ?? null,
+        getAttributeNames: () => { reads += 1; return Object.keys(attributes); },
+        hasAttribute: (name) => name in attributes,
+    });
+    const node = (el, size, children = [], name = '') => {
+        const made = { ...meshNode(three, size, { children }), el, name };
+        children.forEach((child) => { child.parent = made; });
+        return made;
+    };
+    // Twenty folders, one inside the other, each with a bar, and things of the chart that are not its content.
+    let folder = node(entity({ class: 'babiaxrChart' }), null);
+    for (let depth = 0; depth < 20; depth += 1) {
+        const bar = entity({ class: 'bar' });
+        folder = node(entity({ class: 'folder' }), null, [
+            folder,
+            node(bar, null, [node(bar, 2)]),
+            node(entity({ class: 'babiaxrLegend' }), null, [node(entity({}), null, [node(undefined, 90)])]),
+            node(entity({}, 'A-TEXT'), 90),
+            node(entity({ text: '' }), null, [node(entity({}), 90)]),
+            node(undefined, 90, [], 'axis-tick'),
+        ]);
+    }
+    const chart = node(entity({ class: 'chart' }), null, [folder]);
+
+    assert.equal(testing.buildContentBounds(three, chart).size.x, 2);
+    assert.ok(reads <= 20 * 7 + 3, `${reads} reads of some 140 entities`);
+});
+
 test('CHARTS-18: a `;` in the title no longer breaks the chart component string', async () => {
     await withFakeVscode(createFakeVscode(), async ({ requireOut }) => {
         const { CreateChart, escapeChartTitleForComponent } = requireOut('core/charts/processing/placeholders/createChart.js');
@@ -193,13 +227,14 @@ function loadEvolutionTransitions(stubs) {
         refs: {},
         isEvolutionViewCurrent: () => true,
         releaseEvolutionChart() {},
+        LATE_FRAME_MS: 120000,
         frameUrlWithCache: () => '/frame.json',
         getEvolutionDataBuffer: () => ({ data: [] }),
         ensureDeclarativeEvolutionPipeline: async () => ({ chart: {}, chartId: 'bars', componentName: 'babia-bars', dataSourceCreated: false }),
         captureEvolutionChartTransition: () => null,
         configureEvolutionChart: () => true,
-        refreshEvolutionDataSource: () => 2,
-        beginInitialEvolutionDataLoad: () => 2,
+        refreshEvolutionDataSource: () => ++sandbox.state.dataRefreshGeneration,
+        beginInitialEvolutionDataLoad: () => ++sandbox.state.dataRefreshGeneration,
         waitForEvolutionDataRefresh: async () => true,
         waitForEvolutionChartAnimation: async () => true,
         waitForEvolutionContainmentStable: async () => true,
@@ -213,6 +248,8 @@ function loadEvolutionTransitions(stubs) {
     vm.runInNewContext([
         extractFunction(source, 'async function applyEvolutionChartSelection('),
         extractFunction(source, 'async function applyBridgeFrameToChart('),
+        extractFunction(source, 'function landLateFrame('),
+        extractFunction(source, 'function frameLanded('),
         'this.applyEvolutionChartSelection = applyEvolutionChartSelection;',
         'this.applyBridgeFrameToChart = applyBridgeFrameToChart;',
     ].join('\n'), sandbox);
@@ -246,6 +283,34 @@ test('EVO-16: the happy paths finish exactly once and never cancel', async () =>
     const refused = loadEvolutionTransitions({ waitForEvolutionDataRefresh: async () => false });
     assert.equal(await refused.sandbox.applyBridgeFrameToChart({ index: 0 }, '/bridge.json', 1), false);
     assert.deepEqual(refused.calls.map(([kind]) => kind), ['begin', 'cancel'], 'a soft failure cancels once, not twice');
+});
+
+test('#1475 a frame whose data arrives late is titled then, unless another one was asked for meanwhile', async () => {
+    for (const overtaken of [false, true]) {
+        const shown = [];
+        let arrive;
+        const { sandbox } = loadEvolutionTransitions({
+            waitForEvolutionDataRefresh: (_generation, _data, _view, timeoutMs) => (timeoutMs === 8000 ? Promise.resolve(false) : new Promise((resolve) => { arrive = resolve; })),
+            showFrame: (frame) => shown.push(frame.index),
+        });
+        assert.equal(await sandbox.applyBridgeFrameToChart({ index: 3 }, '/bridge.json', 1), false, 'nobody waits for it');
+        assert.deepEqual([shown, sandbox.state.appliedFrameIndex], [[], undefined]);
+        if (overtaken) { sandbox.state.dataRefreshGeneration += 1; }
+        arrive(!overtaken);
+        await new Promise((resolve) => setImmediate(resolve));
+        assert.deepEqual([shown, sandbox.state.appliedFrameIndex], overtaken ? [[], undefined] : [[3], 3]);
+    }
+});
+
+test('a frame overtaken by a newer one is not drawn, and leaves the newer one\'s transition alone (#1177)', async () => {
+    for (const step of ['waitForEvolutionDataRefresh', 'waitForEvolutionChartAnimation', 'waitForEvolutionContainmentStable']) {
+        const { sandbox, calls } = loadEvolutionTransitions({
+            [step]: async () => { sandbox.state.dataRefreshGeneration += 1; return true; },
+        });
+        assert.equal(await sandbox.applyBridgeFrameToChart({ index: 0 }, '/bridge.json', 1), false, step);
+        assert.equal(sandbox.state.appliedFrameIndex, undefined, step);
+        assert.ok(!calls.some(([kind]) => kind === 'cancel'), step);
+    }
 });
 
 // ── LIFECYCLE-11 ─────────────────────────────────────────────────────
@@ -392,9 +457,13 @@ test('HIST-8: startup cleanup sweeps stale historical-comparisons sessions', asy
             const past = new Date(Date.now() - 60_000);
             fs.utimesSync(path.join(root, 'old-session'), past, past);
 
-            const { CleanAnalysisCommands } = requireOut('features/analysis/commands/cleanAnalysisCommands.js');
-            await CleanAnalysisCommands.executeStartupCleanup(context, Date.now() - 1_000);
-            assert.equal(fs.existsSync(path.join(root, 'old-session')), false);
+            const running = path.join(context.storageUri.fsPath, 'directoryAnalysis', 'app_new-session');
+            fs.mkdirSync(running, { recursive: true });
+
+            const { sweepStaleSessionFiles } = requireOut('core/analysis/session/sessionFiles.js');
+            await sweepStaleSessionFiles(context.storageUri.fsPath, Date.now() - 1_000);
+            assert.equal(fs.existsSync(root), false);
+            assert.ok(fs.existsSync(running), 'what this run writes stays');
         });
     } finally {
         context.cleanup();

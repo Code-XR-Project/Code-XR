@@ -5,6 +5,8 @@ import type { HostDisposable } from '../host/codeXRHost';
 import { HostEmitter } from '../host/hostEmitter';
 import type { ExtensionContextPaths } from '../host/hostPaths';
 import { getLogger } from '../../platform/logging/sink';
+import { replaceFile } from '../common/replaceFile';
+import { SerialQueue } from '../common/serialTasks';
 import {
     CollaborationProfile,
     DEFAULT_COLLABORATION_PROFILE,
@@ -56,6 +58,7 @@ export class CollaborationProfileManager implements HostDisposable {
     private readonly installationId: string;
     private profile: CollaborationProfile;
     private revision = 0;
+    private readonly updates = new SerialQueue();
 
     public readonly onDidChange = this.onDidChangeEmitter.event;
 
@@ -65,7 +68,7 @@ export class CollaborationProfileManager implements HostDisposable {
         this.installationIdPath = path.join(this.configurationDirectory, 'installation-id');
         this.avatarPath = path.join(context.extensionPath, ...AVATAR_ASSET_SEGMENTS);
         this.installationId = this.readInstallationId();
-        this.profile = this.readProfile();
+        this.profile = this.readProfile() ?? { ...DEFAULT_COLLABORATION_PROFILE };
     }
 
     public static initialize(context: CollaborationProfileContext): CollaborationProfileManager {
@@ -96,11 +99,17 @@ export class CollaborationProfileManager implements HostDisposable {
         return this.installationId;
     }
 
-    public async updateProfile(profile: CollaborationProfile): Promise<void> {
-        this.profile = normalizeCollaborationProfile(profile);
-        await fs.promises.mkdir(this.configurationDirectory, { recursive: true });
-        await fs.promises.writeFile(this.profilePath, JSON.stringify(this.profile, null, 2), 'utf8');
-        this.emitChange();
+    /**
+     * Saves only what changes, over what is on the disk now: another window
+     * may have saved the rest since this one read it (#1427).
+     */
+    public updateProfile(changes: Partial<CollaborationProfile> | ((now: CollaborationProfile) => CollaborationProfile)): Promise<void> {
+        return this.updates.run(async () => {
+            const now = this.readProfile() ?? this.profile;
+            this.profile = normalizeCollaborationProfile(typeof changes === 'function' ? changes(now) : { ...now, ...changes });
+            await replaceFile(this.profilePath, JSON.stringify(this.profile, null, 2));
+            this.emitChange();
+        });
     }
 
     public dispose(): void {
@@ -108,17 +117,13 @@ export class CollaborationProfileManager implements HostDisposable {
         CollaborationProfileManager.instance = null;
     }
 
-    private readProfile(): CollaborationProfile {
+    /** Null when there is none yet, or what is there cannot be read. */
+    private readProfile(): CollaborationProfile | null {
         try {
-            if (fs.existsSync(this.profilePath)) {
-                return normalizeCollaborationProfile(
-                    JSON.parse(fs.readFileSync(this.profilePath, 'utf8')),
-                );
-            }
+            return normalizeCollaborationProfile(JSON.parse(fs.readFileSync(this.profilePath, 'utf8')));
         } catch {
-            // Invalid persisted data is replaced by defaults on the next update.
+            return null;
         }
-        return { ...DEFAULT_COLLABORATION_PROFILE };
     }
 
     private readInstallationId(): string {

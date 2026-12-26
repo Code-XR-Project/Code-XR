@@ -96,3 +96,24 @@ test('packaging excludes repo certificates from webpack and adds a defensive VSI
     assert.match(packageVsixSource, /staleDistCertsPath/);
     assert.match(packageVsixSource, /packageJson\.files\.includes\('certs\/\*\*\/\*'\)/);
 });
+
+test('#1313 requests at once share one certificate, and a pair that does not match is replaced', async (t) => {
+    const { GeneratedHttpsCertificateManager } = loadGeneratedHttpsCertificateManager();
+    const roots = [0, 1].map(() => fs.mkdtempSync(path.join(os.tmpdir(), 'codexr-generated-certs-')));
+    t.after(() => roots.forEach((root) => fs.rmSync(root, { recursive: true, force: true })));
+    const ask = async (root) => {
+        const { certPath, keyPath } = await new GeneratedHttpsCertificateManager({ globalStorageUri: { fsPath: root } }).ensureDefaultCertificatePair();
+        return { certPath, keyPath, cert: fs.readFileSync(certPath, 'utf8'), key: fs.readFileSync(keyPath, 'utf8') };
+    };
+
+    const together = await Promise.all([ask(roots[0]), ask(roots[0]), ask(roots[0])]);
+    assert.equal(new Set(together.map((pair) => pair.cert + pair.key)).size, 1);
+    if (process.platform !== 'win32') {
+        assert.equal(fs.statSync(together[0].keyPath).mode & 0o777, 0o600);
+    }
+
+    const other = await ask(roots[1]);
+    fs.writeFileSync(together[0].keyPath, other.key);
+    const repaired = await ask(roots[0]);
+    assert.doesNotThrow(() => require('node:tls').createSecureContext({ cert: repaired.cert, key: repaired.key }));
+});

@@ -10,7 +10,8 @@
  */
 import * as vscode from 'vscode';
 import type { HostAiAnswer, HostAiRequest } from '../../core/host/codeXRHost';
-import { claudeOnPath, interpretWithClaudeCode, type ClaudeCodeLaunch } from '../../core/voice/claudeCodeInterpreter';
+import { claudeOnPath, type ClaudeCodeLaunch } from '../../core/agent-cli/claudeCli';
+import { interpretWithClaudeCode } from '../../core/voice/claudeCodeInterpreter';
 import { getLogger } from '../../platform/logging/sink';
 
 const logger = getLogger('VOICE_AI');
@@ -36,7 +37,7 @@ async function interpretWithLanguageModel(lm: LanguageModelApi | undefined, requ
     try {
         const response = await model.sendRequest(
             [vscode.LanguageModelChatMessage.User(`${request.system}\n\n${request.prompt}`)],
-            { justification: 'Code-XR interprets a voice or typed command of the XR scene that its built-in phrases did not match.' },
+            { justification: 'Code-XR asks the AI to word an answer about your code (building talk, the newcomer tour, alternative futures), only after you allowed it.' },
             cancellation.token,
         );
         let text = '';

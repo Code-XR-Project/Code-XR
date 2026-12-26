@@ -33,12 +33,28 @@ class IBlock:
     cdepth: int = 0                 # cognitive nesting inside (try/finally bodies do not nest)
 
 
-def _logical_lines(tokens: list[Token]) -> list[list[Token]]:
+def _without_continuations(tokens: list[Token]) -> tuple[list[Token], set[int]]:
+    """The tokens but the `\\` that ends a line, and which ones go on with the line before (by id)."""
+    kept: list[Token] = []
+    continuing: set[int] = set()
+    joined = False
+    for token in tokens:
+        if token.kind == 'op' and token.text == '\\':
+            joined = True
+            continue
+        if joined:
+            continuing.add(id(token))
+            joined = False
+        kept.append(token)
+    return kept, continuing
+
+
+def _logical_lines(tokens: list[Token], continuing: set[int]) -> list[list[Token]]:
     lines: list[list[Token]] = []
     current: list[Token] = []
     depth = 0
     for token in tokens:
-        if current and depth == 0 and token.line > current[-1].end_line:
+        if current and depth == 0 and token.line > current[-1].end_line and id(token) not in continuing:
             lines.append(current)
             current = []
         current.append(token)
@@ -65,6 +81,9 @@ def _block_colon(line: list[Token]) -> int | None:
         elif depth == 0 and text == 'lambda':
             lambdas += 1
         elif depth == 0 and text == ':' and token.kind == 'op':
+            after = line[pos + 1] if pos + 1 < len(line) else None
+            if after is not None and after.text in ('=', '==') and after.line == token.line and after.col == token.col + 1:
+                continue            # `if found := search():`, GDScript's `var x := 1`
             if lambdas:
                 lambdas -= 1
                 continue
@@ -82,6 +101,7 @@ def _first_keyword(line: list[Token]) -> tuple[str, int]:
 def parse_indent(lang: Language, tokens: list[Token]) -> list[Function]:
     functions: list[Function] = []
     stack: list[IBlock] = []
+    tokens, continuing = _without_continuations(tokens)
     index_of = {id(token): i for i, token in enumerate(tokens)}
 
     def current_func() -> Function | None:
@@ -90,7 +110,7 @@ def parse_indent(lang: Language, tokens: list[Token]) -> list[Function]:
                 return block.func
         return None
 
-    for line in _logical_lines(tokens):
+    for line in _logical_lines(tokens, continuing):
         if line[0].text == '@' and lang.name == 'Python':
             # decorator: belongs to the following definition, not to an enclosing body
             pass
@@ -161,6 +181,8 @@ def parse_indent(lang: Language, tokens: list[Token]) -> list[Function]:
         if stack and stack[-1].docstring_pending:
             stack[-1].docstring_pending = False
             if len(line) == 1 and line[0].kind == 'str':
+                if func is not None:
+                    func.end_line = max(func.end_line, line[0].end_line)
                 continue          # a docstring is documentation, not code (PEP 257)
         if func is not None:
             for token in line:
@@ -173,7 +195,7 @@ def parse_indent(lang: Language, tokens: list[Token]) -> list[Function]:
         cdepth = parent_cdepth
         if keyword in SCOPE_KEYWORDS:
             depth = 0
-        elif keyword in CONTROL:
+        elif keyword in CONTROL and not (keyword == 'match' and colon == kw_pos + 1):   # `match: str = x`
             depth = parent_depth + 1
             cdepth = parent_cdepth + (0 if keyword in lang.try_keywords else 1)
         else:

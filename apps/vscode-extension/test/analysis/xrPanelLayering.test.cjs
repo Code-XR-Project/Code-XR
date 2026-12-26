@@ -35,7 +35,7 @@ test('no scene runtime disables the depth test on a material', () => {
 
 const PANEL_BACKINGS = [
     // [file, a unique snippet that identifies the backing's declaration]
-    ['common/codexrCommonRuntime.js', "material: 'color: #0e1626; shader: flat; side: double'"],
+    ['common/codexrCommonRuntime/tooltip.js', "material: 'color: #0e1626; shader: flat; side: double'"],
     ['codexr/virtual-screen/virtualScreenRuntime/visibilityAndLayout.js', "material: 'color: #0F172A; shader: flat;',\n        position: '0 0 -0.01',"],
     ['codexr/virtual-screen/codexrMultiScreenManagerRuntime.js', "this.panelPlane.setAttribute('material', 'shader: flat;');"],
     ['codexr/guide-screen/guideScreenRuntime/guideScreen.js', "material: 'color: #0b1220; shader: flat; side: double'"],

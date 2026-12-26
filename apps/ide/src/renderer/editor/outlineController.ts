@@ -109,8 +109,8 @@ export function createOutlineController(options: {
 }): OutlineController {
     const { editors, view, api } = options;
     let snapshot: FunctionMetricsSnapshot | null = null;
-    /** Files measured on their own (no analysis covered them), until their tab is saved again. */
-    const measured = new Map<string, FileFunctionMetrics | null>();
+    /** Files measured on their own (no analysis covered them), until their tab is saved again or closed (`model`). */
+    const measured = new Map<string, { readonly model: monaco.editor.ITextModel; readonly file: FileFunctionMetrics }>();
     let generation = 0;
     let current: { path: string; model: monaco.editor.ITextModel } | null = null;
     let contentListener: monaco.IDisposable | null = null;
@@ -136,9 +136,9 @@ export function createOutlineController(options: {
         breadcrumbs.show(current?.path ?? null, shownSymbols);
     }
 
-    function knownFunctions(path: string): FileFunctionMetrics | null | undefined {
-        const fromSnapshot = snapshot?.files.find((file) => file.path === path);
-        return fromSnapshot ?? measured.get(path);
+    function knownFunctions(path: string, model: monaco.editor.ITextModel): FileFunctionMetrics | undefined {
+        const alone = measured.get(path);
+        return snapshot?.files.find((file) => file.path === path) ?? (alone?.model === model ? alone.file : undefined);
     }
 
     function fromAnalysis(path: string, model: monaco.editor.ITextModel, file: FileFunctionMetrics | null): OutlineState {
@@ -182,17 +182,20 @@ export function createOutlineController(options: {
             publish({ kind: 'empty', path, reason: 'The outline does not cover this kind of file.' });
             return;
         }
-        const known = knownFunctions(path);
+        const known = knownFunctions(path, model);
         if (known !== undefined) {
             publish(fromAnalysis(path, model, known));
             return;
         }
         publish({ kind: 'loading', path });
         const file = await api.problems.fileFunctions(path).catch(() => null);
-        if (measured.size >= MAX_CACHED_FILES) {
-            measured.delete(measured.keys().next().value ?? '');
+        // A failure is not kept: Python may be set up by the next time the tab is shown.
+        if (file) {
+            if (measured.size >= MAX_CACHED_FILES) {
+                measured.delete(measured.keys().next().value ?? '');
+            }
+            measured.set(path, { model, file });
         }
-        measured.set(path, file);
         if (run === generation) {
             publish(fromAnalysis(path, model, file));
         }

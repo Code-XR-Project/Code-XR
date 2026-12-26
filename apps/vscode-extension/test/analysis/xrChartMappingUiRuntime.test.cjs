@@ -78,7 +78,10 @@ function createFakeElement(tagName, notifyMutation) {
         removeAttribute(name) {
             delete this.attributes[name];
         },
-        addEventListener() {},
+        listeners: {},
+        addEventListener(type, listener) {
+            this.listeners[type] = listener;
+        },
         querySelectorAll(selector) {
             const results = [];
             function visit(node) {
@@ -101,7 +104,7 @@ function createFakeElement(tagName, notifyMutation) {
     return element;
 }
 
-function loadRuntimeWithFakeDom(configOverride = {}) {
+function loadRuntimeWithFakeDom(configOverride = {}, globals = {}) {
     const observers = new Map();
     const elements = new Map();
     function notifyMutation(target) {
@@ -171,6 +174,7 @@ function loadRuntimeWithFakeDom(configOverride = {}) {
             }
             disconnect() {}
         },
+        ...globals,
     };
     sandbox.globalThis = sandbox;
     vm.runInNewContext(runtimeSource, sandbox, { filename: 'xrChartMappingUiRuntime.js' });
@@ -236,9 +240,8 @@ test('mapping UI runtime relies on post-Babia validation and rollback instead of
     assert.match(runtimeSource, /mapping-reverted-unstable-containment/);
     assert.match(runtimeSource, /if \(result && result\.state === 'invalid'\) \{/);
     assert.match(runtimeSource, /invalidStatus\?\.message \|\| 'The selected mapping produced invalid chart geometry\.'/);
-    assert.match(runtimeSource, /markInvalidOption\(state\.pendingMapping\.dimensionId, state\.pendingMapping\.fieldName, friendlyMessage\);/);
-    assert.match(runtimeSource, /applyMappingSnapshot\(config, state\.pendingMapping\.previousMapping, 'mapping-ui-revert'\)/);
-    assert.match(runtimeSource, /state\.lastKnownGoodMapping = cloneMapping\(state\.pendingMapping\.nextMapping\);/);
+    assert.match(runtimeSource, /markInvalidOption\(pending\.dimensionId, pending\.fieldName, friendlyMessage\);/);
+    assert.match(runtimeSource, /revertPendingMapping\(config, 'mapping-ui-revert'\)/);
     assert.match(runtimeSource, /resizeTrace\('mapping-confirmed'/);
     assert.match(runtimeSource, /resizeTrace\('mapping-selection-blocked'/);
     assert.doesNotMatch(runtimeSource, /keep stabilizing the chart in the background/);
@@ -589,7 +592,6 @@ test('mapping UI exposes live chart switching with chart-specific defaults', () 
     assert.match(runtimeSource, /state\.activeMappingContextId === 'project-evolution'/);
     assert.match(runtimeSource, /var applyToEntities = requestedEntityApply && !delegatedEntityApply/);
     assert.match(runtimeSource, /chartId: getActiveChartId\(getConfig\(\)\)/);
-    assert.match(runtimeSource, /chartId: getActiveChartId\(config\)/);
 });
 
 test('mapping UI chart switch removes stale Babia-rendered children before creating the next chart', () => {
@@ -824,6 +826,94 @@ test('chart data slice ranks, filters and de-duplicates rows for budgeted charts
     assert.equal(compute('boats', rows, mapping).length, rows.length);
 });
 
+test('the panel says that a chart draws only its largest rows', () => {
+    const height = { id: 'height', fields: ['totalLines'], currentField: 'totalLines', valueRule: 'numeric-finite' };
+    const bars = [{ id: 'x_axis', fields: ['fileName'], currentField: 'fileName' }, height];
+    const boats = [{ id: 'area', fields: ['totalLines'], currentField: 'totalLines' }];
+    const noteOf = (count) => {
+        const chart = createChartEntityForSwitchTest({ id: 'chart', 'babia-boats': 'from: tree; area: totalLines' });
+        const { runtime, document } = loadRuntimeWithFakeDom({
+            availableCharts: [{ id: 'boats', dimensions: boats }, { id: 'bars', dimensions: bars }],
+            dimensionsByChart: { boats, bars }, dimensions: boats,
+        });
+        const data = document.createElement('a-entity');
+        data.setAttribute('id', 'data');
+        data.sceneEl = document.createElement('a-scene');
+        const rows = Array.from({ length: count }, (_, index) => ({ fileName: `f${index}.py`, totalLines: index + 1 }));
+        data.components = { 'babia-queryjson': { notiBuffer: { register(callback) { callback(rows); return 1; } } } };
+        const slices = {};
+        const find = document.getElementById;
+        document.getElementById = (id) => ({ chart, data })[id] || slices[id] || find(id);
+        // The slice the chart reads is live, as in a scene.
+        const slice = document.createElement('a-entity');
+        slice.components = { 'babia-queryjson': { notiBuffer: {} } };
+        slices[runtime.__testing.getSliceEntityId('data')] = slice;
+        assert.equal(runtime.__testing.getRowBudgetNote(), '', 'the boats draw every row');
+        assert.equal(runtime.selectChart('bars'), true);
+        return runtime.__testing.getRowBudgetNote();
+    };
+    assert.equal(noteOf(35), 'Only the 20 largest of 35 are drawn.');
+    assert.equal(noteOf(20), '');
+});
+
+test('a chart that reaches its list a moment later says so too, as an opened folder does', () => {
+    const bars = [
+        { id: 'x_axis', fields: ['fileName'], currentField: 'fileName' },
+        { id: 'height', fields: ['totalLines'], currentField: 'totalLines', valueRule: 'numeric-finite' },
+    ];
+    const chart = createChartEntityForSwitchTest({ id: 'chart', 'babia-bars': { from: 'folder', x_axis: 'fileName', height: 'totalLines' } });
+    const { runtime, document } = loadRuntimeWithFakeDom({ chartId: 'bars', availableCharts: [{ id: 'bars', dimensions: bars }], dimensionsByChart: { bars }, dimensions: bars });
+    const folder = document.createElement('a-entity');
+    folder.sceneEl = document.createElement('a-scene');
+    const rows = Array.from({ length: 35 }, (_, index) => ({ fileName: `f${index}.py`, totalLines: index + 1 }));
+    folder.components = { 'babia-queryjson': { notiBuffer: { register(callback) { callback(rows); return 1; } } } };
+    const slice = document.createElement('a-entity');
+    slice.components = { 'babia-queryjson': { notiBuffer: {} } };
+    const find = document.getElementById;
+    document.getElementById = (id) => ({ chart, folder, [runtime.__testing.getSliceEntityId('folder')]: slice })[id] || find(id);
+
+    runtime.__testing.syncActiveChartDataSlice();
+
+    assert.match(JSON.stringify(chart.getAttribute('babia-bars')), /codexrChartDataSlice__folder/);
+    const values = (node) => [node.getAttribute('value'), ...node.children.flatMap(values)];
+    assert.ok(values(document.querySelector('#scene')).includes('Only the 20 largest of 35 are drawn.'));
+});
+
+test('a message about the chart leaves the panel when a field is picked before its time is over', () => {
+    const bars = [
+        { id: 'x_axis', fields: ['fileName'], currentField: 'fileName' },
+        { id: 'height', fields: ['totalLines', 'functionCount'], currentField: 'totalLines', valueRule: 'numeric-finite' },
+    ];
+    const boats = [{ id: 'area', fields: ['totalLines'], currentField: 'totalLines' }];
+    const chart = createChartEntityForSwitchTest({ id: 'chart', 'babia-boats': 'from: tree; area: totalLines' });
+    const { runtime, document } = loadRuntimeWithFakeDom({
+        availableCharts: [{ id: 'boats', dimensions: boats }, { id: 'bars', name: 'Bar Chart', dimensions: bars }],
+        dimensionsByChart: { boats, bars }, dimensions: boats,
+    });
+    const find = document.getElementById;
+    document.getElementById = (id) => (id === 'chart' ? chart : find(id));
+    const all = (node) => [node, ...node.children.flatMap(all)];
+    const panel = () => all(document.querySelector('#scene'));
+    const says = () => panel().some((node) => node.getAttribute('value') === 'Chart changed to Bar Chart.');
+    assert.equal(runtime.selectChart('bars'), true);
+    assert.equal(says(), true);
+
+    const options = panel().filter((node) => node.classList.contains('codexr-mapping-ui-option'));
+    options.find((node) => node.children[0].getAttribute('value') === 'function Cnt').listeners.click();
+
+    assert.equal(runtime.getState().selectedByDimension.height, 'functionCount');
+    assert.equal(says(), false, 'its timer is gone, so nothing else would take it off');
+});
+
+test('a constructor or a toString is a row of the list like any other function', () => {
+    const compute = loadRuntime().__testing.computeChartDataSlice;
+    const rows = ['constructor', 'save', 'toString'].map((functionName, i) => ({ functionName, lineCount: 9 - i }));
+
+    const slice = compute('bars', rows, { x_axis: 'functionName', height: 'lineCount' });
+
+    assert.deepEqual(Array.from(slice, (row) => row.functionName), ['constructor', 'save', 'toString']);
+});
+
 test('a flat chart keeps the producer it reads instead of falling back to the main dataset (CHARTS-17)', () => {
     const runtime = loadRuntime();
     const mapping = { x_axis: 'fileName', height: 'totalLines' };
@@ -882,6 +972,78 @@ test('a chart switch follows the sources the entity declares for each chart type
         console.warn = originalWarn;
     }
     assert.equal(plain.getAttribute('babia-boats').from, 'tree');
+});
+
+test('a chart whose default field is zero in every file opens on a field that has values', () => {
+    // A folder of HTML, CSS or notes: lines, but not one function.
+    const height = { id: 'height', fields: ['classCount', 'totalLines'], currentField: 'totalLines', valueRule: 'numeric-finite' };
+    const cyls = [
+        { id: 'x_axis', fields: ['fileName'], currentField: 'fileName' },
+        height,
+        { id: 'radius', fields: ['complexity', 'functionCount', 'totalLines'], currentField: 'complexity', valueRule: 'numeric-positive' },
+    ];
+    const boats = [{ id: 'area', fields: ['functionCount'], currentField: 'functionCount' }];
+    const open = (rows) => {
+        const chart = createChartEntityForSwitchTest({ id: 'chart', 'babia-boats': 'from: tree; area: functionCount' });
+        const { runtime, document } = loadRuntimeWithFakeDom({
+            availableCharts: [{ id: 'boats', dimensions: boats }, { id: 'cyls', dimensions: cyls }],
+            dimensionsByChart: { boats, cyls },
+            dimensions: boats,
+        });
+        const data = document.createElement('a-entity');
+        data.setAttribute('id', 'data');
+        data.sceneEl = document.createElement('a-scene');
+        data.components = { 'babia-queryjson': { notiBuffer: { register(callback) { callback(rows); return 1; } } } };
+        const find = document.getElementById;
+        document.getElementById = (id) => ({ chart, data })[id] || find(id);
+        return { changed: runtime.selectChart('cyls'), chart, runtime };
+    };
+
+    const lines = open([{ fileName: 'a.html', totalLines: 9, functionCount: 0, complexity: 0 }]);
+    assert.equal(lines.changed, true);
+    assert.equal(lines.chart.getAttribute('babia-cyls').radius, 'totalLines');
+    assert.equal(lines.runtime.getState().selectedByDimension.radius, 'totalLines', 'the panel shows the field in use');
+
+    const values = open([{ fileName: 'a.py', totalLines: 9, functionCount: 1, complexity: 2 }]);
+    assert.equal(values.chart.getAttribute('babia-cyls').radius, 'complexity', 'the default stays when it has values');
+
+    // Bars and cylinders divide by the tallest one: zero in every row drew bare axes and an error per frame.
+    height.currentField = 'classCount';
+    const flat = open([{ fileName: 'a.js', totalLines: 9, classCount: 0, functionCount: 1, complexity: 2 }]);
+    assert.equal(flat.chart.getAttribute('babia-cyls').height, 'totalLines');
+    assert.equal(flat.chart.getAttribute('babia-cyls').radius, 'complexity');
+    const both = open([{ fileName: 'a.html', totalLines: 9, classCount: 0, functionCount: 0, complexity: 0 }]);
+    assert.equal(both.chart.getAttribute('babia-cyls').height, 'totalLines');
+    assert.equal(both.chart.getAttribute('babia-cyls').radius, 'totalLines');
+    height.currentField = 'totalLines';
+
+    // Nothing to draw at all: the chart on the table stays.
+    const nothing = open([{ fileName: 'a.py', totalLines: 0, functionCount: 0, complexity: 0 }]);
+    assert.equal(nothing.changed, false);
+    assert.ok(nothing.chart.getAttribute('babia-boats'));
+    assert.equal(nothing.runtime.getState().chartId, 'boats');
+});
+
+test('a metric that is zero in every row leaves no rows: a save or one revision of the movie can bring it to zero', () => {
+    const compute = loadRuntime().__testing.computeChartDataSlice;
+    const rows = [{ fileName: 'a.js', classCount: 0, functionCount: 1 }, { fileName: 'b.js', classCount: 0, functionCount: 2 }];
+    for (const chartId of ['bars', 'barsmap', 'cyls', 'cylsmap', 'bubbles']) {
+        const mapping = { x_axis: 'fileName', z_axis: 'fileName', height: 'classCount', radius: 'functionCount' };
+        assert.equal(compute(chartId, rows, mapping).length, 0, chartId);
+        assert.equal(compute(chartId, [...rows, { fileName: 'c.js', classCount: 1, functionCount: 1 }], mapping).length, 3, chartId);
+    }
+    // The numbers of a person's own file may be all below zero: they have a height.
+    assert.equal(compute('bars', [{ city: 'Oslo', degrees: -3 }], { x_axis: 'city', height: 'degrees' }).length, 1);
+});
+
+test('a number written as a text is a number for the chart, and nothing is no number', () => {
+    const compute = loadRuntime().__testing.computeChartDataSlice;
+    const rows = [{ city: 'Oslo', people: '12', code: '007' }, { city: 'Bern', people: '9.50' }, { city: 'Rome', people: null }, { city: 'Kyiv', people: '' }];
+    for (const [chartId, mapping] of [['pie', { key: 'city', size: 'people' }], ['bars', { x_axis: 'city', height: 'people' }]]) {
+        assert.deepEqual(compute(chartId, rows, mapping).map(({ city, people }) => [city, people]), [['Oslo', 12], ['Bern', 9.5]], chartId);
+    }
+    assert.equal(compute('bars', rows, { x_axis: 'code', height: 'people' })[0].code, '007', 'a label stays as it is written');
+    assert.equal(rows[0].people, '12', 'the rows of the source are not changed');
 });
 
 test('chart data slice de-duplicates composite keys without merging neighbouring labels', () => {
@@ -1087,7 +1249,7 @@ test('mapping updates preserve each comparison chart datasource and chart-specif
     assert.equal(runtime.__testing.isHierarchicalChart('codexr-boats'), false);
 });
 
-test('mapping UI disables raycast interaction for hidden views and keeps a stable shared entity id', () => {
+test('mapping UI disables raycast interaction for hidden views', () => {
     assert.match(runtimeSource, /function setEntityInteractionEnabled\(entity, enabled\)/);
     assert.match(runtimeSource, /function syncPanelViewInteraction\(viewId\)/);
     assert.match(runtimeSource, /state\.visible && state\.activePanelView === viewId/);
@@ -1101,7 +1263,6 @@ test('mapping UI disables raycast interaction for hidden views and keeps a stabl
     assert.match(runtimeSource, /control\.classList\.remove\('babiaxraycasterclass'\)/);
     assert.match(runtimeSource, /syncPanelInteractions\(\)/);
     assert.match(runtimeSource, /data-codexr-interactive/);
-    assert.match(runtimeSource, /config\.chartEntityId \|\| config\.chartSelector \|\| config\.chartId/);
 });
 
 test('mapping UI disables interactive controls added to hidden panel views after registration', () => {
@@ -1293,15 +1454,57 @@ test('mapping UI runtime keeps the user-facing rollback message centered on Babi
     assert.match(runtimeSource, /setStatusMessage\(invalidOptionReason, 'error', 3600\);/);
 });
 
-test('mapping UI runtime publishes only confirmed mappings through the shared collaboration room', () => {
-    assert.match(runtimeSource, /var SHARED_ENTITY_KIND = 'mapping';/);
-    assert.match(runtimeSource, /function getCollaborationClient\(\)/);
-    assert.match(runtimeSource, /function buildSharedMappingState\(config\)/);
-    assert.match(runtimeSource, /function publishSharedMappingState\(config, eventType\)/);
-    assert.match(runtimeSource, /function applySharedMappingState\(config, snapshot\)/);
-    assert.match(runtimeSource, /function registerSharedMappingEntity\(config\)/);
-    assert.match(runtimeSource, /publishSharedMappingState\(config\);/);
-    assert.match(runtimeSource, /registerSharedMappingEntity\(config\);/);
-    assert.match(runtimeSource, /entityKind: SHARED_ENTITY_KIND/);
-    assert.match(runtimeSource, /selectedByDimension: cloneMapping\(state\.lastKnownGoodMapping \|\| state\.selectedByDimension\)/);
+test('a field somebody else picks reaches this page, and only this page\'s own picks are shared (#1177)', () => {
+    const facets = {};
+    const client = {
+        createSharedInteraction(options) {
+            facets[options.facet] = { ...options, shared: [] };
+            return {
+                share: (value) => facets[options.facet].shared.push(['chart', value]),
+                shareItem: (key, value) => facets[options.facet].shared.push([key, value]),
+                retry() {},
+            };
+        },
+    };
+    const dimension = (id, fields) => ({
+        id, label: id, defaultField: fields[0], currentField: fields[0], options: fields.map((field) => ({ value: field, label: field })),
+    });
+    const { runtime } = loadRuntimeWithFakeDom({
+        dimensions: [dimension('height', ['totalLines', 'complexity']), dimension('area', ['functionCount', 'totalLines'])],
+        currentMapping: { height: 'totalLines', area: 'functionCount' },
+    }, { CodeXRCollaborationRuntime: { getClient: () => client } });
+    runtime.autoInit?.();
+    const facet = facets['mapping:classic'] || Object.values(facets)[0];
+    assert.ok(facet, 'the mapping on the table is a shared facet');
+    assert.equal(facet.context(), 'mapping');
+    assert.ok(Object.keys(facet.items()).every((key) => key.startsWith('boats|')));
+    assert.deepEqual(facet.shared, [], 'drawing the panel shares nothing');
+});
+
+test('#1430 coming back to an analysis puts on it the fields of the room, though this page took them before', () => {
+    const later = [];
+    const rooms = {};
+    const client = {
+        // As the real one: an entry it applied once is settled, and only reapply() puts it on the scene again.
+        createSharedInteraction(options) {
+            const room = rooms[options.facet] = { settled: true, entry: null };
+            const run = () => { room.settled = options.apply(room.entry, {}) !== false; };
+            return { share() {}, shareItem() {}, retry() { if (room.entry && !room.settled) { run(); } }, reapply() { if (room.entry) { run(); } } };
+        },
+    };
+    const { runtime } = loadRuntimeWithFakeDom({
+        dimensions: [{ id: 'height', label: 'height', defaultField: 'totalLines', currentField: 'totalLines', options: ['totalLines', 'complexity'].map((field) => ({ value: field, label: field })) }],
+        currentMapping: { height: 'totalLines' },
+    }, { CodeXRCollaborationRuntime: { getClient: () => client }, setTimeout: (run, ms) => { if (ms === 0) { later.push(run); } return 1; } });
+    runtime.autoInit?.();
+    const show = (contextId) => {
+        runtime.switchMappingContext(contextId, { applyToEntities: false });
+        later.splice(0).forEach((run) => run());
+        return runtime.getState().selectedByDimension.height;
+    };
+    assert.equal(show('project-evolution'), 'totalLines');
+    // Picked here and sent, but the analysis changed before this page had checked it.
+    rooms['mapping:project-evolution'].entry = { items: { 'boats|height': 'complexity' } };
+    assert.equal(show('normal-analysis'), 'totalLines');
+    assert.equal(show('project-evolution'), 'complexity');
 });

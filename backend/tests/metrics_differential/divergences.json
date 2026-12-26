@@ -910,6 +910,15 @@
   },
   {
     "file": "tests/metrics_differential/corpus/go_hard.go",
+    "function": "Worker@24",
+    "field": "parameters",
+    "lizard": 1,
+    "ours": 2,
+    "reason": "Lizard takes the `<` of a Go `<-chan` for the start of type arguments and does not split the parameters after it.",
+    "spec": "PARAMS-GO"
+  },
+  {
+    "file": "tests/metrics_differential/corpus/go_hard.go",
     "function": "unknown@45",
     "field": "name",
     "lizard": "unknown",

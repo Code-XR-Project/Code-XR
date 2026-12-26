@@ -9,7 +9,7 @@ import { rangeData } from './documents.ts';
 import type { ExtensionHost } from './host.ts';
 import type { TextDocumentModel } from './textDocument.ts';
 import {
-    CancellationTokenSource, CodeActionKind, Diagnostic, DiagnosticSeverity, Disposable, EventEmitter, Location, Position, Range, SnippetString, Uri, WorkspaceEdit,
+    type CancellationToken, CancellationTokenSource, CodeActionKind, Diagnostic, DiagnosticSeverity, Disposable, EventEmitter, Location, Position, Range, SnippetString, Uri, WorkspaceEdit,
 } from './types.ts';
 import { toWire } from './wire.ts';
 
@@ -305,6 +305,8 @@ export class LanguageFeatures {
     private readonly caches = new Map<number, unknown[]>();
     private readonly collections = new Set<CollectionState>();
     private readonly owners = new Set<string>();
+    /** The requests an extension is answering, by the id the workbench cancels them with. */
+    private readonly running = new Map<number, CancellationTokenSource>();
     private nextHandle = 1;
     private nextCache = 1;
 
@@ -345,7 +347,28 @@ export class LanguageFeatures {
         return this.host.documentsAndEditors.editorDocument(file) ?? this.host.documents.get(Uri.file(file).toString());
     }
 
+    /** The workbench does not need this request's answer any more (the person went on typing). */
+    cancel(requestId: number): void {
+        this.running.get(requestId)?.cancel();
+    }
+
     async provide(request: ProvideRequest): Promise<unknown> {
+        const source = new CancellationTokenSource();
+        const { requestId } = request;
+        if (requestId === undefined) {
+            return this.answer(request, source.token);
+        }
+        this.running.set(requestId, source);
+        try {
+            return await this.answer(request, source.token);
+        } finally {
+            if (this.running.get(requestId) === source) {
+                this.running.delete(requestId);
+            }
+        }
+    }
+
+    private async answer(request: ProvideRequest, token: CancellationToken): Promise<unknown> {
         const entry = this.providers.get(request.handle);
         if (!entry) {
             return null;
@@ -355,7 +378,6 @@ export class LanguageFeatures {
             const fn = provider[method];
             return typeof fn === 'function' ? fn.apply(provider, args) : undefined;
         };
-        const token = new CancellationTokenSource().token;
         const { args } = request;
         const cached = (): unknown => (args.cacheId !== undefined && args.index !== undefined ? this.caches.get(args.cacheId)?.[args.index] : undefined);
         if (request.kind === 'resolveCompletion') {

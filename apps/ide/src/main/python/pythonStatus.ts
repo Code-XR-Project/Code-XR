@@ -1,3 +1,4 @@
+import { NEEDED_PYTHON } from '@codexr/core/python-env/pythonPackageManifest';
 import type { PythonEnvStatus, PythonPackageInfo } from '../../shared/api.ts';
 
 /**
@@ -43,7 +44,7 @@ export function describePythonEnv(facts: PythonFacts): PythonEnvStatus {
         };
     }
     if (!facts.systemPython) {
-        return { ...base, state: 'missing-python', message: 'Python 3 was not found on this computer.', detail: installHelp(facts.platform) };
+        return { ...base, state: 'missing-python', message: `${NEEDED_PYTHON} was not found on this computer.`, detail: installHelp(facts.platform) };
     }
     if (facts.venvRecorded || facts.lastError) {
         return {
@@ -66,11 +67,11 @@ export function describePythonEnv(facts: PythonFacts): PythonEnvStatus {
 export function installHelp(platform: string): string {
     switch (platform) {
         case 'win32':
-            return 'Install Python 3 from https://www.python.org/downloads/ (tick "Add python.exe to PATH") or from the Microsoft Store, then check again. The IDE looks for py -3, python and python3.';
+            return `Install ${NEEDED_PYTHON} from https://www.python.org/downloads/ (tick "Add python.exe to PATH") or from the Microsoft Store, then check again. The IDE looks for py -3, python and python3.`;
         case 'darwin':
-            return 'Install Python 3 from https://www.python.org/downloads/ or with Homebrew (brew install python), then check again. The IDE looks for python3 and python.';
+            return `Install ${NEEDED_PYTHON} from https://www.python.org/downloads/ or with Homebrew (brew install python), then check again. The IDE looks for python3, python and names with a version, such as python3.12.`;
         default:
-            return 'Install Python 3 and its venv module with your package manager (for example: sudo apt install python3 python3-venv), then check again. The IDE looks for python3 and python.';
+            return `Install ${NEEDED_PYTHON} and its venv module with your package manager (for example: sudo apt install python3 python3-venv), then check again. The IDE looks for python3, python and names with a version, such as python3.12.`;
     }
 }
 

@@ -270,6 +270,16 @@
     ].join(' ');
   }
 
+  function hasTextComponent(entity) {
+    return !!(entity.hasAttribute && TEXT_COMPONENT_KEYS.some(function (key) {
+      return entity.hasAttribute(key);
+    }));
+  }
+
+  function isMeasuredRoot(entity) {
+    return !!(entity.components && entity.components[COMPONENT_NAME]) || entity.tagName === 'A-SCENE';
+  }
+
   // Meta of the mesh's WHOLE ancestor entity chain up to (excluding) the chart
   // root. Babia nests its chrome: the legend container carries the
   // `babiaxrLegend` class, but its background plane is an anonymous child
@@ -279,25 +289,20 @@
   function collectNodeMeta(node) {
     var parts = [];
     var tagName = '';
-    var hasTextComponent = false;
+    var hasText = false;
     var current = node;
     var lastEntity = null;
     while (current) {
       var entity = current.el;
       if (entity && entity !== lastEntity) {
-        if (
-          (entity.components && entity.components[COMPONENT_NAME])
-          || entity.tagName === 'A-SCENE'
-        ) {
+        if (isMeasuredRoot(entity)) {
           break;
         }
         parts.push(entityMetaString(entity));
         if (!tagName && entity.tagName) {
           tagName = entity.tagName;
         }
-        hasTextComponent = hasTextComponent || !!(entity.hasAttribute && TEXT_COMPONENT_KEYS.some(function (key) {
-          return entity.hasAttribute(key);
-        }));
+        hasText = hasText || hasTextComponent(entity);
         lastEntity = entity;
       }
       current = current.parent;
@@ -307,7 +312,7 @@
       tagName: tagName,
       combined: parts.join(' '),
       nodeName: node && node.name ? String(node.name) : '',
-      hasTextComponent: hasTextComponent
+      hasTextComponent: hasText
     };
   }
 
@@ -335,18 +340,42 @@
     return matchesAuxiliaryPattern(meta, CONTAINMENT_AUXILIARY_TOKEN_PATTERN);
   }
 
-  function shouldIgnoreNodeForContentBounds(node) {
-    if (!node) {
-      return false;
-    }
-    return matchesIgnoredBoundsMeta(collectNodeMeta(node));
-  }
+  // The same answer as `matches(collectNodeMeta(node))`
+  // for every node under `object3D`, but each entity is read once: walking up
+  // from each mesh read the attributes of all the folders over it, and with
+  // thousands of files a chart took seconds to settle after each save.
+  function createAuxiliaryFilter(object3D, matches) {
+    var chains = new Map();
+    var topMeta = collectNodeMeta(object3D);
+    chains.set(object3D, {
+      tagName: topMeta.tagName,
+      auxiliary: matches({ combined: topMeta.combined, hasTextComponent: topMeta.hasTextComponent })
+    });
 
-  function shouldIgnoreNodeForContainmentBounds(node) {
-    if (!node) {
-      return false;
+    function readChain(node) {
+      var known = chains.get(node);
+      if (known) {
+        return known;
+      }
+      var entity = node.el;
+      var chain = node.parent ? readChain(node.parent) : { tagName: '', auxiliary: false };
+      if (entity && isMeasuredRoot(entity)) {
+        chain = { tagName: '', auxiliary: false };
+      } else if (entity && !(node.parent && node.parent.el === entity)) {
+        chain = {
+          tagName: entity.tagName || chain.tagName,
+          auxiliary: chain.auxiliary
+            || matches({ combined: entityMetaString(entity), hasTextComponent: hasTextComponent(entity) })
+        };
+      }
+      chains.set(node, chain);
+      return chain;
     }
-    return matchesIgnoredContainmentBoundsMeta(collectNodeMeta(node));
+
+    return function (node) {
+      var chain = readChain(node);
+      return chain.auxiliary || matches({ tagName: chain.tagName, nodeName: node.name ? String(node.name) : '' });
+    };
   }
 
   // three.js caches `geometry.boundingBox` and never invalidates it, while
@@ -469,11 +498,11 @@
   }
 
   function buildContentBounds(three, object3D) {
-    return buildFilteredBounds(three, object3D, shouldIgnoreNodeForContentBounds);
+    return buildFilteredBounds(three, object3D, object3D && createAuxiliaryFilter(object3D, matchesIgnoredBoundsMeta));
   }
 
   function buildContainmentBounds(three, object3D) {
-    return buildFilteredBounds(three, object3D, shouldIgnoreNodeForContainmentBounds);
+    return buildFilteredBounds(three, object3D, object3D && createAuxiliaryFilter(object3D, matchesIgnoredContainmentBoundsMeta));
   }
 
   function buildRenderableBounds(three, object3D) {

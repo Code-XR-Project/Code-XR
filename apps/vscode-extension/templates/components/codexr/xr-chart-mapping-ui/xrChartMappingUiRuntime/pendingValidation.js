@@ -1,41 +1,22 @@
 // == xrChartMappingUiRuntime.js | pendingValidation (assembled per manifest.json; see COMPONENTS.md) ==
-  function confirmPendingMapping(config, token) {
-    if (!state.pendingMapping || state.pendingMapping.token !== token) {
-      return;
-    }
-    clearInvalidOption(state.pendingMapping.dimensionId, state.pendingMapping.fieldName);
-    state.lastKnownGoodMapping = cloneMapping(state.pendingMapping.nextMapping);
-    state.pendingMapping = null;
+  /** The mapping on the table is a good one: kept, and told to the analysis that draws it. */
+  function confirmMapping() {
     clearPendingValidationTimers();
+    state.pendingMapping = null;
+    state.lastKnownGoodMapping = cloneMapping(state.selectedByDimension);
     saveActiveMappingProfile();
-    resizeTrace('mapping-confirmed', {
-      token: token,
-      selectedByDimension: state.lastKnownGoodMapping
-    });
-    publishSharedMappingState(config);
     notifyMappingConfirmed(state.lastKnownGoodMapping);
   }
 
-  function revertPendingMapping(config, token, reason) {
-    if (!state.pendingMapping || state.pendingMapping.token !== token) {
-      return;
-    }
-    var friendlyMessage = buildFriendlyInvalidMappingMessage(
-      config,
-      state.pendingMapping.dimensionId,
-      state.pendingMapping.fieldName,
-      reason,
-      true
-    );
-    markInvalidOption(state.pendingMapping.dimensionId, state.pendingMapping.fieldName, friendlyMessage);
-    applyMappingSnapshot(config, state.pendingMapping.previousMapping, 'mapping-ui-revert');
-    setStatusMessage(friendlyMessage, 'error', 4800);
-    resizeTrace('mapping-reverted-invalid-babia-frame', {
-      token: token,
-      reason: reason || 'invalid-chart-state'
-    });
-    state.pendingMapping = null;
+  /** Puts back the field the pick replaced, for everyone: the room saw the pick when it was made. */
+  function revertPendingMapping(config, reason) {
+    var pending = state.pendingMapping;
+    var mapping = cloneMapping(state.selectedByDimension);
+    mapping[pending.dimensionId] = pending.previousField;
     clearPendingValidationTimers();
+    state.pendingMapping = null;
+    applyMappingSnapshot(config, mapping, reason);
+    shareField(pending.dimensionId);
     renderRows(config);
   }
 
@@ -43,17 +24,18 @@
     if (!state.pendingMapping || state.pendingMapping.token !== token) {
       return;
     }
+    var pending = state.pendingMapping;
 
     if (result && result.valid && result.stabilized) {
-      confirmPendingMapping(config, token);
+      clearInvalidOption(pending.dimensionId, pending.fieldName);
+      confirmMapping();
+      resizeTrace('mapping-confirmed', { token: token, selectedByDimension: state.lastKnownGoodMapping });
       renderRows(config);
       return;
     }
 
     if (result && result.valid && !result.stabilized) {
-      applyMappingSnapshot(config, state.pendingMapping.previousMapping, 'mapping-ui-unstable-revert');
-      state.pendingMapping = null;
-      clearPendingValidationTimers();
+      revertPendingMapping(config, 'mapping-ui-unstable-revert');
       scheduleContainmentValidationBursts('mapping-ui-revert');
       setStatusMessage(
         'The chart did not stabilize inside the table after changing this metric. Code-XR restored the previous mapping.',
@@ -64,7 +46,6 @@
         token: token,
         reason: result.reason || result.state || 'not-stabilized'
       });
-      renderRows(config);
       return;
     }
 
@@ -72,24 +53,22 @@
       var invalidStatus = (result.statuses || []).find(function (status) {
         return status && status.valid === false && status.ready === true;
       });
-      revertPendingMapping(
-        config,
-        token,
-        invalidStatus?.message || 'The selected mapping produced invalid chart geometry.'
-      );
+      var reason = invalidStatus?.message || 'The selected mapping produced invalid chart geometry.';
+      var friendlyMessage = buildFriendlyInvalidMappingMessage(config, pending.dimensionId, pending.fieldName, reason, true);
+      markInvalidOption(pending.dimensionId, pending.fieldName, friendlyMessage);
+      revertPendingMapping(config, 'mapping-ui-revert');
+      setStatusMessage(friendlyMessage, 'error', 4800);
+      resizeTrace('mapping-reverted-invalid-babia-frame', { token: token, reason: reason });
       return;
     }
 
-    applyMappingSnapshot(config, state.pendingMapping.previousMapping, 'mapping-ui-timeout-revert');
-    state.pendingMapping = null;
-    clearPendingValidationTimers();
+    revertPendingMapping(config, 'mapping-ui-timeout-revert');
     scheduleContainmentValidationBursts('mapping-ui-timeout-revert');
     setStatusMessage(
       'The chart did not finish rebuilding. Code-XR restored the previous mapping; you can try this field again.',
       'error',
       4800
     );
-    renderRows(config);
   }
 
   function schedulePendingMappingValidation(config, token) {
@@ -154,7 +133,7 @@
         previousChartId: previousChartId,
         reason: invalidStatus?.reason || 'invalid-chart-state'
       });
-      if (selectChart(previousChartId)) {
+      if (selectChartByPerson(previousChartId)) {
         setStatusMessage(
           (invalidStatus?.message || 'That chart produced invalid geometry.')
             + ' Code-XR restored the previous chart.',

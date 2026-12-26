@@ -21,7 +21,7 @@ test('watcher startup and cleanup go through SessionWatcherManager for XR and Vi
     assert.match(domLauncher, /import \{ SessionWatcherManager \} from '\.\.\/watchers\/sessionWatcherManager';/);
     assert.equal(domLauncher.includes('VisualizeDOMWatcher'), false);
     assert.equal(integration.includes('VisualizeDOMWatcher'), false);
-    assert.match(integration, /stopWatchingSession\(sessionId\)/);
+    assert.match(integration, /SessionWatcherManager\.stopSession\(sessionId\)/);
 });
 
 test('file and directory watchers use the hybrid stat-plus-hash reanalysis gate', () => {
@@ -31,15 +31,15 @@ test('file and directory watchers use the hybrid stat-plus-hash reanalysis gate'
     const directoryReAnalyzer = readProjectFile('src', 'core', 'analysis', 'watchers', 'directoryReAnalyzer.ts');
     const executePython = readProjectFile('src', 'core', 'analysis', 'python', 'executePython.ts');
 
-    assert.match(fileWatcher, /this\.lastKnownMtimeMs === statSnapshot\.mtimeMs && this\.lastKnownSize === statSnapshot\.size/);
+    assert.match(fileWatcher, /isUntouched\(this\.lastKnown, statSnapshot\)/);
     assert.match(fileWatcher, /currentHash === this\.lastDetectedHash/);
     assert.match(fileWatcher, /executeVisualizeDOMRegeneration/);
     assert.match(fileWatcher, /analysisRefreshCoordinator\.publishChanges/);
     assert.match(fileWatcher, /registerHandler\(session\.id, 'historical-compare'/);
 
     assert.match(directoryWatcher, /scanDirectoryScope\(this\.session\.targetPath, this\.session\.isDeep\)/);
-    assert.match(directoryWatcher, /diffAgainst\(snapshot\.files\)/);
-    assert.match(directoryWatcher, /resolveActuallyChanged\(diff\.suspectedChanged, currentByPath\)/);
+    assert.match(directoryWatcher, /diffAgainst\(snapshot\.files, mayHaveMisread\)/);
+    assert.match(directoryWatcher, /resolveActuallyChanged\(diff\.suspectedChanged, currentByPath, mayHaveMisread\)/);
     assert.match(directoryWatcher, /session\.filesToHash = this\.sourceHashTracker\.getTrackedFiles\(\)/);
     assert.match(directoryWatcher, /analysisRefreshCoordinator\.publishChanges/);
     assert.match(directoryWatcher, /registerHandler\(session\.id, 'single'/);
@@ -52,9 +52,9 @@ test('file and directory watchers use the hybrid stat-plus-hash reanalysis gate'
     assert.match(executePython, /if \(options\.silent\) \{/);
     assert.match(reAnalysisManager, /options: \{ notifyClients\?: boolean; silent\?: boolean \} = \{\}/);
     assert.match(reAnalysisManager, /executeAnalysis\(session, \{ silent: options\.silent === true \}\)/);
-    assert.match(reAnalysisManager, /if \(options\.notifyClients !== false\) \{/);
+    assert.match(reAnalysisManager, /publishAnalysisData\(session, options\)/);
     assert.match(directoryReAnalyzer, /options: \{ notifyClients\?: boolean \} = \{\}/);
-    assert.match(directoryReAnalyzer, /if \(options\.notifyClients !== false\) \{/);
+    assert.match(directoryReAnalyzer, /publishAnalysisData\(session, options\)/);
     assert.match(directoryReAnalyzer, /fs\.promises\.readFile\(dataJsonPath, 'utf8'\)/);
     assert.match(directoryReAnalyzer, /writeJsonAtomically\(dataJsonPath, currentData\)/);
     assert.match(directoryReAnalyzer, /executeFileReanalysis\(filesToAnalyze\)/);
@@ -124,16 +124,14 @@ test('coding-agent integration surfaces are removed', () => {
 
 test('watcher configuration changes propagate to active sessions and directory rename events trigger partial refresh', () => {
     const sessionWatcherManager = readProjectFile('src', 'core', 'analysis', 'watchers', 'sessionWatcherManager.ts');
-    const delayCommands = readProjectFile('src', 'features', 'analysis', 'sections', 'settings', 'auto-analysis-delay', 'autoAnalysisDelayCommands.ts');
-    const enabledCommands = readProjectFile('src', 'features', 'analysis', 'sections', 'settings', 'auto-analysis-enabled', 'autoAnalysisEnabledCommands.ts');
+    const delaySettings = readProjectFile('src', 'features', 'analysis', 'sections', 'settings', 'modeSettings.ts');
     const fileWatcher = readProjectFile('src', 'core', 'analysis', 'watchers', 'fileWatcherOrchestrator.ts');
     const directoryWatcher = readProjectFile('src', 'core', 'analysis', 'watchers', 'directoryWatcherOrchestrator.ts');
     const analysisBootstrap = readProjectFile('src', 'core', 'analysis', 'processors', 'analysisBootstrap.ts');
 
-    assert.match(sessionWatcherManager, /async updateAllWatcherConfigurations\(\): Promise<number>/);
-    assert.match(sessionWatcherManager, /static async refreshActiveWatcherConfigurations\(context: CoreContext\): Promise<number>/);
-    assert.match(delayCommands, /SessionWatcherManager\.refreshActiveWatcherConfigurations\(this\.context\)/);
-    assert.match(enabledCommands, /SessionWatcherManager\.refreshActiveWatcherConfigurations\(this\.context\)/);
+    assert.match(sessionWatcherManager, /static async refreshActiveWatcherConfigurations\(\): Promise<number>/);
+    // Both the delay and the on/off command.
+    assert.equal(delaySettings.match(/SessionWatcherManager\.refreshActiveWatcherConfigurations\(\)/g)?.length, 2);
     assert.match(fileWatcher, /public async updateDebounceConfiguration\(\): Promise<void>/);
     assert.match(fileWatcher, /this\.debounceManager\?\.updateDelay\(newDelayMs\)/);
     assert.match(directoryWatcher, /public async updateDebounceConfiguration\(\): Promise<void>/);
@@ -146,8 +144,11 @@ test('watcher configuration changes propagate to active sessions and directory r
     assertAbsent(
         normalizeEol(directoryWatcher),
         /if \(newDelayMs === -1\) \{\s*await this\.stopWatching\(\);/,
-        { canary: /if \(newDelayMs === -1\) \{\s*this\.debounceManager\?\.cancel\(\);/ },
+        { canary: /if \(newDelayMs === -1\) \{\s*this\.pause\(\);/ },
     );
+    const pause = /private pause\(\): void \{([\s\S]*?)\n {4}\}/.exec(normalizeEol(directoryWatcher))?.[1] ?? '';
+    assert.match(pause, /this\.debounceManager\?\.cancel\(\);/);
+    assert.doesNotMatch(pause, /stopWatching|cleanup/);
     assert.match(analysisBootstrap, /resolveTrackedSystemPath\(session\.targetPath, entry\)/);
 });
 

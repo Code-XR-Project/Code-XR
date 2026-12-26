@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { isBelow } from '@codexr/core/common/containment';
 import { analysedFolderOf } from '@codexr/core/agent-context/analysisFiles';
 import { fileRiskOrNull, findingLabel, readRiskSources, riskAgentPrompt, riskBriefingMarkdown, riskLensTitle, riskLensTooltip, type RiskSources } from '@codexr/core/agent-context/riskLens';
 import type { RiskLensInfo } from '../../shared/riskLens.ts';
@@ -45,11 +46,6 @@ async function signatureOf(dir: string): Promise<string> {
     return times.join(':');
 }
 
-const isInside = (parent: string, child: string): boolean => {
-    const relative = path.relative(parent, child);
-    return relative !== '' && !relative.startsWith('..') && !path.isAbsolute(relative);
-};
-
 interface CachedAnalysis {
     readonly signature: string;
     readonly sources: RiskSources;
@@ -90,7 +86,7 @@ export class RiskLensService {
             return null;
         }
         const folder = analysis.folder ?? this.deps.workspaceRoot(key);
-        if (!folder || !isInside(folder, path.resolve(absolutePath))) {
+        if (!folder || !isBelow(folder, path.resolve(absolutePath))) {
             return null;
         }
         return riskLensInfo(analysis.sources, path.relative(folder, path.resolve(absolutePath)).split(path.sep).join('/'));
@@ -106,7 +102,7 @@ export class RiskLensService {
         this.watch(key, dir);
         const analysis = dir ? await this.read(dir) : null;
         const folder = analysis ? analysis.folder ?? this.deps.workspaceRoot(key) : null;
-        if (!dir || !folder || !isInside(folder, path.resolve(absolutePath))) {
+        if (!dir || !folder || !isBelow(folder, path.resolve(absolutePath))) {
             return null;
         }
         return { analysisDir: dir, folder, relativePath: path.relative(folder, path.resolve(absolutePath)).split(path.sep).join('/') };

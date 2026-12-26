@@ -3,11 +3,14 @@ import type { AgentSessionsApi, AgentView, SessionSummary } from '../../shared/a
 import type { AutomationItemView, AutomationsApi, AutomationsSnapshot, MetricKind } from '../../shared/automations.ts';
 import { getLocale, t } from '../../shared/i18n/i18n.ts';
 import { el, icon } from '../dom.ts';
+import { keepFocus } from '../keepFocus.ts';
 import {
     defaultPrompt, defaultThreshold, formValuesOf, inputOf, isDefaultPrompt, nextRunText, outcomeBadge, outcomeText, triggerText, whenText,
     type FormValues, type TriggerKind,
 } from './automationsModel.ts';
+import { errorText } from '../../shared/errorText.ts';
 import './automations.css';
+import { uiButton } from '../ui/buttons.ts';
 
 /**
  * #950 (M10): the Automations view, an editor tab (`automations:project`)
@@ -42,10 +45,6 @@ const ICONS = {
     plus: 'M12 5v14M5 12h14',
 };
 
-function button(text: string, className: string, testId: string, iconPath?: string): HTMLButtonElement {
-    return el('button', { className: `ui-button ${className}`, attrs: { type: 'button', 'data-testid': testId } }, [...(iconPath ? [icon(iconPath)] : []), el('span', { text })]) as HTMLButtonElement;
-}
-
 function option(value: string, label: string, selected: boolean): HTMLOptionElement {
     const node = el('option', { text: label, attrs: { value } }) as HTMLOptionElement;
     node.selected = selected;
@@ -71,7 +70,7 @@ export function createAutomationsView(deps: AutomationsViewDeps): AutomationsVie
     const formSlot = el('div', { className: 'ax-form-slot' });
     const list = el('ul', { className: 'ax-list', attrs: { 'data-testid': 'ax-list', 'aria-label': t('automations.title') } });
     const status = el('p', { className: 'muted ax-status', text: t('automations.loading'), attrs: { role: 'status' } });
-    const newButton = button(t('automations.new'), 'is-primary', 'ax-new', ICONS.plus);
+    const newButton = uiButton(t('automations.new'), 'is-primary', 'ax-new', ICONS.plus);
     newButton.addEventListener('click', () => openForm('new'));
     const element = el('section', { className: 'ax-view', attrs: { 'aria-label': t('automations.title'), 'data-testid': 'ax-view', tabindex: '-1' } }, [
         el('header', { className: 'ax-head' }, [
@@ -107,7 +106,7 @@ export function createAutomationsView(deps: AutomationsViewDeps): AutomationsVie
             chats = projects.find((project) => project.current)?.sessions ?? [];
             apply(next);
         } catch (error) {
-            status.textContent = error instanceof Error ? error.message : String(error);
+            status.textContent = errorText(error);
             status.hidden = false;
         }
     }
@@ -140,7 +139,7 @@ export function createAutomationsView(deps: AutomationsViewDeps): AutomationsVie
             notices.append(el('p', { className: 'ax-banner', text: t('automations.noGit'), attrs: { role: 'status' } }));
         }
         if (snapshot.items.length === 0 && editing === null) {
-            const start = button(t('automations.new'), 'is-primary', 'ax-empty-new');
+            const start = uiButton(t('automations.new'), 'is-primary', 'ax-empty-new');
             start.addEventListener('click', () => openForm('new'));
             list.replaceChildren(el('li', { className: 'ui-empty' }, [
                 el('div', { className: 'ui-empty-icon' }, [icon(ICONS.bolt)]),
@@ -150,7 +149,8 @@ export function createAutomationsView(deps: AutomationsViewDeps): AutomationsVie
             ]));
             return;
         }
-        list.replaceChildren(...snapshot.items.map((item) => row(item)));
+        const rows = snapshot.items.map((item) => row(item));
+        keepFocus(list, () => list.replaceChildren(...rows));
     }
 
     function row(item: AutomationItemView): HTMLElement {
@@ -167,14 +167,14 @@ export function createAutomationsView(deps: AutomationsViewDeps): AutomationsVie
             ? el('span', { className: 'ax-meta-value' }, [el('span', { className: `ui-badge ${outcomeBadge(last.outcome)}`, text: outcomeText(last.outcome) }), el('span', { text: whenText(Date.parse(last.startedAt), now, locale) })])
             : el('span', { className: 'ax-meta-value', text: t('automations.never') });
         const next = nextRunText(item, now, locale);
-        const runNow = button(t('automations.runNow'), 'is-ghost is-sm', 'ax-run-now', ICONS.play);
+        const runNow = uiButton(t('automations.runNow'), 'is-ghost is-sm', 'ax-run-now', ICONS.play);
         runNow.disabled = item.running || !snapshot?.trusted;
         runNow.addEventListener('click', () => act(() => deps.api.runNow(automation.id), t('automations.started', { name: automation.name })));
-        const pause = button(automation.paused ? t('automations.resume') : t('automations.pause'), 'is-ghost is-sm', 'ax-pause', automation.paused ? ICONS.play : ICONS.pause);
+        const pause = uiButton(automation.paused ? t('automations.resume') : t('automations.pause'), 'is-ghost is-sm', 'ax-pause', automation.paused ? ICONS.play : ICONS.pause);
         pause.addEventListener('click', () => act(() => deps.api.setPaused(automation.id, !automation.paused)));
-        const edit = button(t('automations.edit'), 'is-ghost is-sm', 'ax-edit', ICONS.edit);
+        const edit = uiButton(t('automations.edit'), 'is-ghost is-sm', 'ax-edit', ICONS.edit);
         edit.addEventListener('click', () => openForm(automation.id));
-        const remove = button(t('automations.delete'), 'is-ghost is-sm', 'ax-delete', ICONS.trash);
+        const remove = uiButton(t('automations.delete'), 'is-ghost is-sm', 'ax-delete', ICONS.trash);
         remove.addEventListener('click', () => {
             void deps.confirm(t('automations.deleteConfirm', { name: automation.name })).then((yes) => {
                 if (yes) {
@@ -201,7 +201,7 @@ export function createAutomationsView(deps: AutomationsViewDeps): AutomationsVie
         ]) as HTMLDetailsElement;
         log.open = openLogs.has(automation.id);
         log.addEventListener('toggle', () => (log.open ? openLogs.add(automation.id) : openLogs.delete(automation.id)));
-        return el('li', { className: 'ui-card ax-item', attrs: { 'data-testid': 'ax-item', 'data-paused': String(automation.paused) } }, [
+        return el('li', { className: 'ui-card ax-item', attrs: { 'data-testid': 'ax-item', 'data-focus': automation.id, 'data-paused': String(automation.paused) } }, [
             el('div', { className: 'ax-item-head' }, [
                 el('span', { className: 'ax-item-name', text: automation.name }),
                 badges,
@@ -228,7 +228,7 @@ export function createAutomationsView(deps: AutomationsViewDeps): AutomationsVie
             if (done) {
                 deps.onStatus(done);
             }
-        }, (error: unknown) => deps.onStatus(error instanceof Error ? error.message : String(error)));
+        }, (error: unknown) => deps.onStatus(errorText(error)));
     }
 
     // ---- The form ------------------------------------------------------------
@@ -308,8 +308,8 @@ export function createAutomationsView(deps: AutomationsViewDeps): AutomationsVie
         });
         sync();
         const error = el('p', { className: 'ax-form-error', attrs: { role: 'alert', hidden: '' } });
-        const save = button(t('automations.save'), 'is-primary', 'ax-save');
-        const cancel = button(t('automations.cancel'), '', 'ax-cancel');
+        const save = uiButton(t('automations.save'), 'is-primary', 'ax-save');
+        const cancel = uiButton(t('automations.cancel'), '', 'ax-cancel');
         cancel.addEventListener('click', closeForm);
         const form = el('form', { className: 'ui-card ax-form', attrs: { 'data-testid': 'ax-form', novalidate: '' } }, [
             el('div', { className: 'ax-grid' }, [
@@ -341,7 +341,7 @@ export function createAutomationsView(deps: AutomationsViewDeps): AutomationsVie
             }, (failure: unknown) => {
                 save.disabled = false;
                 error.hidden = false;
-                error.textContent = failure instanceof Error ? failure.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, '') : String(failure);
+                error.textContent = errorText(failure);
             });
         });
         form.addEventListener('keydown', (event) => {

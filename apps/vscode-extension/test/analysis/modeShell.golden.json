@@ -1,0 +1,2896 @@
+{
+ "agent-flow": {
+  "boot": {
+   "calls": [
+    [
+     "register",
+     "agent-flow",
+     [
+      "activate",
+      "captureState",
+      "deactivate",
+      "mappingContextId",
+      "resolveControllerView",
+      "restoreState"
+     ],
+     null,
+     "(undefined)",
+     "agent-flow"
+    ],
+    [
+     "registerPanelView",
+     {
+      "id": "agent-flow",
+      "title": "Agent flow",
+      "headerButton": false,
+      "panelHeight": 8.6
+     },
+     "function"
+    ],
+    [
+     "renderPanel"
+    ],
+    [
+     "onMessage",
+     "agent-flow-sources"
+    ],
+    [
+     "onMessage",
+     "agent-flow-error"
+    ],
+    [
+     "onMessage",
+     "agent-flow-deleted"
+    ],
+    [
+     "onMessage",
+     "scene-preferences"
+    ],
+    [
+     "onMessage",
+     "scene-refactor-preview-result"
+    ],
+    [
+     "onMessage",
+     "scene-refactor-added"
+    ],
+    [
+     "onMessage",
+     "scene-refactor-refused"
+    ],
+    [
+     "registerEntityRuntime",
+     "scene-refactor-markers",
+     "main",
+     [
+      "applySharedState"
+     ]
+    ],
+    [
+     "registerEntityRuntime",
+     "agent-flow",
+     "main",
+     [
+      "applySharedState",
+      "publishInitialSharedState",
+      "handleCollaborationMessage"
+     ]
+    ],
+    [
+     "registerModeOption",
+     {
+      "id": "agent-flow",
+      "label": "Agent flow",
+      "color": "#10b981",
+      "disabled": true,
+      "disabledReason": "Agent flow needs a folder or project analysis."
+     }
+    ],
+    [
+     "unregisterModeOption"
+    ],
+    [
+     "registerModeOption",
+     {
+      "id": "agent-flow",
+      "label": "Agent flow",
+      "color": "#10b981",
+      "disabled": false,
+      "disabledReason": "Agent flow needs a folder or project analysis."
+     }
+    ]
+   ],
+   "timers": 0,
+   "status": [
+    "",
+    false,
+    "enabled",
+    "Agent flow needs a folder or project analysis."
+   ]
+  },
+  "select": {
+   "calls": [
+    [
+     "send",
+     "analysis-mode-activate",
+     {
+      "mode": "agent-flow"
+     }
+    ],
+    [
+     "changeAnalysis",
+     "agent-flow",
+     {
+      "reason": "local-agent-flow-mode-option",
+      "panelViewId": "agent-flow"
+     }
+    ]
+   ],
+   "status": [
+    "",
+    false,
+    "enabled",
+    "Agent flow needs a folder or project analysis."
+   ]
+  },
+  "panelShown": [
+   [
+    "send",
+    "agent-flow-sources-request",
+    {}
+   ],
+   [
+    "renderPanel"
+   ],
+   [
+    "renderPanel"
+   ]
+  ],
+  "bootedTwice": [],
+  "waitsForTheDocument": {
+   "before": [],
+   "listens": "function"
+  },
+  "nothingThere": {
+   "retries": 30,
+   "calls": [
+    [
+     "warn",
+     "[CodeXR][AgentFlow] Gave up mounting after 3 s: mode lifecycle, controller panel, collaboration client, mode option not available."
+    ]
+   ],
+   "status": [
+    "",
+    false,
+    "disabled",
+    "Agent flow needs a folder or project analysis."
+   ]
+  },
+  "without CodeXRCollaborationRuntime": [
+   [
+    "warn",
+    "[CodeXR][AgentFlow] Gave up mounting after 3 s: collaboration client not available."
+   ]
+  ],
+  "without CodeXRAnalysisModeRuntime": [
+   [
+    "warn",
+    "[CodeXR][AgentFlow] Gave up mounting after 3 s: mode lifecycle, mode option not available."
+   ]
+  ],
+  "without CodeXRMappingUiRuntime": [
+   [
+    "warn",
+    "[CodeXR][AgentFlow] Gave up mounting after 3 s: controller panel not available."
+   ]
+  ],
+  "arrivingLate": {
+   "calls": [
+    [
+     "register",
+     "agent-flow",
+     [
+      "activate",
+      "captureState",
+      "deactivate",
+      "mappingContextId",
+      "resolveControllerView",
+      "restoreState"
+     ],
+     null,
+     "(undefined)",
+     "agent-flow"
+    ],
+    [
+     "registerModeOption",
+     {
+      "id": "agent-flow",
+      "label": "Agent flow",
+      "color": "#10b981",
+      "disabled": true,
+      "disabledReason": "Agent flow needs a folder or project analysis."
+     }
+    ],
+    [
+     "registerPanelView",
+     {
+      "id": "agent-flow",
+      "title": "Agent flow",
+      "headerButton": false,
+      "panelHeight": 8.6
+     },
+     "function"
+    ],
+    [
+     "renderPanel"
+    ],
+    [
+     "onMessage",
+     "agent-flow-sources"
+    ],
+    [
+     "onMessage",
+     "agent-flow-error"
+    ],
+    [
+     "onMessage",
+     "agent-flow-deleted"
+    ],
+    [
+     "onMessage",
+     "scene-preferences"
+    ],
+    [
+     "onMessage",
+     "scene-refactor-preview-result"
+    ],
+    [
+     "onMessage",
+     "scene-refactor-added"
+    ],
+    [
+     "onMessage",
+     "scene-refactor-refused"
+    ],
+    [
+     "registerEntityRuntime",
+     "scene-refactor-markers",
+     "main",
+     [
+      "applySharedState"
+     ]
+    ],
+    [
+     "registerEntityRuntime",
+     "agent-flow",
+     "main",
+     [
+      "applySharedState",
+      "publishInitialSharedState",
+      "handleCollaborationMessage"
+     ]
+    ]
+   ],
+   "left": 0
+  },
+  "panelLater": {
+   "calls": [
+    [
+     "register",
+     "agent-flow",
+     [
+      "activate",
+      "captureState",
+      "deactivate",
+      "mappingContextId",
+      "resolveControllerView",
+      "restoreState"
+     ],
+     null,
+     "(undefined)",
+     "agent-flow"
+    ],
+    [
+     "whenPanelReady"
+    ],
+    [
+     "onMessage",
+     "agent-flow-sources"
+    ],
+    [
+     "onMessage",
+     "agent-flow-error"
+    ],
+    [
+     "onMessage",
+     "agent-flow-deleted"
+    ],
+    [
+     "onMessage",
+     "scene-preferences"
+    ],
+    [
+     "onMessage",
+     "scene-refactor-preview-result"
+    ],
+    [
+     "onMessage",
+     "scene-refactor-added"
+    ],
+    [
+     "onMessage",
+     "scene-refactor-refused"
+    ],
+    [
+     "registerEntityRuntime",
+     "scene-refactor-markers",
+     "main",
+     [
+      "applySharedState"
+     ]
+    ],
+    [
+     "registerEntityRuntime",
+     "agent-flow",
+     "main",
+     [
+      "applySharedState",
+      "publishInitialSharedState",
+      "handleCollaborationMessage"
+     ]
+    ],
+    [
+     "registerModeOption",
+     {
+      "id": "agent-flow",
+      "label": "Agent flow",
+      "color": "#10b981",
+      "disabled": true,
+      "disabledReason": "Agent flow needs a folder or project analysis."
+     }
+    ],
+    [
+     "registerPanelView",
+     {
+      "id": "agent-flow",
+      "title": "Agent flow",
+      "headerButton": false,
+      "panelHeight": 8.6
+     },
+     "function"
+    ],
+    [
+     "renderPanel"
+    ]
+   ],
+   "waiting": 1
+  },
+  "capability off with a reason": {
+   "calls": [],
+   "status": [
+    "because",
+    true,
+    "disabled",
+    "because"
+   ],
+   "option": true
+  },
+  "capability off": {
+   "calls": [],
+   "status": [
+    "Agent flow needs a folder or project analysis.",
+    true,
+    "disabled",
+    "Agent flow needs a folder or project analysis."
+   ],
+   "option": true
+  },
+  "capability unknown": {
+   "calls": [],
+   "status": [
+    "Agent flow availability could not be checked.",
+    true,
+    "disabled",
+    "Agent flow availability could not be checked."
+   ],
+   "option": true
+  },
+  "selectOffline": [
+   [
+    "changeAnalysis",
+    "agent-flow",
+    {
+     "reason": "local-agent-flow-mode-option",
+     "panelViewId": "agent-flow"
+    }
+   ]
+  ],
+  "staleToken": [
+   false,
+   [],
+   false
+  ],
+  "activateEmpty": {
+   "result": true,
+   "calls": [
+    [
+     "setNormalVisible",
+     false
+    ],
+    [
+     "mountRoot",
+     "agent-flow",
+     {
+      "id": "codexrAgentFlowRoot",
+      "position": "0 0.935 -18",
+      "data-codexr-analysis-root": "true",
+      "data-codexr-analysis-mode": "agent-flow",
+      "codexr-agent-flow": ""
+     }
+    ],
+    [
+     "send",
+     "agent-flow-sources-request",
+     {}
+    ],
+    [
+     "renderPanel"
+    ],
+    [
+     "disposeCurrentView"
+    ],
+    [
+     "showHint",
+     "Pick an agent session in the controller",
+     "Sessions from Claude Code, Codex or the Code-XR IDE on this folder are listed there."
+    ],
+    [
+     "renderPanel"
+    ]
+   ],
+   "status": [
+    "Looking for agent sessions...",
+    false,
+    "enabled",
+    "Agent flow needs a folder or project analysis."
+   ],
+   "active": true,
+   "dataset": false,
+   "root": true,
+   "inScene": 1
+  },
+  "httpError": {
+   "result": false,
+   "calls": [
+    [
+     "fetch",
+     "/data/one.json?revision=3",
+     [
+      "cache"
+     ],
+     "no-store"
+    ],
+    [
+     "showHint",
+     "The agent session could not be loaded",
+     "The agent session could not be loaded (HTTP 503)."
+    ],
+    [
+     "renderPanel"
+    ]
+   ],
+   "status": [
+    "The agent session could not be loaded (HTTP 503).",
+    true,
+    "enabled",
+    "Agent flow needs a folder or project analysis."
+   ],
+   "active": true,
+   "dataset": false,
+   "root": true,
+   "inScene": 1
+  },
+  "invalidData": {
+   "result": false,
+   "calls": [
+    [
+     "fetch",
+     "/data/one.json?revision=3",
+     [
+      "cache"
+     ],
+     "no-store"
+    ],
+    [
+     "showHint",
+     "The agent session could not be loaded",
+     "The agent session data is not a valid Agent Flow dataset."
+    ],
+    [
+     "renderPanel"
+    ]
+   ],
+   "status": [
+    "The agent session data is not a valid Agent Flow dataset.",
+    true,
+    "enabled",
+    "Agent flow needs a folder or project analysis."
+   ],
+   "active": true,
+   "dataset": false,
+   "root": true,
+   "inScene": 1
+  },
+  "invalidDataWhileActivating": {
+   "result": "threw The agent session data is not a valid Agent Flow dataset.",
+   "calls": [
+    [
+     "setNormalVisible",
+     false
+    ],
+    [
+     "mountRoot",
+     "agent-flow",
+     {
+      "id": "codexrAgentFlowRoot",
+      "position": "0 0.935 -18",
+      "data-codexr-analysis-root": "true",
+      "data-codexr-analysis-mode": "agent-flow",
+      "codexr-agent-flow": "",
+      "visible": "true"
+     }
+    ],
+    [
+     "send",
+     "agent-flow-sources-request",
+     {}
+    ],
+    [
+     "renderPanel"
+    ],
+    [
+     "fetch",
+     "/data/one.json?revision=3",
+     [
+      "cache",
+      "signal"
+     ],
+     "no-store"
+    ],
+    [
+     "showHint",
+     "The agent session could not be loaded",
+     "The agent session data is not a valid Agent Flow dataset."
+    ],
+    [
+     "renderPanel"
+    ]
+   ],
+   "status": [
+    "The agent session data is not a valid Agent Flow dataset.",
+    true,
+    "enabled",
+    "Agent flow needs a folder or project analysis."
+   ],
+   "active": true,
+   "dataset": false,
+   "root": true,
+   "inScene": 1
+  },
+  "abortedWhileLoading": {
+   "result": false,
+   "calls": [
+    [
+     "setNormalVisible",
+     false
+    ],
+    [
+     "mountRoot",
+     "agent-flow",
+     {
+      "id": "codexrAgentFlowRoot",
+      "position": "0 0.935 -18",
+      "data-codexr-analysis-root": "true",
+      "data-codexr-analysis-mode": "agent-flow",
+      "codexr-agent-flow": "",
+      "visible": "true"
+     }
+    ],
+    [
+     "send",
+     "agent-flow-sources-request",
+     {}
+    ],
+    [
+     "renderPanel"
+    ],
+    [
+     "fetch",
+     "/data/one.json?revision=3",
+     [
+      "cache",
+      "signal"
+     ],
+     "no-store"
+    ]
+   ],
+   "status": [
+    "Looking for agent sessions...",
+    false,
+    "enabled",
+    "Agent flow needs a folder or project analysis."
+   ],
+   "active": true,
+   "dataset": false,
+   "root": true,
+   "inScene": 1
+  },
+  "rejectedWithText": {
+   "result": false,
+   "calls": [
+    [
+     "fetch",
+     "/data/one.json?a=1&revision=3",
+     [
+      "cache"
+     ],
+     "no-store"
+    ],
+    [
+     "showHint",
+     "The agent session could not be loaded",
+     "plain text"
+    ],
+    [
+     "renderPanel"
+    ]
+   ],
+   "status": [
+    "plain text",
+    true,
+    "enabled",
+    "Agent flow needs a folder or project analysis."
+   ],
+   "active": true,
+   "dataset": false,
+   "root": true,
+   "inScene": 1
+  },
+  "overtaken": {
+   "result": [
+    true,
+    false
+   ],
+   "calls": [
+    [
+     "fetch",
+     "/data/one.json?revision=3",
+     [
+      "cache"
+     ],
+     "no-store"
+    ],
+    [
+     "fetch",
+     "/data/two.json?revision=4",
+     [
+      "cache"
+     ],
+     "no-store"
+    ],
+    [
+     "applyDataset"
+    ]
+   ],
+   "status": [
+    "plain text",
+    true,
+    "enabled",
+    "Agent flow needs a folder or project analysis."
+   ],
+   "active": true,
+   "dataset": true,
+   "root": true,
+   "inScene": 1
+  },
+  "sameDataAgain": {
+   "result": true,
+   "calls": [
+    [
+     "ensureView"
+    ]
+   ],
+   "status": [
+    "plain text",
+    true,
+    "enabled",
+    "Agent flow needs a folder or project analysis."
+   ],
+   "active": true,
+   "dataset": true,
+   "root": true,
+   "inScene": 1
+  },
+  "entityRemoved": {
+   "result": null,
+   "calls": [
+    [
+     "disposeCurrentView"
+    ],
+    [
+     "showHint",
+     "Pick an agent session in the controller",
+     "Sessions from Claude Code, Codex or the Code-XR IDE on this folder are listed there."
+    ],
+    [
+     "renderPanel"
+    ]
+   ],
+   "status": [
+    "plain text",
+    true,
+    "enabled",
+    "Agent flow needs a folder or project analysis."
+   ],
+   "active": true,
+   "dataset": false,
+   "root": true,
+   "inScene": 1
+  },
+  "otherMessage": {
+   "result": null,
+   "calls": [],
+   "status": [
+    "plain text",
+    true,
+    "enabled",
+    "Agent flow needs a folder or project analysis."
+   ],
+   "active": true,
+   "dataset": false,
+   "root": true,
+   "inScene": 1
+  },
+  "rootSweptAway": {
+   "result": false,
+   "calls": [
+    [
+     "setNormalVisible",
+     false
+    ],
+    [
+     "disposeCurrentView"
+    ],
+    [
+     "mountRoot",
+     "agent-flow",
+     {
+      "id": "codexrAgentFlowRoot",
+      "position": "0 0.935 -18",
+      "data-codexr-analysis-root": "true",
+      "data-codexr-analysis-mode": "agent-flow",
+      "codexr-agent-flow": ""
+     }
+    ],
+    [
+     "send",
+     "agent-flow-sources-request",
+     {}
+    ],
+    [
+     "renderPanel"
+    ],
+    [
+     "disposeCurrentView"
+    ],
+    [
+     "showHint",
+     "Pick an agent session in the controller",
+     "Sessions from Claude Code, Codex or the Code-XR IDE on this folder are listed there."
+    ],
+    [
+     "renderPanel"
+    ]
+   ],
+   "status": [
+    "Looking for agent sessions...",
+    false,
+    "enabled",
+    "Agent flow needs a folder or project analysis."
+   ],
+   "active": true,
+   "dataset": false,
+   "root": true,
+   "inScene": 2
+  },
+  "leftWhileLoading": {
+   "result": false,
+   "calls": [
+    [
+     "fetch",
+     "/data/one.json?revision=9",
+     [
+      "cache"
+     ],
+     "no-store"
+    ],
+    [
+     "renderPanel"
+    ],
+    [
+     "disposeCurrentView"
+    ],
+    [
+     "removeChild",
+     "a-scene",
+     "codexrAgentFlowRoot"
+    ],
+    [
+     "renderPanel"
+    ]
+   ],
+   "status": [
+    "Looking for agent sessions...",
+    false,
+    "enabled",
+    "Agent flow needs a folder or project analysis."
+   ],
+   "active": false,
+   "dataset": false,
+   "root": false,
+   "inScene": 1
+  },
+  "sharedWhileAway": {
+   "result": false,
+   "calls": [
+    [
+     "renderPanel"
+    ]
+   ],
+   "status": [
+    "Looking for agent sessions...",
+    false,
+    "enabled",
+    "Agent flow needs a folder or project analysis."
+   ],
+   "active": false,
+   "dataset": false,
+   "root": false,
+   "inScene": 1
+  },
+  "leaveToClassic": {
+   "result": null,
+   "calls": [
+    [
+     "renderPanel"
+    ],
+    [
+     "disposeCurrentView"
+    ],
+    [
+     "setNormalVisible",
+     true
+    ],
+    [
+     "renderPanel"
+    ]
+   ],
+   "status": [
+    "Looking for agent sessions...",
+    false,
+    "enabled",
+    "Agent flow needs a folder or project analysis."
+   ],
+   "active": false,
+   "dataset": false,
+   "root": false,
+   "inScene": 1
+  },
+  "destroy": {
+   "result": null,
+   "calls": [
+    [
+     "offMessage",
+     "agent-flow-sources"
+    ],
+    [
+     "offMessage",
+     "agent-flow-error"
+    ],
+    [
+     "offMessage",
+     "agent-flow-deleted"
+    ],
+    [
+     "offMessage",
+     "scene-preferences"
+    ],
+    [
+     "offMessage",
+     "scene-refactor-preview-result"
+    ],
+    [
+     "offMessage",
+     "scene-refactor-added"
+    ],
+    [
+     "offMessage",
+     "scene-refactor-refused"
+    ],
+    [
+     "unregisterModeOption"
+    ],
+    [
+     "unregisterPanelView"
+    ],
+    [
+     "unregister",
+     "agent-flow"
+    ],
+    [
+     "disposeCurrentView"
+    ]
+   ],
+   "status": [
+    "Looking for agent sessions...",
+    false,
+    "enabled",
+    "Agent flow needs a folder or project analysis."
+   ],
+   "active": false,
+   "dataset": false,
+   "root": false,
+   "inScene": 1
+  },
+  "startAgain": {
+   "result": null,
+   "calls": [
+    [
+     "register",
+     "agent-flow",
+     [
+      "activate",
+      "captureState",
+      "deactivate",
+      "mappingContextId",
+      "resolveControllerView",
+      "restoreState"
+     ],
+     null,
+     "(undefined)",
+     "agent-flow"
+    ],
+    [
+     "registerPanelView",
+     {
+      "id": "agent-flow",
+      "title": "Agent flow",
+      "headerButton": false,
+      "panelHeight": 8.6
+     },
+     "function"
+    ],
+    [
+     "renderPanel"
+    ],
+    [
+     "onMessage",
+     "agent-flow-sources"
+    ],
+    [
+     "onMessage",
+     "agent-flow-error"
+    ],
+    [
+     "onMessage",
+     "agent-flow-deleted"
+    ],
+    [
+     "onMessage",
+     "scene-preferences"
+    ],
+    [
+     "onMessage",
+     "scene-refactor-preview-result"
+    ],
+    [
+     "onMessage",
+     "scene-refactor-added"
+    ],
+    [
+     "onMessage",
+     "scene-refactor-refused"
+    ],
+    [
+     "registerEntityRuntime",
+     "scene-refactor-markers",
+     "main",
+     [
+      "applySharedState"
+     ]
+    ],
+    [
+     "registerEntityRuntime",
+     "agent-flow",
+     "main",
+     [
+      "applySharedState",
+      "publishInitialSharedState",
+      "handleCollaborationMessage"
+     ]
+    ],
+    [
+     "registerModeOption",
+     {
+      "id": "agent-flow",
+      "label": "Agent flow",
+      "color": "#10b981",
+      "disabled": false,
+      "disabledReason": "Agent flow needs a folder or project analysis."
+     }
+    ],
+    [
+     "unregisterModeOption"
+    ],
+    [
+     "registerModeOption",
+     {
+      "id": "agent-flow",
+      "label": "Agent flow",
+      "color": "#10b981",
+      "disabled": false,
+      "disabledReason": "Agent flow needs a folder or project analysis."
+     }
+    ]
+   ],
+   "status": [
+    "Looking for agent sessions...",
+    false,
+    "enabled",
+    "Agent flow needs a folder or project analysis."
+   ],
+   "active": false,
+   "dataset": false,
+   "root": false,
+   "inScene": 1
+  },
+  "noSurface": {
+   "calls": [
+    [
+     "send",
+     "agent-flow-sources-request",
+     {}
+    ],
+    [
+     "renderPanel"
+    ],
+    [
+     "disposeCurrentView"
+    ],
+    [
+     "showHint",
+     "Pick an agent session in the controller",
+     "Sessions from Claude Code, Codex or the Code-XR IDE on this folder are listed there."
+    ],
+    [
+     "renderPanel"
+    ]
+   ],
+   "inScene": [
+    "codexrAgentFlowRoot"
+   ]
+  }
+ },
+ "forecast": {
+  "boot": {
+   "calls": [
+    [
+     "register",
+     "forecast",
+     [
+      "activate",
+      "activateTimeoutMs",
+      "captureState",
+      "deactivate",
+      "mappingContextId",
+      "resolveControllerView",
+      "restoreState"
+     ],
+     null,
+     120000,
+     "forecast"
+    ],
+    [
+     "registerPanelView",
+     {
+      "id": "forecast",
+      "title": "Code forecast",
+      "headerButton": false,
+      "panelHeight": 10
+     },
+     "function"
+    ],
+    [
+     "renderPanel"
+    ],
+    [
+     "onMessage",
+     "forecast-error"
+    ],
+    [
+     "onMessage",
+     "forecast-state"
+    ],
+    [
+     "registerEntityRuntime",
+     "forecast",
+     "main",
+     [
+      "applySharedState",
+      "publishInitialSharedState",
+      "handleCollaborationMessage"
+     ]
+    ],
+    [
+     "registerModeOption",
+     {
+      "id": "forecast",
+      "label": "Code forecast",
+      "color": "#38bdf8",
+      "disabled": true,
+      "disabledReason": "Code forecast needs a folder or project analysis."
+     }
+    ],
+    [
+     "unregisterModeOption"
+    ],
+    [
+     "registerModeOption",
+     {
+      "id": "forecast",
+      "label": "Code forecast",
+      "color": "#38bdf8",
+      "disabled": false,
+      "disabledReason": "Code forecast needs a folder or project analysis."
+     }
+    ]
+   ],
+   "timers": 0,
+   "status": [
+    "",
+    false,
+    "enabled",
+    "Code forecast needs a folder or project analysis."
+   ]
+  },
+  "select": {
+   "calls": [
+    [
+     "send",
+     "analysis-mode-activate",
+     {
+      "mode": "forecast"
+     }
+    ],
+    [
+     "changeAnalysis",
+     "forecast",
+     {
+      "reason": "local-forecast-mode-option",
+      "panelViewId": "forecast"
+     }
+    ]
+   ],
+   "status": [
+    "",
+    false,
+    "enabled",
+    "Code forecast needs a folder or project analysis."
+   ]
+  },
+  "panelShown": [
+   [
+    "renderPanel"
+   ]
+  ],
+  "bootedTwice": [],
+  "waitsForTheDocument": {
+   "before": [],
+   "listens": "function"
+  },
+  "nothingThere": {
+   "retries": 30,
+   "calls": [
+    [
+     "warn",
+     "[CodeXR][Forecast] Gave up mounting after 3 s: mode lifecycle, controller panel, collaboration client, mode option not available."
+    ]
+   ],
+   "status": [
+    "",
+    false,
+    "disabled",
+    "Code forecast needs a folder or project analysis."
+   ]
+  },
+  "without CodeXRCollaborationRuntime": [
+   [
+    "warn",
+    "[CodeXR][Forecast] Gave up mounting after 3 s: collaboration client not available."
+   ]
+  ],
+  "without CodeXRAnalysisModeRuntime": [
+   [
+    "warn",
+    "[CodeXR][Forecast] Gave up mounting after 3 s: mode lifecycle, mode option not available."
+   ]
+  ],
+  "without CodeXRMappingUiRuntime": [
+   [
+    "warn",
+    "[CodeXR][Forecast] Gave up mounting after 3 s: controller panel not available."
+   ]
+  ],
+  "arrivingLate": {
+   "calls": [
+    [
+     "register",
+     "forecast",
+     [
+      "activate",
+      "activateTimeoutMs",
+      "captureState",
+      "deactivate",
+      "mappingContextId",
+      "resolveControllerView",
+      "restoreState"
+     ],
+     null,
+     120000,
+     "forecast"
+    ],
+    [
+     "registerModeOption",
+     {
+      "id": "forecast",
+      "label": "Code forecast",
+      "color": "#38bdf8",
+      "disabled": true,
+      "disabledReason": "Code forecast needs a folder or project analysis."
+     }
+    ],
+    [
+     "registerPanelView",
+     {
+      "id": "forecast",
+      "title": "Code forecast",
+      "headerButton": false,
+      "panelHeight": 10
+     },
+     "function"
+    ],
+    [
+     "renderPanel"
+    ],
+    [
+     "onMessage",
+     "forecast-error"
+    ],
+    [
+     "onMessage",
+     "forecast-state"
+    ],
+    [
+     "registerEntityRuntime",
+     "forecast",
+     "main",
+     [
+      "applySharedState",
+      "publishInitialSharedState",
+      "handleCollaborationMessage"
+     ]
+    ]
+   ],
+   "left": 0
+  },
+  "panelLater": {
+   "calls": [
+    [
+     "register",
+     "forecast",
+     [
+      "activate",
+      "activateTimeoutMs",
+      "captureState",
+      "deactivate",
+      "mappingContextId",
+      "resolveControllerView",
+      "restoreState"
+     ],
+     null,
+     120000,
+     "forecast"
+    ],
+    [
+     "whenPanelReady"
+    ],
+    [
+     "onMessage",
+     "forecast-error"
+    ],
+    [
+     "onMessage",
+     "forecast-state"
+    ],
+    [
+     "registerEntityRuntime",
+     "forecast",
+     "main",
+     [
+      "applySharedState",
+      "publishInitialSharedState",
+      "handleCollaborationMessage"
+     ]
+    ],
+    [
+     "registerModeOption",
+     {
+      "id": "forecast",
+      "label": "Code forecast",
+      "color": "#38bdf8",
+      "disabled": true,
+      "disabledReason": "Code forecast needs a folder or project analysis."
+     }
+    ],
+    [
+     "registerPanelView",
+     {
+      "id": "forecast",
+      "title": "Code forecast",
+      "headerButton": false,
+      "panelHeight": 10
+     },
+     "function"
+    ],
+    [
+     "renderPanel"
+    ]
+   ],
+   "waiting": 1
+  },
+  "capability off with a reason": {
+   "calls": [],
+   "status": [
+    "because",
+    true,
+    "disabled",
+    "because"
+   ],
+   "option": true
+  },
+  "capability off": {
+   "calls": [],
+   "status": [
+    "Code forecast needs a folder or project analysis.",
+    true,
+    "disabled",
+    "Code forecast needs a folder or project analysis."
+   ],
+   "option": true
+  },
+  "capability unknown": {
+   "calls": [],
+   "status": [
+    "Code forecast availability could not be checked.",
+    true,
+    "disabled",
+    "Code forecast availability could not be checked."
+   ],
+   "option": true
+  },
+  "selectOffline": [
+   [
+    "changeAnalysis",
+    "forecast",
+    {
+     "reason": "local-forecast-mode-option",
+     "panelViewId": "forecast"
+    }
+   ]
+  ],
+  "staleToken": [
+   false,
+   [],
+   false
+  ],
+  "activateEmpty": {
+   "result": false,
+   "calls": [
+    [
+     "setNormalVisible",
+     false
+    ],
+    [
+     "mountRoot",
+     "forecast",
+     {
+      "id": "codexrForecastRoot",
+      "position": "0 0.935 -18",
+      "data-codexr-analysis-root": "true",
+      "data-codexr-analysis-mode": "forecast",
+      "codexr-forecast": ""
+     }
+    ],
+    [
+     "showHint",
+     "Code forecast",
+     "Learning from the Git history of this folder..."
+    ],
+    [
+     "send",
+     "forecast-run",
+     {
+      "force": false
+     }
+    ],
+    [
+     "renderPanel"
+    ]
+   ],
+   "status": [
+    "Reading the Git history...",
+    false,
+    "enabled",
+    "Code forecast needs a folder or project analysis."
+   ],
+   "active": true,
+   "dataset": false,
+   "root": true,
+   "inScene": 1
+  },
+  "httpError": {
+   "result": false,
+   "calls": [
+    [
+     "fetch",
+     "/data/one.json?revision=3",
+     [
+      "cache"
+     ],
+     "no-store"
+    ],
+    [
+     "showHint",
+     "The forecast could not be loaded",
+     "The forecast could not be loaded (HTTP 503)."
+    ],
+    [
+     "renderPanel"
+    ]
+   ],
+   "status": [
+    "The forecast could not be loaded (HTTP 503).",
+    true,
+    "enabled",
+    "Code forecast needs a folder or project analysis."
+   ],
+   "active": true,
+   "dataset": false,
+   "root": true,
+   "inScene": 1
+  },
+  "invalidData": {
+   "result": false,
+   "calls": [
+    [
+     "fetch",
+     "/data/one.json?revision=3",
+     [
+      "cache"
+     ],
+     "no-store"
+    ],
+    [
+     "showHint",
+     "The forecast could not be loaded",
+     "The forecast data is not a valid Code Forecast dataset."
+    ],
+    [
+     "renderPanel"
+    ]
+   ],
+   "status": [
+    "The forecast data is not a valid Code Forecast dataset.",
+    true,
+    "enabled",
+    "Code forecast needs a folder or project analysis."
+   ],
+   "active": true,
+   "dataset": false,
+   "root": true,
+   "inScene": 1
+  },
+  "invalidDataWhileActivating": {
+   "result": "threw The forecast data is not a valid Code Forecast dataset.",
+   "calls": [
+    [
+     "setNormalVisible",
+     false
+    ],
+    [
+     "fetch",
+     "/data/one.json?revision=3",
+     [
+      "cache",
+      "signal"
+     ],
+     "no-store"
+    ],
+    [
+     "showHint",
+     "The forecast could not be loaded",
+     "The forecast data is not a valid Code Forecast dataset."
+    ],
+    [
+     "renderPanel"
+    ]
+   ],
+   "status": [
+    "The forecast data is not a valid Code Forecast dataset.",
+    true,
+    "enabled",
+    "Code forecast needs a folder or project analysis."
+   ],
+   "active": true,
+   "dataset": false,
+   "root": true,
+   "inScene": 1
+  },
+  "abortedWhileLoading": {
+   "result": false,
+   "calls": [
+    [
+     "setNormalVisible",
+     false
+    ],
+    [
+     "fetch",
+     "/data/one.json?revision=3",
+     [
+      "cache",
+      "signal"
+     ],
+     "no-store"
+    ]
+   ],
+   "status": [
+    "The forecast data is not a valid Code Forecast dataset.",
+    true,
+    "enabled",
+    "Code forecast needs a folder or project analysis."
+   ],
+   "active": true,
+   "dataset": false,
+   "root": true,
+   "inScene": 1
+  },
+  "rejectedWithText": {
+   "result": false,
+   "calls": [
+    [
+     "fetch",
+     "/data/one.json?a=1&revision=3",
+     [
+      "cache"
+     ],
+     "no-store"
+    ],
+    [
+     "showHint",
+     "The forecast could not be loaded",
+     "plain text"
+    ],
+    [
+     "renderPanel"
+    ]
+   ],
+   "status": [
+    "plain text",
+    true,
+    "enabled",
+    "Code forecast needs a folder or project analysis."
+   ],
+   "active": true,
+   "dataset": false,
+   "root": true,
+   "inScene": 1
+  },
+  "overtaken": {
+   "result": [
+    true,
+    false
+   ],
+   "calls": [
+    [
+     "fetch",
+     "/data/one.json?revision=3",
+     [
+      "cache"
+     ],
+     "no-store"
+    ],
+    [
+     "fetch",
+     "/data/two.json?revision=4",
+     [
+      "cache"
+     ],
+     "no-store"
+    ],
+    [
+     "applyDataset"
+    ]
+   ],
+   "status": [
+    "plain text",
+    true,
+    "enabled",
+    "Code forecast needs a folder or project analysis."
+   ],
+   "active": true,
+   "dataset": true,
+   "root": true,
+   "inScene": 1
+  },
+  "sameDataAgain": {
+   "result": true,
+   "calls": [
+    [
+     "ensureView"
+    ],
+    [
+     "renderPanel"
+    ]
+   ],
+   "status": [
+    "plain text",
+    true,
+    "enabled",
+    "Code forecast needs a folder or project analysis."
+   ],
+   "active": true,
+   "dataset": true,
+   "root": true,
+   "inScene": 1
+  },
+  "entityRemoved": {
+   "result": null,
+   "calls": [
+    [
+     "showHint",
+     "Code forecast",
+     "Learning from the Git history of this folder..."
+    ]
+   ],
+   "status": [
+    "plain text",
+    true,
+    "enabled",
+    "Code forecast needs a folder or project analysis."
+   ],
+   "active": true,
+   "dataset": true,
+   "root": true,
+   "inScene": 1
+  },
+  "otherMessage": {
+   "result": null,
+   "calls": [],
+   "status": [
+    "plain text",
+    true,
+    "enabled",
+    "Code forecast needs a folder or project analysis."
+   ],
+   "active": true,
+   "dataset": true,
+   "root": true,
+   "inScene": 1
+  },
+  "rootSweptAway": {
+   "result": false,
+   "calls": [
+    [
+     "setNormalVisible",
+     false
+    ],
+    [
+     "disposeCurrentView"
+    ],
+    [
+     "mountRoot",
+     "forecast",
+     {
+      "id": "codexrForecastRoot",
+      "position": "0 0.935 -18",
+      "data-codexr-analysis-root": "true",
+      "data-codexr-analysis-mode": "forecast",
+      "codexr-forecast": ""
+     }
+    ],
+    [
+     "ensureView"
+    ],
+    [
+     "showHint",
+     "Code forecast",
+     "Learning from the Git history of this folder..."
+    ]
+   ],
+   "status": [
+    "plain text",
+    true,
+    "enabled",
+    "Code forecast needs a folder or project analysis."
+   ],
+   "active": true,
+   "dataset": true,
+   "root": true,
+   "inScene": 2
+  },
+  "leftWhileLoading": {
+   "result": false,
+   "calls": [
+    [
+     "fetch",
+     "/data/one.json?revision=9",
+     [
+      "cache"
+     ],
+     "no-store"
+    ],
+    [
+     "disposeCurrentView"
+    ],
+    [
+     "removeChild",
+     "a-scene",
+     "codexrForecastRoot"
+    ],
+    [
+     "renderPanel"
+    ]
+   ],
+   "status": [
+    "plain text",
+    true,
+    "enabled",
+    "Code forecast needs a folder or project analysis."
+   ],
+   "active": false,
+   "dataset": true,
+   "root": false,
+   "inScene": 1
+  },
+  "sharedWhileAway": {
+   "result": false,
+   "calls": [
+    [
+     "renderPanel"
+    ]
+   ],
+   "status": [
+    "plain text",
+    true,
+    "enabled",
+    "Code forecast needs a folder or project analysis."
+   ],
+   "active": false,
+   "dataset": true,
+   "root": false,
+   "inScene": 1
+  },
+  "leaveToClassic": {
+   "result": null,
+   "calls": [
+    [
+     "disposeCurrentView"
+    ],
+    [
+     "setNormalVisible",
+     true
+    ],
+    [
+     "renderPanel"
+    ]
+   ],
+   "status": [
+    "plain text",
+    true,
+    "enabled",
+    "Code forecast needs a folder or project analysis."
+   ],
+   "active": false,
+   "dataset": true,
+   "root": false,
+   "inScene": 1
+  },
+  "destroy": {
+   "result": null,
+   "calls": [
+    [
+     "offMessage",
+     "forecast-error"
+    ],
+    [
+     "offMessage",
+     "forecast-state"
+    ],
+    [
+     "unregisterModeOption"
+    ],
+    [
+     "unregisterPanelView"
+    ],
+    [
+     "unregister",
+     "forecast"
+    ],
+    [
+     "disposeCurrentView"
+    ]
+   ],
+   "status": [
+    "plain text",
+    true,
+    "enabled",
+    "Code forecast needs a folder or project analysis."
+   ],
+   "active": false,
+   "dataset": true,
+   "root": false,
+   "inScene": 1
+  },
+  "startAgain": {
+   "result": null,
+   "calls": [
+    [
+     "register",
+     "forecast",
+     [
+      "activate",
+      "activateTimeoutMs",
+      "captureState",
+      "deactivate",
+      "mappingContextId",
+      "resolveControllerView",
+      "restoreState"
+     ],
+     null,
+     120000,
+     "forecast"
+    ],
+    [
+     "registerPanelView",
+     {
+      "id": "forecast",
+      "title": "Code forecast",
+      "headerButton": false,
+      "panelHeight": 10
+     },
+     "function"
+    ],
+    [
+     "renderPanel"
+    ],
+    [
+     "onMessage",
+     "forecast-error"
+    ],
+    [
+     "onMessage",
+     "forecast-state"
+    ],
+    [
+     "registerEntityRuntime",
+     "forecast",
+     "main",
+     [
+      "applySharedState",
+      "publishInitialSharedState",
+      "handleCollaborationMessage"
+     ]
+    ],
+    [
+     "registerModeOption",
+     {
+      "id": "forecast",
+      "label": "Code forecast",
+      "color": "#38bdf8",
+      "disabled": false,
+      "disabledReason": "Code forecast needs a folder or project analysis."
+     }
+    ],
+    [
+     "unregisterModeOption"
+    ],
+    [
+     "registerModeOption",
+     {
+      "id": "forecast",
+      "label": "Code forecast",
+      "color": "#38bdf8",
+      "disabled": false,
+      "disabledReason": "Code forecast needs a folder or project analysis."
+     }
+    ]
+   ],
+   "status": [
+    "plain text",
+    true,
+    "enabled",
+    "Code forecast needs a folder or project analysis."
+   ],
+   "active": false,
+   "dataset": true,
+   "root": false,
+   "inScene": 1
+  },
+  "noSurface": {
+   "calls": [
+    [
+     "showHint",
+     "Code forecast",
+     "Learning from the Git history of this folder..."
+    ],
+    [
+     "send",
+     "forecast-run",
+     {
+      "force": false
+     }
+    ],
+    [
+     "renderPanel"
+    ]
+   ],
+   "inScene": [
+    "codexrForecastRoot"
+   ]
+  }
+ },
+ "futures": {
+  "boot": {
+   "calls": [
+    [
+     "register",
+     "futures",
+     [
+      "activate",
+      "captureState",
+      "deactivate",
+      "mappingContextId",
+      "resolveControllerView",
+      "restoreState"
+     ],
+     null,
+     "(undefined)",
+     "futures"
+    ],
+    [
+     "registerPanelView",
+     {
+      "id": "futures",
+      "title": "Alternative futures",
+      "headerButton": false,
+      "panelHeight": 10.6
+     },
+     "function"
+    ],
+    [
+     "renderPanel"
+    ],
+    [
+     "onMessage",
+     "futures-error"
+    ],
+    [
+     "onMessage",
+     "futures-state"
+    ],
+    [
+     "onMessage",
+     "futures-adopted"
+    ],
+    [
+     "onMessage",
+     "futures-discarded"
+    ],
+    [
+     "registerEntityRuntime",
+     "futures",
+     "main",
+     [
+      "applySharedState",
+      "publishInitialSharedState",
+      "handleCollaborationMessage"
+     ]
+    ],
+    [
+     "registerModeOption",
+     {
+      "id": "futures",
+      "label": "Alternative futures",
+      "color": "#e879f9",
+      "disabled": true,
+      "disabledReason": "Alternative futures need a folder or project analysis."
+     }
+    ],
+    [
+     "unregisterModeOption"
+    ],
+    [
+     "registerModeOption",
+     {
+      "id": "futures",
+      "label": "Alternative futures",
+      "color": "#e879f9",
+      "disabled": false,
+      "disabledReason": "Alternative futures need a folder or project analysis."
+     }
+    ]
+   ],
+   "timers": 0,
+   "status": [
+    "",
+    false,
+    "enabled",
+    "Alternative futures need a folder or project analysis."
+   ]
+  },
+  "select": {
+   "calls": [
+    [
+     "send",
+     "analysis-mode-activate",
+     {
+      "mode": "futures"
+     }
+    ],
+    [
+     "changeAnalysis",
+     "futures",
+     {
+      "reason": "local-futures-mode-option",
+      "panelViewId": "futures"
+     }
+    ]
+   ],
+   "status": [
+    "",
+    false,
+    "enabled",
+    "Alternative futures need a folder or project analysis."
+   ]
+  },
+  "panelShown": [
+   [
+    "renderPanel"
+   ]
+  ],
+  "bootedTwice": [],
+  "waitsForTheDocument": {
+   "before": [],
+   "listens": "function"
+  },
+  "nothingThere": {
+   "retries": 30,
+   "calls": [
+    [
+     "warn",
+     "[CodeXR][Futures] Gave up mounting after 3 s: mode lifecycle, controller panel, collaboration client, mode option not available."
+    ]
+   ],
+   "status": [
+    "",
+    false,
+    "disabled",
+    "Alternative futures need a folder or project analysis."
+   ]
+  },
+  "without CodeXRCollaborationRuntime": [
+   [
+    "warn",
+    "[CodeXR][Futures] Gave up mounting after 3 s: collaboration client not available."
+   ]
+  ],
+  "without CodeXRAnalysisModeRuntime": [
+   [
+    "warn",
+    "[CodeXR][Futures] Gave up mounting after 3 s: mode lifecycle, mode option not available."
+   ]
+  ],
+  "without CodeXRMappingUiRuntime": [
+   [
+    "warn",
+    "[CodeXR][Futures] Gave up mounting after 3 s: controller panel not available."
+   ]
+  ],
+  "arrivingLate": {
+   "calls": [
+    [
+     "register",
+     "futures",
+     [
+      "activate",
+      "captureState",
+      "deactivate",
+      "mappingContextId",
+      "resolveControllerView",
+      "restoreState"
+     ],
+     null,
+     "(undefined)",
+     "futures"
+    ],
+    [
+     "registerModeOption",
+     {
+      "id": "futures",
+      "label": "Alternative futures",
+      "color": "#e879f9",
+      "disabled": true,
+      "disabledReason": "Alternative futures need a folder or project analysis."
+     }
+    ],
+    [
+     "registerPanelView",
+     {
+      "id": "futures",
+      "title": "Alternative futures",
+      "headerButton": false,
+      "panelHeight": 10.6
+     },
+     "function"
+    ],
+    [
+     "renderPanel"
+    ],
+    [
+     "onMessage",
+     "futures-error"
+    ],
+    [
+     "onMessage",
+     "futures-state"
+    ],
+    [
+     "onMessage",
+     "futures-adopted"
+    ],
+    [
+     "onMessage",
+     "futures-discarded"
+    ],
+    [
+     "registerEntityRuntime",
+     "futures",
+     "main",
+     [
+      "applySharedState",
+      "publishInitialSharedState",
+      "handleCollaborationMessage"
+     ]
+    ]
+   ],
+   "left": 0
+  },
+  "panelLater": {
+   "calls": [
+    [
+     "register",
+     "futures",
+     [
+      "activate",
+      "captureState",
+      "deactivate",
+      "mappingContextId",
+      "resolveControllerView",
+      "restoreState"
+     ],
+     null,
+     "(undefined)",
+     "futures"
+    ],
+    [
+     "whenPanelReady"
+    ],
+    [
+     "onMessage",
+     "futures-error"
+    ],
+    [
+     "onMessage",
+     "futures-state"
+    ],
+    [
+     "onMessage",
+     "futures-adopted"
+    ],
+    [
+     "onMessage",
+     "futures-discarded"
+    ],
+    [
+     "registerEntityRuntime",
+     "futures",
+     "main",
+     [
+      "applySharedState",
+      "publishInitialSharedState",
+      "handleCollaborationMessage"
+     ]
+    ],
+    [
+     "registerModeOption",
+     {
+      "id": "futures",
+      "label": "Alternative futures",
+      "color": "#e879f9",
+      "disabled": true,
+      "disabledReason": "Alternative futures need a folder or project analysis."
+     }
+    ],
+    [
+     "registerPanelView",
+     {
+      "id": "futures",
+      "title": "Alternative futures",
+      "headerButton": false,
+      "panelHeight": 10.6
+     },
+     "function"
+    ],
+    [
+     "renderPanel"
+    ]
+   ],
+   "waiting": 1
+  },
+  "capability off with a reason": {
+   "calls": [],
+   "status": [
+    "because",
+    true,
+    "disabled",
+    "because"
+   ],
+   "option": true
+  },
+  "capability off": {
+   "calls": [],
+   "status": [
+    "Alternative futures need a folder or project analysis.",
+    true,
+    "disabled",
+    "Alternative futures need a folder or project analysis."
+   ],
+   "option": true
+  },
+  "capability unknown": {
+   "calls": [],
+   "status": [
+    "Alternative futures availability could not be checked.",
+    true,
+    "disabled",
+    "Alternative futures availability could not be checked."
+   ],
+   "option": true
+  },
+  "selectOffline": [
+   [
+    "changeAnalysis",
+    "futures",
+    {
+     "reason": "local-futures-mode-option",
+     "panelViewId": "futures"
+    }
+   ]
+  ],
+  "staleToken": [
+   false,
+   [],
+   false
+  ],
+  "activateEmpty": {
+   "result": false,
+   "calls": [
+    [
+     "setNormalVisible",
+     false
+    ],
+    [
+     "mountRoot",
+     "futures",
+     {
+      "id": "codexrFuturesRoot",
+      "position": "0 0.935 -18",
+      "data-codexr-analysis-root": "true",
+      "data-codexr-analysis-mode": "futures",
+      "codexr-futures": ""
+     }
+    ],
+    [
+     "onMessage",
+     "scene-preferences"
+    ],
+    [
+     "showHint",
+     "Alternative futures",
+     "Reading the futures of this repository..."
+    ],
+    [
+     "send",
+     "futures-state-request",
+     {}
+    ],
+    [
+     "renderPanel"
+    ]
+   ],
+   "status": [
+    "",
+    false,
+    "enabled",
+    "Alternative futures need a folder or project analysis."
+   ],
+   "active": true,
+   "dataset": false,
+   "root": true,
+   "inScene": 1
+  },
+  "httpError": {
+   "result": false,
+   "calls": [
+    [
+     "fetch",
+     "/data/one.json?revision=3",
+     [
+      "cache"
+     ],
+     "no-store"
+    ],
+    [
+     "showHint",
+     "The futures could not be loaded",
+     "The futures could not be loaded (HTTP 503)."
+    ],
+    [
+     "renderPanel"
+    ]
+   ],
+   "status": [
+    "The futures could not be loaded (HTTP 503).",
+    true,
+    "enabled",
+    "Alternative futures need a folder or project analysis."
+   ],
+   "active": true,
+   "dataset": false,
+   "root": true,
+   "inScene": 1
+  },
+  "invalidData": {
+   "result": false,
+   "calls": [
+    [
+     "fetch",
+     "/data/one.json?revision=3",
+     [
+      "cache"
+     ],
+     "no-store"
+    ],
+    [
+     "showHint",
+     "The futures could not be loaded",
+     "The futures data is not a valid Alternative futures dataset."
+    ],
+    [
+     "renderPanel"
+    ]
+   ],
+   "status": [
+    "The futures data is not a valid Alternative futures dataset.",
+    true,
+    "enabled",
+    "Alternative futures need a folder or project analysis."
+   ],
+   "active": true,
+   "dataset": false,
+   "root": true,
+   "inScene": 1
+  },
+  "invalidDataWhileActivating": {
+   "result": "threw The futures data is not a valid Alternative futures dataset.",
+   "calls": [
+    [
+     "setNormalVisible",
+     false
+    ],
+    [
+     "fetch",
+     "/data/one.json?revision=3",
+     [
+      "cache",
+      "signal"
+     ],
+     "no-store"
+    ],
+    [
+     "showHint",
+     "The futures could not be loaded",
+     "The futures data is not a valid Alternative futures dataset."
+    ],
+    [
+     "renderPanel"
+    ]
+   ],
+   "status": [
+    "The futures data is not a valid Alternative futures dataset.",
+    true,
+    "enabled",
+    "Alternative futures need a folder or project analysis."
+   ],
+   "active": true,
+   "dataset": false,
+   "root": true,
+   "inScene": 1
+  },
+  "abortedWhileLoading": {
+   "result": false,
+   "calls": [
+    [
+     "setNormalVisible",
+     false
+    ],
+    [
+     "fetch",
+     "/data/one.json?revision=3",
+     [
+      "cache",
+      "signal"
+     ],
+     "no-store"
+    ]
+   ],
+   "status": [
+    "The futures data is not a valid Alternative futures dataset.",
+    true,
+    "enabled",
+    "Alternative futures need a folder or project analysis."
+   ],
+   "active": true,
+   "dataset": false,
+   "root": true,
+   "inScene": 1
+  },
+  "rejectedWithText": {
+   "result": false,
+   "calls": [
+    [
+     "fetch",
+     "/data/one.json?a=1&revision=3",
+     [
+      "cache"
+     ],
+     "no-store"
+    ],
+    [
+     "showHint",
+     "The futures could not be loaded",
+     "plain text"
+    ],
+    [
+     "renderPanel"
+    ]
+   ],
+   "status": [
+    "plain text",
+    true,
+    "enabled",
+    "Alternative futures need a folder or project analysis."
+   ],
+   "active": true,
+   "dataset": false,
+   "root": true,
+   "inScene": 1
+  },
+  "overtaken": {
+   "result": [
+    true,
+    false
+   ],
+   "calls": [
+    [
+     "fetch",
+     "/data/one.json?revision=3",
+     [
+      "cache"
+     ],
+     "no-store"
+    ],
+    [
+     "fetch",
+     "/data/two.json?revision=4",
+     [
+      "cache"
+     ],
+     "no-store"
+    ],
+    [
+     "applyDataset"
+    ]
+   ],
+   "status": [
+    "plain text",
+    true,
+    "enabled",
+    "Alternative futures need a folder or project analysis."
+   ],
+   "active": true,
+   "dataset": true,
+   "root": true,
+   "inScene": 1
+  },
+  "sameDataAgain": {
+   "result": true,
+   "calls": [
+    [
+     "ensureView"
+    ],
+    [
+     "renderPanel"
+    ]
+   ],
+   "status": [
+    "plain text",
+    true,
+    "enabled",
+    "Alternative futures need a folder or project analysis."
+   ],
+   "active": true,
+   "dataset": true,
+   "root": true,
+   "inScene": 1
+  },
+  "entityRemoved": {
+   "result": null,
+   "calls": [
+    [
+     "showHint",
+     "Alternative futures",
+     "Reading the futures of this repository..."
+    ],
+    [
+     "send",
+     "futures-state-request",
+     {}
+    ],
+    [
+     "renderPanel"
+    ]
+   ],
+   "status": [
+    "plain text",
+    true,
+    "enabled",
+    "Alternative futures need a folder or project analysis."
+   ],
+   "active": true,
+   "dataset": true,
+   "root": true,
+   "inScene": 1
+  },
+  "otherMessage": {
+   "result": null,
+   "calls": [],
+   "status": [
+    "plain text",
+    true,
+    "enabled",
+    "Alternative futures need a folder or project analysis."
+   ],
+   "active": true,
+   "dataset": true,
+   "root": true,
+   "inScene": 1
+  },
+  "rootSweptAway": {
+   "result": false,
+   "calls": [
+    [
+     "setNormalVisible",
+     false
+    ],
+    [
+     "disposeCurrentView"
+    ],
+    [
+     "mountRoot",
+     "futures",
+     {
+      "id": "codexrFuturesRoot",
+      "position": "0 0.935 -18",
+      "data-codexr-analysis-root": "true",
+      "data-codexr-analysis-mode": "futures",
+      "codexr-futures": ""
+     }
+    ],
+    [
+     "ensureView"
+    ],
+    [
+     "showHint",
+     "Alternative futures",
+     "Reading the futures of this repository..."
+    ],
+    [
+     "send",
+     "futures-state-request",
+     {}
+    ],
+    [
+     "renderPanel"
+    ]
+   ],
+   "status": [
+    "plain text",
+    true,
+    "enabled",
+    "Alternative futures need a folder or project analysis."
+   ],
+   "active": true,
+   "dataset": true,
+   "root": true,
+   "inScene": 2
+  },
+  "leftWhileLoading": {
+   "result": false,
+   "calls": [
+    [
+     "fetch",
+     "/data/one.json?revision=9",
+     [
+      "cache"
+     ],
+     "no-store"
+    ],
+    [
+     "disposeCurrentView"
+    ],
+    [
+     "removeChild",
+     "a-scene",
+     "codexrFuturesRoot"
+    ],
+    [
+     "renderPanel"
+    ]
+   ],
+   "status": [
+    "plain text",
+    true,
+    "enabled",
+    "Alternative futures need a folder or project analysis."
+   ],
+   "active": false,
+   "dataset": true,
+   "root": false,
+   "inScene": 1
+  },
+  "sharedWhileAway": {
+   "result": false,
+   "calls": [
+    [
+     "renderPanel"
+    ]
+   ],
+   "status": [
+    "plain text",
+    true,
+    "enabled",
+    "Alternative futures need a folder or project analysis."
+   ],
+   "active": false,
+   "dataset": true,
+   "root": false,
+   "inScene": 1
+  },
+  "leaveToClassic": {
+   "result": null,
+   "calls": [
+    [
+     "disposeCurrentView"
+    ],
+    [
+     "setNormalVisible",
+     true
+    ],
+    [
+     "renderPanel"
+    ]
+   ],
+   "status": [
+    "plain text",
+    true,
+    "enabled",
+    "Alternative futures need a folder or project analysis."
+   ],
+   "active": false,
+   "dataset": true,
+   "root": false,
+   "inScene": 1
+  },
+  "destroy": {
+   "result": null,
+   "calls": [
+    [
+     "offMessage",
+     "futures-error"
+    ],
+    [
+     "offMessage",
+     "futures-state"
+    ],
+    [
+     "offMessage",
+     "futures-adopted"
+    ],
+    [
+     "offMessage",
+     "futures-discarded"
+    ],
+    [
+     "unregisterModeOption"
+    ],
+    [
+     "unregisterPanelView"
+    ],
+    [
+     "unregister",
+     "futures"
+    ],
+    [
+     "disposeCurrentView"
+    ]
+   ],
+   "status": [
+    "plain text",
+    true,
+    "enabled",
+    "Alternative futures need a folder or project analysis."
+   ],
+   "active": false,
+   "dataset": true,
+   "root": false,
+   "inScene": 1
+  },
+  "startAgain": {
+   "result": null,
+   "calls": [
+    [
+     "register",
+     "futures",
+     [
+      "activate",
+      "captureState",
+      "deactivate",
+      "mappingContextId",
+      "resolveControllerView",
+      "restoreState"
+     ],
+     null,
+     "(undefined)",
+     "futures"
+    ],
+    [
+     "registerPanelView",
+     {
+      "id": "futures",
+      "title": "Alternative futures",
+      "headerButton": false,
+      "panelHeight": 10.6
+     },
+     "function"
+    ],
+    [
+     "renderPanel"
+    ],
+    [
+     "onMessage",
+     "futures-error"
+    ],
+    [
+     "onMessage",
+     "futures-state"
+    ],
+    [
+     "onMessage",
+     "futures-adopted"
+    ],
+    [
+     "onMessage",
+     "futures-discarded"
+    ],
+    [
+     "registerEntityRuntime",
+     "futures",
+     "main",
+     [
+      "applySharedState",
+      "publishInitialSharedState",
+      "handleCollaborationMessage"
+     ]
+    ],
+    [
+     "registerModeOption",
+     {
+      "id": "futures",
+      "label": "Alternative futures",
+      "color": "#e879f9",
+      "disabled": false,
+      "disabledReason": "Alternative futures need a folder or project analysis."
+     }
+    ],
+    [
+     "unregisterModeOption"
+    ],
+    [
+     "registerModeOption",
+     {
+      "id": "futures",
+      "label": "Alternative futures",
+      "color": "#e879f9",
+      "disabled": false,
+      "disabledReason": "Alternative futures need a folder or project analysis."
+     }
+    ]
+   ],
+   "status": [
+    "plain text",
+    true,
+    "enabled",
+    "Alternative futures need a folder or project analysis."
+   ],
+   "active": false,
+   "dataset": true,
+   "root": false,
+   "inScene": 1
+  },
+  "noSurface": {
+   "calls": [
+    [
+     "onMessage",
+     "scene-preferences"
+    ],
+    [
+     "showHint",
+     "Alternative futures",
+     "Reading the futures of this repository..."
+    ],
+    [
+     "send",
+     "futures-state-request",
+     {}
+    ],
+    [
+     "renderPanel"
+    ]
+   ],
+   "inScene": [
+    "codexrFuturesRoot"
+   ]
+  }
+ }
+}

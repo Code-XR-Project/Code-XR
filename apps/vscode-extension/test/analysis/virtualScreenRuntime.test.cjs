@@ -73,7 +73,6 @@ test('virtual screen runtime includes WebRTC broadcasting primitives and shared-
     const httpServerSource = readProjectFile('src', 'core', 'server', 'httpServer.ts');
     const sessionApiSource = readProjectFile('src', 'core', 'server', 'collaboration', 'collaborationSessionApi.ts');
     const broadcastServerSource = readProjectFile('src', 'core', 'server', 'broadcast', 'screenBroadcastSignalingServer.ts');
-    const runtimeIndexSource = readProjectFile('src', 'core', 'server', 'launchServerWithFile.ts');
 
     assert.match(runtimeSource, /broadcastEnabled: true/);
     assert.match(runtimeSource, /signalingPath: '\/codexr-broadcast'/);
@@ -123,7 +122,6 @@ test('virtual screen runtime includes WebRTC broadcasting primitives and shared-
     assert.match(multiScreenManagerSource, /deferInitialSharedState: true/);
     assert.match(multiScreenManagerSource, /runtime\?\.flushInitialSharedState\?\.\(\)/);
     assert.match(multiScreenManagerSource, /const canDelete = entry\.managed === true && !this\.wellKnownScreens\?\.has\(entry\.instanceId\)/);
-    assert.match(multiScreenManagerSource, /screen:\$\{peerId\}:\$\{counter\}/);
     assert.match(multiScreenManagerSource, /setManagerCallbacks/);
     assert.match(multiScreenManagerSource, /onStateChange/);
     assert.match(multiScreenManagerSource, /onTransformChange/);
@@ -165,17 +163,15 @@ test('virtual screen runtime includes WebRTC broadcasting primitives and shared-
     assert.match(broadcastServerSource, /roomId \|\| client\.roomId/);
 
     assert.match(httpServerSource, /CollaborationRoomServer/);
-    assert.match(httpServerSource, /case '\/collaboration\/session'/);
-    assert.match(httpServerSource, /case '\/collaboration\/avatar-model'/);
+    assert.match(sessionApiSource, /case '\/collaboration\/session'/);
+    assert.match(sessionApiSource, /case '\/collaboration\/avatar-model'/);
     // The session descriptor and room-id derivation live in the extracted
     // CollaborationSessionApi module.
     assert.match(sessionApiSource, /CollaborationProfileManager/);
     assert.match(sessionApiSource, /roomId: `codexr-session:\$\{activeServerId\}`/);
-    assert.match(httpServerSource, /new CollaborationRoomServer\(server, '\/codexr-room'/);
+    assert.match(httpServerSource, /new CollaborationRoomServer\(server, ROOM_PATH/);
     assert.match(httpServerSource, /ScreenBroadcastSignalingServer/);
     assert.match(httpServerSource, /new ScreenBroadcastSignalingServer\(/);
-    assert.match(runtimeIndexSource, /CollaborationRoomServer/);
-    assert.match(runtimeIndexSource, /ScreenBroadcastSignalingServer/);
 });
 
 test('virtual screen runtime requests screen audio and exposes broadcast-aware state without a DOM', async () => {
@@ -242,34 +238,14 @@ test('virtual screen runtime requests screen audio and exposes broadcast-aware s
 });
 
 test('analysis asset pipeline packages collaboration, screen, manager, and DOM shared runtimes together', () => {
-    const fileParser = readProjectFile('src', 'core', 'analysis', 'parsers', 'fileXRParser.ts');
-    const directoryParser = readProjectFile('src', 'core', 'analysis', 'parsers', 'directoryXRParser.ts');
-    const domParser = readProjectFile('src', 'core', 'analysis', 'parsers', 'visualizeDOMParser.ts');
-    const componentAsset = readProjectFile('src', 'core', 'analysis', 'scene-assets', 'virtualScreenComponentAsset.ts');
-    const collaborationAsset = readProjectFile('src', 'core', 'analysis', 'scene-assets', 'collaborationComponentAsset.ts');
-    const avatarAsset = readProjectFile('src', 'core', 'analysis', 'scene-assets', 'avatarComponentAsset.ts');
-
-    assert.match(fileParser, /copyVirtualScreenRuntimeToOutput/);
-    assert.match(fileParser, /copyVirtualScreenManagerRuntimeToOutput/);
-    assert.match(fileParser, /copyCodeXrCollaborationRuntimeToOutput/);
-    assert.match(fileParser, /copyCodeXrAvatarRuntimeToOutput/);
-    assert.doesNotMatch(fileParser, /CollaborationUi/);
-    assert.match(directoryParser, /readVirtualScreenRuntimeContent/);
-    assert.match(directoryParser, /readCodeXrCollaborationRuntimeContent/);
-    assert.match(directoryParser, /readCodeXrAvatarRuntimeContent/);
-    assert.doesNotMatch(directoryParser, /CollaborationUi/);
-    assert.match(directoryParser, /\[VIRTUAL_SCREEN_RUNTIME_OUTPUT_NAME, readVirtualScreenRuntimeContent\]/);
-    assert.match(directoryParser, /\[CODEXR_COLLABORATION_RUNTIME_OUTPUT_NAME, readCodeXrCollaborationRuntimeContent\]/);
-    assert.match(domParser, /readVirtualScreenRuntimeContent/);
-    assert.match(domParser, /readCodeXrCollaborationRuntimeContent/);
-    assert.match(domParser, /readCodeXrAvatarRuntimeContent/);
-    assert.doesNotMatch(domParser, /CollaborationUi/);
-    assert.match(domParser, /readVirtualScreenManagerRuntimeContent/);
-    assert.match(domParser, /readCodeXrDomSceneCollaborationRuntimeContent/);
-    assert.match(componentAsset, /copyVirtualScreenRuntimeToOutput/);
-    assert.match(collaborationAsset, /copyCodeXrCollaborationRuntimeToOutput/);
-    assert.match(collaborationAsset, /copyCodeXrDomSceneCollaborationRuntimeToOutput/);
-    assert.match(avatarAsset, /copyCodeXrAvatarRuntimeToOutput/);
+    const { XR_SCENE_ASSETS, DOM_SCENE_ASSETS } = require('../../out/core/analysis/scene-assets/sceneAssets.js');
+    const names = (assets) => assets.map(({ outputName }) => outputName);
+    const shared = ['virtualScreenRuntime.js', 'codexrMultiScreenManagerRuntime.js', 'codexrCollaborationRuntime.js', 'codexrAvatarRuntime.js'];
+    for (const shipped of [names(XR_SCENE_ASSETS), names(DOM_SCENE_ASSETS)]) {
+        assert.deepEqual(shared.filter((name) => !shipped.includes(name)), []);
+        assert.deepEqual(shipped.filter((name) => /CollaborationUi/.test(name)), []);
+    }
+    assert.ok(names(DOM_SCENE_ASSETS).includes('codexrDomSceneCollaborationRuntime.js'));
 
     assert.doesNotMatch(runtimeSource, /request-host-start/);
     assert.doesNotMatch(runtimeSource, /virtualScreenSupportsHostBroadcast/);
@@ -661,7 +637,7 @@ test('the relay picks WebCodecs when available and whole images when not', () =>
     assert.match(runtimeSource, /function startImagePump\(/);
     assert.match(runtimeSource, /'image\/jpeg', RELAY_IMAGE_QUALITY/);
     // Latency over fluidity: frames are skipped rather than queued.
-    assert.match(runtimeSource, /if \(encoder\.encodeQueueSize > 2\) \{/);
+    assert.match(runtimeSource, /if \(encoder\.encodeQueueSize > 2 \|\| isRelayBehind\(sender\)\) \{/);
     // The decoded picture reaches the existing texture through a canvas stream,
     // so nothing downstream needs to know the media was relayed.
     assert.match(runtimeSource, /canvas\.captureStream\(30\)/);
@@ -709,8 +685,7 @@ test('one encoder serves the whole audience, reconfigured instead of duplicated'
     assert.match(runtimeSource, /running\.videoTrack === videoTrack && videoTrack\.readyState === 'live'\) \{[\s\S]*?requestRelayKeyframe\(\);\s*\n\s*return;/);
     // Audience changes retune that same encoder and resync viewers.
     assert.match(runtimeSource, /function updateRelayAudience\(message\)/);
-    assert.match(runtimeSource, /sender\.appliedQuality !== sender\.quality/);
-    assert.match(runtimeSource, /encoder\.configure\(buildVideoEncoderConfig\(sender, rawFrame, sender\.temporalLayers\)\);/);
+    // That it is reconfigured, not duplicated: screenRelay.test.cjs.
     assert.match(runtimeSource, /sender\.keyframeRequested = true;/);
     // Exactly one VideoEncoder is ever constructed.
     assert.equal((runtimeSource.match(/new win\.VideoEncoder\(/g) || []).length, 1);
@@ -989,9 +964,11 @@ const foreignBroadcast = {
 // Re-recorded for #828: only button label values and the label
 // widths of the look-at, share, join and Enable Audio buttons changed (atlas glyphs, same order
 // and number of writes).
+// #1191 re-recorded: only the writes of the new sound button were added.
+// #1460 re-recorded: only the places of the header buttons changed (same writes, same order).
 const SCREEN_CHROME_CHARACTERIZATION = {
-    broadcast: [2454, 'fe5a2ec9e91ff466677acf2145a3455bfe2f4f6425b7a3256a06a1a19c2945c6'],
-    fixed: [972, '77d7dcfaef3f4245adc21951061e34c12966fe32471b03a70c01f95bec285b0f'],
+    broadcast: [3201, '2ea2a6f69edd762fe08f7c98d7fcdd8b4ee0ba4179176e9431adf0a5b7a285ca'],
+    fixed: [972, '97c1cabd5983eb3f5099a88070ee3ef00974781271562a5f6d54f2e6b894cbbc'],
 };
 
 test('the screen chrome renders identically through every state (characterization)', () => {
@@ -1022,6 +999,27 @@ test('the screen chrome renders identically through every state (characterizatio
         { broadcast: [broadcastScreen.length, digest(broadcastScreen)], fixed: [fixedScreen.length, digest(fixedScreen)] },
         SCREEN_CHROME_CHARACTERIZATION,
     );
+});
+
+test('#1460 no button of the header stands in front of a handle, at any size', () => {
+    let created = [];
+    const elementNamed = (id) => created.filter((entity) => entity.attrs.id === id).at(-1);
+    const boxOf = (entity) => { const [x, y] = entity.attrs.position.split(' ').map(Number); return { x, y, w: Number(entity.attrs.width) / 2, h: Number(entity.attrs.height) / 2 }; };
+    const overlap = (a, b) => Math.abs(a.x - b.x) < a.w + b.w - 1e-6 && Math.abs(a.y - b.y) < a.h + b.h - 1e-6;
+    const checked = [];
+    const check = () => {
+        const handles = ['codexrResizeTopRight', 'codexrMoveTop'].map((id) => boxOf(elementNamed(id)));
+        const buttons = created.filter((entity) => /^codexrHeader/.test(entity.attrs.id || ''));
+        buttons.forEach((button) => assert.equal(handles.some((handle) => overlap(handle, boxOf(button))), false, button.attrs.id));
+        checked.push(buttons.length);
+    };
+    const sizes = [-1, -1, -1, -1, -1, -1, 1, 1, 1, 1, 1, 1, 1, 1].map((step) => ['size', (screen) => { screen.adjustSize(step); check(); }]);
+    screenChromeTranscript({ screenId: 'corners' }, sizes, (win) => {
+        const create = win.document.createElement;
+        created = [];
+        win.document.createElement = (tag) => { const entity = create(tag); created.push(entity); return entity; };
+    });
+    assert.deepEqual(checked, sizes.map(() => 4));
 });
 
 // #707 (VR review, frameloop): a standalone headset fires no window animation
@@ -1146,4 +1144,211 @@ test('a long or non-Latin sharer name is shortened and folded, never overflowing
     const cjk = chromeLabelReport('李雷');
     assert.deepEqual(cjk.missing, {}, 'a name outside the atlas is folded to "?"');
     assert.ok(cjk.texts.includes('→ Join · ??'), cjk.texts.join(' | '));
+});
+
+test('#1191 one button mutes what sounds in the screen, for this person only', () => {
+    const state = { voiceMuted: false, voice: false };
+    const seen = [];
+    screenChromeTranscript({ screenId: 'default' }, [
+        ['nothing sounds', (screen) => seen.push(screen.getState())],
+        ['the AI may talk', (screen) => {
+            screen.setSoundSource({ present: () => state.voice, muted: () => state.voiceMuted, setMuted: (muted) => { state.voiceMuted = muted; } });
+            state.voice = true;
+            screen.refreshSound();
+            seen.push(screen.getState());
+        }],
+        ['muted', (screen) => { screen.setSoundMuted(true); seen.push(screen.getState()); }],
+        ['heard again', (screen) => { screen.setSoundMuted(false); seen.push(screen.getState()); }],
+    ]);
+    assert.deepEqual(seen.map(({ soundPresent, soundMuted }) => [soundPresent, soundMuted]), [[false, false], [true, false], [true, true], [true, false]]);
+    assert.equal(state.voiceMuted, false);
+});
+
+test('#1202 the panel beside the screen: shown while it has something, folded away with the screen, bigger with it', () => {
+    const told = [];
+    const seen = [];
+    let given = null;
+    const look = (screen) => seen.push([screen.isSidePanelShown('right'), told.at(-1)]);
+    const log = screenChromeTranscript({ screenId: 'default' }, [
+        ['mounted', (screen) => {
+            screen.setSidePanel((container, design) => { given = design; return { setShown: (shown) => told.push(shown) }; }, 'right');
+            look(screen);
+        }],
+        ['something to show', (screen) => { screen.setSidePanelActive(true, 'right'); look(screen); }],
+        ['minimized', (screen) => { screen.minimize(); look(screen); }],
+        ['expanded', (screen) => { screen.expand(); look(screen); }],
+        ['nothing to show', (screen) => { screen.setSidePanelActive(false, 'right'); look(screen); }],
+        ['removed', (screen) => { screen.setSidePanelActive(true, 'right').setSidePanel(null, 'right'); seen.push([screen.isSidePanelShown('right')]); }],
+    ]);
+    assert.deepEqual(seen, [[false, false], [true, true], [false, false], [true, true], [false, false], [false]]);
+    assert.ok(given.width > 0 && given.height > 0 && typeof given.setInteractive === 'function');
+    assert.match(JSON.stringify(log), /SidePanel/);
+});
+
+test('#1228 a panel at each edge: its own state, and only an open one keeps the other screens away', () => {
+    const seen = [];
+    const look = (screen) => {
+        const { left, right } = screen.sidePanelExtents(4.8);
+        seen.push([screen.isSidePanelShown('left'), screen.isSidePanelShown('right'), left > 0, right > 0]);
+    };
+    screenChromeTranscript({ screenId: 'default' }, [
+        ['both, the left one folded', (screen) => {
+            screen.setSidePanel(() => ({}), 'left').setSidePanel(() => ({}), 'right');
+            screen.setSidePanelActive(true, 'left', true).setSidePanelActive(true, 'right');
+            look(screen);
+        }],
+        ['the left one open', (screen) => { screen.setSidePanelActive(true, 'left', false); look(screen); }],
+        ['the right one gone', (screen) => { screen.setSidePanelActive(false, 'right'); look(screen); }],
+        ['minimized', (screen) => { screen.minimize(); look(screen); }],
+    ]);
+    assert.deepEqual(seen, [[true, true, false, true], [true, true, true, true], [true, false, true, false], [false, false, false, false]]);
+});
+
+test('#1196 the row under the screen: sound, language and chat, each only while it has something to do', () => {
+    const voice = { muted: false, missing: false, language: '', chat: '', offered: 0 };
+    const rows = [];
+    const look = (screen) => rows.push(screen.refreshSound().getState().soundRow);
+    screenChromeTranscript({ screenId: 'default' }, [
+        ['a guest', (screen) => {
+            screen.setSoundSource({ present: () => true, muted: () => voice.muted, setMuted: (muted) => { voice.muted = muted; }, missing: () => voice.missing, language: () => voice.language, chat: () => voice.chat });
+            look(screen);
+        }],
+        ['whoever talks to the chat', (screen) => { Object.assign(voice, { language: 'ES', chat: 'Claude Code · demo' }); look(screen); }],
+        ['muted, folded away', (screen) => { screen.setSoundMuted(true); screen.minimize(); look(screen); }],
+        ['without the voice on this computer', (screen) => { Object.assign(voice, { muted: false, missing: true }); look(screen); }],
+    ]);
+    assert.deepEqual(rows, [
+        ['Mute sound', '', ''],
+        ['Mute sound', 'ES', 'Claude Code · demo'],
+        ['Unmute sound', 'ES', 'Claude Code · demo'],
+        ['Get voice', 'ES', 'Claude Code · demo'],
+    ]);
+});
+
+test('#1300 the sound of a relayed screen wakes every time it was taken away, not only the first', async () => {
+    const source = fs.readFileSync(path.join(__dirname, '../../templates/components/codexr/virtual-screen/virtualScreenRuntime/relayTransport.js'), 'utf8');
+    const listeners = {};
+    const track = { stop() {} };
+    const document = {
+        createElement: () => ({ getContext: () => ({}), captureStream: () => ({ addTrack() {}, getTracks: () => [track] }) }),
+        addEventListener: (type, listener) => { listeners[type] = listener; },
+        removeEventListener: (type, listener) => { if (listeners[type] === listener) { delete listeners[type]; } },
+    };
+    let sound;
+    class AudioContext {
+        constructor() { this.state = 'running'; sound = this; }
+        createMediaStreamDestination() { return { stream: { getAudioTracks: () => [track] } }; }
+        async resume() { this.set('running'); }
+        async close() { this.set('closed'); }
+        set(state) { this.state = state; this.onstatechange?.(); }
+    }
+    const state = { audioUnlockRequired: false };
+    const refs = { config: { labels: {} } };
+    const nothing = () => undefined;
+    const relay = new Function('win', 'refs', 'state', 'getDocument', 'closeAllPeerConnections', 'setBroadcastState', 'updateStatus', 'refreshUi',
+        `${source}\nreturn { startRelayReceiver, stopRelayReceiver, followRemoteSound };`)({ AudioContext, clearTimeout }, refs, state, () => document, nothing, nothing, nothing, nothing);
+    assert.equal(typeof relay.followRemoteSound, 'function');
+    relay.startRelayReceiver({ hasAudio: true });
+    assert.equal(state.audioUnlockRequired, false);
+    for (const taken of ['suspended', 'interrupted', 'suspended']) {
+        sound.set(taken);
+        assert.equal(state.audioUnlockRequired, true, taken);
+        listeners.pointerup();
+        await new Promise((resolve) => setImmediate(resolve));
+        assert.deepEqual([sound.state, state.audioUnlockRequired], ['running', false], taken);
+    }
+    // A call also pauses the element that plays it, and that is all there is when the picture comes directly.
+    const audio = { srcObject: {}, paused: true, play: async () => { audio.paused = false; } };
+    Object.assign(refs, { remoteAudioSource: audio });
+    Object.assign(state, { streamSourceType: 'remote' });
+    relay.followRemoteSound();
+    assert.equal(state.audioUnlockRequired, true, 'paused');
+    listeners.visibilitychange();
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.deepEqual([audio.paused, state.audioUnlockRequired], [false, false]);
+    relay.stopRelayReceiver();
+    assert.deepEqual([listeners, state.audioUnlockRequired], [{}, false], 'nothing is left behind');
+});
+
+test('#1385 a shared screen whose connection says nothing for a minute connects again', async () => {
+    const sockets = [];
+    const waiting = new Map();
+    screenChromeTranscript({ screenId: 'default', broadcastEnabled: true }, [], (win) => {
+        win.WebSocket = class {
+            static OPEN = 1;
+            static CONNECTING = 0;
+            constructor(url) { this.readyState = 0; if (url.endsWith('/codexr-broadcast')) { sockets.push(this); } }
+            send() {}
+            close() { this.readyState = 2; }
+        };
+        win.RTCPeerConnection = class {};
+        win.CustomEvent = class {};
+        win.document.dispatchEvent = () => true;
+        win.ArrayBuffer = ArrayBuffer;
+        win.setTimeout = (run, ms) => { const id = Symbol(ms); waiting.set(id, { run, ms }); return id; };
+        win.clearTimeout = (id) => { waiting.delete(id); };
+    });
+    const [socket] = sockets;
+    socket.readyState = 1;
+    socket.onopen();
+    socket.onmessage({ data: '{"type":"heartbeat"}' });
+    const minutes = [...waiting.values()].filter(({ ms }) => ms === 60_000);
+    assert.equal(minutes.length, 1, 'each message starts the minute again');
+    minutes[0].run();
+    assert.equal(socket.readyState, 2);
+    for (let i = 0; i < 40 && sockets.length < 2; i += 1) { await new Promise((resolve) => { setTimeout(resolve, 100); }); }
+    assert.equal(sockets.length, 2);
+    minutes[0].run();
+    assert.equal(sockets[1].readyState, 0, 'what the old connection left waiting does not touch the new one');
+});
+
+test('#1401 the screen that folded because a share stopped opens again when its idle content returns', async () => {
+    const pressed = {};
+    let screen;
+    screenChromeTranscript({ screenId: 'default' }, [['call', (runtime) => { screen = runtime; runtime.setIdleContent(() => null); }]], (win) => {
+        const { createElement } = win.document;
+        win.document.createElement = (tag) => {
+            const element = createElement(tag);
+            element.addEventListener = (type, run) => { if (type === 'click') { pressed[element.attrs.id] = run; } };
+            return element;
+        };
+        win.navigator = { mediaDevices: { getDisplayMedia: async () => ({ getTracks: () => [], getVideoTracks: () => [], getAudioTracks: () => [] }) } };
+        win.CustomEvent = class {};
+        win.document.dispatchEvent = () => true;
+    });
+    const folded = () => screen.getState().presentationMode === 'minimized';
+    const stop = pressed[Object.keys(pressed).find((id) => id?.endsWith('HeaderStop'))];
+    const shareAndStop = async () => { await screen.startCapture('screen'); assert.equal(folded(), false); stop(); };
+
+    await shareAndStop();
+    assert.equal(folded(), true, 'another analysis: there is no call to show');
+    screen.setIdleContentActive(true);
+    assert.equal(folded(), false);
+    await shareAndStop();
+    assert.equal(folded(), false, 'the call was waiting');
+
+    screen.setIdleContentActive(false);
+    await shareAndStop();
+    screen.expand();
+    screen.minimize();
+    screen.setIdleContentActive(true);
+    assert.equal(folded(), true, 'somebody folded it on purpose');
+});
+
+test('#1424 a shared screen that is removed says nothing more to the room, which would bring it back', async (t) => {
+    let screen;
+    const said = [];
+    const client = { connect() {}, sendEntityState: (entity) => said.push(entity.broadcast?.active) };
+    t.after(() => { delete globalThis.CodeXRCollaborationRuntime; });
+    screenChromeTranscript({ screenId: 'second' }, [['call', (runtime) => { screen = runtime; }]], (win) => {
+        win.navigator = { mediaDevices: { getDisplayMedia: async () => ({ getTracks: () => [], getVideoTracks: () => [], getAudioTracks: () => [] }) } };
+        win.CustomEvent = class {};
+        win.document.dispatchEvent = () => true;
+        globalThis.CodeXRCollaborationRuntime = { getClient: () => client };
+    });
+    await screen.startCapture('screen');
+    assert.ok(said.length > 0, 'while it is there, the room follows it');
+    said.length = 0;
+    screen.destroy();
+    assert.deepEqual(said, []);
 });

@@ -56,8 +56,8 @@ saucers are placed directly, the doors snap and no packets are sent.
 - `agentFlowRuntime/timelineModel.js`: `parentActor` per lane, `hangarPlan`,
   `docked`/`controlling` in `workersAt`, `airfieldAt`.
 - `agentFlowRuntime/constructionSite.js`: tower dock for a main delegate,
-  bay start spot, launch and landing routes, the `control` outfit.
-- `agentFlowRuntime/sceneOverlays.js`: legends on stations. The hangar and
+  bay start spot, launch and landing routes; `workerSkins.js`: the `control` outfit.
+- `agentFlowRuntime/legendCards.js` and `legendLayout.js`: legends on stations. The hangar and
   tower carry invisible hit boxes on the raycastable buildings entity, so the
   same pointer poll and click pin them (`pickFromIntersection` returns
   `station`).

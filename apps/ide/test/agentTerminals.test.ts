@@ -90,6 +90,26 @@ describe('agent terminals: process cleanup (O22)', { skip: process.platform === 
         assert.equal(registry.tracked.size, 0);
         await host.release(id);
     });
+    it('ends with its shell when a background command keeps the output open', async () => {
+        const host = terminals(recordingRegistry());
+        const id = host.create({ sessionId: 's', command: 'sleep 20 & echo started', args: [] });
+        const started = Date.now();
+        assert.equal((await host.waitForExit(id)).exitCode, 0);
+        assert.ok(Date.now() - started < 10_000, 'did not wait for the background command');
+        assert.equal(host.output(id).output, 'started\n');
+        await host.release(id);
+    });
+    it('keeps the last bytes of a long output, at the limit the agent asked for', async () => {
+        const host = terminals(recordingRegistry());
+        const id = host.create({ sessionId: 's', command: 'i=0; while [ $i -lt 400 ]; do echo "línea $i"; i=$((i+1)); done', args: [], outputByteLimit: 100 });
+        await host.waitForExit(id);
+        const { output, truncated } = host.output(id);
+        assert.equal(truncated, true);
+        assert.ok(Buffer.byteLength(output) <= 100 && Buffer.byteLength(output) > 90, output);
+        assert.ok(output.endsWith('línea 399\n') && !output.includes('\uFFFD'));
+        assert.deepEqual(host.snapshot(id), { output, truncated: true, exitCode: 0 });
+        await host.release(id);
+    });
     it('escalates to SIGKILL for a group that ignores SIGTERM', async () => {
         const registry = recordingRegistry();
         let output = '';

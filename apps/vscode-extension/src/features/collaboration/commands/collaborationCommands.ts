@@ -38,7 +38,7 @@ export function getCollaborationCommandRegistrations(
                 const selection = await vscode.window.showQuickPick([
                     {
                         label: 'Anonymous',
-                        description: 'The room will assign a Star Wars alias',
+                        description: 'The others see you as User1, User2...',
                         mode: 'anonymous' as const,
                     },
                     {
@@ -56,7 +56,7 @@ export function getCollaborationCommandRegistrations(
                     await vscode.commands.executeCommand('codeXR.collaboration.setName');
                     return;
                 }
-                await manager.updateProfile({ ...current, identityMode: selection.mode });
+                await manager.updateProfile({ identityMode: selection.mode });
                 refresh();
             },
         },
@@ -78,7 +78,6 @@ export function getCollaborationCommandRegistrations(
                     return;
                 }
                 await manager.updateProfile({
-                    ...current,
                     identityMode: 'custom',
                     customName: sanitizeCollaborationName(value),
                 });

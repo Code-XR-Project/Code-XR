@@ -1,9 +1,11 @@
 import * as http from 'http';
 import * as crypto from 'crypto';
+import { nameLanguageOf } from '../../collaboration/anonymousName';
 import { CollaborationProfile, DEFAULT_COLLABORATION_PROFILE } from '../../collaboration/collaborationProfile';
+import { invitationTokenOf, isWholeInvitationToken } from '../../remote-access/invitationLink';
 import { RemoteSessionAuthority } from '../../remote-access/remoteSessionAuthority';
 import { CollaborationRoomServer } from '../collaboration/collaborationRoomServer';
-import { renderInvitationErrorPage, renderPairingPage } from './pairingPage';
+import { renderInvitationErrorPage, renderPairingPage, sendGuestPage, sendNotInvited } from './pairingPage';
 import {
     getRemoteAddress,
     readBearerToken,
@@ -18,6 +20,10 @@ export interface RemotePairingApiDeps {
     /** Origin the guest should be sent back to (tunnel URL when remote). */
     getOrigin(req: http.IncomingMessage): string;
     isRemoteRequest(req: http.IncomingMessage): boolean;
+    /** Whether who asks may see the scene already. */
+    isInside(req: http.IncomingMessage): boolean;
+    /** Whether that installation of Code-XR was expelled (#1228); a browser is stopped before it gets here. */
+    isExpelled(req: http.IncomingMessage, installationId: string): boolean;
     /** The collaboration room, once the server has attached it. */
     getRoom(): CollaborationRoomServer | null;
 }
@@ -41,6 +47,10 @@ export class RemotePairingApi {
         try {
             const payload = await readJsonBody(req);
             const isCodeXR = payload.clientKind === 'codexr';
+            if (isCodeXR && this.deps.isExpelled(req, String(payload.installationId || ''))) {
+                sendErrorResponse(res, 403, 'The host removed you from this session.');
+                return;
+            }
             const browserProfile = {
                 identityMode: payload.identityMode === 'custom' ? 'custom' : 'anonymous',
                 customName: String(payload.customName || ''),
@@ -77,6 +87,7 @@ export class RemotePairingApi {
             const result = this.deps.authority.createBrowserIdentity({
                 invitationToken: String(payload.invitationToken || ''),
                 remoteAddress: getRemoteAddress(req),
+                language: nameLanguageOf(req.headers['accept-language']),
             });
             sendJsonResponse(res, 200, result);
         } catch (error) {
@@ -124,7 +135,13 @@ export class RemotePairingApi {
         const token = new URL(requestUrl, 'https://codexr.local').searchParams.get('token') || '';
         const session = this.deps.authority.exchangeBrowserToken(token);
         if (!session) {
-            sendErrorResponse(res, 404, 'Resource not found');
+            // It is good once: opened again by who is in already, it only leads to the scene (#1383).
+            if (this.deps.isInside(req)) {
+                res.writeHead(303, { Location: '/', 'Cache-Control': 'no-store' });
+                res.end();
+            } else {
+                sendNotInvited(req, res);
+            }
             return;
         }
         const secure = this.deps.isRemoteRequest(req) ? '; Secure' : '';
@@ -161,33 +178,23 @@ export class RemotePairingApi {
     }
 
     public servePairingPage(res: http.ServerResponse, requestUrl: string): void {
-        const invitationToken = new URL(requestUrl, 'https://codexr.local')
-            .searchParams.get('invite') || '';
-        if (
-            !/^[a-zA-Z0-9_-]{20,100}$/.test(invitationToken)
-            || !this.deps.authority.isInvitationValid(invitationToken)
-        ) {
+        const invitationToken = invitationTokenOf(new URL(requestUrl, 'https://codexr.local'));
+        if (!isWholeInvitationToken(invitationToken)) {
+            sendGuestPage(res, 404, renderInvitationErrorPage(
+                'This link is incomplete',
+                'A part of it is missing. If it takes two lines where you copied it, copy both of them, or use its QR code.',
+            ));
+            return;
+        }
+        if (!this.deps.authority.isInvitationValid(invitationToken)) {
             // A guest clicking a stale link gets an explanation, not raw JSON.
-            this.sendGuestHtml(res, 404, renderInvitationErrorPage(
+            sendGuestPage(res, 404, renderInvitationErrorPage(
                 'This invitation is no longer valid',
                 'Invitation links only work while the host is sharing the server. Ask the host for a new link.',
             ));
             return;
         }
-        this.sendGuestHtml(res, 200, renderPairingPage(invitationToken));
-    }
-
-    /**
-     * Send a guest-facing HTML page. Everything the page needs is inlined, so
-     * the policy stays as tight as the pairing flow requires.
-     */
-    private sendGuestHtml(res: http.ServerResponse, statusCode: number, html: string): void {
-        res.writeHead(statusCode, {
-            'Content-Type': 'text/html; charset=utf-8',
-            'Cache-Control': 'no-store',
-            'Content-Security-Policy': "default-src 'self'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'",
-        });
-        res.end(html);
+        sendGuestPage(res, 200, renderPairingPage(invitationToken));
     }
 
     /** Map authority error codes onto the HTTP statuses guests rely on. */
@@ -203,6 +210,10 @@ export class RemotePairingApi {
         }
         if (code === 'pairing-code-revoked') {
             sendErrorResponse(res, 401, 'This code is no longer valid. Ask the host for a new one.');
+            return;
+        }
+        if (code === 'pairing-address-changed') {
+            sendErrorResponse(res, 409, 'Your network changed since you asked. Ask to enter again.');
             return;
         }
         if (code === 'pairing-attempts-exceeded') {

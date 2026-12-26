@@ -1,9 +1,7 @@
-//! Recently opened folders (#14, kept by the Rust core since #485): the port
-//! of src/main/recentFolders.ts. Most recent first, at most ten, in
-//! `recent-folders.json` in the user-data folder (the same file and format as
-//! the Node implementation). The list is the only set of paths the renderer
-//! may ask to open without the folder picker. The renderer reads it from the
-//! core (`codexr:workspace:recent-folders`); the sidecar, which opens folders,
+//! Recently opened folders (#14, kept by the Rust core since #485). Most
+//! recent first, at most ten, in `recent-folders.json` in the user-data
+//! folder. The list is the only set of paths the renderer may ask to open
+//! without the folder picker. The renderer reads it from the core (`codexr:workspace:recent-folders`); the sidecar, which opens folders,
 //! changes it through `host.recent.*` and keeps the answer as its copy.
 
 use std::path::{Path, PathBuf};

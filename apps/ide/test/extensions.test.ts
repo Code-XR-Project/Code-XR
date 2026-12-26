@@ -167,6 +167,42 @@ describe('extension store (#254, #263)', () => {
         assert.equal(await store.uninstall('acme.demo'), false);
     });
 
+    it('keeps the programs an extension brings runnable', { skip: process.platform === 'win32' }, async () => {
+        const store = new ExtensionStore(path.join(tmp, 'programs'));
+        const file = writeVsix('programs.vsix', zip([
+            { name: 'extension/package.json', data: JSON.stringify(BASE), mode: 0o100644 },
+            { name: 'extension/server/analyzer', data: '#!/bin/sh', mode: 0o100755 },
+        ]));
+        const { extension } = await store.install(file, 'vsix');
+        const mode = (name: string): number => fs.statSync(path.join(extension.location, name)).mode & 0o111;
+        assert.notEqual(mode('server/analyzer'), 0);
+        assert.equal(mode('package.json'), 0);
+    });
+
+    it('removes and replaces an extension whose files are in use, and deletes them at the next start', async (context) => {
+        const root = path.join(tmp, 'in-use');
+        const store = new ExtensionStore(root);
+        const file = writeVsix('used.vsix', vsix(BASE));
+        await store.install(file, 'vsix');
+        const inUse = context.mock.method(fs.promises, 'rm', async () => {
+            throw Object.assign(new Error('EPERM: operation not permitted, unlink'), { code: 'EPERM' });
+        });
+        const again = await store.install(file, 'vsix');
+        assert.notEqual(path.basename(again.extension.location), 'acme.demo-1.2.3', 'the same version goes beside the one in use');
+        assert.equal(await store.uninstall('acme.demo'), true);
+        inUse.mock.restore();
+        const versions = (): string[] => fs.readdirSync(root).filter((name) => name.startsWith('acme.'));
+        assert.equal(versions().length, 2);
+
+        const list = fs.readFileSync(path.join(root, 'extensions.json'), 'utf8');
+        fs.writeFileSync(path.join(root, 'extensions.json'), list.slice(0, 20));
+        new ExtensionStore(root).cleanUp();
+        assert.equal(versions().length, 2, 'without a list nothing is a leftover');
+        fs.writeFileSync(path.join(root, 'extensions.json'), list);
+        new ExtensionStore(root).cleanUp();
+        assert.deepEqual(versions(), []);
+    });
+
     it('ignores a tampered record that points outside the store', () => {
         const root = path.join(tmp, 'tampered');
         fs.mkdirSync(root, { recursive: true });

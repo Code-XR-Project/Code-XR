@@ -1,3 +1,5 @@
+import { errorText } from '../shared/errorText.ts';
+
 /**
  * #482: JSON-RPC 2.0 between the Node sidecar and the Rust core, one JSON
  * message per line: requests and notifications go both ways over stdin
@@ -147,7 +149,7 @@ export class RpcPeer {
             const result = await handler(params);
             this.send({ jsonrpc: '2.0', id, result: result === undefined ? null : result });
         } catch (error) {
-            this.send({ jsonrpc: '2.0', id, error: { code: -32000, message: error instanceof Error ? error.message : String(error) } });
+            this.send({ jsonrpc: '2.0', id, error: { code: -32000, message: errorText(error) } });
         }
     }
 

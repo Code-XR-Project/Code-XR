@@ -158,7 +158,7 @@ describe('LSP workspace edits in the renderer (#287)', () => {
     it('words the outcome', () => {
         assert.equal(fileCount(1), '1 file');
         assert.equal(fileCount(2), '2 files');
-        assert.equal(refusalReason(new Error(`Error invoking remote method 'codexr:lsp:request': Error: ${LSP_EDIT_REFUSED}: it changes a file outside the open folder.`)), `${LSP_EDIT_REFUSED}: it changes a file outside the open folder.`);
+        assert.equal(refusalReason(new Error(`${LSP_EDIT_REFUSED}: it changes a file outside the open folder.`)), `${LSP_EDIT_REFUSED}: it changes a file outside the open folder.`);
     });
 });
 

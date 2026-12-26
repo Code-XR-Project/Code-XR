@@ -8,27 +8,11 @@
  * into one clean implementation used by all watchers (file, directory, DOM).
  */
 
-import { AnalysisConfigurationStorage } from '../configuration/analysisConfigurationStorage';
-import { ConfigurationConverter } from './configurationConverter';
 import { getLogger } from '../../../platform/logging/sink';
 import { getHost } from '../../host/hostRegistry';
 import type { HostStatusIndicator } from '../../host/codeXRHost';
-import type { CoreContext } from '../../host/hostPaths';
 
 const logger = getLogger('DEBOUNCE_MANAGER');
-
-// ─── Status interface ────────────────────────────────────────────────
-
-/**
- * Snapshot of the current debounce state.
- */
-export interface DebounceStatus {
-    isActive: boolean;
-    remainingMs: number;
-    totalMs: number;
-}
-
-// ─── DebounceManager class ───────────────────────────────────────────
 
 export class DebounceManager {
     private timeoutId: NodeJS.Timeout | null = null;
@@ -43,29 +27,6 @@ export class DebounceManager {
         private targetFileName?: string,
     ) {
         this.statusBarItem = getHost().notifier.createStatusIndicator({ priority: 100 });
-    }
-
-    // ── Static helpers ───────────────────────────────────────────────
-
-    /**
-     * Read the debounce delay from user configuration.
-     * Returns -1 when auto-analysis is disabled.
-     */
-    static async getDebounceDelay(context: CoreContext): Promise<number> {
-        try {
-            const storage = AnalysisConfigurationStorage.getInstance(context);
-
-            const autoAnalysisEnabled = await storage.getAutoAnalysisEnabled();
-            if (!autoAnalysisEnabled) {
-                return -1; // disabled
-            }
-
-            const config = await storage.loadConfiguration();
-            return ConfigurationConverter.convertToMilliseconds(config.autoAnalysisDelay);
-        } catch (error) {
-            logger.error('Error reading debounce delay, falling back to 3 000 ms:', error);
-            return 3000;
-        }
     }
 
     // ── Lifecycle ────────────────────────────────────────────────────
@@ -119,33 +80,6 @@ export class DebounceManager {
             this.statusBarItem.dispose();
             this.statusBarItem = null;
         }
-    }
-
-    // ── Queries ──────────────────────────────────────────────────────
-
-    /** Whether the debounce timer is currently counting down. */
-    public isRunning(): boolean {
-        return this.isActive;
-    }
-
-    /** Milliseconds remaining until the callback fires (0 if idle). */
-    public getRemainingTime(): number {
-        if (!this.isActive || !this.startTime) { return 0; }
-        return Math.max(0, this.delayMs - (Date.now() - this.startTime));
-    }
-
-    /** Current debounce status snapshot. */
-    public getStatus(): DebounceStatus {
-        return {
-            isActive: this.isActive,
-            remainingMs: this.getRemainingTime(),
-            totalMs: this.delayMs,
-        };
-    }
-
-    /** Current delay in milliseconds. */
-    public getDelay(): number {
-        return this.delayMs;
     }
 
     // ── Mutation ─────────────────────────────────────────────────────

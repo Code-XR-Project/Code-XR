@@ -73,14 +73,25 @@ const narrationAllowance = new Set(['speech synthesis']);
 // own test below: on only when asked (a question said aloud, or the viewer's
 // "Read aloud" toggle, off by default), local voices only, speech only.
 const buildingTalkFile = path.join(projectRoot, 'templates', 'components', 'codexr', 'drill-down', 'drillDownRuntime', 'buildingTalk.js');
+// #1159/#1164: the open chat's words read aloud in the scene (Adrián asked for
+// it, 22-dic: only the prose, never code or terminal output; read with
+// Code-XR's own voice, the same everywhere, never a voice of the system or the
+// browser). The voice is synthesized on this computer by the scene's server
+// and played here with Web Audio: playback of that audio only, pinned below
+// (a toggle the viewer can turn off, no browser speech synthesis, no
+// oscillator, no <audio>, nothing but the buffers the voice sent).
+const agentSpeechFile = path.join(projectRoot, 'templates', 'components', 'codexr', 'voice', 'codexrVoiceRuntime', 'agentSpeech.js');
+const agentVoicePlaybackAllowance = new Set(['Web Audio API']);
 const speechFiles = new Set([narrationFile, buildingTalkFile]);
 
-// #687: local speech-to-text records the push-to-talk microphone with Web
-// Audio (getUserMedia into a ScriptProcessor) to send it to the host's
-// Whisper. Capture only, never a sound source: the test after the next one
-// pins that the part creates no oscillator, no buffer source, no <audio>, and
-// never writes the processor's output buffer (it stays silent).
-const speechCaptureFile = path.join(projectRoot, 'templates', 'components', 'codexr', 'voice', 'codexrVoiceRuntime', 'localSpeech.js');
+// #687, #367: the scene's microphone is recorded with Web Audio (getUserMedia
+// into an AudioWorklet), in one part that everything that listens shares.
+// Capture only, never a sound source: the last test pins that the part creates
+// no oscillator, no buffer source, no <audio>, and never writes the
+// processor's output (it stays silent).
+const speechCaptureFile = path.join(projectRoot, 'templates', 'components', 'codexr', 'voice', 'codexrVoiceRuntime', 'microphone.js');
+// #367: the voices of the others in the room, played as they arrive: only what the room sent, pinned below.
+const roomVoiceFile = path.join(projectRoot, 'templates', 'components', 'codexr', 'voice', 'codexrVoiceRuntime', 'roomVoice.js');
 // #951: dictation (the IDE's chat composer, the extension's Dictate Prompt) records the same way, in the shared core.
 const dictationCaptureFile = path.join(projectRoot, 'src', 'core', 'voice', 'dictationCapture.ts');
 const speechCaptureFiles = new Set([speechCaptureFile, dictationCaptureFile]);
@@ -115,6 +126,9 @@ test('plugin-owned audio APIs stay scoped to screen sharing broadcast only', () 
                 continue;
             }
             if (speechCaptureFiles.has(filePath) && speechCaptureAllowance.has(pattern.label)) {
+                continue;
+            }
+            if ((filePath === agentSpeechFile || filePath === roomVoiceFile) && agentVoicePlaybackAllowance.has(pattern.label)) {
                 continue;
             }
             if (pattern.regex.test(source)) {
@@ -198,13 +212,38 @@ test('the buildings read their answers aloud only when asked, with local voices 
     assert.doesNotMatch(source, /\b(?:webkit)?AudioContext\b|new\s+Audio\s*\(|createElement\s*\(\s*['"]audio['"]/);
 });
 
-test('local speech-to-text uses Web Audio for microphone capture only, never as a sound source (#687)', () => {
+test('the chat\'s answers are read aloud with Code-XR\'s own voice only, and can be turned off (#1159, #1164)', () => {
+    const source = fs.readFileSync(agentSpeechFile, 'utf8');
+    assert.match(source, /return choice\[0\] === 'on';[^}]*\}\s*return setting !== 'off';/, 'a viewer, or the host\'s setting, can turn reading aloud off');
+    assert.match(source, /if \(!reads\(\)\) \{ return refuse\('off'\); \}/, 'off: nothing is asked or played');
+    // #1191: muted by this person, it is still said for the others in the room, unless the host's setting is off.
+    assert.match(source, /function shares\(\) \{ return setting\(\) !== 'off' && !!handlers\?\.others\?\.\(\); \}/);
+    assert.match(source, /state\.volume\.gain\.value = hearsIt\(\) && !state\.echo \? 1 : 0;/, 'and silent on this page');
+    assert.match(source, /function refuse\(reason\) \{ done\(\); return Promise\.resolve\(\{ spoken: false, reason: reason/, 'a refusal answers at once, before any request or sound');
+    assert.doesNotMatch(source, /\b(?:speechSynthesis|SpeechSynthesisUtterance)\b/, 'never a voice of the browser or the system');
+    assert.match(source, /createBufferSource\(\)/, 'plays the buffers Code-XR\'s voice sent');
+    for (const forbidden of [/createOscillator/, /createMediaElementSource/, /new\s+Audio\s*\(/, /createElement\s*\(\s*['"]audio['"]/, /getUserMedia/]) {
+        assert.doesNotMatch(source, forbidden, String(forbidden));
+    }
+});
+
+test('the room\'s voices are the frames the room sent and nothing else, silent for whoever silenced them (#367)', () => {
+    const source = fs.readFileSync(roomVoiceFile, 'utf8');
+    assert.equal(source.match(/createBufferSource\(\)/g).length, 1);
+    assert.match(source, /getChannelData\(0\)\.set\(frame\.samples\)/);
+    assert.match(source, /ear\?\.silenced \|\| person\.apart \? 0 : ear\?\.volume \?\? 1/);
+    for (const forbidden of [/createOscillator/, /createMediaElementSource/, /new\s+Audio\s*\(/, /createElement\s*\(\s*['"]audio['"]/, /getUserMedia/, /speechSynthesis/]) {
+        assert.doesNotMatch(source, forbidden, String(forbidden));
+    }
+});
+
+test('the microphone is recorded with Web Audio for capture only, never as a sound source (#687)', () => {
     for (const file of speechCaptureFiles) {
         const source = fs.readFileSync(file, 'utf8');
         assert.match(source, /getUserMedia\(/);
         assert.match(source, /createMediaStreamSource\(/);
-        assert.match(source, /createScriptProcessor\(/);
-        for (const forbidden of [/createOscillator/, /createBufferSource/, /outputBuffer/, /\.play\s*\(/, /new\s+Audio\s*\(/, /createElement\s*\(\s*['"]audio['"]/, /speechSynthesis/]) {
+        assert.match(source, file === speechCaptureFile ? /AudioWorkletNode\(/ : /createScriptProcessor\(/);
+        for (const forbidden of [/createOscillator/, /createBufferSource/, /outputBuffer/, /process\(inputs,/, /\.play\s*\(/, /new\s+Audio\s*\(/, /createElement\s*\(\s*['"]audio['"]/, /speechSynthesis/]) {
             assert.doesNotMatch(source, forbidden, `${toProjectRelative(file)}: ${forbidden}`);
         }
     }

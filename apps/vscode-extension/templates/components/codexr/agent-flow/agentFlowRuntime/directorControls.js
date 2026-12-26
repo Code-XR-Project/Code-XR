@@ -87,21 +87,21 @@
     bar.style.cssText = 'pointer-events:auto;display:none;flex-wrap:wrap;justify-content:center;align-items:center;gap:4px;padding:6px;'
       + 'border-radius:12px;background:rgba(8,15,30,.86);border:1px solid rgba(148,163,184,.35)';
     var b = {
-      prevTurn: hudButton('Prev turn', 'Previous turn', function () { state.playback?.previousTurn(); }),
-      back: hudButton('Back', 'Step back', function () { state.playback?.stepBack(); }),
-      play: hudButton('Play', 'Play or pause', function () { state.playback?.toggle(); }),
-      next: hudButton('Next', 'Step forward', function () { state.playback?.stepForward(); }),
-      nextTurn: hudButton('Next turn', 'Next turn', function () { state.playback?.nextTurn(); }),
+      prevTurn: hudButton('Prev turn', 'Previous turn', function () { playbackByPerson('previousTurn'); }),
+      back: hudButton('Back', 'Step back', function () { playbackByPerson('stepBack'); }),
+      play: hudButton('Play', 'Play or pause', function () { playbackByPerson('toggle'); }),
+      next: hudButton('Next', 'Step forward', function () { playbackByPerson('stepForward'); }),
+      nextTurn: hudButton('Next turn', 'Next turn', function () { playbackByPerson('nextTurn'); }),
       realTime: hudButton('Real time', 'Real time pace', function () {
-        state.playback?.setRealTime(!state.playback.getState().realTime);
+        playbackByPerson('setRealTime', !state.playback.getState().realTime);
       }),
       speeds: SPEED_PRESETS.map(function (speed) {
-        var button = hudButton(speed + 'x', 'Speed ' + speed + 'x', function () { state.playback?.setSpeed(speed); });
+        var button = hudButton(speed + 'x', 'Speed ' + speed + 'x', function () { playbackByPerson('setSpeed', speed); });
         button.dataset.speed = String(speed);
         return button;
       }),
       toggles: hudToggles().map(function (def) {
-        var button = hudButton(def[1], def[1], function () { setToggle(def[0], !state.toggles[def[0]]); });
+        var button = hudButton(def[1], def[1], function () { setToggleByPerson(def[0], !state.toggles[def[0]]); });
         button.dataset.toggle = def[0];
         return button;
       }),

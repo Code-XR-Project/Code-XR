@@ -157,17 +157,6 @@
     return true;
   }
 
-  function mappingsEqual(left, right) {
-    var leftKeys = Object.keys(left || {});
-    var rightKeys = Object.keys(right || {});
-    if (leftKeys.length !== rightKeys.length) {
-      return false;
-    }
-    return leftKeys.every(function (key) {
-      return (left || {})[key] === (right || {})[key];
-    });
-  }
-
   function getChartComponentName(config) {
     return COMPONENT_BY_CHART[(state.activeChartId || (config && config.chartId)) || ''] || null;
   }

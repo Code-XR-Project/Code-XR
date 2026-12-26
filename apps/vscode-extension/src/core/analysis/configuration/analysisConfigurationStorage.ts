@@ -20,10 +20,25 @@ import {
     DEFAULT_ANALYSIS_CONFIGURATION
 } from './analysisConfiguration';
 import { getLogger } from '../../../platform/logging/sink';
-import { withOptionalDimensionDefaults } from '../../charts/processing/mappingUiSchema';
+import { defaultChartMapping, usableMapping } from '../../charts/processing/mappingUiSchema';
+import { replaceFile } from '../../common/replaceFile';
+import { SerialQueue } from '../../common/serialTasks';
 import type { GlobalStorageContext } from '../../host/hostPaths';
 
 const logger = getLogger('ANALYSIS');
+
+/** Changes with every save of the file (each one renames a new file over it); null when there is none. */
+async function fileVersion(file: string): Promise<string | null> {
+    try {
+        const { mtimeMs, size, ino } = await fs.stat(file);
+        return `${mtimeMs}-${size}-${ino}`;
+    } catch (error) {
+        if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
+            return null;
+        }
+        throw error;
+    }
+}
 
 export class AnalysisConfigurationStorage {
     private static instance: AnalysisConfigurationStorage;
@@ -31,6 +46,8 @@ export class AnalysisConfigurationStorage {
     private readonly CONFIG_FILE = 'configuration_analysis.json';
     private context: GlobalStorageContext;
     private cachedConfiguration: AnalysisConfiguration | null = null;
+    private cachedVersion: string | null = null;
+    private readonly updates = new SerialQueue();
 
     private constructor(context: GlobalStorageContext) {
         this.context = context;
@@ -76,77 +93,57 @@ export class AnalysisConfigurationStorage {
     }
 
     /**
-     * Load configuration from storage
+     * Load configuration from storage. The file is read again when it changed:
+     * every window writes the same one.
      */
     public async loadConfiguration(): Promise<AnalysisConfiguration> {
+        const configPath = this.getConfigurationPath();
         try {
-            // Return cached if available
-            if (this.cachedConfiguration) {
+            const version = await fileVersion(configPath);
+            if (this.cachedConfiguration && version === this.cachedVersion) {
                 return this.cachedConfiguration;
             }
-
-            const configPath = this.getConfigurationPath();
-            
-            // Check if file exists
-            try {
-                const configString = await fs.readFile(configPath, 'utf8');
-                const configFile: AnalysisConfigurationFile = JSON.parse(configString);
-                
-                // Validate and merge with defaults (in case new settings were added)
-                const configuration = {
-                    ...DEFAULT_ANALYSIS_CONFIGURATION,
-                    ...configFile.configuration
-                };
-                
-                this.cachedConfiguration = configuration;
-                logger.debug('Configuration loaded from storage:', configuration);
-                return configuration;
-                
-            } catch (readError) {
-                // File doesn't exist or is corrupted, return defaults
-                logger.warn('Configuration file not found, using defaults');
-                this.cachedConfiguration = DEFAULT_ANALYSIS_CONFIGURATION;
-                
-                // Create default file
+            if (version === null) {
+                logger.debug('No configuration file yet, creating it with the defaults');
                 await this.saveConfiguration(DEFAULT_ANALYSIS_CONFIGURATION);
                 return DEFAULT_ANALYSIS_CONFIGURATION;
             }
-            
+
+            const configFile: AnalysisConfigurationFile = JSON.parse(await fs.readFile(configPath, 'utf8'));
+            // Merged with the defaults, in case new settings were added
+            const configuration = {
+                ...DEFAULT_ANALYSIS_CONFIGURATION,
+                ...configFile.configuration
+            };
+            this.cachedConfiguration = configuration;
+            this.cachedVersion = version;
+            logger.debug('Configuration loaded from storage:', configuration);
+            return configuration;
         } catch (error) {
+            // Left as it is: it may be readable a moment later.
             logger.error('Error loading configuration:', error);
-            return DEFAULT_ANALYSIS_CONFIGURATION;
+            return this.cachedConfiguration ?? DEFAULT_ANALYSIS_CONFIGURATION;
         }
     }
 
     /**
      * Save configuration to storage
      */
-    public async saveConfiguration(configuration: AnalysisConfiguration): Promise<void> {
+    private async saveConfiguration(configuration: AnalysisConfiguration): Promise<void> {
+        const configPath = this.getConfigurationPath();
+        const configFile: AnalysisConfigurationFile = {
+            metadata: {
+                version: '1.0.0',
+                lastModified: Date.now(),
+                createdBy: 'Code-XR New Code Analysis'
+            },
+            configuration: configuration
+        };
         try {
-            const configPath = this.getConfigurationPath();
-            
-            // Ensure directory exists
-            await fs.mkdir(this.getConfigurationFolder(), { recursive: true });
-            
-            // Create configuration file structure
-            const configFile: AnalysisConfigurationFile = {
-                metadata: {
-                    version: '1.0.0',
-                    lastModified: Date.now(),
-                    createdBy: 'Code-XR New Code Analysis'
-                },
-                configuration: configuration
-            };
-            
-            // Write to file
-            const configString = JSON.stringify(configFile, null, 2);
-            await fs.writeFile(configPath, configString, 'utf8');
-            
-            // Update cache
+            await replaceFile(configPath, JSON.stringify(configFile, null, 2));
             this.cachedConfiguration = configuration;
-            
+            this.cachedVersion = await fileVersion(configPath);
             logger.debug('Configuration saved to storage:', configuration);
-            
         } catch (error) {
             logger.error('Error saving configuration:', error);
             throw error;
@@ -165,12 +162,7 @@ export class AnalysisConfigurationStorage {
      * Set specific setting value
      */
     public async setAnalysisFileMode(mode: AnalysisFileMode): Promise<void> {
-        const config = await this.loadConfiguration();
-        const updatedConfig = {
-            ...config,
-            analysisFileMode: mode
-        };
-        await this.saveConfiguration(updatedConfig);
+        await this.updateConfiguration({ analysisFileMode: mode });
         logger.debug(() => `Analysis file mode changed to: ${mode}`);
     }
 
@@ -186,12 +178,7 @@ export class AnalysisConfigurationStorage {
      * Set analysis directory mode setting
      */
     public async setAnalysisDirectoryMode(mode: AnalysisDirectoryMode): Promise<void> {
-        const config = await this.loadConfiguration();
-        const updatedConfig = {
-            ...config,
-            analysisDirectoryMode: mode
-        };
-        await this.saveConfiguration(updatedConfig);
+        await this.updateConfiguration({ analysisDirectoryMode: mode });
         logger.debug(() => `Analysis directory mode changed to: ${mode}`);
     }
 
@@ -207,12 +194,7 @@ export class AnalysisConfigurationStorage {
      * Set view theme setting
      */
     public async setViewTheme(theme: ViewTheme): Promise<void> {
-        const config = await this.loadConfiguration();
-        const updatedConfig = {
-            ...config,
-            viewTheme: theme
-        };
-        await this.saveConfiguration(updatedConfig);
+        await this.updateConfiguration({ viewTheme: theme });
         logger.debug(() => `View theme changed to: ${theme}`);
     }
 
@@ -228,12 +210,7 @@ export class AnalysisConfigurationStorage {
      * Set auto-analysis delay setting
      */
     public async setAutoAnalysisDelay(delayConfig: AutoAnalysisDelayConfig): Promise<void> {
-        const config = await this.loadConfiguration();
-        const updatedConfig = {
-            ...config,
-            autoAnalysisDelay: delayConfig
-        };
-        await this.saveConfiguration(updatedConfig);
+        await this.updateConfiguration({ autoAnalysisDelay: delayConfig });
         logger.debug(() => `Auto-analysis delay changed to: ${JSON.stringify(delayConfig)}`);
     }
 
@@ -249,37 +226,28 @@ export class AnalysisConfigurationStorage {
      * Set auto-analysis enabled setting
      */
     public async setAutoAnalysisEnabled(enabled: boolean): Promise<void> {
-        const config = await this.loadConfiguration();
-        const updatedConfig = {
-            ...config,
+        await this.updateConfiguration(config => ({
             autoAnalysisDelay: {
                 ...config.autoAnalysisDelay,
                 autoAnalysisEnabled: enabled
             }
-        };
-        await this.saveConfiguration(updatedConfig);
+        }));
         logger.debug(() => `Auto-analysis enabled changed to: ${enabled}`);
     }
 
     /**
-     * Update multiple settings at once
+     * Update multiple settings at once, given or worked out from the current
+     * ones. One update at a time: each reads what the previous one wrote.
      */
-    public async updateConfiguration(updates: Partial<AnalysisConfiguration>): Promise<void> {
-        const currentConfig = await this.loadConfiguration();
-        const updatedConfig = {
-            ...currentConfig,
-            ...updates
-        };
-        await this.saveConfiguration(updatedConfig);
-        logger.debug(() => `Configuration updated with: ${JSON.stringify(updates)}`);
-    }
-
-    /**
-     * Reset configuration to defaults
-     */
-    public async resetConfiguration(): Promise<void> {
-        await this.saveConfiguration(DEFAULT_ANALYSIS_CONFIGURATION);
-        this.cachedConfiguration = null; // Clear cache
+    public async updateConfiguration(
+        updates: Partial<AnalysisConfiguration> | ((current: AnalysisConfiguration) => Partial<AnalysisConfiguration>),
+    ): Promise<void> {
+        await this.updates.run(async () => {
+            const current = await this.loadConfiguration();
+            const changes = typeof updates === 'function' ? updates(current) : updates;
+            await this.saveConfiguration({ ...current, ...changes });
+            logger.debug(() => `Configuration updated with: ${JSON.stringify(changes)}`);
+        });
     }
 
     /**
@@ -316,14 +284,6 @@ export class AnalysisConfigurationStorage {
     }
 
     /**
-     * Force reload configuration from disk (bypassing cache)
-     */
-    public async forceReloadConfiguration(): Promise<AnalysisConfiguration> {
-        this.cachedConfiguration = null;
-        return await this.loadConfiguration();
-    }
-
-    /**
      * Get chart type for file analysis
      */
     public async getChartTypeFile(): Promise<ChartType> {
@@ -332,19 +292,12 @@ export class AnalysisConfigurationStorage {
     }
 
     /**
-     * Set chart type for file analysis
-     */
-    public async setChartTypeFile(chartType: ChartType): Promise<void> {
-        await this.updateConfiguration({ chartTypeFile: chartType });
-    }
-
-    /**
      * Get dimension mapping for file analysis
      */
     public async getDimensionMappingFile(): Promise<DimensionMapping> {
         const config = await this.loadConfiguration();
         // A mapping saved before boats had windows/glow gets their defaults (#383).
-        return withOptionalDimensionDefaults(String(config.chartTypeFile), config.dimensionMappingFile, false);
+        return usableMapping(String(await this.getChartTypeFile()), config.dimensionMappingFile, false);
     }
 
     /**
@@ -355,17 +308,19 @@ export class AnalysisConfigurationStorage {
     }
 
     /**
-     * Get current analysis mode (alias for getAnalysisFileMode for compatibility)
+     * The person chose a chart (#1230): it comes with its own mapping, saved
+     * together, so the next analysis opens. The chart already set keeps theirs.
      */
-    public async getAnalysisMode(): Promise<AnalysisFileMode> {
-        return await this.getAnalysisFileMode();
-    }
-
-    /**
-     * Set analysis mode (alias for setAnalysisFileMode for compatibility)
-     */
-    public async setAnalysisMode(mode: AnalysisFileMode): Promise<void> {
-        await this.setAnalysisFileMode(mode);
+    public async chooseChart(target: 'file' | 'directory', chart: ChartType): Promise<void> {
+        const directory = target === 'directory';
+        const current = directory ? await this.getDirectoryChartType() : await this.getChartTypeFile();
+        if (current === chart) {
+            return;
+        }
+        const mapping = defaultChartMapping(String(chart), directory);
+        await this.updateConfiguration(directory
+            ? { chartTypeDirectory: chart, dimensionMappingDirectory: mapping }
+            : { chartTypeFile: chart, dimensionMappingFile: mapping });
     }
 
     /**
@@ -396,13 +351,6 @@ export class AnalysisConfigurationStorage {
         return String(config.chartTypeDirectory) === 'codexr-boats' ? 'boats' : config.chartTypeDirectory;
     }
 
-    /**
-     * Set chart type for directory analysis
-     */
-    public async setDirectoryChartType(chartType: ChartType): Promise<void> {
-        await this.updateConfiguration({ chartTypeDirectory: chartType });
-    }
-
     // ============================================================================
     // Directory Dimension Mapping Methods
     // ============================================================================
@@ -412,7 +360,7 @@ export class AnalysisConfigurationStorage {
      */
     public async getDimensionMappingDirectory(): Promise<DimensionMapping> {
         const config = await this.loadConfiguration();
-        return withOptionalDimensionDefaults(String(config.chartTypeDirectory), config.dimensionMappingDirectory, true);
+        return usableMapping(String(await this.getDirectoryChartType()), config.dimensionMappingDirectory, true);
     }
 
     /**
@@ -431,17 +379,4 @@ export class AnalysisConfigurationStorage {
             visibleByDefault: config.xrBabiaUi.visibleByDefault !== false,
         };
     }
-
-    /**
-     * Set XR Babia UI configuration.
-     */
-    public async setXRBabiaUiConfig(value: XRBabiaUiConfig): Promise<void> {
-        await this.updateConfiguration({
-            xrBabiaUi: {
-                visibleByDefault: value.visibleByDefault !== false,
-            },
-        });
-    }
-
 }
-

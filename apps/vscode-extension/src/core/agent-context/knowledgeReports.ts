@@ -1,6 +1,6 @@
+import { normalize, percent } from '../artefacts/readings';
 import type { ForecastDataset, ForecastFile, ForecastKnowledge } from '../forecast/forecastModels';
-import { inScope, normalize } from './analysisFiles';
-import { percent } from './queryArgs';
+import { inScope } from './analysisFiles';
 
 /**
  * The Knowledge layer of Code Forecast for agents (#640): who knows a file,

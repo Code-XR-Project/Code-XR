@@ -216,3 +216,10 @@ test('the director is off by default and reports through getState', () => {
     assert.equal(snap.enabled, false);
     assert.equal(snap.shot, null);
 });
+
+test('a moved file is told as moved, not deleted (#1409)', () => {
+    const files = [{ path: 'src/a.ts' }, { path: 'src/core.ts' }, { path: 'lib/a.ts' }];
+    const label = (to) => t.directorShotForStep({ steps: [{ index: 0, kind: 'write', actor: 0, files: [0, to], deletes: [0], creates: [to], moves: [[0, to]] }], actors: [] }, 0, files, []).label;
+    assert.match(label(1), /^Move → .* moves a\.ts to core\.ts$/);
+    assert.match(label(2), /^Move → .* moves a\.ts to lib\/$/);
+});

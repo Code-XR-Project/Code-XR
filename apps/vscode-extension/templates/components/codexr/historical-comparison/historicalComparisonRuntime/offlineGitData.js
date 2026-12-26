@@ -53,7 +53,21 @@
   var OFFLINE_DELTA_IGNORED_FIELDS = {
     comparisonKey: true, evolutionKey: true, filePath: true, treePath: true,
     timestamp: true, status: true, lineStart: true, lineEnd: true,
-    fileName: true, functionName: true, relativePath: true
+    fileName: true, functionName: true, relativePath: true,
+    // Facts about the copy that was read, not about its code.
+    modifiedAtMs: true, modifiedAtIso: true, heat: true, recentCommits: true, recentLines: true
+  };
+
+  // What the row of a function says of its file: not a change of the function.
+  var OFFLINE_FILE_FACTS_OF_A_FUNCTION = {
+    totalLines: true, codeLines: true, commentLines: true, blankLines: true, commentRatio: true,
+    codeRatio: true, blankRatio: true, classCount: true, functionCount: true, maxComplexity: true,
+    cyclomaticComplexityNumber: true, cyclomaticComplexityDensity: true, highComplexityFunctions: true,
+    criticalComplexityFunctions: true, averageFunctionParameters: true, maxFunctionParameters: true,
+    averageFunctionLines: true, maxFunctionLines: true, averageFunctionNestingDepth: true,
+    maxFunctionNestingDepth: true, averageCognitiveComplexity: true, maxCognitiveComplexity: true,
+    averageMaintainabilityIndex: true, minMaintainabilityIndex: true, totalHalsteadVolume: true,
+    totalHalsteadBugs: true, fileSizeBytes: true
   };
 
   function offlineEntriesDiffer(left, right, targetType) {
@@ -63,7 +77,7 @@
     var names = Object.keys(keys);
     for (var index = 0; index < names.length; index += 1) {
       var key = names[index];
-      if (OFFLINE_DELTA_IGNORED_FIELDS[key]) {
+      if (OFFLINE_DELTA_IGNORED_FIELDS[key] || (targetType === 'file' && OFFLINE_FILE_FACTS_OF_A_FUNCTION[key])) {
         continue;
       }
       var leftValue = left ? left[key] : undefined;
@@ -141,8 +155,12 @@
     if (!gitData) {
       return;
     }
-    var leftUrl = resolveOfflinePayloadUrl(gitData, state.selected.left);
-    var rightUrl = resolveOfflinePayloadUrl(gitData, state.selected.right);
+    // Read once: the picker stays usable while the payloads load, and what is
+    // picked meanwhile is not what these rows are of.
+    var selected = { left: state.selected.left, right: state.selected.right };
+    var request = state.offlineRequest = (state.offlineRequest || 0) + 1;
+    var leftUrl = resolveOfflinePayloadUrl(gitData, selected.left);
+    var rightUrl = resolveOfflinePayloadUrl(gitData, selected.right);
     if (!leftUrl || !rightUrl) {
       setStatus('One of the selected revisions is not part of this export.', 'error');
       return;
@@ -150,22 +168,23 @@
     try {
       setStatus('Comparing exported revisions...', 'info');
       var payloads = await Promise.all([fetchOfflinePayload(leftUrl), fetchOfflinePayload(rightUrl)]);
+      if (request !== state.offlineRequest) { return; }
       var targetType = getOfflineTargetType();
       state.offlineCompareRevision = (state.offlineCompareRevision || 0) + 1;
       var result = {
         revision: state.offlineCompareRevision,
         mode: 'historical-compare',
         left: {
-          source: resolveOfflineSource(gitData, state.selected.left)
-            || { id: state.selected.left, kind: 'workingCopy', label: 'Working copy' },
+          source: resolveOfflineSource(gitData, selected.left)
+            || { id: selected.left, kind: 'workingCopy', label: 'Working copy' },
           url: leftUrl,
           itemCount: payloads[0].length,
           missingTarget: false,
           warnings: []
         },
         right: {
-          source: resolveOfflineSource(gitData, state.selected.right)
-            || { id: state.selected.right, kind: 'workingCopy', label: 'Working copy' },
+          source: resolveOfflineSource(gitData, selected.right)
+            || { id: selected.right, kind: 'workingCopy', label: 'Working copy' },
           url: rightUrl,
           itemCount: payloads[1].length,
           missingTarget: false,
@@ -181,6 +200,7 @@
         result: result
       });
     } catch (error) {
+      if (request !== state.offlineRequest) { return; }
       setStatus(error instanceof Error ? error.message : String(error), 'error');
     }
   }

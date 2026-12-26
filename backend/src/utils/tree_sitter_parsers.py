@@ -14,7 +14,10 @@ from __future__ import annotations
 import functools
 import os
 import sys
-from typing import Iterable, get_args
+import threading
+from typing import Callable, Iterable, TypeVar, get_args
+
+Result = TypeVar("Result")
 
 # Folder (inside the venv, ``sys.prefix``) that holds the downloaded parsers.
 CACHE_DIR_NAME = "codexr-tree-sitter"
@@ -25,6 +28,13 @@ _GRAMMAR_ALIASES = {
     "JavaScript": "javascript", "TypeScript": "typescript",
     "TTCN-3": "ttcn", "GDScript": "gdscript", "Shell": "bash",
 }
+
+# The pack goes down one call for each level of a tree, and ends the whole process when its stack is full: one main thread
+# has 8 MB on Linux and 2 on Windows. A table of 30,000 numbers behind a macro that the grammar does not know
+# (`DECLARE_ALIGNED(8, int, table)[] = {...}` of FFmpeg) is a tree of 30,000 levels, 320 bytes each.
+_STACK_PER_CHARACTER = 400
+_SHORT = 5_000          # characters that no main thread is too small for
+LONGEST_PARSED = (512 << 20) // _STACK_PER_CHARACTER
 
 _configured_for: str | None = None
 
@@ -96,3 +106,29 @@ def download_grammars(grammars: list[str]) -> dict:
         "downloaded": sorted(cached & set(grammars)),
         "missing": sorted(set(grammars) - cached),
     }
+
+
+def with_deep_stack(parse: Callable[[], Result], length: int) -> Result:
+    """``parse()`` of a text of ``length`` characters, at most LONGEST_PARSED, where its deepest tree has room. The
+    system gives the memory only as it is used."""
+    if length <= _SHORT:
+        return parse()
+    results: list[Result] = []
+    errors: list[Exception] = []
+
+    def run() -> None:
+        try:
+            results.append(parse())
+        except Exception as error:  # noqa: BLE001 - raised again below, in the thread that asked
+            errors.append(error)
+
+    before = threading.stack_size((length * _STACK_PER_CHARACTER // 65_536 + 16) * 65_536)
+    try:
+        thread = threading.Thread(target=run)
+        thread.start()
+    finally:
+        threading.stack_size(before)
+    thread.join()
+    if errors:
+        raise errors[0]
+    return results[0]

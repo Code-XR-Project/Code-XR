@@ -1,7 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { orderedInput, TERMINAL_INPUT_LIMIT } from '../src/bridge/orderedInput.ts';
-import { MAX_INPUT_LENGTH } from '../src/main/terminal/terminalService.ts';
+import fs from 'node:fs';
 
 /** A fake core: records each call and answers it only when told to, in any order. */
 function fakeCore() {
@@ -58,8 +58,9 @@ describe('terminal input order (#489)', () => {
         await second;
     });
 
-    it('never joins past the core limit, which is the main process limit too', async () => {
-        assert.equal(TERMINAL_INPUT_LIMIT, MAX_INPUT_LENGTH);
+    it('never joins past the core limit', async () => {
+        const rust = fs.readFileSync(new URL('../src-tauri/src/terminal.rs', import.meta.url), 'utf8');
+        assert.equal(TERMINAL_INPUT_LIMIT, Number(/MAX_INPUT_LENGTH: usize = ([\d_]+)/.exec(rust)?.[1]?.replaceAll('_', '')));
         const core = fakeCore();
         const input = orderedInput(core.send);
         const big = 'x'.repeat(TERMINAL_INPUT_LIMIT - 1);

@@ -10,6 +10,8 @@
  */
 import * as fs from 'fs';
 import * as path from 'path';
+import { readAnalysisRows, rowPath } from '../artefacts/analysisRows';
+import { asRecord } from '../common/jsonRecord';
 import type { MergeResult } from '../worktrees/worktreeManager';
 import { isFutureActive, type FuturesSession } from './futuresModels';
 import { FuturesController, worktreeWorkspaces, type FuturesPorts } from './futuresOrchestrator';
@@ -17,9 +19,10 @@ import { isFuturesId } from './futuresPlan';
 import { buildFuturesScene, FUTURES_NONE_MESSAGE, FUTURES_SCENE_FOLDER, type FuturesBaseFile, type FuturesSceneDataset } from './futuresScene';
 import { listFuturesSessions, resolveFuturesDir } from './futuresStore';
 
-const MAX_DATA_JSON_BYTES = 64 * 1024 * 1024;
 /** Session writes come in bursts (one per status change of every future): rebuild once they settle. */
 export const FUTURES_WATCH_DEBOUNCE_MS = 300;
+/** How long after a watch starts it is trusted (FSEvents on macOS starts late). */
+const FUTURES_WATCH_SETTLE_MS = 1000;
 export const FUTURES_NO_GIT_MESSAGE = 'Alternative futures compare versions of a Git repository, and this folder is not inside one. Start Alternative futures from the IDE or VS Code in a Git project.';
 export const FUTURES_RUNNING_MESSAGE = 'Futures are still running: wait for them to finish (or cancel them in the host that runs them) before adopting or discarding.';
 
@@ -48,12 +51,9 @@ export interface FuturesSceneServiceOptions {
 
 /** One classic analysis row as a base file (path relative to the root), or null. */
 export function baseFileOf(row: unknown, root: string): FuturesBaseFile | null {
-    if (!row || typeof row !== 'object') { return null; }
-    const record = row as Record<string, unknown>;
-    const raw = [record.relativePath, record.filePath].find((value) => typeof value === 'string') as string | undefined;
-    if (!raw) { return null; }
-    const relative = (path.isAbsolute(raw) ? path.relative(root, raw) : raw).replace(/\\/g, '/').replace(/^\.?\/+/, '');
-    if (!relative || relative.startsWith('../')) { return null; }
+    const record = asRecord(row);
+    const relative = record && rowPath(record, root);
+    if (!record || !relative || relative.startsWith('../')) { return null; }
     const loc = [record.codeLines, record.totalLines].find((value) => typeof value === 'number') as number | undefined;
     return { path: relative, loc: loc ?? 0, complexity: totalComplexity(record) };
 }
@@ -75,16 +75,8 @@ function totalComplexity(record: Record<string, unknown>): number | null {
 
 /** The classic analysis of the folder (`<staticRoot>/data.json`), one entry per file. */
 export function readBaseFiles(staticRoot: string, root: string): FuturesBaseFile[] {
-    const file = path.join(staticRoot, 'data.json');
-    let rows: unknown;
-    try {
-        if (fs.statSync(file).size > MAX_DATA_JSON_BYTES) { return []; }
-        rows = JSON.parse(fs.readFileSync(file, 'utf8'));
-    } catch {
-        return [];
-    }
     const byPath = new Map<string, FuturesBaseFile>();
-    for (const row of Array.isArray(rows) ? rows : []) {
+    for (const row of readAnalysisRows(staticRoot)) {
         const entry = baseFileOf(row, root);
         if (entry) { byPath.set(entry.path, entry); }
     }
@@ -293,6 +285,10 @@ export class FuturesSceneService {
                 this.watcher?.close();
                 this.watcher = null;
             });
+            // macOS (FSEvents) starts a watch asynchronously: a session saved in the first moments is never
+            // reported. A read once the watch is up, and one a second later, catch anything written meanwhile.
+            this.schedule();
+            setTimeout(() => this.schedule(), FUTURES_WATCH_SETTLE_MS).unref?.();
         } catch {
             this.watcher = null;
         }

@@ -81,7 +81,8 @@
         if (!field || !dimension.valueRule) {
           continue;
         }
-        var value = Number(row[field]);
+        // Nothing (null, an empty text) is no value, and not a zero.
+        var value = row[field] === null || row[field] === '' ? NaN : Number(row[field]);
         if (dimension.valueRule === 'numeric-positive' && !(isFinite(value) && value > 0)) {
           return false;
         }
@@ -109,6 +110,12 @@
           return a.index - b.index;
         })
         .map(function (entry) { return entry.row; });
+      // BabiaXR divides by the tallest one: over zeros (the classes of a project
+      // that has none) it leaves bare axes and an error per frame. No rows at
+      // all is what the table explains, also after a save or in one revision.
+      if (filtered.length && Number(filtered[0][orderField]) === 0) {
+        return [];
+      }
     }
 
     // Babia keys chart elements by the label values of the keyBy dimensions
@@ -120,7 +127,8 @@
       ? profile.keyBy.map(function (dimensionId) { return mapping[dimensionId]; }).filter(Boolean)
       : [];
     if (keyFields.length) {
-      var seenKeys = {};
+      // Without a prototype: a function can be called `constructor`.
+      var seenKeys = Object.create(null);
       filtered = filtered.filter(function (row) {
         var key = keyFields.map(function (field) { return String(row[field]); }).join('\u0000');
         if (seenKeys[key]) {
@@ -131,7 +139,70 @@
       });
     }
 
-    return filtered.slice(0, budget);
+    // A number written as a text ("12", as a sheet exports it) is one for
+    // BabiaXR too: it adds the sizes of a pie, and texts are put one after another.
+    var numberFields = dimensionDefs
+      .map(function (dimension) { return dimension && dimension.valueRule && mapping[dimension.id]; })
+      .filter(Boolean);
+    return filtered.slice(0, budget).map(function (row) {
+      var copy = Object.assign({}, row);
+      numberFields.forEach(function (field) { copy[field] = Number(row[field]); });
+      return copy;
+    });
+  }
+
+  /** Whether the chart on the table would be empty with this mapping. */
+  function leavesChartEmpty(config, mappingSnapshot) {
+    var componentName = getChartComponentName(config);
+    return getChartEntities(config).some(function (chartEntity) {
+      var record = chartDataSlices[getSourceIdFromSliceId(chartEntity.getAttribute?.(componentName)?.from)];
+      return !!record?.rows?.length
+        && computeChartDataSlice(record.lastChartId, record.rows, mappingSnapshot).length === 0;
+    });
+  }
+
+  /** Whether another chart would have no row to draw with this mapping, over the source it would read. */
+  function opensEmpty(config, chartId, mappingSnapshot) {
+    return getChartEntities(config).some(function (chartEntity) {
+      var owned = resolveEntityOwnedChartSource(chartEntity, chartId);
+      var sourceId = owned ? owned.from : getChartFromSource(chartId, readCurrentChartData(chartEntity));
+      var record = sourceId ? ensureChartDataSlice(getSourceIdFromSliceId(sourceId) || sourceId) : null;
+      return !!record?.rows?.length
+        && computeChartDataSlice(chartId, record.rows, mappingSnapshot).length === 0;
+    });
+  }
+
+  /**
+   * The mapping a chart can open with: the given one, or the same with a size
+   * that has values when it is zero in every row (a folder of HTML has lines,
+   * not functions). Null when nothing can be drawn: BabiaXR throws half-way,
+   * with the previous chart already gone.
+   */
+  function getDrawableMapping(config, chartId, mappingSnapshot) {
+    if (!opensEmpty(config, chartId, mappingSnapshot)) {
+      return mappingSnapshot;
+    }
+    var tallest = getChartPresentation(chartId).orderBy;
+    var sizes = getChartDimensionDefs(config, chartId).filter(function (dimension) {
+      return dimension && (dimension.valueRule === 'numeric-positive' || dimension.id === tallest);
+    }).map(function (dimension) { return dimension.id; });
+    // One size at a time first; both with one field when neither has values.
+    var changes = sizes.map(function (id) { return [id]; }).concat(sizes.length > 1 ? [sizes] : []);
+    for (var i = 0; i < changes.length; i += 1) {
+      var firstId = changes[i][0];
+      var options = getDimensionsForChart(config, chartId).find(function (dimension) {
+        return dimension && dimension.id === firstId;
+      });
+      var fields = (options && options.fields) || [];
+      for (var j = 0; j < fields.length; j += 1) {
+        var candidate = cloneMapping(mappingSnapshot);
+        changes[i].forEach(function (id) { candidate[id] = fields[j]; });
+        if (!opensEmpty(config, chartId, candidate)) {
+          return candidate;
+        }
+      }
+    }
+    return null;
   }
 
   function applyChartDataSliceRows(record) {
@@ -139,11 +210,27 @@
       return;
     }
     var sliceRows = computeChartDataSlice(record.lastChartId, record.rows, record.lastMapping);
+    record.drawn = sliceRows.length;
     try {
       record.el.setAttribute('babia-queryjson', 'data', JSON.stringify(sliceRows));
     } catch (error) {
       console.warn('CODEXR_MAPPING_UI: could not update chart data slice', error);
     }
+    updateStatusText();
+  }
+
+  /** What the chart on the table leaves out: bars of the 20 largest files look like the whole project. */
+  function getRowBudgetNote() {
+    var config = getConfig();
+    var componentName = getChartComponentName(config);
+    var records = componentName ? getChartEntities(config).map(function (chartEntity) {
+      return chartDataSlices[getSourceIdFromSliceId(chartEntity.getAttribute?.(componentName)?.from)];
+    }) : [];
+    var cut = records.find(function (record) {
+      return !!record && record.rows?.length > record.drawn
+        && record.drawn === Number(getChartPresentation(record.lastChartId).rowBudget);
+    });
+    return cut ? 'Only the ' + cut.drawn + ' largest of ' + cut.rows.length + ' are drawn.' : '';
   }
 
   function ensureChartDataSlice(sourceId) {
@@ -155,7 +242,11 @@
       // A producer that was removed and rebuilt under the same id (project
       // evolution re-entry) leaves the record subscribed to a dead buffer:
       // the slice would never see the new frames. Re-subscribe instead.
-      if (!producer || existing.producer === producer) {
+      // The same holds while the new one has not run its init yet (a second
+      // drilled folder): the old slice left the page with the old producer, and
+      // a chart pointed at it draws nothing.
+      var replaced = !!producerEl && producerEl !== existing.producerEl;
+      if (!replaced && (!producer || existing.producer === producer)) {
         return existing;
       }
       try {
@@ -178,6 +269,7 @@
     var record = {
       el: sliceEl,
       producer: producer,
+      producerEl: producerEl,
       notiBufferId: undefined,
       rows: null,
       lastChartId: null,
@@ -192,6 +284,16 @@
     });
     chartDataSlices[sourceId] = record;
     return record;
+  }
+
+  // A comparison opened with boats has no lists yet, and a list made in the same
+  // moment as its chart comes too late: bars drew every file of both sides first
+  // (a browser stopped for half a minute with 3,000 files). Ready before that.
+  function warmOwnedChartDataSlices(chartEntityIds) {
+    (chartEntityIds || []).forEach(function (id) {
+      var owned = resolveEntityOwnedChartSource(getDoc()?.getElementById?.(id), 'bars');
+      if (owned?.from) { ensureChartDataSlice(owned.from); }
+    });
   }
 
   function updateChartDataSlice(sourceId, chartId, mappingSnapshot) {
@@ -279,6 +381,8 @@
         ? chartEntity.getAttribute(componentName)
         : null;
       if (!currentData || typeof currentData !== 'object' || !currentData.from) {
+        // A chart put on the table just now (a drilled folder): look again.
+        synced = false;
         return;
       }
       var currentSource = String(currentData.from);
@@ -291,7 +395,12 @@
         return;
       }
       if (resolved !== currentSource) {
-        chartEntity.setAttribute(componentName, 'from', resolved);
+        // It was drawn with every row. Babia finds its bars by name and takes out
+        // one of each when the rows change: with a new 'from' alone, the other
+        // functions called __init__ stayed on the table, far from the rest.
+        applyChartTypeToEntity(chartEntity, chartId, mapping);
+        // Only now it reads the list, and the panel can say what it leaves out.
+        updateStatusText();
       } else if (!getSourceIdFromSliceId(currentSource)) {
         synced = false;
       }
@@ -302,15 +411,26 @@
   var chartDataSliceSyncTimer = null;
   var chartDataSliceSyncAttempts = 0;
 
+  var chartDataSliceSyncing = false;
+
   function scheduleChartDataSliceSync() {
+    // The limit is for one wait that does not end; each new chart has its own.
+    if (!chartDataSliceSyncing) {
+      chartDataSliceSyncAttempts = 0;
+    }
     if (chartDataSliceSyncTimer || chartDataSliceSyncAttempts >= 25) {
       return;
     }
     chartDataSliceSyncTimer = root.setTimeout?.(function () {
       chartDataSliceSyncTimer = null;
       chartDataSliceSyncAttempts += 1;
-      if (!syncActiveChartDataSlice()) {
-        scheduleChartDataSliceSync();
+      chartDataSliceSyncing = true;
+      try {
+        if (!syncActiveChartDataSlice()) {
+          scheduleChartDataSliceSync();
+        }
+      } finally {
+        chartDataSliceSyncing = false;
       }
     }, 400);
   }

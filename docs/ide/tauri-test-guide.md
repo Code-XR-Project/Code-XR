@@ -1,11 +1,11 @@
 # IDE on Tauri (epic #477): manual test guide
 
-The Code-XR IDE now runs on Tauri 2 (a Rust core and one Node sidecar) instead of Electron. CI runs the smoke probes, the Code-XR extension from its `.vsix`, the compatibility probe and the installed builds on Linux, Windows and macOS (`ide-tauri.yml`), and the benchmark against the last Electron build (`ide-bench.yml`). What CI cannot judge is how the app feels on a real machine, your real profile and your own accounts. Each row names the story it closes; when all rows of a story pass, move its card to **Done**. The numbers are in `tauri-migration.md`, section 19.
+The Code-XR IDE now runs on Tauri 2 (a Rust core and one Node sidecar) instead of Electron. CI runs the smoke probes, the Code-XR extension from its `.vsix`, the compatibility probe and the installed builds on Linux and Windows (`ide-tauri.yml`) and on macOS after each merge (`macos.yml`), and the benchmark against the last Electron build (`ide-bench.yml`). What CI cannot judge is how the app feels on a real machine, your real profile and your own accounts. Each row names the story it closes; when all rows of a story pass, move its card to **Done**. The numbers are in `tauri-migration.md`, section 19.
 
 ## Before you start
 
 1. Close any Code-XR IDE you have open.
-2. Install the new build: the Windows installer is in the `code-xr-ide-Windows` artifact of the latest "IDE on Tauri" run on the branch (on macOS the `.dmg`, on Linux the `.deb`). Do not uninstall the Electron build first: test 1.2 checks that your data moves over.
+2. Install the new build: the Windows installer is in the `code-xr-ide-Windows` artifact of the latest "IDE on Tauri" run on the branch (on Linux the `.deb`; on macOS the `.dmg`, from the "macOS" run). Do not uninstall the Electron build first: test 1.2 checks that your data moves over.
 3. Use a small project of your own that is a git repository.
 
 ## 1. Install and first start

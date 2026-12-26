@@ -2,6 +2,7 @@ import * as https from 'https';
 import * as fs from 'fs';
 import type { AbsoluteRefactorMarker } from './analysis/handsRefactor';
 import type { HttpServer, HttpServerConfig, ParticipantRemovalOutcome } from './httpServer';
+import type { NetworkCertificate, NetworkOpening } from './networkListener';
 import type { SceneModeResult, SceneModes } from './analysis/sceneModeControl';
 import type { SceneHighlightInput } from './analysis/sceneHighlight';
 import type { ConnectedParticipantSummary } from '../collaboration/connectedParticipant';
@@ -46,6 +47,7 @@ export abstract class HttpsServerBase<TConfig extends HttpsServerBaseConfig> {
     protected server: https.Server | null = null;
     protected config: TConfig;
     protected isRunning = false;
+    private stopping: Promise<void> | null = null;
     protected httpHandler: HttpServer;
     protected readonly certificateManager: GeneratedHttpsCertificateManager;
 
@@ -56,7 +58,6 @@ export abstract class HttpsServerBase<TConfig extends HttpsServerBaseConfig> {
             host: '0.0.0.0',
             staticRoot: resolveTemplatePath(config.extensionContext!.extensionPath),
             enableCors: true,
-            allowedOrigins: ['*'],
             ...config,
         };
 
@@ -65,7 +66,6 @@ export abstract class HttpsServerBase<TConfig extends HttpsServerBaseConfig> {
             host: this.config.host,
             staticRoot: this.config.staticRoot,
             enableCors: this.config.enableCors,
-            allowedOrigins: this.config.allowedOrigins,
             mainFile: this.config.mainFile,
             extensionContext: this.config.extensionContext,
             analysisSessionId: this.config.analysisSessionId,
@@ -76,7 +76,13 @@ export abstract class HttpsServerBase<TConfig extends HttpsServerBaseConfig> {
 
     public abstract getConfig(): TConfig;
 
-    public async stop(): Promise<void> {
+    public stop(): Promise<void> {
+        // As in HttpServer.stop() (#1342).
+        this.stopping ??= this.stopNow().finally(() => { this.stopping = null; });
+        return this.stopping;
+    }
+
+    private async stopNow(): Promise<void> {
         if (!this.server || !this.isRunning) {
             logger.debug('HTTPS server is not running');
             return;
@@ -85,7 +91,7 @@ export abstract class HttpsServerBase<TConfig extends HttpsServerBaseConfig> {
         // Dispose BEFORE close, exactly as HttpServer.stop() does: close()
         // waits for every socket to drain, and the sockets that never drain
         // on their own are the ones the runtime features own (collaboration
-        // and broadcast WebSockets, open SSE responses). Disposing inside the
+        // and broadcast WebSockets, the live channel). Disposing inside the
         // close callback deadlocks the shutdown (a shipped 1.2.0 fix).
         this.httpHandler.disposeRuntimeFeatures();
         this.server.closeAllConnections();
@@ -143,6 +149,19 @@ export abstract class HttpsServerBase<TConfig extends HttpsServerBaseConfig> {
         return this.httpHandler.createAuthenticatedBrowserUrl(baseUrl);
     }
 
+    /** #1220: the network gets the certificate this computer gets, unless told otherwise. */
+    public openToNetwork(key: string, addresses: readonly string[], certificate: NetworkCertificate = this.networkCertificate()): Promise<NetworkOpening> {
+        return this.httpHandler.openToNetwork(key, addresses, certificate);
+    }
+
+    public closeToNetwork(): boolean {
+        return this.httpHandler.closeToNetwork();
+    }
+
+    protected networkCertificate(): NetworkCertificate {
+        return { kind: 'generated' };
+    }
+
     /** #178: the scene is served by the embedded HttpServer, which owns the room. */
     public revealInScene(absolutePath: string, options?: RevealInSceneOptions): boolean {
         return this.httpHandler.revealInScene(absolutePath, options);
@@ -188,6 +207,18 @@ export abstract class HttpsServerBase<TConfig extends HttpsServerBaseConfig> {
         this.httpHandler.setRemotePublicUrl(publicUrl);
     }
 
+    public setRemoteChatVisible(visible: boolean): void {
+        this.httpHandler.setRemoteChatVisible(visible);
+    }
+
+    public endRemoteSessions(): number {
+        return this.httpHandler.endRemoteSessions();
+    }
+
+    public notifyLocalViews(message: string): number {
+        return this.httpHandler.notifyLocalViews(message);
+    }
+
     public getRemoteSessionAuthority(): RemoteSessionAuthority {
         return this.httpHandler.getRemoteSessionAuthority();
     }
@@ -226,7 +257,7 @@ export abstract class HttpsServerBase<TConfig extends HttpsServerBaseConfig> {
             return;
         }
         logger.debug(() => `Looking for available port starting from ${this.config.port} on host ${this.config.host}...`);
-        const availablePort = await PortManager.findAvailablePort(this.config.port, this.config.port + 100, this.config.host);
+        const availablePort = await PortManager.findPortNear(this.config.port, this.config.host);
 
         if (availablePort !== this.config.port) {
             logger.debug(() => `Port ${this.config.port} was busy, using ${availablePort} instead on host ${this.config.host}`);
@@ -273,7 +304,10 @@ export abstract class HttpsServerBase<TConfig extends HttpsServerBaseConfig> {
     /** The listen 'error' handler; `describeStartError` lets a subclass add an arm. */
     private rejectStart(error: NodeJS.ErrnoException, reject: (reason: Error) => void): void {
         logger.error('HTTPS server error:', error);
-        this.isRunning = false;
+        if (this.isRunning) {
+            // As in HttpServer.start(): it goes on listening.
+            return;
+        }
 
         if (error.code === 'EADDRINUSE') {
             reject(new Error(`SERVER: Port ${this.config.port} is already in use`));

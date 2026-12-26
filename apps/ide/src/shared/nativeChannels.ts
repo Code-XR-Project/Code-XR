@@ -34,4 +34,5 @@ export const NATIVE_IPC_CHANNELS: ReadonlySet<string> = new Set([
     IPC_CHANNELS.terminalInput,
     IPC_CHANNELS.terminalResize,
     IPC_CHANNELS.terminalKill,
+    IPC_CHANNELS.terminalDrawn,
 ]);

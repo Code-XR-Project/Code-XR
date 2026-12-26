@@ -109,7 +109,11 @@
       transitionSettled = true;
       cancelEvolutionDataTransition(reason);
     };
+    // Another frame was asked for meanwhile (somebody else's, or this
+    // person's next one): that one owns the chart and its transition now.
+    var superseded = function () { return !!refreshGeneration && refreshGeneration !== state.dataRefreshGeneration; };
     try {
+      state.frameLanding = true;
       var refreshGeneration = pipeline.dataSourceCreated
         ? beginInitialEvolutionDataLoad(frameUrl)
         : refreshEvolutionDataSource(frameUrl);
@@ -124,10 +128,12 @@
         8000,
         pipeline.dataSourceCreated
       );
+      if (superseded()) { return false; }
       if (!refreshed || !isEvolutionViewCurrent(viewGeneration)) {
         cancelTransition('project-evolution-frame-refresh-failed');
         if (isEvolutionViewCurrent(viewGeneration)) {
           setStatus('Project evolution data could not be refreshed.', 'error');
+          if (refreshGeneration === state.dataRefreshGeneration) { landLateFrame(frame, refreshGeneration, previousData, viewGeneration); }
         }
         return false;
       }
@@ -138,6 +144,7 @@
         viewGeneration,
         previousTransition
       );
+      if (superseded()) { return false; }
       if (!animated || !isEvolutionViewCurrent(viewGeneration)) {
         cancelTransition('project-evolution-frame-animation-cancelled');
         if (isEvolutionViewCurrent(viewGeneration)) {
@@ -149,17 +156,40 @@
       finishEvolutionDataTransition('project-evolution-frame');
     } finally {
       // EVO-16: same guarantee as the chart selection above.
-      if (!transitionSettled) {
+      if (!transitionSettled && !superseded()) {
         cancelEvolutionDataTransition('project-evolution-frame-failed');
       }
     }
     await waitForEvolutionContainmentStable(viewGeneration);
-    if (!isEvolutionViewCurrent(viewGeneration)) {
+    if (superseded() || !isEvolutionViewCurrent(viewGeneration)) {
       return false;
     }
+    frameLanded(frame);
+    return true;
+  }
+
+  function frameLanded(frame) {
+    state.frameLanding = false;
     state.appliedFrameIndex = Number(frame.index) || 0;
     state.appliedResultRevision = Number(state.result?.revision) || 0;
-    return true;
+  }
+
+  /** The chart draws the rows whenever they arrive: the frame is titled then (#1475), unless another one was asked for. */
+  function landLateFrame(frame, generation, previousData, viewGeneration) {
+    void waitForEvolutionDataRefresh(generation, previousData, viewGeneration, LATE_FRAME_MS).then(function (arrived) {
+      if (!arrived) { return; }
+      frameLanded(frame);
+      setStatus('', 'info');
+      showFrame(frame);
+    });
+  }
+
+  /** Everything around the chart that says which commit it is. */
+  function showFrame(frame) {
+    render();
+    refreshAnomalyHighlight();
+    updateFrameNameplate(frame);
+    updatePlaybackOverlay(frame, state.result.frames.length, state.playing);
   }
 
   function requestBridgeFrame(frameIndex) {
@@ -281,7 +311,8 @@
     renderMovieCompanion();
   }
 
-  async function seek(index, requestedViewGeneration) {
+  /** `quiet`: this page alone catches up (it has just opened the movie); nobody else moves. */
+  async function seek(index, requestedViewGeneration, quiet) {
     var viewGeneration = Number.isFinite(Number(requestedViewGeneration))
       ? Number(requestedViewGeneration)
       : state.viewGeneration;
@@ -302,16 +333,18 @@
     var requestedFrameIndex = state.frameIndex;
     state.seekInFlight += 1;
     try {
-      return await seekFrame(requestedFrameIndex, viewGeneration, frames);
+      return await seekFrame(requestedFrameIndex, viewGeneration, frames, quiet);
     } finally {
       state.seekInFlight = Math.max(0, state.seekInFlight - 1);
     }
   }
 
-  async function seekFrame(requestedFrameIndex, viewGeneration, frames) {
+  async function seekFrame(requestedFrameIndex, viewGeneration, frames, quiet) {
     var applied = null;
     try {
-      applied = await requestBridgeFrame(requestedFrameIndex);
+      applied = quiet && frames[requestedFrameIndex]?.url
+        ? { frameUrl: '' }
+        : await requestBridgeFrame(requestedFrameIndex);
     } catch (error) {
       if (
         error.code === 'project-evolution-frame-apply-superseded'
@@ -343,10 +376,7 @@
     if (!appliedToChart || !isEvolutionViewCurrent(viewGeneration)) {
       return false;
     }
-    render();
-    refreshAnomalyHighlight();
-    updateFrameNameplate(frames[requestedFrameIndex]);
-    updatePlaybackOverlay(frames[requestedFrameIndex], frames.length, state.playing);
+    showFrame(frames[requestedFrameIndex]);
     return isEvolutionViewCurrent(viewGeneration);
   }
 
@@ -362,6 +392,7 @@
       hidePlaybackOverlay();
       setStatus('Project evolution finished.', 'info');
       render();
+      sharedMovie?.beat();
       return;
     }
     void seek(state.frameIndex + 1).then(function () {

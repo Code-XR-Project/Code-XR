@@ -15,6 +15,9 @@ import { AcpSessionEventMapper, type AcpSessionEventLike } from '@codexr/core/ag
 import type { AgentTraceEvent } from '@codexr/core/agent-flow/agentFlowModels';
 import { hideAgentTraceSessions, PushAgentTraceSource, registerLiveAgentTraceSource } from '@codexr/core/agent-flow/agentTraceSources';
 import { openAgentFlowInScenes } from '@codexr/core/agent-flow/agentFlowService';
+import { relativeInside } from '@codexr/core/common/containment';
+import { replaceFile } from '@codexr/core/common/replaceFile';
+import { SerialQueue } from '@codexr/core/common/serialTasks';
 import type { AgentSessionState, PermissionOptionView, SessionEvent, TranscriptItem } from '../../shared/agentSession.ts';
 
 /** What the session service tells the feed about the chat an event belongs to. */
@@ -36,6 +39,8 @@ interface ChatFeed {
     readonly mapper: AcpSessionEventMapper;
     readonly unregister: () => void;
     root: string;
+    /** When its last event happened: a clock set back never puts a new one before it. */
+    lastAt: number;
 }
 
 /** Events that carry nothing Agent Flow draws: they never reach the mapper. */
@@ -54,11 +59,8 @@ export function rebasePath(candidate: string, workRoot: string, root: string): s
     if (workRoot === root || !path.isAbsolute(candidate)) {
         return candidate;
     }
-    const relative = path.relative(workRoot, candidate);
-    if (relative === '' || relative.startsWith('..') || path.isAbsolute(relative)) {
-        return candidate;
-    }
-    return path.join(root, relative);
+    const relative = relativeInside(workRoot, candidate);
+    return relative === null ? candidate : path.join(root, relative);
 }
 
 function rebaseEvents(events: AgentTraceEvent[], workRoot: string, root: string): AgentTraceEvent[] {
@@ -71,8 +73,11 @@ function rebaseEvents(events: AgentTraceEvent[], workRoot: string, root: string)
             return {
                 ...event,
                 ...(event.locations ? { locations: event.locations.map((loc) => ({ ...loc, path: move(loc.path) })) } : {}),
+                ...(event.cwd ? { cwd: move(event.cwd) } : {}),
                 ...(event.created ? { created: event.created.map(move) } : {}),
                 ...(event.deleted ? { deleted: event.deleted.map(move) } : {}),
+                ...(event.lines ? { lines: event.lines.map((touch) => ({ ...touch, path: move(touch.path) })) } : {}),
+                ...(event.hits ? { hits: event.hits.map(move) } : {}),
             };
         }
         if (event.type === 'metric-delta') {
@@ -107,11 +112,12 @@ export function transcriptAsEvents(items: readonly TranscriptItem[]): { readonly
                     ...(item.toolName !== undefined ? { toolName: item.toolName } : {}),
                     ...(item.parentToolUseId !== undefined ? { parentToolUseId: item.parentToolUseId } : {}),
                 },
+                ...(item.at ? { at: item.at } : {}),
             });
         } else if (item.kind === 'permission') {
-            out.push({ event: { type: 'permission', id: item.id, title: item.title, ...(item.toolCallId ? { toolCallId: item.toolCallId } : {}) } });
+            out.push({ event: { type: 'permission', id: item.id, title: item.title, ...(item.toolCallId ? { toolCallId: item.toolCallId } : {}) }, ...(item.at ? { at: item.at } : {}) });
             if (item.outcome !== undefined) {
-                out.push({ event: { type: 'permission-resolved', id: item.id, outcome: permissionOutcome(item.options, item.outcome) } });
+                out.push({ event: { type: 'permission-resolved', id: item.id, outcome: permissionOutcome(item.options, item.outcome) }, ...(item.answeredAt ? { at: item.answeredAt } : {}) });
             }
         } else if (item.kind === 'turn-end') {
             if (item.metricDelta) {
@@ -142,6 +148,7 @@ export class AgentFlowFeed {
     /** Where the agent sessions of deleted chats are kept, so they stay out of the picker after a restart. */
     private readonly hiddenFile: string | undefined;
     private readonly hidden: string[] = [];
+    private readonly hiddenWrites = new SerialQueue();
     /** The MCP servers every chat of a project is started with: the scene shows them as planets from the start (#601). */
     private readonly mcpServers: (root: string) => readonly string[];
 
@@ -187,12 +194,12 @@ export class AgentFlowFeed {
             chat.source.setLive(event.status !== 'error');
             return;
         }
-        const at = event.type === 'user' || event.type === 'turn-end' ? parseTime(event.at, this.now()) : this.now();
+        chat.lastAt = Math.max(chat.lastAt, event.type === 'user' || event.type === 'turn-end' ? parseTime(event.at, this.now()) : this.now());
         // A permission answer names the option the person picked: the scene needs to know whether it allowed.
         const mapped: AcpSessionEventLike = event.type === 'permission-resolved'
             ? { type: 'permission-resolved', id: event.id, outcome: permissionOutcome(permissionOptions(info.state.items, event.id), event.outcome) }
             : event;
-        chat.source.push(rebaseEvents(chat.mapper.map(mapped, at), info.workRoot, info.root));
+        chat.source.push(rebaseEvents(chat.mapper.map(mapped, chat.lastAt), info.workRoot, info.root));
     }
 
     /** Opens the chat on the table of every XR scene of its project; how many scenes it reached. */
@@ -238,10 +245,7 @@ export class AgentFlowFeed {
         const file = this.hiddenFile;
         // The newest 500 are plenty; a lost write only means a transcript may come back.
         const text = `${JSON.stringify(this.hidden.slice(-500))}\n`;
-        void fs.promises.mkdir(path.dirname(file), { recursive: true })
-            .then(() => fs.promises.writeFile(`${file}.tmp`, text, 'utf8'))
-            .then(() => fs.promises.rename(`${file}.tmp`, file))
-            .catch(() => undefined);
+        void this.hiddenWrites.run(() => replaceFile(file, text)).catch(() => undefined);
     }
 
     private chatFor(info: AgentFlowChatInfo): ChatFeed {
@@ -258,13 +262,13 @@ export class AgentFlowFeed {
         let clock = parseTime(info.state.createdAt, this.now());
         seed.push(...mapper.map({ type: 'mcp-servers', servers: this.mcpServers(info.root) }, clock));
         for (const entry of transcriptAsEvents(info.state.items)) {
-            clock = parseTime(entry.at, clock);
+            clock = Math.max(clock, parseTime(entry.at, clock));
             seed.push(...mapper.map(entry.event, clock));
         }
         source.push(rebaseEvents(seed, info.workRoot, info.root));
         source.setLive(info.state.status !== 'error');
         source.setAgentSessionId(info.state.agentSessionId);
-        const chat: ChatFeed = { source, mapper, unregister: registerLiveAgentTraceSource(info.root, source), root: info.root };
+        const chat: ChatFeed = { source, mapper, unregister: registerLiveAgentTraceSource(info.root, source), root: info.root, lastAt: clock };
         this.chats.set(info.state.id, chat);
         return chat;
     }

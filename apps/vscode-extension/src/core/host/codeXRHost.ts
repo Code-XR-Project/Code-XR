@@ -91,6 +91,8 @@ export type HostSignal =
     | { readonly kind: 'refresh'; readonly view: 'servers' | 'activeServers' }
     | { readonly kind: 'state'; readonly key: 'pythonEnv.uiLocked' | 'pythonEnv.retryAvailable'; readonly value: boolean }
     | { readonly kind: 'revealSidebar' }
+    /** Show the page of a server that is already running. */
+    | { readonly kind: 'openServer'; readonly serverId: string }
     | { readonly kind: 'openServerSettings' };
 
 export interface HostPromptOptions {
@@ -104,8 +106,9 @@ export interface HostPromptOptions {
 }
 
 /**
- * #682: one request to the AI the host can reach (Claude Code, or the
- * editor's language model API), built by core/voice/voiceIntentCatalogue.ts.
+ * One request to the AI the host can reach (Claude Code, or the editor's
+ * language model API), first built for voice (#682) and now used by the
+ * building talk's AI answers, the team narrator and the futures.
  * The core validates the answer; the host only returns the model's text.
  */
 export interface HostAiRequest {

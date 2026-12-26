@@ -28,42 +28,55 @@
     state.originalRoots = [];
   }
 
-  /** The mode's root at the table anchor, mounted on the analysis surface. */
-  function ensureRoot() {
-    if (!doc()) { return null; }
-    if (refs.root && refs.root.isConnected === false) {
-      // The selection sweep removed it: the scene inside went with it.
-      disposeCurrentView();
-      refs.root = null;
-      refs.hint = null;
-    }
-    if (!refs.root) {
-      refs.root = entity('a-entity', {
-        id: ROOT_ID,
-        position: ROOT_POSITION.x + ' ' + ROOT_POSITION.y + ' ' + ROOT_POSITION.z,
-        'data-codexr-analysis-root': 'true',
-        'data-codexr-analysis-mode': MODE
-      });
-      refs.root.setAttribute(COMPONENT, '');
-      refs.hint = buildHint(refs.root);
-      setNodeVisible(refs.hint.el, false);
-    }
-    var surface = root.CodeXRAnalysisSurfaceRuntime;
-    if (surface?.mountRoot) {
-      surface.mountRoot(MODE, refs.root);
-    } else if (refs.root.parentNode !== sceneEl()) {
-      sceneEl()?.appendChild(refs.root);
-    }
-    setNodeVisible(refs.root, true);
-    return refs.root;
+  var modeShell = null;
+
+  /**
+   * The switcher option, the root on the table, the room entity and the mount
+   * retries: common's createAnalysisModeShell with this mode's own names.
+   */
+  function shell() {
+    modeShell = modeShell || common().createAnalysisModeShell(state, refs, {
+      mode: MODE,
+      label: 'Agent flow',
+      color: ACCENT,
+      logName: 'AgentFlow',
+      capability: 'agentFlow',
+      unavailable: AGENT_FLOW_UNAVAILABLE_REASON,
+      unchecked: 'Agent flow availability could not be checked.',
+      rootId: ROOT_ID,
+      component: COMPONENT,
+      position: ROOT_POSITION,
+      mountEveryTime: true,
+      buildHint: buildHint,
+      disposeView: disposeCurrentView,
+      lifecycle: {
+        activate: activate,
+        deactivate: deactivate,
+        captureState: captureState,
+        restoreState: restoreState
+      },
+      entityKind: ENTITY_KIND,
+      entityId: ENTITY_ID,
+      applySharedState: applySharedState,
+      removedEntity: { status: 'idle', revision: 0, datasetUrl: null, sourceId: null, live: false },
+      messages: {
+        'agent-flow-sources': handleSources,
+        'agent-flow-error': handleError,
+        'agent-flow-deleted': handleDeleted,
+        [SCENE_PREFERENCES_MESSAGE]: function (message) { applyHostPreferences(message?.payload, true); }
+      },
+      onConnection: function (connection) {
+        registerRefactorMessages(connection);
+        registerSharedTable(connection);
+      },
+      buildPanel: buildPanel,
+      setStatus: setStatus
+    });
+    return modeShell;
   }
 
-  function removeRoot() {
-    disposeCurrentView();
-    refs.root?.parentNode?.removeChild?.(refs.root);
-    refs.root = null;
-    refs.hint = null;
-  }
+  function ensureRoot() { return shell().ensureRoot(); }
+  function selectMode() { shell().selectMode(); }
 
   function prefersReducedMotion() { return common().prefersReducedMotion(); }
 
@@ -94,6 +107,7 @@
     if (!ensureRoot()) { return false; }
     bindRenderBudget();
     buildPanel();
+    startPendingDirector();
     if (!state.sources.length && !client()?.isOfflineExport?.()) { requestSources(); }
     if (state.dataset && (!state.entity || state.entity.status === 'ready')) {
       ensureView();
@@ -106,13 +120,15 @@
   }
 
   function deactivate() {
+    leaveSharedPlayback();
     state.active = false;
     setDirector(false, 'closed');
+    clearPointer();
     setBadge('');
     state.viewGeneration += 1;
     state.loadGeneration += 1;
     state.playback?.pause();
-    removeRoot();
+    shell().removeRoot();
     restoreOriginal();
     renderPanel();
   }
@@ -144,95 +160,10 @@
     if (state.dataset && state.dataset.revision === saved.revision) { state.playback?.reset(saved.index); }
   }
 
-  function selectMode() {
-    if (state.availability !== 'enabled') {
-      setStatus(state.unavailableReason || AGENT_FLOW_UNAVAILABLE_REASON, true);
-      return;
-    }
-    if (!client()?.isOfflineExport?.()) {
-      client()?.sendMessage?.('analysis-mode-activate', { mode: MODE });
-    }
-    void root.CodeXRAnalysisModeRuntime?.changeAnalysis?.(MODE, {
-      reason: 'local-agent-flow-mode-option',
-      panelViewId: MODE
-    });
-  }
-
-  function registerModeOption() {
-    state.unregisterMode?.();
-    state.unregisterMode = root.CodeXRAnalysisModeRuntime?.registerModeOption?.({
-      id: MODE,
-      label: 'Agent flow',
-      color: ACCENT,
-      disabled: state.availability !== 'enabled',
-      disabledReason: state.unavailableReason || AGENT_FLOW_UNAVAILABLE_REASON,
-      onSelect: selectMode
-    }) || null;
-  }
-
-  async function configureAvailability() {
-    try {
-      var info = await client()?.getSessionInfoAsync?.();
-      state.availability = info?.capabilities?.agentFlow === true ? 'enabled' : 'disabled';
-      state.unavailableReason = info?.capabilities?.agentFlowReason || AGENT_FLOW_UNAVAILABLE_REASON;
-    } catch {
-      state.availability = 'disabled';
-      state.unavailableReason = 'Agent flow availability could not be checked.';
-    }
-    registerModeOption();
-  }
-
-  function registerLifecycle() {
-    if (state.unregisterLifecycle || !root.CodeXRAnalysisModeRuntime?.register) { return !!state.unregisterLifecycle; }
-    state.unregisterLifecycle = root.CodeXRAnalysisModeRuntime.register(MODE, {
-      mappingContextId: null,
-      activate: activate,
-      deactivate: deactivate,
-      captureState: captureState,
-      restoreState: restoreState,
-      resolveControllerView: function () { return MODE; }
-    }) || null;
-    return !!state.unregisterLifecycle;
-  }
-
-  function registerCollaboration() {
-    var connection = client();
-    if (!connection || state.collaborationRegistered) { return !!state.collaborationRegistered; }
-    state.collaborationRegistered = true;
-    state.disposables.push(connection.onMessage?.('agent-flow-sources', handleSources));
-    state.disposables.push(connection.onMessage?.('agent-flow-error', handleError));
-    registerRefactorMessages(connection);
-    connection.registerEntityRuntime?.({
-      entityKind: ENTITY_KIND,
-      entityId: ENTITY_ID,
-      applySharedState: applySharedState,
-      publishInitialSharedState: function () {},
-      handleCollaborationMessage: function (message) {
-        if (message?.type === 'entity-removed') {
-          void applySharedState({ status: 'idle', revision: 0, datasetUrl: null, sourceId: null, live: false });
-        }
-      }
-    });
-    return true;
-  }
-
-  function mount(attempt) {
-    var ready = [registerLifecycle(), buildPanel(), registerCollaboration()].every(Boolean);
-    if (!state.unregisterMode && root.CodeXRAnalysisModeRuntime?.registerModeOption) { registerModeOption(); }
-    if (ready && state.unregisterMode) { return; }
-    if (attempt < 30) {
-      root.setTimeout?.(function () { mount(attempt + 1); }, 100);
-    } else {
-      root.console?.warn?.('[CodeXR][AgentFlow] Gave up mounting after 3 s: '
-        + [!state.unregisterLifecycle && 'mode lifecycle', !refs.panel && 'controller panel',
-          !state.collaborationRegistered && 'collaboration client', !state.unregisterMode && 'mode option']
-          .filter(Boolean).join(', ') + ' not available.');
-    }
-  }
-
   function createRuntimePlayback() {
     return createPlayback({
-      getCount: function () { return view ? view.timeline.count : 0; },
+      // Coming back from another analysis, the playhead is put where it was before the city is built.
+      getCount: function () { return view ? view.timeline.count : state.dataset?.steps?.length || 0; },
       getTurnStarts: function () { return view ? view.timeline.turnStarts : []; },
       getStepTiming: function (index) { return view ? view.timeline.steps[index] || null : null; },
       onPosition: function (index, info) { renderAt(index, info); },
@@ -244,10 +175,12 @@
     if (state.initialized || !doc()) { return; }
     state.initialized = true;
     state.playback = createRuntimePlayback();
+    readHostPreferences();
     registerComponent();
     bindDirectorInput();
-    mount(0);
-    void configureAvailability();
+    bindPointerInput();
+    shell().mount(0);
+    void shell().configureAvailability();
   }
 
   function debugSnapshot() {
@@ -291,10 +224,13 @@
       trailPoints: view?.trail ? view.trail.points || 0 : 0,
       activeEffects: view ? view.effects.length : 0,
       turnRings: view ? view.rings.mesh.count : 0,
+      turnSummary: view ? turnSummarySnapshot(view) : null,
+      pin: sharedPinOf(view),
       deltaCaps: view ? view.caps.mesh.count : 0,
       unreadDependents: view ? view.unreadCount || 0 : 0,
       timelineTicks: view?.lectern ? view.lectern.meshes.reduce(function (sum, mesh) { return sum + mesh.count; }, 0) : 0,
       director: directorSnapshot(),
+      pointer: pointerSnapshot(),
       forecast: view ? forecastSnapshot(view) : null,
       hint: refs.hint?.el?.object3D?.visible ? refs.hint.title.getAttribute('value') : '',
       sources: state.sources.length,
@@ -302,10 +238,57 @@
     };
   }
 
+  /**
+   * The chat on the table, or null (#1165, the AI's video call). Cheap, unlike
+   * getState(): it is polled. `working`: a live chat in the middle of a turn;
+   * `crew`: its sub-agents out at the playhead (crewAt).
+   */
+  function representedChat() {
+    var session = state.dataset?.session;
+    if (!state.active || !session || !view || state.entity?.status === 'idle') { return null; }
+    var turns = state.dataset.turns || [];
+    var last = turns[turns.length - 1];
+    return {
+      id: session.id,
+      agent: session.agent || '',
+      live: !!session.live,
+      working: !!session.live && !!last && last.endedAt == null,
+      color: actorColor(0),
+      crew: crewAt(view, !!session.live)
+    };
+  }
+
+  /**
+   * The sub-agents out at the playhead, for their tiles in the video call:
+   * { actor, id, label, color, docked, kind, file }. `kind` is the action in
+   * progress ('' between two). In a live chat a sub-agent whose delegate step
+   * still runs is out even when its last known step is over: it is thinking.
+   */
+  function crewAt(v, live) {
+    var timeline = v.timeline;
+    var at = v.cityState?.stepIndex ?? -1;
+    return (v.workerInfo || []).filter(function (info) {
+      var lane = timeline.actors[info.actor];
+      if (!lane || lane.kind === 'main') { return false; }
+      var spawn = timeline.steps[lane.spawnIndex];
+      return info.present || info.docked || (live && info.finished && spawn?.status === 'running' && at >= timeline.count - 1);
+    }).map(function (info) {
+      var lane = timeline.actors[info.actor];
+      var step = info.active ? info.step : null;
+      var file = step && step.files.length === 1 ? v.files[step.files[0]] : null;
+      return {
+        actor: info.actor, id: lane.id, label: lane.label, color: lane.color, docked: !!info.docked,
+        kind: step ? step.kind : '', file: file ? String(file.path).split('/').pop() : ''
+      };
+    });
+  }
+
   function playbackCall(name) {
     return function () {
       var playback = state.playback;
-      return playback ? playback[name].apply(null, arguments) : undefined;
+      // Out of the scene (another analysis is shown) nothing starts to play unseen.
+      if (!state.active && (name === 'play' || name === 'toggle')) { return undefined; }
+      return playback ? playbackByPerson(name, arguments[0]) : undefined;
     };
   }
 
@@ -316,6 +299,7 @@
     requestSources: requestSources,
     openSource: openSource,
     closeSession: closeSession,
+    exportMetrics: requestMetricsExport, // #1129, metricsExport.js
     play: playbackCall('play'),
     pause: playbackCall('pause'),
     togglePlay: playbackCall('toggle'),
@@ -327,14 +311,54 @@
     setSpeed: playbackCall('setSpeed'),
     setRealTime: playbackCall('setRealTime'),
     setFollowLive: playbackCall('setFollowLive'),
-    setToggle: setToggle,
+    setToggle: setToggleByPerson,
     setDirector: function (enabled) { return setDirector(enabled, 'user'); },
     toggleDirector: toggleDirector,
     getState: debugSnapshot,
+    representedChat: representedChat,
     // #541: read by "Show in scene" (analysis-table sceneHighlight.js).
     highlightEntities: function () { return highlightEntitiesOf(view); },
     highlightBox: function (index, floor) { return highlightBoxOf(view, index, floor); },
+    // #1141: the chat's agent or the editor points at a file (sceneReveal.js); clearPointer ends it.
+    pointAt: pointAt,
+    clearPointer: clearPointer,
+    // #1127: a turn's summary card (null when the dataset has none for it), closed with hideTurnSummary.
+    showTurnSummary: function (turnIndex) {
+      var model = view ? showTurnSummary(view, Number(turnIndex), 'manual') : null;
+      if (model) { shareTurnCard(); }
+      return model;
+    },
+    hideTurnSummary: function () { if (view) { hideTurnSummaryByPerson(view); } },
     __testing: {
+      turnSummaryModel: turnSummaryModel,
+      turnSummaryTrigger: turnSummaryTrigger,
+      turnSummaryPanelLines: turnSummaryPanelLines,
+      formatDuration: formatDuration,
+      SUMMARY: SUMMARY,
+      turnSummarySnapshot: function () { return turnSummarySnapshot(view); },
+      toggleTurnSummary: function (turnIndex) { return view ? toggleTurnSummary(view, turnIndex) : null; },
+      focusSummaryFile: function (fileIndex) { return view ? focusSummaryFile(view, fileIndex) : null; },
+      turnAtStep: turnAtStep,
+      TURN_CHIP: TURN_CHIP,
+      turnChipAt: turnChipAt,
+      paintTurnChips: paintTurnChips,
+      setTurnChipHover: setTurnChipHover,
+      dismissTurnHint: dismissTurnHint,
+      handleMetricsExport: handleMetricsExport,
+      // #1177: the shared table.
+      shared: shared,
+      mayLeadPlayback: mayLeadPlayback,
+      planetAway: planetAway,
+      playbackByPerson: playbackByPerson,
+      togglePinByPerson: togglePinByPerson,
+      setToggleByPerson: setToggleByPerson,
+      sharedPinOf: sharedPinOf,
+      floorHere: floorHere,
+      POINTER: POINTER,
+      pointerFileIndex: pointerFileIndex,
+      crewAt: crewAt,
+      pointerFloorIndex: pointerFloorIndex,
+      replayStart: replayStart,
       settleView: settleView,
       sceneSnapshot: sceneSnapshot,
       MODE: MODE,
@@ -358,10 +382,10 @@
       buildRefactorProposal: buildRefactorProposal,
       refactorCardModel: refactorCardModel,
       createRefactorGesture: createRefactorGesture,
-      refactorSink: refactorSink,
       refactorSnapshot: function () { return refactorSnapshot(view); },
+      refactorGesture: function () { return view?.refactor?.gesture || null; },
       floorNearLocal: function (point, reach) { return view ? floorNearLocal(view, point, reach) : null; },
-      handleRefactorMarkers: handleRefactorMarkers,
+      applyRefactorMarkers: applyRefactorMarkers,
       handleRefactorPreviewResult: handleRefactorPreviewResult,
       handleRefactorAdded: handleRefactorAdded,
       handleRefactorRefused: handleRefactorRefused,
@@ -377,6 +401,12 @@
       accordionTargetAt: accordionTargetAt,
       accordionLayout: accordionLayout,
       accordionLabelSet: accordionLabelSet,
+      accordionTopY: accordionTopY,
+      writeAccordionOffsets: writeAccordionOffsets,
+      closeAccordionNow: closeAccordionNow,
+      leaderEndY: leaderEndY,
+      legendTarget: legendTarget,
+      cityFloorMidY: floorApi.getFloorMidY,
       focusFilesOf: focusFilesOf,
       legendFocusFiles: legendFocusFiles,
       mergeFocus: mergeFocus,
@@ -384,6 +414,8 @@
       segmentHitsBox: segmentHitsBox,
       SEE_THROUGH_STYLES: SEE_THROUGH_STYLES,
       stateAt: stateAt,
+      ringSpacing: ringSpacing,
+      turnsWithName: turnsWithName,
       heightForLoc: heightForLoc,
       isOutsideFile: isOutsideFile,
       layoutSignature: layoutSignature,
@@ -401,6 +433,7 @@
       sourcesPage: sourcesPage,
       formatSigned: formatSigned,
       createPlayback: createPlayback,
+      followPlayback: followPlayback,
       DIRECTOR: DIRECTOR,
       createDirectorPlanner: createDirectorPlanner,
       directorShotForStep: directorShotForStep,
@@ -418,6 +451,11 @@
       districtTone: districtTone,
       mixHex: mixHex,
       normalizeEntity: normalizeEntity,
+      canDeleteSource: canDeleteSource,
+      askDeleteSourceAt: askDeleteSourceAt,
+      cancelDeleteSource: cancelDeleteSource,
+      deleteSource: deleteSource,
+      refs: refs,
       isAgentFlowActiveOrActivating: isAgentFlowActiveOrActivating,
       activate: activate,
       deactivate: deactivate,
@@ -431,6 +469,8 @@
       editorTargetOf: editorTargetOf,
       togglePin: togglePin,
       layoutLegends: layoutLegends,
+      bindLegendClicks: bindLegendClicks,
+      pointerOnLegend: pointerOnLegend,
       skylineY: skylineY,
       cloudAltitude: cloudAltitude,
       FORECAST_SKY: FORECAST_SKY,
@@ -465,24 +505,12 @@
       mcpSkySnapshot: function () { return mcpSkySnapshot(view); },
       labelPlacements: function () { return view?.placer?.snapshot() || []; },
       MCP_SKY: MCP_SKY,
+      share: shareApi,
       getView: function () { return view; }
     },
     destroy: function () {
       state.playback?.dispose();
-      state.disposables.forEach(function (dispose) { if (typeof dispose === 'function') { dispose(); } });
-      state.disposables = [];
-      state.unsubscribeBudget?.();
-      state.unsubscribeBudget = null;
-      state.unregisterMode?.();
-      state.unregisterPanel?.();
-      state.unregisterLifecycle?.();
-      state.unregisterMode = null;
-      state.unregisterPanel = null;
-      state.unregisterLifecycle = null;
-      state.collaborationRegistered = false;
-      removeRoot();
-      refs.panel = null;
-      state.initialized = false;
+      shell().destroy();
     }
   };
 

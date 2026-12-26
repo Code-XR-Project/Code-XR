@@ -7,6 +7,7 @@ import type { CustomEditorContext, CustomEditorInput, CustomEditorView } from '.
 import { el, icon } from '../dom.ts';
 import './preview.css';
 import { PREVIEW_ID_PREFIX, PREVIEW_OVERLAYS, previewTitle } from './previewModel.ts';
+import { errorText } from '../../shared/errorText.ts';
 
 /**
  * #949 (M9): the local preview tab. The page itself is drawn by a webview of
@@ -98,7 +99,7 @@ function createView(id: string, context: CustomEditorContext, deps: PreviewTabDe
     let frame = 0;
     let poll: ReturnType<typeof setInterval> | undefined;
 
-    const fail = (reason: unknown): void => showNotice(t('preview.error', { message: reason instanceof Error ? reason.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, '') : String(reason) }), 'error');
+    const fail = (reason: unknown): void => showNotice(t('preview.error', { message: errorText(reason) }), 'error');
     function showNotice(text: string, kind: 'info' | 'error' | 'picking' = 'info'): void {
         notice.hidden = text === '';
         notice.textContent = text;

@@ -2,24 +2,31 @@ import * as path from 'path';
 import {
     getAllSupportedExtensions,
 } from '../languages/supportedLanguages';
+import { isExcludedFolder } from './excludedFolders';
 
+/** What every exported scene has: inside a project, its folder is none of it (EXPORT_MANIFEST_FILE in the backend). */
+export const EXPORT_MANIFEST_FILE_NAME = 'codexr-export-manifest.json';
+
+/** The folders a full analysis skips: EXCLUDED_DIRECTORIES in the backend's directory_scan_utils.py, and every hidden one. */
 const DIRECTORY_IGNORES = new Set([
     '.git',
     '.svn',
     '.hg',
     '.bzr',
     'node_modules',
+    'bower_components',
+    'jspm_packages',
     'dist',
     'build',
     'out',
     'target',
     'bin',
     'obj',
+    '_site',
     '.vscode',
     '.idea',
     '__pycache__',
     'site-packages',
-    '__pypackages__',
     '.pytest_cache',
     '.mypy_cache',
     '.ruff_cache',
@@ -35,33 +42,35 @@ const DIRECTORY_IGNORES = new Set([
     '.tmp',
     'temp',
     'logs',
+    'log',
+    'cache',
 ]);
 
 const FILE_SKIP_PATTERNS: RegExp[] = [
     /^\..*$/,
-    /.*~$/,
-    /.*\.tmp$/,
-    /.*\.log$/,
-    /.*\.swp$/,
-    /.*\.swo$/,
-    /.*\.bak$/,
-    /.*\.orig$/,
+    /~$/,
+    /\.tmp$/,
+    /\.log$/,
+    /\.swp$/,
+    /\.swo$/,
+    /\.bak$/,
+    /\.orig$/,
     /^#.*#$/,
-    /.*\.lock$/,
-    /.*\.pid$/,
-    /.*\.cache$/,
-    /.*\.DS_Store$/,
+    /\.lock$/,
+    /\.pid$/,
+    /\.cache$/,
+    /\.DS_Store$/,
     /^Thumbs\.db$/,
-    /.*\.pyc$/,
-    /.*\.pyo$/,
-    /.*\.class$/,
-    /.*\.o$/,
-    /.*\.obj$/,
-    /.*\.exe$/,
-    /.*\.dll$/,
-    /.*\.so$/,
-    /.*\.a$/,
-    /.*\.lib$/,
+    /\.pyc$/,
+    /\.pyo$/,
+    /\.class$/,
+    /\.o$/,
+    /\.obj$/,
+    /\.exe$/,
+    /\.dll$/,
+    /\.so$/,
+    /\.a$/,
+    /\.lib$/,
 ];
 
 const DIRECTORY_ANALYSIS_EXTENSIONS = new Set([
@@ -79,7 +88,7 @@ const METRIC_ANALYSIS_EXTENSIONS = new Set(
 );
 
 export function shouldIgnoreDirectoryName(name: string): boolean {
-    return DIRECTORY_IGNORES.has(name) || FILE_SKIP_PATTERNS.some((pattern) => pattern.test(name));
+    return name.startsWith('.') || DIRECTORY_IGNORES.has(name) || isExcludedFolder(name);
 }
 
 export function shouldIgnoreFileName(name: string): boolean {

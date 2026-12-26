@@ -5,7 +5,7 @@
 
 import * as vscode from 'vscode';
 import { AnalysisOrchestrator } from '../../../../core/analysis/analysisOrchestrator';
-import { CommandRegistration } from '../../sections/settings/analysis-file-mode/analysisFileModeCommands';
+import type { ExtensionCommandRegistration } from '../../../../platform/commands/commandRegistry';
 import { getLogger } from '../../../../platform/logging/sink';
 
 const logger = getLogger('FILE_ANALYSIS_LIVEPANEL_COMMANDS');
@@ -13,12 +13,12 @@ const logger = getLogger('FILE_ANALYSIS_LIVEPANEL_COMMANDS');
 export class FileAnalysisLivePanelCommands {
     constructor(private context: vscode.ExtensionContext) {}
 
-    static getCommandRegistrations(context: vscode.ExtensionContext): CommandRegistration[] {
+    static getCommandRegistrations(context: vscode.ExtensionContext): ExtensionCommandRegistration[] {
         const commands = new FileAnalysisLivePanelCommands(context);
         return [
             {
-                commandId: 'codeXR.analysis.analyzeFile',
-                callback: (uri?: vscode.Uri) => commands.analyzeFileLivePanel(uri),
+                id: 'codeXR.analysis.analyzeFile',
+                handler: (uri?: vscode.Uri) => commands.analyzeFileLivePanel(uri),
                 description: 'Analyze file in LivePanel mode',
                 module: 'ANALYSIS',
                 errorMessage: 'Failed to analyze file in LivePanel mode'

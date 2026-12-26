@@ -64,7 +64,7 @@ export class ServerLaunchOrchestrator {
             const launchResult = await this.multiServerLauncher!.launchServer(
                 htmlFilePath,
                 customName,
-                { sessionId: request.sessionId },
+                { sessionId: request.sessionId, analysisMode: session?.analysisMode },
             );
 
             if (launchResult.success && launchResult.port && launchResult.serverUrl && launchResult.serverId) {
@@ -88,7 +88,6 @@ export class ServerLaunchOrchestrator {
                     port: launchResult.port,
                     tempDir,
                     fileUri: request.targetPath,
-                    serverRef: this.getServerRefById(launchResult.serverId),
                     activeServerId: launchResult.activeServerId,
                 });
 
@@ -159,10 +158,6 @@ export class ServerLaunchOrchestrator {
         }
 
         return htmlFiles;
-    }
-
-    private getServerRefById(_serverId: string): any {
-        return null;
     }
 
     private generateDescriptiveServerName(request: ServerLaunchRequest, session?: UnifiedAnalysisSession): string {

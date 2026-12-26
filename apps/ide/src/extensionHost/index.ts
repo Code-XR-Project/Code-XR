@@ -30,6 +30,7 @@ rpc.handle(HOST_METHODS.configurationChanged, (values) => host.configurationChan
 rpc.handle(HOST_METHODS.trustChanged, (trusted) => host.trustChanged(trusted === true));
 rpc.handle(HOST_METHODS.documents, (events) => host.documentsAndEditors.accept(Array.isArray(events) ? events as DocumentEvent[] : []));
 rpc.handle(HOST_METHODS.provide, (request) => host.languageFeatures.provide(request as ProvideRequest));
+rpc.handle(HOST_METHODS.cancelProvide, (requestId) => host.languageFeatures.cancel(Number(requestId)));
 rpc.handle(HOST_METHODS.view, (request) => host.treeViews.request(request as ViewRequest));
 rpc.handle(HOST_METHODS.webview, (event) => host.webviews.request(event as WebviewWorkbenchEvent));
 rpc.handle(HOST_METHODS.shutdown, async () => {

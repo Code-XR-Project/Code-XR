@@ -4,6 +4,7 @@ import { codiconName, type IconData } from '../../shared/extensionViewsProtocol.
 import { EXTENSION_THEME_PREFIX, type ContributedGrammar, type ContributedLanguage, type ContributedMenuItem, type ContributedSnippet, type ContributedCommand, type ContributedTheme, type ContributedView, type ContributedViewContainer, type ContributedViewWelcome, type ExtensionContributions, type GrammarContent, type ResolvedTheme, type ThemeTokenRule } from '../../shared/extensions.ts';
 import { readJsonc, resolveInExtension, type LoadedExtension } from './extensionStore.ts';
 import { parsePlist, type PlistValue } from './plist.ts';
+import { asRecord } from '../../shared/records.ts';
 
 /**
  * The declarative contributions of the enabled extensions (#257, #258):
@@ -13,12 +14,8 @@ import { parsePlist, type PlistValue } from './plist.ts';
  * Grammars are handed out by an opaque reference, never by path.
  */
 
-function record(value: unknown): Record<string, unknown> {
-    return typeof value === 'object' && value !== null && !Array.isArray(value) ? value as Record<string, unknown> : {};
-}
-
 function list(value: unknown): Record<string, unknown>[] {
-    return Array.isArray(value) ? value.map(record) : [];
+    return Array.isArray(value) ? value.map(asRecord) : [];
 }
 
 function strings(value: unknown): string[] {
@@ -88,7 +85,7 @@ export function manifestIcon(extension: LoadedExtension, value: unknown): IconDa
         const url = file ? imageDataUrl(file) : null;
         return url ? { kind: 'image', light: url, dark: url } : null;
     }
-    const pair = record(value);
+    const pair = asRecord(value);
     const lightFile = contributionFile(extension, pair['light']);
     const darkFile = contributionFile(extension, pair['dark']);
     const light = lightFile ? imageDataUrl(lightFile) : null;
@@ -185,7 +182,7 @@ export class ContributionIndex {
                 }
                 const ref = `${extensionId}#${index}`;
                 this.grammarFiles.set(ref, file);
-                const pairs = (value: unknown): Record<string, string> => Object.fromEntries(Object.entries(record(value)).filter((entry): entry is [string, string] => typeof entry[1] === 'string'));
+                const pairs = (value: unknown): Record<string, string> => Object.fromEntries(Object.entries(asRecord(value)).filter((entry): entry is [string, string] => typeof entry[1] === 'string'));
                 grammars.push({
                     extensionId,
                     language: str(grammar.language),
@@ -209,16 +206,16 @@ export class ContributionIndex {
             }
             // #259: the palette's commands, for the extensions whose code can run them.
             if (extension.manifest.main) {
-                const palette = list(record(c.menus)['commandPalette']);
+                const palette = list(asRecord(c.menus)['commandPalette']);
                 const hidden = new Set(palette.filter((entry) => entry.when === 'false' || entry.when === false).map((entry) => str(entry.command)));
                 const paletteWhen = new Map(palette.filter((entry) => typeof entry.when === 'string' && entry.when !== 'false').map((entry) => [str(entry.command), entry.when as string]));
                 for (const command of list(c.commands)) {
                     const id = str(command.command);
-                    const title = typeof command.title === 'string' ? command.title : str(record(command.title)['value']);
+                    const title = typeof command.title === 'string' ? command.title : str(asRecord(command.title)['value']);
                     if (!id || !title) {
                         continue;
                     }
-                    const category = typeof command.category === 'string' ? command.category : str(record(command.category)['value']);
+                    const category = typeof command.category === 'string' ? command.category : str(asRecord(command.category)['value']);
                     commands.push({
                         extensionId, command: id, title, category: category ?? null, hiddenFromPalette: hidden.has(id),
                         paletteWhen: paletteWhen.get(id) ?? null,
@@ -227,7 +224,7 @@ export class ContributionIndex {
                     });
                 }
                 // #261: the menus #261 draws. They run code, so only for extensions that have some.
-                for (const [menu, entries] of Object.entries(record(c.menus))) {
+                for (const [menu, entries] of Object.entries(asRecord(c.menus))) {
                     if (!SUPPORTED_MENUS.has(menu)) {
                         continue;
                     }
@@ -241,7 +238,7 @@ export class ContributionIndex {
                 }
             }
             // #261: view containers and views.
-            const containers = record(c.viewsContainers);
+            const containers = asRecord(c.viewsContainers);
             for (const location of ['activitybar', 'panel']) {
                 for (const container of list(containers[location])) {
                     const id = str(container.id);
@@ -256,7 +253,7 @@ export class ContributionIndex {
                     viewContainers.push({ id, extensionId, title, icon: manifestIcon(extension, container.icon) });
                 }
             }
-            for (const [container, entries] of Object.entries(record(c.views))) {
+            for (const [container, entries] of Object.entries(asRecord(c.views))) {
                 for (const view of list(entries)) {
                     const id = str(view.id);
                     const name = str(view.name) ?? id;
@@ -334,14 +331,14 @@ function loadThemeFile(extension: LoadedExtension, file: string, colors: Record<
         tokenColors.push(...tm.rules);
         return;
     }
-    const json = record(readJsonc(file));
+    const json = asRecord(readJsonc(file));
     if (typeof json.include === 'string') {
         const included = relative(json.include);
         if (included) {
             loadThemeFile(extension, included, colors, tokenColors, semantic, depth + 1);
         }
     }
-    for (const [key, value] of Object.entries(record(json.colors))) {
+    for (const [key, value] of Object.entries(asRecord(json.colors))) {
         if (typeof value === 'string') {
             colors[key] = value;
         }
@@ -362,7 +359,7 @@ function loadThemeFile(extension: LoadedExtension, file: string, colors: Record<
 function toRules(raw: unknown): ThemeTokenRule[] {
     const rules: ThemeTokenRule[] = [];
     for (const item of list(raw)) {
-        const settings = record(item.settings);
+        const settings = asRecord(item.settings);
         const scope = typeof item.scope === 'string' ? item.scope.split(',').map((s) => s.trim()).filter(Boolean) : strings(item.scope);
         const rule: { scope: string[]; foreground?: string; background?: string; fontStyle?: string } = { scope };
         for (const key of ['foreground', 'background', 'fontStyle'] as const) {
@@ -391,9 +388,9 @@ export function readTmTheme(text: string): { colors: Record<string, string>; rul
         invisibles: 'editorWhitespace.foreground',
         findHighlight: 'editor.findMatchHighlightBackground',
     };
-    const entries = settings.map(record);
+    const entries = settings.map(asRecord);
     const global = entries.find((entry) => entry.scope === undefined);
-    for (const [key, value] of Object.entries(record(global?.settings))) {
+    for (const [key, value] of Object.entries(asRecord(global?.settings))) {
         if (typeof value === 'string' && map[key]) {
             colors[map[key]] = value;
         }
@@ -404,8 +401,8 @@ export function readTmTheme(text: string): { colors: Record<string, string>; rul
 /** A snippets file: `{ name: { prefix, body, description, scope } }`. */
 export function parseSnippets(json: unknown, extensionId: string, language: string | null): ContributedSnippet[] {
     const out: ContributedSnippet[] = [];
-    for (const [name, raw] of Object.entries(record(json))) {
-        const snippet = record(raw);
+    for (const [name, raw] of Object.entries(asRecord(json))) {
+        const snippet = asRecord(raw);
         const prefixes = strings(snippet.prefix);
         const body = Array.isArray(snippet.body) ? strings(snippet.body).join('\n') : str(snippet.body);
         if (prefixes.length === 0 || body === null) {

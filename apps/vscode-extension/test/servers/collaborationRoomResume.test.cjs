@@ -57,13 +57,13 @@ async function join(url, roomId, resumeToken) {
     return { socket, joined: await joined, snapshot: await snapshot };
 }
 
-async function createServer() {
+async function createServer(options) {
     const { CollaborationRoomServer } = require(path.join(outDir, 'collaborationRoomServer.js'));
     const server = http.createServer((_req, res) => {
         res.writeHead(200);
         res.end('ok');
     });
-    const collaboration = new CollaborationRoomServer(server);
+    const collaboration = new CollaborationRoomServer(server, '/codexr-room', options);
     await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
     return { server, collaboration, url: `ws://127.0.0.1:${server.address().port}/codexr-room` };
 }
@@ -79,6 +79,35 @@ async function shutdown({ server, collaboration }, sockets) {
 const HOST_TOKEN = 'host-token-aaaaaaaaaaaa';
 const GUEST_TOKEN = 'guest-token-bbbbbbbbbbb';
 const ROOM = 'codexr-session:resume';
+
+test('a message for many is written once for all who get the same, and who is behind misses only positions (#1269)', async () => {
+    const { CollaborationRoomRegistry } = require(path.join(outDir, 'roomRegistry.js'));
+    const registry = new CollaborationRoomRegistry();
+    const room = registry.ensureRoom(ROOM);
+    let written = 0;
+    const guestView = { message: (payload) => { written += 1; return JSON.stringify({ ...payload, seen: 'guest' }); }, received: (text) => text };
+    const got = {};
+    const join = (id, view, bufferedAmount = 0) => registry.peers.set(id, {
+        id, joinedRoom: true, roomId: ROOM, guestView: view,
+        socket: { readyState: WebSocket.OPEN, bufferedAmount, send: (data, options) => { assert.notEqual(options?.binary, true, 'text for the page'); (got[id] ??= []).push(JSON.parse(String(data))); } },
+    });
+    join('host');
+    for (let index = 0; index < 30; index += 1) { join(`guest-${index}`, guestView); }
+    join('slow', guestView, 1024 * 1024);
+    registry.broadcast(room, { type: 'presence-updated', peerId: 'host' }, 'host');
+    assert.equal(written, 1);
+    assert.equal(got.host, undefined);
+    assert.equal(got['guest-29'][0].seen, 'guest');
+    room.presence.set('host', { peerId: 'host', position: 1 });
+    room.presence.set('slow', { peerId: 'slow', position: 2 });
+    assert.equal(got.slow, undefined, 'an old position is worth nothing to who is behind');
+    registry.broadcast(room, { type: 'participant-updated', peerId: 'host' });
+    assert.equal(got.slow[0].type, 'participant-updated');
+    assert.equal(got.host[0].seen, undefined, 'this computer gets it as it is');
+    registry.peers.get('slow').socket.bufferedAmount = 0;
+    await new Promise((resolve) => { setTimeout(resolve, 700); });
+    assert.deepEqual(got.slow.slice(1).map(({ type, payload, seen }) => [type, payload.position, seen]), [['presence-updated', 1, 'guest']], 'where the others are, once they caught up');
+});
 
 test('a host who drops comes back with the same name and takes the host role back from the interim guest', async () => {
     const ctx = await createServer();
@@ -134,6 +163,29 @@ test('a role handed over on purpose is not taken back, and an unknown token is a
         const stranger = await join(ctx.url, ROOM, 'someone-else-cccccccccc');
         sockets.push(stranger.socket);
         assert.equal(stranger.joined.payload.participant.role, 'guest');
+    } finally {
+        await shutdown(ctx, sockets);
+    }
+});
+
+test('#1479 the last window of a person keeps who they are when it reloads, whichever was opened first', async () => {
+    const ctx = await createServer({ isLocalRequest: () => true });
+    const sockets = [];
+    try {
+        const first = await join(ctx.url, ROOM, HOST_TOKEN);
+        const second = await join(ctx.url, ROOM, GUEST_TOKEN);
+        sockets.push(first.socket, second.socket);
+        const { displayName, connectedAt } = first.joined.payload.participant;
+        assert.equal(second.joined.payload.linkedView, true, 'two windows, one person');
+        first.socket.close();
+        await waitForClose(first.socket);
+        second.socket.close();
+        await waitForClose(second.socket);
+        await new Promise((resolve) => setTimeout(resolve, 50));
+        const again = await join(ctx.url, ROOM, GUEST_TOKEN);
+        sockets.push(again.socket);
+        const { participant } = again.joined.payload;
+        assert.deepEqual([participant.displayName, participant.connectedAt, participant.role], [displayName, connectedAt, 'host']);
     } finally {
         await shutdown(ctx, sockets);
     }

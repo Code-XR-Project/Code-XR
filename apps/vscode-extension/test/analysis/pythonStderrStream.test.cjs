@@ -54,3 +54,17 @@ test('free text: progress words report the trimmed line, anything else only logs
     assert.deepEqual(classifyStderrLine('null'), { logLines: ['null'] });
     assert.deepEqual(classifyStderrLine('{not json'), { logLines: ['{not json'] });
 });
+
+test('a progress record cut by the end of a chunk is read whole, never shown as text', () => {
+    const { StderrLines } = require('../../out/core/analysis/python/pythonStderrStream.js');
+    const record = JSON.stringify({ progress: { current: 7, total: 9, percentage: 77, fileName: 'pkg/a.py', message: 'Analyzing a.py... (7/9)' } });
+    for (let cut = 1; cut < record.length; cut += 1) {
+        const reports = [];
+        const lines = new StderrLines((line) => reports.push(line.report?.message));
+        lines.push(record.slice(0, cut));
+        lines.push(`${record.slice(cut)}\nProcessing the la`);
+        lines.push('st');
+        lines.end();
+        assert.deepEqual(reports, ['7/9 (77%) - a.py', 'Processing the last'], `cut at ${cut}`);
+    }
+});

@@ -4,6 +4,7 @@ import { askConfirm } from '../confirmDialog.ts';
 import { t, type MessageKey } from '../../shared/i18n/i18n.ts';
 import { providerCard, type ProviderTest } from '../connectors/connectorsModel.ts';
 import { connectorCardElement, overflowButton } from '../connectors/connectorCard.ts';
+import { errorText } from '../../shared/errorText.ts';
 
 /**
  * The "AI providers" section of the Agents view (story A1): the providers the
@@ -36,10 +37,6 @@ export interface ProvidersSection {
  * card can say how many models a key reaches without asking again.
  */
 const lastTests = new Map<string, ProviderTest>();
-
-export function providerTestResult(id: string): ProviderTest | undefined {
-    return lastTests.get(id);
-}
 
 let instanceCounter = 0;
 
@@ -308,7 +305,7 @@ export function createProvidersSection(api: AgentsApi, callbacks: { onStatus(mes
                 return refresh();
             }, (failure: unknown) => {
                 error.hidden = false;
-                error.textContent = failure instanceof Error ? failure.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, '') : String(failure);
+                error.textContent = errorText(failure);
             }).finally(() => { save.disabled = false; });
         });
         host.replaceChildren(form);

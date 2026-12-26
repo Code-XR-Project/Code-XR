@@ -141,6 +141,11 @@ export function createMcpSection(api: AgentsApi, callbacks: McpSectionCallbacks)
             callbacks.onStatus(errorText(failure));
             return;
         }
+        serversChanged();
+    }
+
+    /** Shows what changed in the servers: a form, an import or the catalogue open meanwhile keeps what was typed in it. */
+    function serversChanged(): void {
         if (mode === 'installed') {
             render();
         } else {
@@ -314,7 +319,7 @@ export function createMcpSection(api: AgentsApi, callbacks: McpSectionCallbacks)
             callbacks.onChanged();
         }, (failure: unknown) => callbacks.onStatus(errorText(failure))).finally(() => {
             busy.delete(id);
-            render();
+            serversChanged();
         });
     }
 
@@ -330,7 +335,7 @@ export function createMcpSection(api: AgentsApi, callbacks: McpSectionCallbacks)
         }, (failure: unknown) => {
             tests.delete(server.id);
             callbacks.onStatus(errorText(failure));
-        }).finally(render);
+        }).finally(serversChanged);
     }
 
     async function removeServer(server: McpServerView): Promise<void> {

@@ -6,22 +6,17 @@ import sys
 
 PROJECT_ROOT = Path(__file__).resolve().parents[3]
 PYTHON_ROOT = PROJECT_ROOT / 'backend' / 'src'
-for extra_path in [PYTHON_ROOT, PYTHON_ROOT / 'utils', PYTHON_ROOT / 'livePanels', PYTHON_ROOT / 'XR']:
+for extra_path in [PYTHON_ROOT, PYTHON_ROOT / 'utils']:
     if str(extra_path) not in sys.path:
         sys.path.insert(0, str(extra_path))
 
 from xr_field_schema import FILE_METRIC_FIELD_IDS, FUNCTION_METRIC_FIELD_IDS  # noqa: E402
 
 MAIN_MODULE_PATH = PYTHON_ROOT / 'main.py'
-XR_DIRECTORY_MODULE_PATH = PYTHON_ROOT / 'XR' / 'xr_directory_analysis_coordinator.py'
-FILE_COORDINATOR_PATH = PYTHON_ROOT / 'livePanels' / 'livePanel_file_analysis_coordinator.py'
-XR_FILE_COORDINATOR_PATH = PYTHON_ROOT / 'XR' / 'xr_file_analysis_coordinator.py'
 
 
 execute_schema_request = None
-analyze_directory_xr = None
-analyze_file_comprehensive = None
-analyze_file_for_xr = None
+run_code_analysis = None
 
 
 def _load_module(name, module_path):
@@ -32,11 +27,10 @@ def _load_module(name, module_path):
 
 
 def setUpModule():
-    global execute_schema_request, analyze_directory_xr, analyze_file_comprehensive, analyze_file_for_xr
-    execute_schema_request = _load_module('analysis_main', MAIN_MODULE_PATH).execute_schema_request
-    analyze_directory_xr = _load_module('xr_directory_analysis_coordinator', XR_DIRECTORY_MODULE_PATH).analyze_directory_xr
-    analyze_file_comprehensive = _load_module('livepanel_file_analysis_coordinator', FILE_COORDINATOR_PATH).analyze_file_comprehensive
-    analyze_file_for_xr = _load_module('xr_file_analysis_coordinator', XR_FILE_COORDINATOR_PATH).analyze_file_for_xr
+    global execute_schema_request, run_code_analysis
+    main_module = _load_module('analysis_main', MAIN_MODULE_PATH)
+    execute_schema_request = main_module.execute_schema_request
+    run_code_analysis = main_module.run_code_analysis
 
 
 
@@ -75,6 +69,28 @@ class XRSchemaContractTests(unittest.TestCase):
         for field_id in FILE_METRIC_FIELD_IDS:
             self.assertIn(field_id, directory_ids)
 
+    def test_guests_receive_no_field_that_nobody_looked_at(self):
+        """Every field of a row reaches the guests of a shared scene, who are told that they do not see the code.
+
+        One that is missing here is new: if it carries source text or a path of this computer, take it away in
+        core/server/remote/guestView.ts, and then add it to its list.
+        """
+        shared = {'timestamp', 'modifiedAtMs', 'modifiedAtIso', 'language', 'status', 'totalLines', 'codeLines', 'commentLines',
+                  'blankLines', 'commentRatio', 'codeRatio', 'blankRatio', 'classCount', 'functionCount', 'maxComplexity',
+                  'cyclomaticComplexityNumber', 'cyclomaticComplexityDensity', 'highComplexityFunctions',
+                  'criticalComplexityFunctions', 'averageFunctionParameters', 'maxFunctionParameters', 'averageFunctionLines',
+                  'maxFunctionLines', 'averageFunctionNestingDepth', 'maxFunctionNestingDepth', 'fileSizeBytes'}
+        # Blanked for the guests (#1488).
+        blanked = {'qualifiedName'}
+        looked_at = {'file': shared | blanked | set(FILE_METRIC_FIELD_IDS), 'directory': shared}
+        with tempfile.TemporaryDirectory() as folder:
+            target = Path(folder) / 'sample.py'
+            target.write_text('def sample(value="x"):\n    return value\n', encoding='utf-8')
+            for kind, place in (('file', target), ('directory', Path(folder))):
+                known = {field['id'] for field in execute_schema_request(kind)['fields']} | looked_at[kind]
+                rows = run_code_analysis('xr', kind, str(place))
+                self.assertEqual({name for row in rows for name in row} - known, set(), kind)
+
     def test_file_livepanel_and_xr_payloads_match(self):
         with tempfile.NamedTemporaryFile(mode='w', suffix='.py', delete=False) as handle:
             handle.write(
@@ -87,8 +103,8 @@ class XRSchemaContractTests(unittest.TestCase):
             file_path = handle.name
 
         try:
-            livepanel_payload = analyze_file_comprehensive(file_path)
-            xr_payload = analyze_file_for_xr(file_path)
+            livepanel_payload = run_code_analysis('livePanel', 'file', file_path)
+            xr_payload = run_code_analysis('xr', 'file', file_path)
             self.assertEqual(livepanel_payload, xr_payload)
             self.assertEqual(len(livepanel_payload), 1)
             self.assertEqual(livepanel_payload[0]['functionName'], 'sample')
@@ -111,7 +127,7 @@ class XRSchemaContractTests(unittest.TestCase):
             file_path = Path(temp_dir) / 'sample.py'
             file_path.write_text('def sample(value, flag):\n    return value\n', encoding='utf-8')
 
-            payload = analyze_directory_xr(temp_dir, is_deep=False)
+            payload = run_code_analysis('xr', 'directory', temp_dir, deep=False)
             self.assertEqual(len(payload), 1)
             self.assertEqual(payload[0]['relativePath'], 'sample.py')
             self.assertIn('maxFunctionNestingDepth', payload[0])

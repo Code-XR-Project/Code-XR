@@ -1,6 +1,7 @@
 import sys
 import json
 import tempfile
+import threading
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -12,8 +13,10 @@ if str(UTILS) not in sys.path:
     sys.path.insert(0, str(UTILS))
 
 import dependency_analysis_engine
+import project_texts
 from dependency_analysis_engine import analyze_dependencies, analyze_file_dependencies
 from metric_language_contract import get_metric_language_names
+from source_text import read_source_text
 
 
 class DependencyAnalysisTests(unittest.TestCase):
@@ -143,6 +146,125 @@ class DependencyAnalysisTests(unittest.TestCase):
                 if node.get("kind") == "file"
             }
             self.assertEqual({"changed.py", "unchanged.py", "added.py"}, relative_paths)
+
+    def test_a_file_that_is_away_for_a_moment_stays_in_the_graph(self):
+        # A rebase takes the files of the branch away and brings them back the
+        # same: nobody says that they changed, so no later refresh found them.
+        with tempfile.TemporaryDirectory() as temporary:
+            project = Path(temporary) / "project"
+            project.mkdir()
+            texts = {"main.py": "import mine\nimport other\n", "mine.py": "import other\n", "other.py": "VALUE = 1\n"}
+            for name, text in texts.items():
+                (project / name).write_text(text, encoding="utf-8")
+            cache_path, request_path = Path(temporary) / "cache.json", Path(temporary) / "refresh.json"
+
+            def refresh(**changes):
+                request_path.write_text(json.dumps({"sourceRevision": 1, "forceFullScan": False, **changes}), encoding="utf-8")
+                result = analyze_dependencies(
+                    str(project), recursive=True, cache_path=str(cache_path), refresh_request_path=str(request_path))
+                return [node["relativePath"] for node in result["nodes"] if node["kind"] == "file"], len(result["edges"])
+
+            analyze_dependencies(str(project), recursive=True, cache_path=str(cache_path))
+            (project / "mine.py").unlink()
+            self.assertEqual((["main.py", "mine.py", "other.py"], 3), refresh(changedFiles=[str(project / "main.py")]))
+            # One that changed, or is new, and was away when its turn came is read by the next run.
+            with mock.patch.object(dependency_analysis_engine, "AWAY_SECONDS", 0.0):
+                refresh(changedFiles=[str(project / "mine.py")], addedFiles=[str(project / "new.py")])
+            (project / "mine.py").write_text("VALUE = 2\n", encoding="utf-8")
+            (project / "new.py").write_text("import mine\n", encoding="utf-8")
+            self.assertEqual((["main.py", "mine.py", "new.py", "other.py"], 3), refresh())
+            # One that comes back during the run is in that one.
+            (project / "new.py").unlink()
+            back = threading.Timer(0.3, (project / "new.py").write_text, ["import mine\nimport other\n"])
+            back.start()
+            self.assertEqual((["main.py", "mine.py", "new.py", "other.py"], 4), refresh(changedFiles=[str(project / "new.py")]))
+            back.join()
+            # And one that is said to be gone is gone.
+            (project / "mine.py").unlink()
+            self.assertNotIn("mine.py", refresh(removedFiles=[str(project / "mine.py")])[0])
+
+    def test_a_type_whose_file_is_away_for_a_moment_keeps_its_links(self):
+        # A `git stash` and `pop` during the graph of another save. Nobody says that Contracts.kt changed, as it did not.
+        for name, contracts, cart in (
+            ("Contracts.kt", "package shop\ninterface Store\n", "package shop\nclass Cart : Store\n"),
+            ("Contracts.swift", "protocol Store {}\n", "class Cart: Store {}\n"),
+            ("Contracts.php", "<?php\nnamespace Shop;\ninterface Store {}\n", "<?php\nnamespace Shop;\nclass Cart implements Store {}\n"),
+        ):
+            for meanwhile in (None, "\n"):
+                with self.subTest(name=name, meanwhile=meanwhile), tempfile.TemporaryDirectory() as temporary:
+                    project = Path(temporary) / "project"
+                    project.mkdir()
+                    other = project / f"Other{Path(name).suffix}"
+                    (project / name).write_text(contracts, encoding="utf-8")
+                    (project / f"Cart{Path(name).suffix}").write_text(cart, encoding="utf-8")
+                    other.write_text("\n", encoding="utf-8")
+                    cache_path, request_path = Path(temporary) / "cache.json", Path(temporary) / "refresh.json"
+                    analyze_dependencies(str(project), recursive=True, cache_path=str(cache_path))
+                    request_path.write_text(json.dumps({"changedFiles": [str(other)]}), encoding="utf-8")
+                    (project / name).unlink()
+                    if meanwhile:
+                        (project / name).write_text(meanwhile, encoding="utf-8")
+                    back = threading.Timer(0.3, (project / name).write_text, [contracts])
+                    back.start()
+                    result = analyze_dependencies(
+                        str(project), recursive=True, cache_path=str(cache_path), refresh_request_path=str(request_path))
+                    back.join()
+                    self.assertEqual([edge["target"] for edge in result["edges"]],
+                                     [node["id"] for node in result["nodes"] if node["label"] == name])
+
+    def test_a_file_that_nobody_may_read_is_not_waited_for(self):
+        with tempfile.TemporaryDirectory() as folder:
+            for name, text in (("Base.kt", "package shop\nopen class Base\n"), ("Cart.kt", "package shop\nclass Cart : Base()\n"),
+                               ("Keys.kt", "package shop\nclass Keys\n")):
+                Path(folder, name).write_text(text, encoding="utf-8")
+
+            def read(file_path, errors="strict"):
+                if file_path.endswith("Keys.kt"):
+                    raise PermissionError("Permission denied")
+                return read_source_text(file_path, errors)
+
+            with mock.patch.object(dependency_analysis_engine, "read_source_text", read), \
+                    mock.patch.object(project_texts, "read_source_text", read), \
+                    mock.patch.object(dependency_analysis_engine, "_wait_for_texts") as wait:
+                result = analyze_dependencies(folder, recursive=True)
+            self.assertEqual(1, sum(edge["kind"] == "inheritance" for edge in result["edges"]))
+            wait.assert_not_called()
+
+    def test_a_file_locked_for_a_moment_is_read_again(self):
+        """An antivirus of Windows holds a file just written: its graph was empty until its next save."""
+        denied = {}
+
+        def read(file_path, errors="strict"):
+            name = Path(file_path).name
+            if denied.get(name, 0) > 0:
+                denied[name] -= 1
+                raise PermissionError("Permission denied")
+            return read_source_text(file_path, errors)
+
+        with tempfile.TemporaryDirectory() as folder, tempfile.TemporaryDirectory() as store, \
+                mock.patch.object(dependency_analysis_engine, "read_source_text", read), \
+                mock.patch.object(project_texts, "read_source_text", read):
+            for name, text in (("cart.py", "import prices\n"), ("prices.py", "A = 1\n"), ("shop.py", "import cart\n")):
+                Path(folder, name).write_text(text, encoding="utf-8")
+            cache, request = Path(store, "cache.json"), Path(store, "request.json")
+
+            def graph(*changed):
+                request.write_text(json.dumps({"changedFiles": [str(Path(folder, name)) for name in changed]}), encoding="utf-8")
+                result = analyze_dependencies(folder, recursive=True, cache_path=str(cache), refresh_request_path=str(request) if changed else None)
+                return result["edges"], [node["metrics"]["totalLines"] for node in result["nodes"]], result["warnings"]
+
+            whole = graph()
+            self.assertEqual(2, len(whole[0]))
+            cache.unlink()
+            denied["cart.py"] = 1
+            self.assertEqual(whole, graph())
+            denied["cart.py"] = 1
+            self.assertEqual(whole, graph("cart.py"))
+            # Held for longer than the graph waits: the next save of another file reads it.
+            denied["cart.py"] = 10_000
+            self.assertIn("cart.py: Permission denied", graph("cart.py")[2])
+            denied["cart.py"] = 0
+            self.assertEqual(whole, graph("shop.py"))
 
     def test_graph_metrics_count_a_self_edge_once_and_parallel_edges_each(self):
         # relationCount is "edges touching the node": a self-edge touches it once,

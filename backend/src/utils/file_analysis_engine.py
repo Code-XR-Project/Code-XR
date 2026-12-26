@@ -5,10 +5,11 @@ Shared code-analysis engine used by XR and LivePanel file/directory analysis.
 
 from __future__ import annotations
 
+import json
 import os
 import sys
 import time
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
@@ -16,7 +17,7 @@ TOOLS_DIR = Path(__file__).resolve().parent.parent / 'tools'
 if str(TOOLS_DIR) not in sys.path:
     sys.path.insert(0, str(TOOLS_DIR))
 
-from babia_path_utils import build_tree_path, normalize_output_paths
+from babia_path_utils import build_tree_paths, normalize_output_paths
 from class_counter_analyzer import analyze_classes
 from code_metrics_analyzer import analyze_file as analyze_file_functions
 from file_metric_summary import get_file_size
@@ -51,7 +52,7 @@ def _get_file_timestamp(file_path: str) -> str:
     try:
         modified_at = os.path.getmtime(file_path)
         return time.strftime('%Y-%m-%d %H:%M:%S', time.localtime(modified_at))
-    except OSError:
+    except (OSError, OverflowError, ValueError):
         return time.strftime('%Y-%m-%d %H:%M:%S')
 
 
@@ -63,8 +64,22 @@ def _get_file_modified_metadata(file_path: str) -> dict[str, Any]:
 
     return {
         'modifiedAtMs': int(round(modified_at * 1000)),
-        'modifiedAtIso': datetime.fromtimestamp(modified_at).astimezone().isoformat(timespec='seconds'),
+        'modifiedAtIso': _iso_time(modified_at),
     }
+
+
+def _iso_time(moment: float) -> str:
+    """Local time, or UTC for a date the platform cannot convert: Windows refuses those
+    around 1970, which archives without dates give their files."""
+    try:
+        return datetime.fromtimestamp(moment).astimezone().isoformat(timespec='seconds')
+    except (OSError, OverflowError, ValueError):
+        pass
+    epoch = datetime(1970, 1, 1, tzinfo=timezone.utc)
+    try:
+        return (epoch + timedelta(seconds=moment)).isoformat(timespec='seconds')
+    except OverflowError:
+        return epoch.isoformat(timespec='seconds')
 
 
 def normalize_function_metrics(raw_functions: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -192,6 +207,7 @@ def build_file_payload(
     spans = [(function.get('lineStart', 0), function.get('lineEnd', 0)) for function in functions]
     recent_lines = recent_function_lines(file_path, spans) if with_heat else [0 for _ in spans]
     heats = normalize_heat(recent_lines)
+    tree_paths = build_tree_paths(file_name, (function.get('functionName') for function in functions))
 
     payload: list[dict[str, Any]] = []
     for index, function in enumerate(functions):
@@ -213,7 +229,7 @@ def build_file_payload(
                 'heat': heats[index],
                 'filePath': file_snapshot.get('filePath', file_path),
                 'fileName': file_name,
-                'treePath': build_tree_path(file_name, function.get('functionName')),
+                'treePath': tree_paths[index],
                 'language': file_snapshot.get('language', 'Unknown'),
                 'timestamp': file_snapshot.get('timestamp'),
                 'modifiedAtMs': file_snapshot.get('modifiedAtMs'),
@@ -245,3 +261,11 @@ def build_file_payload(
         )
 
     return normalize_output_paths(payload)
+
+
+def run_file_analysis(file_path: str, log_label: str) -> list[dict[str, Any]]:
+    """The function records of one file, for a LivePanel or an XR scene."""
+    print(json.dumps({'debug': f'{log_label}: Starting analysis for {file_path}'}), file=sys.stderr)
+    payload = build_file_payload(file_path, build_file_snapshot(file_path), with_heat=True)
+    print(json.dumps({'debug': f'{log_label}: Generated {len(payload)} function records'}), file=sys.stderr)
+    return payload

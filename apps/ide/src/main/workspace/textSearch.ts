@@ -4,6 +4,7 @@ import type { SearchMatch, SearchQuery } from '../../shared/api.ts';
 import { findInText, MAX_MATCHES_PER_FILE, type CompiledQuery } from '../../shared/searchText.ts';
 import { listWorkspaceFiles } from './fileIndex.ts';
 import { isIgnored, parseGitignore, type IgnoreRule } from './ignoreRules.ts';
+import { decodeText } from './textEncoding.ts';
 
 /**
  * Search across the workspace (#165), in the main process: the renderer
@@ -60,7 +61,7 @@ async function readSearchable(absolute: string): Promise<string | null> {
         if (bytes.subarray(0, BINARY_SNIFF_BYTES).includes(0)) {
             return null;
         }
-        return bytes.toString('utf8');
+        return decodeText(bytes);
     } catch {
         return null;
     } finally {

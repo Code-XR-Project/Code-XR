@@ -158,6 +158,11 @@
       }
 
       connection.onconnectionstatechange = function () {
+        // A viewer who left or went to the relay: nothing more is sent to them (#1307).
+        if (role === 'sender' && ['failed', 'closed'].includes(connection.connectionState || '') && refs.peerConnections.get(peerId) === connection) {
+          closePeerConnection(peerId);
+          return;
+        }
         if (role === 'viewer' && ['failed', 'closed', 'disconnected'].includes(connection.connectionState || '')) {
           // Once the relay owns the session, a dying peer connection is just
           // the abandoned direct attempt — it must not tear the relay down.

@@ -1,23 +1,21 @@
 ---
 name: cleanup
-description: Run a code cleanup or optimization task on the v1.2.1 maintenance branch — take the next roadmap item, prove it is safe to remove or reshape, keep the change behaviour-neutral, and record the before/after measurement. Use when asked to clean up, remove dead code, shrink a file, optimize, tighten lint, or reduce package size.
+description: Run a code cleanup or optimization task — take the next finding, prove it is safe to remove or reshape, keep the change behaviour-neutral, and record the before/after measurement. Use when asked to clean up, remove dead code, shrink a file, optimize, tighten lint, or reduce package size.
 ---
 
-# Clean up CodeXR (v1.2.1 maintenance branch)
+# Clean up Code-XR
 
-v1.2.1 has **one job: remove and improve, never add**. Where we are lives in `.claude/docs/V1.2.1_STATUS.md`; what comes next, and in which order, lives in `.claude/docs/v1.2.1/ROADMAP.md` (read its sections A-E, then only the wave you are working on). This skill is the *how*.
+A cleanup has **one job: remove and improve, never add**. The last one is `docs/cleanup/2026-12/` (December 2026, epic #1239): the findings, who did what, what was left and why. Its `README.md`, section 5, is the protocol per commit. This skill is the *how*; it was written for the v1.2.1 programme (`.claude/docs/v1.2.1/ROADMAP.md`), whose traps still hold.
 
 ## The rule that governs everything
 
-**Behaviour-neutral unless the CHANGELOG says otherwise.** A user on 1.2.0 upgrading to 1.2.1 should notice a smaller package and nothing else. If a cleanup only pays off by changing behaviour, stop and ask — that is 1.3.0 scope. The user-visible changes the maintainer has already authorized are listed in `ROADMAP.md` §B; nothing else is.
+**Behaviour-neutral unless the CHANGELOG says otherwise.** A person should notice nothing. If a cleanup only pays off by changing behaviour, stop and ask. A bug found on the way is its own `fix:` commit, with a test that failed first.
 
 ## 1. One item, one commit
 
-**The unit is the commit, not the session.** One roadmap item = one bisectable commit; a session may land several, in roadmap order, running the gate after each. Never fold two items into one commit and never add "while I was in there" changes — they destroy the ability to bisect a regression, which is the whole safety net of a cleanup branch. A red gate ends the session at the last green commit.
+**The unit is the commit, not the session.** One finding = one bisectable commit; a session may land several, running the gate after each. Never fold two items into one commit and never add "while I was in there" changes — they destroy the ability to bisect a regression, which is the whole safety net of a cleanup branch. A red gate ends the session at the last green commit.
 
 A characterization test and the reshaping it protects are **two** commits: the test lands first, green against the unchanged source.
-
-If the user names something not in the roadmap, add it first (with its measurement), then work it.
 
 ## 2. Prove it before you delete it
 
@@ -68,7 +66,7 @@ For file splits and refactors, the precedent that worked is `httpServer.ts` 2,10
 
 - **Rewriting git history** (`git filter-repo`, force-push) to shrink the 1.03 GiB pack. *Propose only* — it rewrites every hash and breaks every clone.
 - Touching `dist/`, `out/`, `output/`, `artifacts/`, `.vscode-test/`, `node_modules/`.
-- **Deleting docs or rewriting their history sections.** Line-level drift fixes are different and expected: when a commit makes a doc sentence false (a deleted module still described as live, a removed script still listed), fix that sentence **in the same commit**. Anything larger is recorded in `V1.2.1_STATUS.md` instead.
+- **Deleting docs or rewriting their history sections.** Line-level drift fixes are different and expected: when a commit makes a doc sentence false (a deleted module still described as live, a removed script still listed), fix that sentence **in the same commit**. Anything larger gets an issue.
 - Removing migrations that protect published-1.1.0 users, or the published `Legacy*` command aliases — those break real upgrades and keybindings (`V1.2.0_STATUS.md:507`). `codexr.servers.refreshServers` has zero callers and still stays.
 - Dropping a `.vsix`-shipped file without checking the `package.json` `files` allowlist — there is no `.vscodeignore`, the allowlist is the only control.
 - A blanket `eslint --fix`, a Python formatter or isort: tests pin import lines, quote styles and statement order in `src/` and in `main.py`.
@@ -90,7 +88,7 @@ Route through the `verify` skill for the touched area, then the `npm test` gate 
 A cleanup with no number is a claim, not a result.
 
 - `npm run guardrails:measure` prints the source metrics (console calls, any, complexity, unreachable modules, large files…). When an item moves one, regenerate the baseline with `npm run guardrails:update` **in the same commit**: the `test/tooling/guardrail-baseline.json` diff is that item's recorded before/after.
-- In `V1.2.1_STATUS.md`, append to the session log: what was cleaned, the numbers, the gates that ran, what you deliberately left alone and why. Update the "Now" column of the tool-measured baseline when a row moves.
-- CHANGELOG `[1.2.1]` (provisional date, moved forward when the release is cut): add a line only if a user could notice (smaller package, removed command, changed surface). Internal hygiene is already summarized there under "Internal improvements"; it does not get a line per commit — say so rather than inventing one.
+- In the report of the cleanup (`docs/cleanup/<date>/`), write: what was cleaned, the numbers, the gates that ran, what you deliberately left alone and why.
+- CHANGELOG `[Unreleased] 1.3.0`: add a line only if a person could notice.
 
-Then close with the `session-close` skill. Branch is `v1.2.1`; **never commit to `master`**, and ask before any `git push`.
+Then close with the `session-close` skill. **Never commit to `master`**, and ask before any `git push`.

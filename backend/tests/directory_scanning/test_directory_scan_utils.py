@@ -1,8 +1,10 @@
 import importlib.util
+import os
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 PROJECT_ROOT = Path(__file__).resolve().parents[3]
 UTILS_ROOT = PROJECT_ROOT / 'backend' / 'src' / 'utils'
@@ -43,6 +45,19 @@ class DirectoryScanUtilsTests(unittest.TestCase):
 
             self.assertEqual(relative_paths, {'main.py', 'src/feature.ts'})
 
+    def test_folders_the_person_leaves_out_are_pruned_at_any_depth(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            for name in ('src/a.py', 'src/Vendor/b.py', 'docs/c.py', 'vendored/d.py'):
+                (root / name).parent.mkdir(parents=True, exist_ok=True)
+                (root / name).write_text('x = 1\n', encoding='utf-8')
+
+            with patch.dict(os.environ, {'CODEXR_EXCLUDED_FOLDERS': 'vendor, docs'}):
+                result = scan_directory_files_for_analysis(temp_dir, recursive=True)
+
+            self.assertEqual({Path(file_path).relative_to(root).as_posix() for file_path in result}, {'src/a.py', 'vendored/d.py'})
+            self.assertEqual(len(scan_directory_files_for_analysis(temp_dir, recursive=True)), 4)
+
     def test_single_level_scan_only_returns_top_level_analyzable_files(self):
         with tempfile.TemporaryDirectory() as temp_dir:
             root = Path(temp_dir)
@@ -56,6 +71,20 @@ class DirectoryScanUtilsTests(unittest.TestCase):
             relative_paths = [Path(file_path).relative_to(root).as_posix() for file_path in result]
 
             self.assertEqual(relative_paths, ['index.ts'])
+
+    def test_a_scene_exported_into_the_project_is_none_of_it(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            exported = root / 'demo' / 'assets'
+            exported.mkdir(parents=True)
+            (root / 'app.js').write_text('let a;\n', encoding='utf-8')
+            (root / 'demo' / 'codexr-export-manifest.json').write_text('{}', encoding='utf-8')
+            for name in ('main.js', 'assets/room.js'):
+                (root / 'demo' / name).write_text('let b;\n', encoding='utf-8')
+
+            for folder, expected in ((root, ['app.js']), (root / 'demo', ['main.js', 'room.js'])):
+                found = scan_directory_files_for_analysis(str(folder), recursive=True)
+                self.assertEqual(sorted(Path(file_path).name for file_path in found), expected)
 
     def test_explicit_file_filter_keeps_only_existing_analyzable_files(self):
         with tempfile.TemporaryDirectory() as temp_dir:
@@ -76,6 +105,21 @@ class DirectoryScanUtilsTests(unittest.TestCase):
             ])
 
             self.assertEqual(result, [str(valid)])
+
+    @unittest.skipUnless(hasattr(os, 'mkfifo'), 'named pipes need a POSIX system')
+    def test_neither_mode_lists_what_is_not_a_file(self):
+        # Reading a named pipe never ends; a broken link has nothing to measure.
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            (root / 'real.py').write_text('x = 1\n', encoding='utf-8')
+            (root / 'link.py').symlink_to(root / 'real.py')
+            (root / 'broken.py').symlink_to(root / 'gone.py')
+            (root / 'loop.py').symlink_to(root / 'loop.py')
+            os.mkfifo(root / 'pipe.py')
+            for recursive in (False, True):
+                with self.subTest(recursive=recursive):
+                    result = scan_directory_files_for_analysis(temp_dir, recursive=recursive)
+                    self.assertEqual([Path(file_path).name for file_path in result], ['link.py', 'real.py'])
 
 
 if __name__ == '__main__':

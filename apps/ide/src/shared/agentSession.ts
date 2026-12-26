@@ -258,6 +258,8 @@ export type TranscriptItem =
           readonly toolName?: string;
           /** The Agent/Task call a sub-agent's tool belongs to, from the update's `_meta`. */
           readonly parentToolUseId?: string;
+          /** When the call started: Agent Flow draws a reopened chat at its own pace. */
+          readonly at?: string;
       }
     | {
           readonly kind: 'permission';
@@ -268,6 +270,9 @@ export type TranscriptItem =
           readonly options: readonly PermissionOptionView[];
           /** The option chosen, or 'cancelled' when the turn ended first. Absent while waiting. */
           readonly outcome?: string;
+          /** When it was asked, and when the person answered. */
+          readonly at?: string;
+          readonly answeredAt?: string;
       }
     | { readonly kind: 'notice'; readonly id: string; readonly level: 'info' | 'warning' | 'error'; readonly text: string }
     | {
@@ -643,7 +648,23 @@ export interface AgentSessionState extends SessionSummary {
      * written to disk nor replayed; absent when there are none.
      */
     readonly promptSuggestions?: readonly PromptSuggestionView[];
+    /**
+     * #1096: the connection to the chat's agent process. Live only (never
+     * stored): absent until the agent first starts in this run of the IDE.
+     */
+    readonly connection?: ChatConnectionView;
 }
+
+/**
+ * #1096: how the chat's agent is connected. `reconnecting` carries the
+ * attempt (1-based) of `of`; `disconnected` after an unexpected stop the IDE
+ * could not recover from (or a stop it was told about), with why.
+ */
+export type ChatConnectionView =
+    | { readonly state: 'connecting' }
+    | { readonly state: 'connected' }
+    | { readonly state: 'reconnecting'; readonly attempt: number; readonly of: number; readonly reason?: string }
+    | { readonly state: 'disconnected'; readonly reason?: string };
 
 /** #586: the most agent suggestions a chat keeps (the chips show fewer). */
 export const MAX_PROMPT_SUGGESTIONS = 8;
@@ -825,6 +846,8 @@ export type SessionEvent =
       }
     /** #587: the agent's process ended, and its subagents with it. */
     | { readonly type: 'subagents-reset' }
+    /** #1096: the connection to the agent changed (live only). */
+    | { readonly type: 'connection'; readonly connection: ChatConnectionView }
     /** #588: a compaction created or patched (ACP `compaction_update`); `summary` replaces, `null` clears. */
     | { readonly type: 'compaction'; readonly id: string; readonly status?: CompactionStatusView; readonly summary?: string | null; readonly error?: string | null }
     /** #588: text appended to a compaction's summary (ACP `compaction_summary_chunk`). */
@@ -881,7 +904,7 @@ export interface SystemNoticeRequest {
 
 // ---- Reducer ---------------------------------------------------------------
 
-const MAX_TERMINAL_OUTPUT = 64_000;
+export const MAX_TERMINAL_OUTPUT = 64_000;
 
 function replaceLast<T>(items: readonly T[], value: T): T[] {
     const copy = items.slice();
@@ -948,6 +971,7 @@ export function applySessionEvent(state: AgentSessionState, event: SessionEvent,
                     status: event.status ?? 'pending',
                     locations: event.locations ?? [],
                     content: event.content ?? [],
+                    at: updatedAt,
                     ...(event.rawInput !== undefined ? { rawInput: event.rawInput } : {}),
                     ...(event.toolName !== undefined ? { toolName: event.toolName } : {}),
                     ...(event.parentToolUseId !== undefined ? { parentToolUseId: event.parentToolUseId } : {}),
@@ -998,11 +1022,11 @@ export function applySessionEvent(state: AgentSessionState, event: SessionEvent,
         }
         case 'permission':
             return touch({
-                items: [...items, { kind: 'permission', id: event.id, title: event.title, options: event.options, ...(event.toolCallId ? { toolCallId: event.toolCallId } : {}) }],
+                items: [...items, { kind: 'permission', id: event.id, title: event.title, options: event.options, at: updatedAt, ...(event.toolCallId ? { toolCallId: event.toolCallId } : {}) }],
                 status: 'awaiting',
             });
         case 'permission-resolved': {
-            const copy = items.map((item) => (item.kind === 'permission' && item.id === event.id ? { ...item, outcome: event.outcome } : item));
+            const copy = items.map((item) => (item.kind === 'permission' && item.id === event.id ? { ...item, outcome: event.outcome, answeredAt: updatedAt } : item));
             const stillWaiting = copy.some((item) => item.kind === 'permission' && item.outcome === undefined);
             return touch({ items: copy, status: stillWaiting ? 'awaiting' : state.status === 'awaiting' ? 'running' : state.status });
         }
@@ -1078,6 +1102,9 @@ export function applySessionEvent(state: AgentSessionState, event: SessionEvent,
             return state.unread ? { ...state, unread: false } : state;
         case 'subagent':
             return applySubagent(state, event);
+        case 'connection':
+            // #1096: not activity (no updatedAt): a reconnection does not move the chat up the list.
+            return { ...state, connection: event.connection };
         case 'subagents-reset': {
             if (!state.subagents) {
                 return state;
@@ -1286,6 +1313,7 @@ export const AGENT_SESSION_CHANNELS = {
     rename: 'codexr:agent-sessions:rename',
     remove: 'codexr:agent-sessions:remove',
     markRead: 'codexr:agent-sessions:mark-read',
+    reconnect: 'codexr:agent-sessions:reconnect',
     snooze: 'codexr:agent-sessions:snooze',
     unsnooze: 'codexr:agent-sessions:unsnooze',
     watchInXr: 'codexr:agent-sessions:watch-in-xr',
@@ -1416,6 +1444,8 @@ export interface AgentSessionsApi {
     /** Deletes a chat; with `removeWorktree`, also its worktree and branch (AF12), else they are kept. */
     remove(sessionId: string, options?: { readonly removeWorktree?: boolean }): Promise<void>;
     markRead(sessionId: string): Promise<void>;
+    /** #1096: starts the chat's agent again now (Reconnect), resuming its session; rejects with why it could not. */
+    reconnect(sessionId: string): Promise<void>;
     /** #942 (M1): snoozes a chat for an hour, until tomorrow morning, or until its state changes. */
     snooze(sessionId: string, kind: SnoozeKind): Promise<void>;
     /** #942 (M1): brings a snoozed chat back now. */

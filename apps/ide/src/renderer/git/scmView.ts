@@ -4,13 +4,16 @@ import { emptyGitStatus, type GitChange, type GitRemoteOperation, type GitStatus
 import type { QuickInputProvider } from '../commands/quickInput.ts';
 import { showContextMenu, type ContextMenuItem } from '../contextMenu.ts';
 import { el, fileIcon, icon } from '../dom.ts';
+import { syncChildren } from '../syncChildren.ts';
 import { installTreeKeyboard } from '../treeKeyboard.ts';
 import { gitCommandEntries, type GitActions } from './gitCommands.ts';
 import {
     branchLabel, branchPickerView, changeCount, deleteBranchPickerView, letterTitle, parseBranchAction, parseStashPick,
     remoteProgressTitle, scmGroups, splitPath, stashPickerView, syncItem, type ScmGroup,
 } from './scmModel.ts';
+import { errorText } from '../../shared/errorText.ts';
 import './scm.css';
+import { innerIconButton } from '../ui/buttons.ts';
 
 /**
  * The Source Control view (#17): VS Code's, kept minimal. The changed files
@@ -98,18 +101,9 @@ export function createScmView(container: HTMLElement, api: CodeXRApi['git'], hoo
     /** #525: the groups closed with Left (or a click on their header). */
     const collapsed = new Set<string>();
 
-    const iconButton = (label: string, path: string, testId: string, run: () => void): HTMLButtonElement => {
-        const button = el('button', { className: 'icon-button', attrs: { type: 'button', title: label, 'aria-label': label, 'data-testid': testId } }, [icon(path)]);
-        button.addEventListener('click', (event) => {
-            event.stopPropagation();
-            run();
-        });
-        return button;
-    };
-
     // #284: the "..." menu, VS Code's: remote operations, stashes, branches.
     function moreButton(): HTMLButtonElement {
-        const button = iconButton('More Actions...', ICONS.more, 'scm-more', () => {
+        const button = innerIconButton('More Actions...', ICONS.more, 'scm-more', () => {
             const rect = button.getBoundingClientRect();
             const ok = status.state === 'ok';
             const items: ContextMenuItem[] = gitCommandEntries(actions).map((entry) => (entry === null
@@ -149,8 +143,8 @@ export function createScmView(container: HTMLElement, api: CodeXRApi['git'], hoo
     const header = el('div', { className: 'side-bar-header' }, [
         el('h2', { className: 'side-bar-title', text: t('view.scm') }),
         el('div', { className: 'side-bar-actions' }, [
-            iconButton(t('scm.commit'), ICONS.commit, 'scm-commit-action', () => void commit()),
-            iconButton(t('action.refresh'), ICONS.refresh, 'scm-refresh', () => void refresh()),
+            innerIconButton(t('scm.commit'), ICONS.commit, 'scm-commit-action', () => void commit()),
+            innerIconButton(t('action.refresh'), ICONS.refresh, 'scm-refresh', () => void refresh()),
             moreButton(),
         ]),
     ]);
@@ -203,13 +197,16 @@ export function createScmView(container: HTMLElement, api: CodeXRApi['git'], hoo
         // #705 R11: nothing to commit, so the primary button rests (Ctrl+Enter still explains why).
         commitButton.disabled = busy || (ok && changeCount(status) === 0);
         keyboard.render(() => {
-            list.replaceChildren(...(ok ? scmGroups(status).map(renderGroup) : []));
+            const drawn: typeof changeRows = new Map();
+            const groups: HTMLElement[] = ok ? scmGroups(status).map((group) => renderGroup(group, drawn)) : [];
+            changeRows = drawn;
             if (ok && changeCount(status) === 0) {
-                list.append(el('div', { className: 'ui-empty scm-clean', attrs: { role: 'none', 'data-testid': 'scm-clean' } }, [
+                groups.push(el('div', { className: 'ui-empty scm-clean', attrs: { role: 'none', 'data-testid': 'scm-clean' } }, [
                     el('span', { className: 'ui-empty-icon', attrs: { 'aria-hidden': 'true' } }, [icon(ICONS.commit)]),
                     el('p', { className: 'ui-empty-text', text: 'No changes in the working tree.' }),
                 ]));
             }
+            syncChildren(list, groups);
         });
 
         const count = ok ? changeCount(status) : 0;
@@ -235,11 +232,23 @@ export function createScmView(container: HTMLElement, api: CodeXRApi['git'], hoo
         syncButton.setAttribute('aria-label', syncTitle === '' ? 'Synchronize Changes' : syncTitle);
     }
 
-    function renderGroup(group: ScmGroup): HTMLElement {
+    // A checkout or a generated folder brings thousands of changes, and every status redraws: the rows of
+    // the changes that are still there are kept.
+    let changeRows = new Map<string, HTMLElement>();
+    const groupElements = new Map<string, { readonly element: HTMLElement; readonly rows: HTMLElement }>();
+
+    function rowOf(group: ScmGroup, change: GitChange, drawn: Map<string, HTMLElement>): HTMLElement {
+        const key = JSON.stringify([group.id, change.letter, change.path, change.origPath]);
+        const row = changeRows.get(key) ?? renderChange(group, change);
+        drawn.set(key, row);
+        return row;
+    }
+
+    function renderGroup(group: ScmGroup, drawn: Map<string, HTMLElement>): HTMLElement {
         const paths = group.changes.map((change) => change.path);
         const actions = group.id === 'staged'
-            ? [iconButton('Unstage All Changes', ICONS.unstage, `scm-unstage-all`, () => void run(() => api.unstage(paths)))]
-            : [iconButton(group.id === 'untracked' ? 'Stage All Untracked' : 'Stage All Changes', ICONS.stage, `scm-stage-all-${group.id}`, () => void run(() => api.stage(paths)))];
+            ? [innerIconButton('Unstage All Changes', ICONS.unstage, `scm-unstage-all`, () => void run(() => api.unstage(paths)))]
+            : [innerIconButton(group.id === 'untracked' ? 'Stage All Untracked' : 'Stage All Changes', ICONS.stage, `scm-stage-all-${group.id}`, () => void run(() => api.stage(paths)))];
         const open = !collapsed.has(group.id);
         const head = el('div', {
             className: 'scm-group-header',
@@ -259,24 +268,34 @@ export function createScmView(container: HTMLElement, api: CodeXRApi['git'], hoo
                 setCollapsed(group.id, open);
             }
         });
-        const changes = el('div', { attrs: { role: 'group', ...(open ? {} : { hidden: '' }) } }, group.changes.map((change) => renderChange(group, change)));
-        return el('div', { className: 'scm-group', attrs: { role: 'none', 'data-testid': `scm-group-${group.id}` } }, [head, changes]);
+        let shown = groupElements.get(group.id);
+        if (!shown) {
+            shown = {
+                element: el('div', { className: 'scm-group', attrs: { role: 'none', 'data-testid': `scm-group-${group.id}` } }),
+                rows: el('div', { attrs: { role: 'group' } }),
+            };
+            groupElements.set(group.id, shown);
+        }
+        shown.rows.hidden = !open;
+        syncChildren(shown.rows, open ? group.changes.map((change) => rowOf(group, change, drawn)) : []);
+        syncChildren(shown.element, [head, shown.rows]);
+        return shown.element;
     }
 
     function renderChange(group: ScmGroup, change: GitChange): HTMLElement {
         const { name, folder } = splitPath(change.path);
         const deleted = change.letter === 'D';
         const actions: HTMLButtonElement[] = [
-            iconButton('Open Changes', ICONS.diff, 'scm-open-diff', () => void openDiff(change)),
+            innerIconButton('Open Changes', ICONS.diff, 'scm-open-diff', () => void openDiff(change)),
         ];
         if (!deleted) {
-            actions.push(iconButton('Open File', ICONS.openFile, 'scm-open-file', () => hooks.openFile(change.path)));
+            actions.push(innerIconButton('Open File', ICONS.openFile, 'scm-open-file', () => hooks.openFile(change.path)));
         }
         if (group.id === 'staged') {
-            actions.push(iconButton('Unstage Changes', ICONS.unstage, 'scm-unstage', () => void run(() => api.unstage([change.path]))));
+            actions.push(innerIconButton('Unstage Changes', ICONS.unstage, 'scm-unstage', () => void run(() => api.unstage([change.path]))));
         } else {
-            actions.push(iconButton('Discard Changes', ICONS.discard, 'scm-discard', () => void run(() => api.discard(change.path))));
-            actions.push(iconButton('Stage Changes', ICONS.stage, 'scm-stage', () => void run(() => api.stage([change.path]))));
+            actions.push(innerIconButton('Discard Changes', ICONS.discard, 'scm-discard', () => void run(() => api.discard(change.path))));
+            actions.push(innerIconButton('Stage Changes', ICONS.stage, 'scm-stage', () => void run(() => api.stage([change.path]))));
         }
         const title = `${change.origPath ? `${change.origPath} -> ` : ''}${change.path} - ${letterTitle(change.letter)}`;
         const row = el('div', {
@@ -316,7 +335,7 @@ export function createScmView(container: HTMLElement, api: CodeXRApi['git'], hoo
             render();
             hooks.onStatus?.(status);
         } catch (error) {
-            hooks.notify('error', cleanError(error));
+            hooks.notify('error', errorText(error));
             await refresh();
         }
     }
@@ -339,7 +358,7 @@ export function createScmView(container: HTMLElement, api: CodeXRApi['git'], hoo
                 hooks.notify('info', `Committed ${result.commit} on ${status.branch ?? 'HEAD'}.`);
             }
         } catch (error) {
-            hooks.notify('error', cleanError(error));
+            hooks.notify('error', errorText(error));
         } finally {
             busy = false;
             await refresh();
@@ -357,7 +376,7 @@ export function createScmView(container: HTMLElement, api: CodeXRApi['git'], hoo
                 try {
                     status = await api.status();
                 } catch (error) {
-                    status = emptyGitStatus('error', cleanError(error));
+                    status = emptyGitStatus('error', errorText(error));
                 }
                 render();
                 hooks.onStatus?.(status);
@@ -385,7 +404,7 @@ export function createScmView(container: HTMLElement, api: CodeXRApi['git'], hoo
                     });
                 },
             });
-        }, (error: unknown) => hooks.notify('error', cleanError(error)));
+        }, (error: unknown) => hooks.notify('error', errorText(error)));
     }
 
     // #284: push, pull, fetch and sync. One at a time; the progress notification's Cancel stops git.
@@ -409,7 +428,7 @@ export function createScmView(container: HTMLElement, api: CodeXRApi['git'], hoo
                 hooks.notify('info', remoteDoneMessage(operation, status));
             }
         }, (error: unknown) => {
-            const text = cleanError(error);
+            const text = errorText(error);
             if (/ was cancelled\.$/.test(text)) {
                 hooks.notify('info', `Git: ${operation} cancelled.`);
             } else {
@@ -452,7 +471,7 @@ export function createScmView(container: HTMLElement, api: CodeXRApi['git'], hoo
                     void run(() => (action === 'apply' ? api.stashApply(index) : action === 'pop' ? api.stashPop(index) : api.stashDrop(index)));
                 },
             });
-        }, (error: unknown) => hooks.notify('error', cleanError(error)));
+        }, (error: unknown) => hooks.notify('error', errorText(error)));
     }
 
     function deleteBranch(): void {
@@ -467,7 +486,7 @@ export function createScmView(container: HTMLElement, api: CodeXRApi['git'], hoo
                     }
                 },
             });
-        }, (error: unknown) => hooks.notify('error', cleanError(error)));
+        }, (error: unknown) => hooks.notify('error', errorText(error)));
     }
 
     // #284: -d first; an unmerged branch is forced (-D) only after the person agrees.
@@ -487,7 +506,7 @@ export function createScmView(container: HTMLElement, api: CodeXRApi['git'], hoo
                 hooks.notify('info', `Deleted the branch ${name}.`);
             }
         } catch (error) {
-            hooks.notify('error', cleanError(error));
+            hooks.notify('error', errorText(error));
             await refresh();
         }
     }
@@ -502,18 +521,30 @@ export function createScmView(container: HTMLElement, api: CodeXRApi['git'], hoo
 
     // The diff view: Monaco's diff editor over the editor area, HEAD on the left, the working tree on the right.
     let diff: { dispose(): void } | null = null;
+    let diffAsked = 0;
     async function openDiff(change: GitChange): Promise<void> {
+        const asked = ++diffAsked;
         try {
             const { showDiff } = await import('./diffView.ts');
-            diff?.dispose();
-            diff = await showDiff(hooks.editorArea, change, {
+            const shown = await showDiff(hooks.editorArea, change, {
+                isWanted: () => asked === diffAsked,
                 headContent: (path) => api.headContent(path),
                 readFile: (path) => hooks.readFile(path),
                 openFile: (path) => hooks.openFile(path),
-                onClose: () => { diff = null; },
+                onClose: () => {
+                    if (diff === shown) {
+                        diff = null;
+                    }
+                },
             });
+            if (!shown) {
+                return;
+            }
+            const previous = diff;
+            diff = shown;
+            previous?.dispose();
         } catch (error) {
-            hooks.notify('error', `Could not open the changes of ${change.path}: ${cleanError(error)}`);
+            hooks.notify('error', `Could not open the changes of ${change.path}: ${errorText(error)}`);
         }
     }
 
@@ -535,6 +566,7 @@ export function createScmView(container: HTMLElement, api: CodeXRApi['git'], hoo
     return {
         refresh,
         reset(): void {
+            diffAsked += 1;
             diff?.dispose();
             diff = null;
             message.value = '';
@@ -558,10 +590,4 @@ function remoteDoneMessage(operation: GitRemoteOperation, status: GitStatus): st
         case 'fetch': return status.upstream && status.behind > 0 ? `Fetched: ${status.behind} incoming commit${status.behind === 1 ? '' : 's'} on ${where}.` : 'Fetched.';
         case 'sync': return `Synchronized with ${where}.`;
     }
-}
-
-/** IPC errors arrive as "Error invoking remote method '...': Error: <message>"; keep the message. */
-function cleanError(error: unknown): string {
-    const text = String(error instanceof Error ? error.message : error);
-    return text.replace(/^Error invoking remote method '[^']+': (?:Error: )?/, '');
 }

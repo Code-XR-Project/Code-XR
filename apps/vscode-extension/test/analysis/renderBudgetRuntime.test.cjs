@@ -4,7 +4,7 @@ const assert = require('node:assert/strict');
 const vm = require('node:vm');
 const { readAssembledRuntime } = require('../helpers/runtimeAssembly.cjs');
 
-function loadBudget() {
+function loadBudget(common) {
     const windowFrames = [];
     const xrFrames = [];
     const listeners = {};
@@ -17,6 +17,7 @@ function loadBudget() {
         document: { hidden: false, querySelector: () => scene },
         requestAnimationFrame(callback) { windowFrames.push(callback); return windowFrames.length; },
         cancelAnimationFrame() {},
+        CodeXRCommonRuntime: common,
     };
     vm.runInNewContext(readAssembledRuntime('render-budget', 'renderBudgetRuntime.js'), context);
     const runtime = context.CodeXRRenderBudgetRuntime;
@@ -100,4 +101,14 @@ test('XR scenes render both eyes in one multiview pass (#472)', () => {
         const html = fs.readFileSync(path.join(root, file), 'utf8');
         assert.match(html, /<a-scene[^>]*renderer="[^"]*multiviewStereo: true/, file);
     }
+});
+
+test('reduced motion is told also on a page so slow that its quality does not change', () => {
+    let reduce;
+    const budget = loadBudget({ onReducedMotionChange(listener) { reduce = listener; } });
+    budget.runtime.__testing.reset({ quality: 'static' });
+    let told = 0;
+    budget.runtime.subscribe(() => { told += 1; });
+    reduce(true);
+    assert.equal(told, 2, 'once on subscribing, once for the change');
 });

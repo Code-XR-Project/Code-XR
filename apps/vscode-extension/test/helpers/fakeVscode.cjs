@@ -51,6 +51,7 @@ const ViewColumn = Object.freeze({ Active: -1, Beside: -2, One: 1, Two: 2, Three
 const StatusBarAlignment = Object.freeze({ Left: 1, Right: 2 });
 const FileType = Object.freeze({ Unknown: 0, File: 1, Directory: 2, SymbolicLink: 64 });
 const UIKind = Object.freeze({ Desktop: 1, Web: 2 });
+const QuickPickItemKind = Object.freeze({ Separator: -1, Default: 0 });
 
 // ---------------------------------------------------------------- real minimal classes
 
@@ -496,6 +497,7 @@ function createFakeVscode(options = {}) {
         StatusBarAlignment,
         FileType,
         UIKind,
+        QuickPickItemKind,
         Disposable,
         EventEmitter,
         CancellationTokenSource,

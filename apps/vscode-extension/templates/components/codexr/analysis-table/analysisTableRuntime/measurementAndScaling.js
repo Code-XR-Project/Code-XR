@@ -243,9 +243,9 @@
         return false;
       }
 
-      var changed = Math.abs(nextX - object3D.scale.x) > 0.0001
-        || Math.abs(nextY - object3D.scale.y) > 0.0001
-        || Math.abs(nextZ - object3D.scale.z) > 0.0001;
+      var changed = isScaleChange(nextX, object3D.scale.x)
+        || isScaleChange(nextY, object3D.scale.y)
+        || isScaleChange(nextZ, object3D.scale.z);
 
       if (!changed) {
         return false;
@@ -401,9 +401,9 @@
         return false;
       }
 
-      var changed = Math.abs(nextX - object3D.scale.x) > 0.0001
-        || Math.abs(nextY - object3D.scale.y) > 0.0001
-        || Math.abs(nextZ - object3D.scale.z) > 0.0001;
+      var changed = isScaleChange(nextX, object3D.scale.x)
+        || isScaleChange(nextY, object3D.scale.y)
+        || isScaleChange(nextZ, object3D.scale.z);
       if (!changed) {
         return false;
       }

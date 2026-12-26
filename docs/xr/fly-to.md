@@ -37,7 +37,7 @@ Given world bounds `{ minX..maxZ }` and the viewer's eye:
 
 ## Where it lives
 
-`apps/vscode-extension/templates/components/common/codexrCommonRuntime.js`, section "Camera flight": every A-Frame analysis scene already loads this runtime early (load order step 2 in `templates/components/COMPONENTS.md`), so the feature needs no new scene asset, no parser change and no HTML change, and the IDE gets it with the runtime. `window.CodeXRCommonRuntime` exposes:
+`apps/vscode-extension/templates/components/common/codexrCommonRuntime/` (`cameraFlightMaths.js`, `cameraMover.js`, `cameraFlight.js`): every A-Frame analysis scene already loads this runtime early (load order step 2 in `templates/components/COMPONENTS.md`), so the feature needs no new scene asset, no parser change and no HTML change, and the IDE gets it with the runtime. `window.CodeXRCommonRuntime` exposes:
 
 | Function | Purpose |
 |---|---|
@@ -59,6 +59,7 @@ Entry points:
 - `CodeXRForecastRuntime.flyToFile(path)` / `listFiles()` and the top-10 row click (`controllerPanel.js` `focusRow`; unpinning a row does not fly). A click on a building does not fly: the building is already under the pointer.
 - `CodeXRProjectEvolutionRuntime.focusAnomaly(anomalyOrRank)` (the row click), `flyToFiles(paths, label)`, `listFiles()`; `getAnomalyState().lastFlight`.
 - Voice `runFocus` (`executor.js`) routes by mode to the three above; the toast says "Flying to <path>" when the camera flies, "Focused on <path>" when it only marks (a headset).
+- Agent Flow is the exception: a reveal there only marks the building (`pointAt`, #1141, [pointing.md](../agent-flow/pointing.md)), also with `fly: true`.
 - Agent Flow `directorCamera.js`: `directorMover()` creates the shared mover with the Director's own ease, flight length and 420 ms follow; its planner and shots are unchanged.
 
 ## The IDE (#635 port)

@@ -201,7 +201,12 @@ function groupBy(calls: readonly UsageCall[], key: (call: UsageCall) => string):
     const groups = new Map<string, UsageCall[]>();
     for (const call of calls) {
         const name = key(call);
-        groups.set(name, [...(groups.get(name) ?? []), call]);
+        const members = groups.get(name);
+        if (members) {
+            members.push(call);
+        } else {
+            groups.set(name, [call]);
+        }
     }
     return [...groups].map(([name, members]) => group(name, members))
         .sort((a, b) => (b.reportedCost + b.estimatedCost) - (a.reportedCost + a.estimatedCost) || (b.inputTokens + b.outputTokens) - (a.inputTokens + a.outputTokens));

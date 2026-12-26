@@ -1,4 +1,4 @@
-import type { IpcMainInvokeEvent, WebContents } from '../host/desktop.ts';
+import type { WebContents } from '../host/desktop.ts';
 import fs from 'node:fs';
 import path from 'node:path';
 import { settingOf } from '../../shared/settings.ts';
@@ -10,12 +10,14 @@ import {
 import { log } from '../log.ts';
 import type { SettingsService } from '../settings/settingsService.ts';
 import type { TerminalHost } from '../terminal/terminalHost.ts';
-import { isWorkspaceTrusted } from '../trust/workspaceTrust.ts';
+import { isWorkspaceTrusted, trustedWorkspace } from '../trust/workspaceTrust.ts';
 import type { Workspace } from '../workspace/workspace.ts';
 import { workspaceOrNull } from '../workspace/workspaceWindows.ts';
 import { matchProblems } from './problemMatchers.ts';
+import type { IpcHandle } from '../ipcHandle.ts';
+import { errorText } from '../../shared/errorText.ts';
 
-type Handle = (channel: string, handler: (event: IpcMainInvokeEvent, ...args: unknown[]) => unknown) => void;
+const NO_FOLDER_MESSAGE = 'Open a folder to run its tasks.';
 
 /**
  * #176: tasks in the main process. The renderer names a task by the id this
@@ -28,10 +30,10 @@ type Handle = (channel: string, handler: (event: IpcMainInvokeEvent, ...args: un
 const MAKEFILES = ['GNUmakefile', 'makefile', 'Makefile'];
 const MAX_MATCHED_OUTPUT = 4 * 1024 * 1024;
 
-export function registerTaskHandlers(handle: Handle, terminal: TerminalHost, settings: SettingsService): void {
+export function registerTaskHandlers(handle: IpcHandle, terminal: TerminalHost, settings: SettingsService): void {
     handle(TASK_IPC_CHANNELS.tasksList, (event) => listTasks(event.sender, terminal));
     handle(TASK_IPC_CHANNELS.tasksRun, async (event, taskId, cols, rows) => {
-        const workspace = requireTrusted(event.sender);
+        const workspace = trustedWorkspace(event.sender, NO_FOLDER_MESSAGE, RESTRICTED_TASKS_MESSAGE);
         const { tasks } = await detectTasks(workspace, await terminal.defaultShellPath());
         const task = tasks.find((candidate) => candidate.id === taskId);
         if (!task) {
@@ -40,7 +42,7 @@ export function registerTaskHandlers(handle: Handle, terminal: TerminalHost, set
         return start(event.sender, terminal, workspace, task.label, task.command, task.problemMatchers, cols, rows);
     });
     handle(TASK_IPC_CHANNELS.tasksRunFile, async (event, file, cols, rows) => {
-        const workspace = requireTrusted(event.sender);
+        const workspace = trustedWorkspace(event.sender, NO_FOLDER_MESSAGE, RESTRICTED_TASKS_MESSAGE);
         const absolute = await workspace.runnableFile(file);
         const report = await settings.snapshot(workspace);
         const configured = {
@@ -65,26 +67,8 @@ export function registerTaskHandlers(handle: Handle, terminal: TerminalHost, set
         if (!workspace) {
             throw new Error('Open a folder to configure its tasks.');
         }
-        const existing = await workspace.readFile(USER_TASKS_PATH).then(() => true, () => false);
-        if (!existing) {
-            const [dir = '', name = ''] = USER_TASKS_PATH.split('/');
-            await workspace.createEntry('', dir, 'directory').catch(() => undefined);
-            await workspace.createEntry(dir, name, 'file').catch(() => undefined);
-            await workspace.writeFile(USER_TASKS_PATH, USER_TASKS_TEMPLATE);
-        }
-        return USER_TASKS_PATH;
+        return workspace.ensureFile(USER_TASKS_PATH, USER_TASKS_TEMPLATE);
     });
-}
-
-function requireTrusted(contents: WebContents): Workspace {
-    const workspace = workspaceOrNull(contents);
-    if (!workspace) {
-        throw new Error('Open a folder to run its tasks.');
-    }
-    if (!isWorkspaceTrusted(contents)) {
-        throw new Error(RESTRICTED_TASKS_MESSAGE);
-    }
-    return workspace;
 }
 
 async function listTasks(contents: WebContents, terminal: TerminalHost): Promise<TaskList> {
@@ -109,7 +93,7 @@ export async function detectTasks(workspace: Workspace, shellPath: string): Prom
         try {
             tasks.push(...build());
         } catch (error) {
-            errors.push(error instanceof Error ? error.message : String(error));
+            errors.push(errorText(error));
         }
     };
     const user = await read(USER_TASKS_PATH);

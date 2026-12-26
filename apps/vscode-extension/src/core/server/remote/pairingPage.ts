@@ -1,7 +1,11 @@
+import { escapeHtml } from '../../common/escapeHtml';
+import type * as http from 'http';
+import { sendErrorResponse } from '../http/httpRespond';
 import { CODEXR_BRAND_MARK_SVG } from './brandMark';
 
 /**
- * Guest-facing pages served over the Cloudflare tunnel.
+ * Guest-facing pages served over the Cloudflare tunnel, and the one that asks
+ * its name to a device of the local network (#1203).
  *
  * These are the only CodeXR screens a remote guest sees before joining, so they
  * follow the product site's identity (black canvas, neon-blue accent, glass
@@ -118,6 +122,8 @@ button:hover:not(:disabled){background:var(--accent-strong)}
 button:active:not(:disabled){transform:translateY(1px)}
 button:focus-visible{outline:2px solid var(--accent-strong);outline-offset:2px}
 button:disabled{opacity:.45;cursor:not-allowed}
+button.secondary{margin-top:10px;background:none;color:var(--ink);border:1px solid var(--edge)}
+button.secondary:hover:not(:disabled){background:none;border-color:var(--accent)}
 
 #status{margin:16px 0 0;min-height:1.2em;font-size:.9rem;color:var(--ink-muted);text-align:center}
 #status.error{
@@ -126,7 +132,7 @@ button:disabled{opacity:.45;cursor:not-allowed}
   border:1px solid rgb(220 120 120 / .3);
   border-radius:8px;padding:10px 12px;
 }
-#code,#confirm{display:none}
+#code,#confirm,#again{display:none}
 .footnote{margin:18px 0 0;text-align:center;color:var(--ink-faint);font-size:.78rem}
 
 @media (max-width:480px){
@@ -167,41 +173,91 @@ export function renderPairingPage(invitationToken: string): string {
 <section id="identity-step">
 <p class="section-label">Step 1 · How you appear</p>
 <fieldset>
-<label class="choice"><input type="radio" name="identity" value="anonymous" checked> Continue as anonymous</label>
+<label class="choice"><input type="radio" name="identity" value="anonymous" checked> Continue without a name</label>
 <label class="choice"><input type="radio" name="identity" value="custom"> Use a custom name</label>
 </fieldset>
 <label class="field" for="name">Display name</label>
 <input id="name" maxlength="32" disabled>
-<p id="identity-hint" class="hint">Code-XR reserved this anonymous alias for you.</p>
+<p id="identity-hint" class="hint">The others will see you with this name.</p>
 <p class="hint">Then ask the host for the temporary six-digit code.</p>
 </section>
 <button id="request">Request access</button>
 <input id="code" inputmode="numeric" maxlength="6" placeholder="000000" disabled>
 <button id="confirm" disabled>Connect</button>
+<button id="again" type="button" class="secondary">Ask again</button>
 <p id="status" aria-live="polite"></p>
 </div>
 <p class="footnote">Temporary link · the host can revoke it at any time</p>`;
 
     const script = `
-const invitationToken=${tokenLiteral};let requestId='',identityToken='',anonymousAlias='';
-const status=document.querySelector('#status'),code=document.querySelector('#code'),confirmButton=document.querySelector('#confirm'),nameInput=document.querySelector('#name'),requestButton=document.querySelector('#request');
+const invitationToken=${tokenLiteral},KEPT='codexr:asked:'+invitationToken;let requestId='',identityToken='',anonymousAlias='';
+/* A phone may drop the page while its owner reads the code in another app (#1384). */
+function keep(id){requestId=id;try{if(id)sessionStorage.setItem(KEPT,id);else sessionStorage.removeItem(KEPT)}catch{}}
+const status=document.querySelector('#status'),code=document.querySelector('#code'),confirmButton=document.querySelector('#confirm'),nameInput=document.querySelector('#name'),requestButton=document.querySelector('#request'),againButton=document.querySelector('#again');
 function selectedMode(){return document.querySelector('input[name="identity"]:checked').value}
-function updateIdentityMode(){const custom=selectedMode()==='custom';nameInput.disabled=!custom;nameInput.value=custom?'':anonymousAlias;document.querySelector('#identity-hint').textContent=custom?'Use between 2 and 32 characters.':'Code-XR reserved this anonymous alias for you.'}
+function updateIdentityMode(){const custom=selectedMode()==='custom';nameInput.disabled=!custom;nameInput.value=custom?'':anonymousAlias;document.querySelector('#identity-hint').textContent=custom?'Use between 2 and 32 characters.':'The others will see you with this name.'}
 document.querySelectorAll('input[name="identity"]').forEach(input=>input.onchange=updateIdentityMode);
-async function prepareIdentity(){requestButton.disabled=true;status.textContent='Preparing identity...';try{const response=await fetch('/api/remote/identity',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({invitationToken})});if(!response.ok)throw new Error();const data=await response.json();identityToken=data.identityToken;anonymousAlias=data.anonymousAlias;nameInput.value=anonymousAlias;requestButton.disabled=false;status.textContent='';}catch{status.className='error';status.textContent='This invitation is not valid or is no longer available.'}}
-document.querySelector('#request').onclick=async()=>{status.textContent='Requesting access...';try{
-const mode=selectedMode(),customName=mode==='custom'?nameInput.value:'';
-const response=await fetch('/api/remote/pair/request',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({invitationToken,clientKind:'browser',identityToken,identityMode:mode,customName})});
-if(!response.ok)throw new Error();const data=await response.json();requestId=data.requestId;code.disabled=false;confirmButton.disabled=false;status.textContent='Request sent.';
-}catch{status.className='error';status.textContent='Check the name or ask for a new invitation.'}};
-const submitIdentity=requestButton.onclick;requestButton.onclick=async()=>{await submitIdentity();if(requestId){document.querySelector('#identity-step').style.display='none';requestButton.style.display='none';code.style.display='block';confirmButton.style.display='block';status.className='';status.textContent='Request sent. Enter the code the host gives you.';code.focus();}else{status.className='error';status.textContent='Check the name or ask for a new invitation.'}};
-confirmButton.onclick=async()=>{status.className='';status.textContent='Verifying...';try{
-const response=await fetch('/api/remote/pair/confirm',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({requestId,code:code.value})});
-const data=await response.json().catch(()=>({}));
-if(!response.ok)throw new Error(data.message||'The code is not valid.');
-location.replace(data.browserUrl);
-}catch(error){status.className='error';status.textContent=error.message||'The code is not valid.';code.value='';code.focus();}};
-prepareIdentity();
+function say(text,error){status.className=error?'error':'';status.textContent=text}
+const NO_ANSWER='The session did not answer. Check your connection and try again.';
+const REFUSALS={400:'Use a name between 2 and 32 characters.',403:'The host removed you from this session.',404:'This invitation is not valid or is no longer available.',429:'Too many people are asking to enter. Wait a few minutes and try again.'};
+/** The answer, with status 0 when there was none, or Cloudflare answered that the tunnel is down. */
+async function post(path,body){try{const response=await fetch(path,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body)});return{ok:response.ok,status:response.status<500?response.status:0,data:await response.json().catch(()=>({}))}}catch{return{ok:false,status:0,data:{}}}}
+function show(step){const asking=step==='identity';document.querySelector('#identity-step').style.display=requestButton.style.display=asking?'':'none';code.style.display=confirmButton.style.display=againButton.style.display=asking?'none':'block';code.disabled=confirmButton.disabled=asking}
+async function prepareIdentity(){requestButton.disabled=true;say('Preparing identity...');const answer=await post('/api/remote/identity',{invitationToken});requestButton.disabled=answer.status===404;if(!answer.ok){say(REFUSALS[answer.status]||NO_ANSWER,true);return false}identityToken=answer.data.identityToken;anonymousAlias=answer.data.anonymousAlias;if(selectedMode()!=='custom')nameInput.value=anonymousAlias;say('');return true}
+const requestAccess=()=>{const mode=selectedMode();return post('/api/remote/pair/request',{invitationToken,clientKind:'browser',identityToken,identityMode:mode,customName:mode==='custom'?nameInput.value:''})};
+requestButton.onclick=async()=>{
+if(!identityToken&&!await prepareIdentity())return;
+requestButton.disabled=true;say('Requesting access...');let answer=await requestAccess();
+/* The identity ran out while the page was open. */
+if(answer.status===401){identityToken='';if(!await prepareIdentity())return;requestButton.disabled=true;say('Requesting access...');answer=await requestAccess()}
+requestButton.disabled=false;
+if(!answer.ok){say(REFUSALS[answer.status]||NO_ANSWER,true);return}
+identityToken='';keep(answer.data.requestId);show('code');say('Request sent. Enter the code the host gives you.');code.value='';code.focus()};
+const OVER={409:'Your network changed since you asked. Ask to enter again.',410:'The request ran out. Ask to enter again.',429:'Too many wrong codes. Ask to enter again.'};
+confirmButton.onclick=async()=>{confirmButton.disabled=true;say('Verifying...');const answer=await post('/api/remote/pair/confirm',{requestId,code:code.value});confirmButton.disabled=false;
+if(answer.ok){keep('');location.replace(answer.data.browserUrl);return}
+if(OVER[answer.status]){keep('');show('identity');say(OVER[answer.status],true);return}
+say(answer.status?answer.data.message||'The code is not valid.':NO_ANSWER,true);if(answer.status)code.value='';code.focus()};
+/* The request may have run out, or carry a name written wrong. */
+againButton.onclick=()=>{keep('');show('identity');return prepareIdentity()};
+try{requestId=sessionStorage.getItem(KEPT)||''}catch{}
+if(requestId){show('code');say('Enter the code the host gives you.')}else prepareIdentity();
+`;
+
+    return shell('Join Code-XR', body, script);
+}
+
+/**
+ * #1203: asks its name to a device of the local network, once per scene. The
+ * link has let it in already, so there is no code; the last name used in this
+ * browser is written in the field.
+ */
+export function renderVisitorNamePage(): string {
+    const body = `<form class="card" id="visitor">
+<h1>Join the XR session</h1>
+<p class="lede">You are opening a scene that somebody shares on this network.</p>
+<label class="field" for="name">Your name</label>
+<input id="name" maxlength="32" autocomplete="nickname" autofocus>
+<p class="hint">The others see it over your avatar. Between 2 and 32 characters.</p>
+<button id="enter" type="submit">Enter</button>
+<button id="anonymous" type="button" class="secondary">Enter without a name</button>
+<p id="status" aria-live="polite"></p>
+</form>`;
+
+    const script = `
+const KEY='codexr:visitor-name',nameInput=document.querySelector('#name'),status=document.querySelector('#status'),buttons=document.querySelectorAll('button');
+try{nameInput.value=localStorage.getItem(KEY)||''}catch{}
+function say(text){status.className=text?'error':'';status.textContent=text}
+async function enter(name){say('');buttons.forEach(button=>button.disabled=true);try{
+const response=await fetch('/api/collaboration/name',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({name})});
+if(!response.ok)throw new Error();
+if(name){try{localStorage.setItem(KEY,name)}catch{}}
+location.reload();
+}catch{buttons.forEach(button=>button.disabled=false);say('The scene did not answer. Ask the person who shares it whether it is still open.')}}
+document.querySelector('#visitor').onsubmit=event=>{event.preventDefault();const name=nameInput.value.trim();
+if([...name].length<2){say('Write your name, or enter without one.');nameInput.focus();return}
+enter(name)};
+document.querySelector('#anonymous').onclick=()=>enter('');
 `;
 
     return shell('Join Code-XR', body, script);
@@ -209,7 +265,7 @@ prepareIdentity();
 
 /**
  * Shown instead of raw JSON when a guest opens an invitation link that is
- * expired, already consumed, or malformed.
+ * expired, already consumed, or malformed, or that is not for them any more.
  */
 export function renderInvitationErrorPage(title: string, message: string): string {
     const body = `<div class="card">
@@ -221,10 +277,27 @@ export function renderInvitationErrorPage(title: string, message: string): strin
     return shell('Code-XR · invitation unavailable', body);
 }
 
-function escapeHtml(value: string): string {
-    return value
-        .replace(/&/g, '&amp;')
-        .replace(/</g, '&lt;')
-        .replace(/>/g, '&gt;')
-        .replace(/"/g, '&quot;');
+/** Sends one of these pages. Everything they need is inlined, so the policy stays as tight as the pairing flow requires. */
+export function sendGuestPage(response: http.ServerResponse, statusCode: number, html: string): void {
+    response.writeHead(statusCode, {
+        'Content-Type': 'text/html; charset=utf-8',
+        'Cache-Control': 'no-store',
+        'Content-Security-Policy': "default-src 'self'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'",
+    });
+    response.end(html);
+}
+
+/** Whether a browser asks for something to show: it gets an answer to read, a program gets JSON. */
+export const isPage = (request: http.IncomingMessage): boolean => request.method === 'GET' && String(request.headers.accept ?? '').includes('text/html');
+
+/** Answers who comes without an invitation, or whose session ended (#1383). */
+export function sendNotInvited(request: http.IncomingMessage, response: http.ServerResponse): void {
+    if (isPage(request)) {
+        sendGuestPage(response, 404, renderInvitationErrorPage(
+            'Enter with the invitation link',
+            'This address does not let anybody in by itself. Open the link that the host shared with you, or ask them for it. If you were in this scene before, your session has ended: the same link lets you ask to enter again.',
+        ));
+    } else {
+        sendErrorResponse(response, 404, 'Resource not found');
+    }
 }

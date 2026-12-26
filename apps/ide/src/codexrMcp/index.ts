@@ -1,5 +1,6 @@
 import { createStdioTransport } from '@codexr/core/agent-context/mcpStdioTransport';
-import { createCodexrMcpServer, parseArgs } from './server.ts';
+import { createAgentMcpServer, parseArgs } from './server.ts';
+import { errorText } from '../shared/errorText.ts';
 
 /**
  * Entry of the Code-XR MCP server (AF10), bundled on its own into
@@ -13,11 +14,12 @@ import { createCodexrMcpServer, parseArgs } from './server.ts';
  */
 
 async function main(): Promise<void> {
-    const server = createCodexrMcpServer(parseArgs(process.argv.slice(2)));
+    // #1215: the server the hosts offer agents: while the data tools are paused, only the data CODEXR_AGENT_DATA allows.
+    const server = createAgentMcpServer(parseArgs(process.argv.slice(2)), undefined, { servesFunctions: true });
     await server.connect(createStdioTransport());
 }
 
 main().catch((error: unknown) => {
-    process.stderr.write(`[code-xr-mcp] ${error instanceof Error ? error.message : String(error)}\n`);
+    process.stderr.write(`[code-xr-mcp] ${errorText(error)}\n`);
     process.exit(1);
 });

@@ -194,7 +194,7 @@ test('collaboration room server isolates rooms, snapshots shared state, and rele
     }
 });
 
-test('collaboration room server assigns shared Star Wars display names and composes names when the simple pool is exhausted', async () => {
+test('collaboration room server numbers who has no name, each once, in the language of their browser', async () => {
     const { CollaborationRoomServer } = loadCollaborationRoomServer();
     const server = http.createServer((_req, res) => {
         res.writeHead(200);
@@ -209,7 +209,7 @@ test('collaboration room server assigns shared Star Wars display names and compo
 
     try {
         for (let index = 0; index < 15; index += 1) {
-            const socket = new WebSocket(url);
+            const socket = new WebSocket(url, { headers: { 'accept-language': index % 2 ? 'es-ES,es;q=0.9,en;q=0.8' : 'en-US,en;q=0.9' } });
             sockets.push(socket);
             await waitForOpen(socket);
             socket.__joinedPromise = waitForMessage(socket, (payload) => payload.type === 'room-joined');
@@ -221,8 +221,8 @@ test('collaboration room server assigns shared Star Wars display names and compo
         await Promise.all(sockets.map((socket) => socket.__snapshotPromise));
 
         const displayNames = joinMessages.map((payload) => payload.displayName);
-        assert.equal(new Set(displayNames).size, displayNames.length);
-        assert.equal(displayNames.some((name) => typeof name === 'string' && name.includes(' ')), true);
+        assert.deepEqual(displayNames.map((name) => Number(name.match(/\d+$/)[0])).sort((a, b) => a - b), displayNames.map((_name, index) => index + 1));
+        displayNames.forEach((name, index) => assert.match(name, index % 2 ? /^Usuario\d+$/ : /^User\d+$/));
     } finally {
         sockets.forEach((socket) => socket.close());
         collaboration.dispose();
@@ -273,9 +273,9 @@ test('collaboration room server uses authoritative sessions and scopes profile u
         assert.deepEqual(
             summaries.map((participant) => [participant.clientKind, participant.connectionScope]),
             [
-                ['codexr', 'local'],
-                ['codexr', 'local'],
-                ['browser', 'local'],
+                ['codexr', 'network'],
+                ['codexr', 'network'],
+                ['browser', 'network'],
             ],
         );
 
@@ -608,6 +608,24 @@ test('every local view is the same person: one participant, one host, left only 
         browser.close();
         await new Promise((resolve) => setTimeout(resolve, 100));
         assert.equal(room.collaboration.getConnectedParticipants(ROOM).length, 0);
+    } finally {
+        await room.close();
+    }
+});
+
+test('#1451 a person with two views is called what they typed, and keeps their number with a new avatar', async () => {
+    const room = await startRoomServer(() => true);
+    try {
+        for (let views = 0; views < 2; views += 1) { await joinRoom(await room.open(), ROOM); }
+        const name = () => room.collaboration.getConnectedParticipants(ROOM).map((one) => one.displayName);
+        const [number] = name();
+        const profile = { identityMode: 'anonymous', customName: '', avatarId: 'auto' };
+        room.collaboration.updateLocalProfile({ ...profile, avatarId: 'coral' });
+        assert.deepEqual(name(), [number]);
+        room.collaboration.updateLocalProfile({ ...profile, identityMode: 'custom', customName: 'Ana' });
+        assert.deepEqual(name(), ['Ana']);
+        room.collaboration.updateLocalProfile(profile);
+        assert.deepEqual(name(), [number]);
     } finally {
         await room.close();
     }

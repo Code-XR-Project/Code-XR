@@ -2,8 +2,8 @@ import { MAX_DISPLAY_NAME, MAX_PORT, MIN_PORT, type AvatarChoice, type CodeXrSet
 import { avatarPreview, isAvatarPreviewUri, nextAvatarIndex } from '@codexr/core/collaboration/avatarGallery';
 import { t, type MessageKey } from '../../shared/i18n/i18n.ts';
 import { el } from '../dom.ts';
-import { ipcErrorMessage } from '../sceneHeaderModel.ts';
 import type { CodeXrSection } from './codexrView.ts';
+import { errorText } from '../../shared/errorText.ts';
 
 /**
  * #400 (CI8): the Settings section of the Code-XR view: the name and avatar
@@ -150,7 +150,7 @@ export function createSettingsSection(
             show(settings);
             hooks.onStatus(done);
         }, (reason: unknown) => {
-            hooks.onError(ipcErrorMessage(reason));
+            hooks.onError(errorText(reason));
             if (current) {
                 // The field goes back to what is stored.
                 name.value = current.displayName;
@@ -186,9 +186,9 @@ export function createSettingsSection(
             port.value = String(settings.defaultPort);
             show(settings);
             hooks.onStatus(t('codexr.settings.resetDone'));
-        }, (reason: unknown) => hooks.onError(ipcErrorMessage(reason)));
+        }, (reason: unknown) => hooks.onError(errorText(reason)));
     });
 
     api.onDidChangeSettings(show);
-    api.settings().then(show, (reason: unknown) => hooks.onError(t('codexr.settings.couldNotRead', { error: ipcErrorMessage(reason) })));
+    api.settings().then(show, (reason: unknown) => hooks.onError(t('codexr.settings.couldNotRead', { error: errorText(reason) })));
 }

@@ -56,13 +56,6 @@ export class PythonEnvStorage {
     }
 
     /**
-     * Get the Python environment storage path
-     */
-    public getPythonEnvPath(): string {
-        return this.pythonEnvPath;
-    }
-
-    /**
      * Save environment metadata to state.json
      */
     public async saveMetadata(metadata: PythonEnvMetadata): Promise<void> {
@@ -107,6 +100,16 @@ export class PythonEnvStorage {
         return isValid;
     }
 
+    /** An environment is being made again: until it ends there is no record of one. */
+    public forgetMetadata(): void {
+        fs.rmSync(this.stateFilePath, { force: true });
+    }
+
+    /** Set up to the end: the record is written last, so a set-up that was cut short has none (its packages are missing). */
+    public isSetUp(): boolean {
+        return this.isVenvValid() && fs.existsSync(this.stateFilePath);
+    }
+
     /**
      * Delete the virtual environment and metadata
      */
@@ -128,22 +131,6 @@ export class PythonEnvStorage {
         } catch (error) {
             logger.error('Failed to delete environment:', error);
             throw new Error(`Failed to delete Python environment: ${error}`);
-        }
-    }
-
-    /**
-     * Update metadata with new validation timestamp
-     */
-    public async updateValidation(): Promise<void> {
-        try {
-            const metadata = this.loadMetadata();
-            if (metadata) {
-                metadata.lastValidated = new Date().toISOString();
-                await this.saveMetadata(metadata);
-                logger.debug('Validation timestamp updated');
-            }
-        } catch (error) {
-            logger.error('Failed to update validation:', error);
         }
     }
 

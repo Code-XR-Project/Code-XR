@@ -7,7 +7,6 @@ interface PythonEnvStatusSnapshot {
     exists: boolean;
     isValid: boolean;
     metadata: unknown;
-    stats: unknown;
 }
 
 /**

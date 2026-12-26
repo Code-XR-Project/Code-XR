@@ -13,11 +13,13 @@ import { DrillDownService } from '../../drilldown/drillDownService';
 import type { DrillChartResolver } from '../../drilldown/drillDownService';
 import type { DrillAnalyzer, DrillSessionSeed } from '../../drilldown/drillDownDatasetBuilder';
 import type { DrillDownEntity, DrillTargetKind } from '../../drilldown/drillDownModels';
-import { analysisUpdateEvents } from '../../history/analysisUpdateEvents';
+import { analysisUpdateEvents } from '../../analysis/refresh/analysisUpdateEvents';
 import { analysisRefreshCoordinator } from '../../analysis/refresh/analysisRefreshCoordinator';
 import { ExecutePython } from '../../analysis/python/executePython';
-import { getFileStatSnapshot, scanDirectoryScope } from '../../analysis/watchers/directorySnapshot';
-import { shouldIgnoreDirectoryName } from '../../analysis/watchers/analysisFilePolicy';
+import { getFileStatSnapshot, scanDirectoryScope, PAUSED_RETRY_MS } from '../../analysis/watchers/directorySnapshot';
+import { isMetricAnalysisFile, shouldIgnoreDirectoryName } from '../../analysis/watchers/analysisFilePolicy';
+import { renormalizeHeat, type AnalysisFileEntry } from '../../analysis/watchers/directoryReanalysisData';
+import { watchFolder } from '../../analysis/watchers/folderWatch';
 import { ConfigurationConverter } from '../../analysis/watchers/configurationConverter';
 import { toAbsolute } from '../../drilldown/drillDownPaths';
 import { SHA256Generator } from '../../analysis/utils/sha256Generator';
@@ -68,12 +70,13 @@ export interface DrillDownWiringInput {
 /**
  * The managed Python runner, cancellable through the signal: per-file
  * summaries for folders (the incremental re-analysis' coordinator), the XR
- * file analysis for one file, and the analyzer's own file policy to list a
+ * file analysis for one file, and the scan of the watcher to list a
  * folder.
  */
 export function createPythonDrillAnalyzer(context: CoreContext): DrillAnalyzer {
     return {
         listFolderFiles: async (folder, deep) => (await scanDirectoryScope(folder, deep)).files.map((file) => file.filePath),
+        measures: isMetricAnalysisFile,
         analyzeFiles: async (files, signal) => {
             if (!files.length) {
                 return [];
@@ -81,6 +84,7 @@ export function createPythonDrillAnalyzer(context: CoreContext): DrillAnalyzer {
             const rows = await runWithLaunchSignal(signal, () => new ExecutePython(context).executeFileReanalysis([...files]));
             return Array.isArray(rows) ? rows : [];
         },
+        scaleHeat: (rows) => renormalizeHeat(rows as AnalysisFileEntry[]),
         analyzeFunctions: async (absolutePath, signal) => {
             // ExecutePython only reads these four fields; this is not a registered session.
             const pseudoSession = {
@@ -171,7 +175,7 @@ export function watchDrillTarget(
     const fileName = kind === 'file' ? key(path.basename(absolutePath)) : '';
     const relevant = (name: string | null): boolean => {
         if (!name) {
-            return kind === 'directory';
+            return true; // which one is not known: the system lost count, or told only the folder
         }
         const full = key(path.join(folder, name));
         if (ignoredKeys.some((prefix) => full.startsWith(prefix))) {
@@ -180,34 +184,13 @@ export function watchDrillTarget(
         if (kind === 'file') {
             return key(path.basename(name)) === fileName && path.dirname(full) === key(folder);
         }
-        return !String(name).split(/[\\/]/).some((segment) => segment && shouldIgnoreDirectoryName(segment));
+        return !name.split(/[\\/]/).some((segment) => segment && shouldIgnoreDirectoryName(segment));
     };
-    let watcher: fs.FSWatcher | null = null;
-    const listener = (_event: string, name: string | Buffer | null): void => {
-        if (relevant(name === null ? null : String(name))) {
+    return watchFolder(folder, kind === 'directory', (name) => {
+        if (relevant(name)) {
             onChange();
         }
-    };
-    try {
-        watcher = fs.watch(folder, { recursive: kind === 'directory', persistent: false }, listener);
-    } catch {
-        try {
-            // Recursive watching is not available everywhere: the folder's own entries still are.
-            watcher = fs.watch(folder, { persistent: false }, listener);
-        } catch (error) {
-            logger.warn(`[CodeXR][DrillDown] Cannot watch ${folder}:`, error);
-            return () => undefined;
-        }
-    }
-    watcher.on('error', (error) => logger.warn(`[CodeXR][DrillDown] Watcher of ${folder} failed:`, error));
-    return () => {
-        try {
-            watcher?.close();
-        } catch {
-            // Already closed.
-        }
-        watcher = null;
-    };
+    });
 }
 
 /** One pending refresh of the drilled view at a time: the latest request wins. */
@@ -261,13 +244,24 @@ function followDrillTarget(
         if (!nextKey) {
             return;
         }
-        stopWatching = watchTarget(absolute, target.kind, () => {
+        let paused: NodeJS.Timeout | undefined;
+        const changed = (): void => {
+            clearTimeout(paused);
             void autoRefreshDelay(input.context).then((delay) => {
-                if (delay !== null && watchedKey === nextKey) {
-                    scheduleRefresh(delay, 'the drilled target changed on disk');
+                if (watchedKey !== nextKey) {
+                    return;
                 }
+                if (delay !== null) {
+                    scheduleRefresh(delay, 'the drilled target changed on disk');
+                    return;
+                }
+                // Auto-analysis is off: what changed meanwhile shows when it is on again, as in the analysis.
+                clearTimeout(paused);
+                paused = setTimeout(changed, PAUSED_RETRY_MS);
+                paused.unref();
             });
-        }, ignored());
+        };
+        stopWatching = watchTarget(absolute, target.kind, changed, ignored());
     };
     return { follow, stop };
 }
@@ -284,7 +278,11 @@ export function wireDrillDown(input: DrillDownWiringInput): DrillDownSlot {
         try {
             const rows = JSON.parse(fs.readFileSync(sessionDataPath, 'utf8'));
             const live = UnifiedSessionRegistry.getInstance(input.context).getSession(input.sessionId);
-            return { rows: Array.isArray(rows) ? rows : [], hashes: live?.filesToHash ?? session.filesToHash ?? [] };
+            return {
+                rows: Array.isArray(rows) ? rows : [],
+                hashes: live?.filesToHash ?? session.filesToHash ?? [],
+                outdated: analysisRefreshCoordinator.getUnappliedFiles(input.sessionId, 'single'),
+            };
         } catch {
             return null;
         }

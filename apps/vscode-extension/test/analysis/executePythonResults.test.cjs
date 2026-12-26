@@ -304,6 +304,44 @@ test('schema and dependency entry points return the raw outcome, failures includ
     assert.deepEqual(minimal.result, { success: false, error: 'Python script failed with exit code 3', stderr: '', stdout: 'err' });
 });
 
+test("ANA-B5: the backend's own message reaches the person when it exits with an error", async () => {
+    const stdout = MARKERS('{"error":true,"message":"Target does not exist: x.py","mode":"xr"}');
+    const failed = (call, script = MAIN, out = stdout) => run(call, { script, stdout: out, exitCode: 1 });
+    assert.equal((await failed(session('LivePanel', 'file'))).error, 'File analysis failed: Target does not exist: x.py');
+    assert.equal((await failed(session('XR', 'directory'))).error, 'XR analysis failed: Target does not exist: x.py');
+    assert.equal((await failed((executor) => executor.executeFunctionMetrics('T', 'directory', 'P'))).error, 'Target does not exist: x.py');
+    const deps = await failed((executor) => executor.executeDependencyAnalysis('T', 'file', false));
+    assert.deepEqual(deps.result, { success: false, error: 'Target does not exist: x.py', stderr: '', stdout });
+    // The DOM parser puts the text in the error field.
+    const dom = await failed(session('VisualizeDOM', 'file'), 'html/html_dom_parser.py', MARKERS('{"error":"bad html"}'));
+    assert.equal(dom.error, 'HTML DOM analysis failed: bad html');
+});
+
+test('ANA-B5: a dependency analysis that fails says why', async () => {
+    const extensionPath = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'codexr-deps-')));
+    writeScript(extensionPath, MAIN, MARKERS('{"error":true,"message":"Target does not exist"}'), 1);
+    fs.writeFileSync(path.join(extensionPath, 'a.py'), 'x = 1');
+    const context = fakeExtensionContext({ extensionPath, extensionMode: ExtensionMode.Production });
+    const silence = muteConsole();
+    try {
+        await withFakeVscode(createFakeVscode(), async ({ requireOut }) => {
+            const { VenvManager } = requireOut('core/python-env/venvManager.js');
+            VenvManager.prototype.getPythonExecutablePath = () => process.execPath;
+            const { DependencyGraphService } = requireOut('core/dependencies/dependencyGraphService.js');
+            const target = { targetPath: extensionPath, targetType: 'directory', isDeep: true };
+            DependencyGraphService.prototype.getSession = () => target;
+            const service = new DependencyGraphService(context, 'session', extensionPath);
+            await assert.rejects(service.analyze(), /^Error: Target does not exist$/);
+            await assert.rejects(service.analyzeFileScope('a.py'), /^Error: Target does not exist$/);
+            await service.dispose();
+        });
+    } finally {
+        silence.restore();
+        context.cleanup();
+        fs.rmSync(extensionPath, { recursive: true, force: true });
+    }
+});
+
 test('interpreter and script resolution failures', async () => {
     const call = (executor) => executor.executeXRFieldSchema('file');
 

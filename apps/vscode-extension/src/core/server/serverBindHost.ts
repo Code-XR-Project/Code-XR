@@ -1,10 +1,10 @@
 /**
- * The address analysis servers listen on. The VS Code extension keeps every
- * interface, so a headset or a phone on the LAN can open the scene. A host
- * whose scenes are only for this machine and the tunnel (the Code-XR IDE,
- * which serves plain HTTP) sets loopback at start-up: then nothing on the LAN
- * reaches an unauthenticated, insecure scene (COLLAB-IDE-2). The tunnel is
- * unaffected: cloudflared connects from this machine.
+ * The address analysis servers listen on: every interface until the host says
+ * loopback at start-up, as all of them do. Then nothing on the LAN reaches an
+ * unauthenticated scene (COLLAB-IDE-2): the VS Code extension and `/code-xr`
+ * open it to the network through a link with a key (lanLinks.ts,
+ * networkListener.ts), and the Code-XR IDE only through the tunnel, which
+ * cloudflared opens from this machine.
  */
 let bindHost = '0.0.0.0';
 

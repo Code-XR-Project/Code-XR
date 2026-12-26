@@ -10,7 +10,7 @@ import { KeyVault } from './keyVault.ts';
 import { AgentMcpSelection } from './mcp/agentMcpSelection.ts';
 import { McpRegistry, type CommandToConfirm } from './mcp/mcpRegistry.ts';
 import { t } from '../../shared/i18n/i18n.ts';
-import { terminalEnvironment } from '../terminal/terminalService.ts';
+import { terminalEnvironment } from '../terminal/pty.ts';
 import { ProviderRegistry } from './providerRegistry.ts';
 import type { CommandRunner } from './tools/commandTool.ts';
 import { ToolCatalog } from './tools/toolCatalog.ts';

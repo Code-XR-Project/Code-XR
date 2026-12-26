@@ -116,6 +116,7 @@
     state.disposables.push(connection.onMessage?.('drilldown-error', handleError));
     registerNoteMessages(connection);
     registerTalkMessages(connection);
+    registerSharedPins(connection);
     connection.registerEntityRuntime?.({
       entityKind: ENTITY_KIND,
       entityId: ENTITY_ID,
@@ -235,9 +236,18 @@
       handleSceneLeave: handleSceneLeave,
       cardLayout: cardLayout,
       freeSpot: freeSpot,
-      HOVER: { open: HOVER_OPEN_MS, swap: HOVER_SWAP_MS, close: HOVER_CLOSE_MS, maxPinned: MAX_PINNED },
+      topOf: topOf,
+      cardHome: cardHome,
+      cardPlacer: cardPlacer,
+      pointerOnCard: pointerOnCard,
+      cardsBehind: cardsBehind,
+      refreshCards: refreshCards,
+      cardButtonOnRay: cardButtonOnRay,
+      drawCardOverScene: drawCardOverScene,
+      HOVER: { open: HOVER_OPEN_MS, swap: HOVER_SWAP_MS, close: HOVER_CLOSE_MS, hold: HOVER_HOLD_MS, maxPinned: MAX_PINNED },
       faceYaw: faceYaw,
       drillChartSpec: drillChartSpec,
+      renderView: renderView,
       controllerSchemaFor: controllerSchemaFor,
       tableScope: tableScope,
       compactMiddle: compactMiddle,
@@ -246,7 +256,6 @@
       buttonRowsOf: buttonRowsOf,
       notePayload: notePayload,
       noteMetrics: noteMetrics,
-      noteSink: noteSink,
       beginNote: beginNote,
       sendNote: sendNote,
       setNoteMarkers: setNoteMarkers,

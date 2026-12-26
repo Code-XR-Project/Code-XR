@@ -1,6 +1,7 @@
 import * as http from 'http';
 import { WebSocket, RawData } from 'ws';
-import { attachWebSocketEndpoint, DEFAULT_ROOM_ID, WebSocketEndpoint } from '../ws/webSocketEndpoint';
+import { attachWebSocketEndpoint, closeSocket, DEFAULT_ROOM_ID, WebSocketEndpoint } from '../ws/webSocketEndpoint';
+import { readWireMessage } from '../ws/wireMessage';
 import {
     BroadcastClient,
     BroadcastClientScope,
@@ -34,10 +35,16 @@ export class ScreenBroadcastSignalingServer {
         path = '/codexr-broadcast',
         private readonly authorizeUpgrade: (request: http.IncomingMessage) => boolean = () => true,
         private readonly resolveScope: (request: http.IncomingMessage) => BroadcastClientScope = () => 'local',
+        /** The one room of this server (#1257); without it, the page names it. */
+        private readonly roomId?: () => string,
+        /** Whose device a connection is, or '' when nothing tells: only the same one takes the place of a lost connection (#1340). */
+        private readonly deviceIdOf: (request: http.IncomingMessage) => string = () => '',
     ) {
         this.endpoint = attachWebSocketEndpoint(server, path, {
             authorize: (req) => this.authorizeUpgrade(req),
-            onConnection: (socket, request) => this.handleConnection(socket, this.resolveScope(request)),
+            onConnection: (socket, request) => this.handleConnection(socket, this.resolveScope(request), this.deviceIdOf(request)),
+            // #1385: a page cannot see a ping.
+            heartbeatMessage: JSON.stringify({ type: 'heartbeat' }),
         });
     }
 
@@ -56,7 +63,7 @@ export class ScreenBroadcastSignalingServer {
 
         for (const client of this.clients.values()) {
             try {
-                client.socket.close();
+                closeSocket(client.socket);
             } catch {
                 // Best-effort cleanup.
             }
@@ -66,7 +73,7 @@ export class ScreenBroadcastSignalingServer {
         this.endpoint.socketServer.close();
     }
 
-    private handleConnection(socket: WebSocket, scope: BroadcastClientScope): void {
+    private handleConnection(socket: WebSocket, scope: BroadcastClientScope, deviceId: string): void {
         const clientId = this.createId('client');
         const client: BroadcastClient = {
             id: clientId,
@@ -76,6 +83,7 @@ export class ScreenBroadcastSignalingServer {
             role: 'none',
             hasAudio: false,
             scope,
+            deviceId,
         };
 
         this.clients.set(clientId, client);
@@ -107,6 +115,9 @@ export class ScreenBroadcastSignalingServer {
             return;
         }
 
+        if (this.roomId) {
+            message.roomId = this.roomId();
+        }
         switch (message.type) {
             case 'register':
                 this.registerClient(client, message);
@@ -164,12 +175,7 @@ export class ScreenBroadcastSignalingServer {
         } else if (client.role === 'viewer') {
             this.removeViewer(client);
         }
-        const requestedId = this.normalizeId(message.clientId);
-        if (requestedId && requestedId !== client.id && !this.clients.has(requestedId)) {
-            this.clients.delete(client.id);
-            client.id = requestedId;
-            this.clients.set(client.id, client);
-        }
+        this.takeName(client, this.normalizeId(message.clientId));
 
         client.screenId = this.normalizeScreenId(message.screenId);
         client.roomId = this.normalizeRoomId(message.roomId);
@@ -192,6 +198,20 @@ export class ScreenBroadcastSignalingServer {
                 broadcasterId: screen.broadcasterId,
                 hasAudio: screen.hasAudio,
             });
+        }
+    }
+
+    /** The name a page draws when it opens. If somebody has it, it is this page before its connection fell, or a stranger. */
+    private takeName(client: BroadcastClient, name: string): void {
+        const lost = this.clients.get(name);
+        if (lost && lost !== client && client.deviceId && lost.deviceId === client.deviceId) {
+            this.handleDisconnect(lost);
+            lost.socket.terminate();
+        }
+        if (name && name !== client.id && !this.clients.has(name)) {
+            this.clients.delete(client.id);
+            client.id = name;
+            this.clients.set(client.id, client);
         }
     }
 
@@ -228,6 +248,9 @@ export class ScreenBroadcastSignalingServer {
             }
         }
 
+        // It may have been waiting for somebody else's on this screen.
+        screen.viewers.delete(client.id);
+        screen.relayViewers.delete(client.id);
         client.role = 'sender';
         client.hasAudio = !!message.hasAudio;
         screen.broadcasterId = client.id;
@@ -481,7 +504,8 @@ export class ScreenBroadcastSignalingServer {
     }
 
     private handleDisconnect(client: BroadcastClient): void {
-        if (!this.clients.has(client.id)) {
+        if (this.clients.get(client.id) !== client) {
+            // Gone already, or its page came back and has its place.
             return;
         }
 
@@ -511,8 +535,7 @@ export class ScreenBroadcastSignalingServer {
                 : raw instanceof Buffer
                     ? raw.toString('utf8')
                     : Buffer.from(raw as ArrayBufferLike).toString('utf8');
-            const parsed = JSON.parse(text);
-            return parsed && typeof parsed === 'object' ? parsed as BroadcastMessage : null;
+            return readWireMessage<BroadcastMessage>(text);
         } catch {
             return null;
         }

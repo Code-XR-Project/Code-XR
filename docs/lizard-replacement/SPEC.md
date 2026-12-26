@@ -139,7 +139,7 @@ wherever the function boundaries agree.
 | FORTRAN-PROGRAM | Fortran | a main `program` unit is not reported | reported like a subroutine |
 | PARAMS-PHP | PHP | `parameters = 1` whatever the list | the real count |
 | PARAMS-DESTRUCT | TSX/JS/TS | a destructured `{a, b}` counts its names | one parameter |
-| PARAMS-GO | Go | a named result `(total int)` counted as a parameter | not a parameter |
+| PARAMS-GO | Go | a named result `(total int)` counted as a parameter; the ones after a `<-chan` not split | not a parameter; each one counted |
 | PARAMS-PERL | Perl | always 0 (Code-XR only re-counted `my (...) = @_`) | also `my $x = shift` |
 
 The impact on Code-XR's numbers: CCN changes only where one of C1–C11 applies; nesting depth

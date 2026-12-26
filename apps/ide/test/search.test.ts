@@ -1,14 +1,12 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import type { SearchQuery } from '../src/shared/api.ts';
 import { compileQuery, expandReplacement, findInText, replaceInText, type CompiledQuery } from '../src/shared/searchText.ts';
 import { compileGlobs, pathMatches, searchWorkspace } from '../src/main/workspace/textSearch.ts';
-import { parseSearchQuery } from '../src/main/workspace/searchService.ts';
 import { parseGitignore } from '../src/main/workspace/ignoreRules.ts';
-import { Workspace } from '../src/main/workspace/workspace.ts';
 import { searchSummary } from '../src/renderer/search/searchModel.ts';
 
 const q = (pattern: string, overrides: Partial<SearchQuery> = {}): SearchQuery => ({
@@ -127,28 +125,6 @@ describe('workspace search (#165)', () => {
         assert.ok(pathMatches('docs/readme.md', rules));
         assert.ok(!pathMatches('lib/a.ts', rules));
         assert.equal(compileGlobs(' , '), null);
-    });
-
-    it('replaces on disk through the workspace, checking every path', async () => {
-        const root = await tree({ 'a.txt': 'old old\n', 'b.txt': 'nothing\n' });
-        try {
-            const workspace = await Workspace.open(root);
-            const query = q('old');
-            const result = await workspace.replaceInFiles(query, compiled(query), 'new', ['a.txt', 'b.txt', '../outside.txt']);
-            assert.equal(result.files, 1);
-            assert.equal(result.replacements, 2);
-            assert.equal(await readFile(path.join(root, 'a.txt'), 'utf8'), 'new new\n');
-            assert.deepEqual(result.failed.map((failure) => failure.path), ['../outside.txt']);
-        } finally {
-            await rm(root, { recursive: true, force: true });
-        }
-    });
-
-    it('accepts only a well-formed query from the renderer', () => {
-        assert.deepEqual(parseSearchQuery(q('x')), q('x'));
-        assert.throws(() => parseSearchQuery({ ...q('x'), isRegex: 'yes' }), /isRegex/);
-        assert.throws(() => parseSearchQuery({ ...q('x'), pattern: 'p'.repeat(5000) }), /pattern/);
-        assert.throws(() => parseSearchQuery(null), /Invalid search query/);
     });
 });
 

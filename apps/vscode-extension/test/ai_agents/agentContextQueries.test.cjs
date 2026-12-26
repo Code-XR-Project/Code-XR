@@ -19,7 +19,8 @@ const out = (name) => require(path.join(projectRoot, 'out', 'core', 'agent-conte
 // their code stays and is tested here through the full list.
 const { ALL_ANALYSIS_QUERIES: ANALYSIS_QUERIES } = out('analysisQueries.js');
 const findQuery = (name) => ANALYSIS_QUERIES.find((query) => query.name === name);
-const { analysedFolderOf, readMetrics, samePath } = out('analysisFiles.js');
+const { analysedFolderOf, readMetrics } = out('analysisFiles.js');
+const { samePath } = require(path.join(__dirname, '..', '..', 'out', 'core', 'artefacts', 'readings.js'));
 const { parseLiveState, readLiveState, writeLiveState, analysisPreamble, staleFileWarning, functionsFileOf } = out('analysisState.js');
 const { pickAnalysisState } = out('sessionStatePicker.js');
 const { smellKindOf } = out('riskReports.js');

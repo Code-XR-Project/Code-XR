@@ -15,17 +15,35 @@ export interface FuzzyMatch {
 
 const SEPARATORS = new Set([' ', '/', '\\', '.', '_', '-', ':']);
 
+/** What a character is for a word start: a separator, a lower-case or upper-case letter, or neither. */
+const OTHER = 0;
+const SEPARATOR = 1;
+const LOWER = 2;
+const UPPER = 3;
+
+function classOf(char: string): number {
+    if (SEPARATORS.has(char)) {
+        return SEPARATOR;
+    }
+    const lower = char.toLowerCase();
+    const upper = char.toUpperCase();
+    return lower === upper ? OTHER : char === lower ? LOWER : char === upper ? UPPER : OTHER;
+}
+
+/** The ASCII characters, looked up: quick open asks this for every candidate letter of 50,000 paths per key typed. */
+const ASCII_CLASS = Uint8Array.from({ length: 128 }, (_, code) => classOf(String.fromCharCode(code)));
+
+function classAt(text: string, index: number): number {
+    const code = text.charCodeAt(index);
+    return code < 128 ? ASCII_CLASS[code] ?? OTHER : classOf(text[index] ?? '');
+}
+
 function isWordStart(text: string, index: number): boolean {
     if (index === 0) {
         return true;
     }
-    const previous = text[index - 1] ?? '';
-    const current = text[index] ?? '';
-    if (SEPARATORS.has(previous)) {
-        return true;
-    }
-    return previous === previous.toLowerCase() && previous !== previous.toUpperCase()
-        && current === current.toUpperCase() && current !== current.toLowerCase();
+    const previous = classAt(text, index - 1);
+    return previous === SEPARATOR || (previous === LOWER && classAt(text, index) === UPPER);
 }
 
 /**
@@ -35,11 +53,22 @@ function isWordStart(text: string, index: number): boolean {
  * matches everything with score 0.
  */
 export function fuzzyMatch(query: string, text: string): FuzzyMatch | null {
-    const needle = query.replace(/\s+/g, '').toLowerCase();
+    return fuzzyMatchNeedle(fuzzyNeedle(query), text);
+}
+
+/** The characters `query` looks for: without its spaces, in lower case. */
+export function fuzzyNeedle(query: string): string {
+    return query.replace(/\s+/g, '').toLowerCase();
+}
+
+/** `fuzzyMatch` with the needle ready, and the text in lower case when the caller already has it. */
+export function fuzzyMatchNeedle(needle: string, text: string, haystack: string = text.toLowerCase()): FuzzyMatch | null {
     if (needle === '') {
         return { score: 0, positions: [] };
     }
-    const haystack = text.toLowerCase();
+    if (!fits(needle, 0, haystack, 0)) {
+        return null;
+    }
     // Greedy pass from each candidate start, keeping the best-scoring run.
     // Texts are short (labels, paths), so trying each start is cheap.
     let best: FuzzyMatch | null = null;

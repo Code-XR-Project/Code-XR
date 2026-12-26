@@ -30,6 +30,7 @@ function handOnInOrder(arrived: readonly Sent[]): string[] {
     }
     return [...byPage.values()].flatMap((calls) => [...calls].sort((a, b) => a.payload.seq - b.payload.seq).map((call) => call.payload.channel));
 }
+import { errorText } from '../src/shared/errorText.ts';
 
 describe('IPC call order (#497)', () => {
     it('stamps back-to-back calls synchronously, in the order they are made, with one page id', () => {
@@ -82,17 +83,23 @@ describe('IPC call order (#497)', () => {
         const calls = createIpcCalls(tauri.invoke, 'page-a');
         const cyclic: { self?: unknown } = {};
         cyclic.self = cyclic;
-        await assert.rejects(calls.invoke('bad', cyclic), /^Error: Error invoking remote method 'bad': /);
+        await assert.rejects(calls.invoke('bad', cyclic), /circular|cyclic|stack/i);
         void calls.invoke('good');
         assert.deepEqual(tauri.sent.map((call) => [call.payload.channel, call.payload.seq]), [['good', 0]]);
     });
 
-    it('a refused call keeps the IDE\'s rejection shape', async () => {
+    it('a refused call rejects with the reason alone, whatever way it is shown (IDE-B3, #579)', async () => {
         const tauri = fakeTauri();
         const calls = createIpcCalls(tauri.invoke, 'page-a');
         const call = calls.invoke('workspace:current');
-        tauri.sent[0]?.fail(new Error('Refused.'));
-        await assert.rejects(call, /^Error: Error invoking remote method 'workspace:current': Error: Refused\.$/);
+        tauri.sent[0]?.fail('Refused.' as unknown as Error); // the core's rejections are strings
+        const error = await call.then(() => null, (reason: unknown) => reason);
+        assert.ok(error instanceof Error);
+        assert.equal(error.message, 'Refused.');
+        assert.equal(errorText(error), 'Refused.');
+        const other = calls.invoke('workspace:current');
+        tauri.sent[1]?.fail(new Error('No folder.'));
+        await assert.rejects(other, { message: 'No folder.' });
     });
 });
 

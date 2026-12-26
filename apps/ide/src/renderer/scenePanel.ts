@@ -1,13 +1,14 @@
-import type { CodeXRApi, SceneAddress, SceneInfo, SceneLoadEvent, SceneLoadState, SceneUpdatedEvent } from '../shared/api.ts';
+import type { CodeXRApi, SceneAddress, SceneInfo, SceneLoadState, SceneUpdatedEvent } from '../shared/api.ts';
 import { t } from '../shared/i18n/i18n.ts';
 import { closeIcon, el, icon } from './dom.ts';
 import { createSceneXrControls } from './sceneXrControls.ts';
 import { COPY_ICON, SHARE_ICON, STOP_SHARE_ICON } from './codexr/codexrIcons.ts';
 import {
-    analysedFilesLabel, analysisKindLabel, displayAddress, INITIAL_SHARE_VIEW, initialSceneLoad, ipcErrorMessage, reduceShare, SCENE_LOADING, SCENE_PLACEHOLDER_TIMEOUT_MS,
+    analysedFilesLabel, analysisKindLabel, displayAddress, INITIAL_SHARE_VIEW, initialSceneLoad, reduceShare, SCENE_LOADING, SCENE_PLACEHOLDER_TIMEOUT_MS, SceneReports,
     SCENE_STATUS_TICK_MS, initialSceneStatus, sceneFreshness, sceneLoadView, scenePlaceholderText, sceneStatusLabel, sceneStatusTitle, sceneStatusVisible, shareControls,
     type SceneLoadView, type ShareAction, type ShareView,
 } from './sceneHeaderModel.ts';
+import { errorText } from '../shared/errorText.ts';
 
 /**
  * The analysis scene beside the code (#16). The scene itself is drawn by the
@@ -97,13 +98,11 @@ export function createScenePanel(
     let shareView: ShareView = INITIAL_SHARE_VIEW;
     let frame = 0;
     let load: SceneLoadView = SCENE_LOADING;
-    /** The last load the main process reported, kept for a scene the panel does not show yet (#550). */
-    let reportedLoad: SceneLoadEvent | null = null;
+    /** What the main process reported, kept for a scene the panel does not show yet (#550, #576). */
+    const reports = new SceneReports();
     let loadTimer: ReturnType<typeof setTimeout> | undefined;
     let sceneStatus: SceneUpdatedEvent | null = null;
     let updatedAt = Date.now();
-    /** #576: the last refresh state the main process reported, and when, kept for a scene the panel does not show yet. */
-    let reportedStatus: SceneUpdatedEvent | null = null;
     let reportedStatusAt = Date.now();
     let highlightTimer: ReturnType<typeof setTimeout> | undefined;
     const report = (): void => {
@@ -153,7 +152,7 @@ export function createScenePanel(
                 button.classList.remove('is-copied');
                 button.title = label;
             }, COPIED_MS);
-        }, (reason: unknown) => callbacks.onError(`Could not copy: ${ipcErrorMessage(reason)}`));
+        }, (reason: unknown) => callbacks.onError(`Could not copy: ${errorText(reason)}`));
     }
     copyLocal.addEventListener('click', () => copy(copyLocal, 'local'));
     copyPublic.addEventListener('click', () => copy(copyPublic, 'invitation'));
@@ -166,7 +165,7 @@ export function createScenePanel(
                 if (scene === current) { dispatch({ type: 'update', share: state }); }
             },
             (reason: unknown) => {
-                if (scene === current) { dispatch({ type: 'failed', message: ipcErrorMessage(reason) }); }
+                if (scene === current) { dispatch({ type: 'failed', message: errorText(reason) }); }
             },
         );
     });
@@ -178,7 +177,7 @@ export function createScenePanel(
                 if (scene === current) { dispatch({ type: 'update', share: state }); }
             },
             (reason: unknown) => {
-                if (scene === current) { dispatch({ type: 'failed', message: ipcErrorMessage(reason) }); }
+                if (scene === current) { dispatch({ type: 'failed', message: errorText(reason) }); }
             },
         );
     });
@@ -226,11 +225,12 @@ export function createScenePanel(
         highlightTimer = setTimeout(() => status.classList.remove('is-updated'), UPDATED_HIGHLIGHT_MS);
     }
 
+    api.onDidOpenScene(() => reports.opened());
     api.onDidUpdateScene((event) => {
-        if (reportedStatus === null || event.url !== reportedStatus.url || event.revision > reportedStatus.revision) {
+        if (reports.status === null || event.url !== reports.status.url || event.revision > reports.status.revision) {
             reportedStatusAt = Date.now();
         }
-        reportedStatus = event;
+        reports.status = event;
         if (!current || event.url !== current.url) {
             return;
         }
@@ -249,7 +249,7 @@ export function createScenePanel(
     follow.addEventListener('click', () => {
         follow.disabled = true;
         api.setFollowsChanges(true)
-            .catch((reason: unknown) => callbacks.onError(ipcErrorMessage(reason)))
+            .catch((reason: unknown) => callbacks.onError(errorText(reason)))
             .finally(() => { follow.disabled = false; });
     });
 
@@ -279,7 +279,7 @@ export function createScenePanel(
         report();
     }
     api.onDidLoadScene((event) => {
-        reportedLoad = event;
+        reports.load = event;
         if (current && event.url === current.url) {
             setLoad(sceneLoadView(event.state));
         }
@@ -294,7 +294,7 @@ export function createScenePanel(
             (reason: unknown) => {
                 if (scene === current) {
                     setLoad(sceneLoadView('failed'));
-                    callbacks.onError(ipcErrorMessage(reason));
+                    callbacks.onError(errorText(reason));
                 }
             },
         );
@@ -309,7 +309,7 @@ export function createScenePanel(
                     callbacks.onError(result.message);
                 }
             },
-            (reason: unknown) => callbacks.onError(ipcErrorMessage(reason)),
+            (reason: unknown) => callbacks.onError(errorText(reason)),
         ).finally(() => {
             reload.disabled = false;
             rerun.disabled = false;
@@ -319,6 +319,7 @@ export function createScenePanel(
     function hide(): void {
         open = false;
         current = null;
+        reports.closed();
         clearTimeout(loadTimer);
         callbacks.setVisible(false);
         report();
@@ -330,6 +331,10 @@ export function createScenePanel(
 
     return {
         show(scene: SceneInfo): void {
+            // It was closed while the startup animation was still playing.
+            if (!reports.announced) {
+                return;
+            }
             open = true;
             current = scene;
             kind.textContent = analysisKindLabel(scene.kind);
@@ -337,13 +342,13 @@ export function createScenePanel(
             title.title = scene.targetPath;
             files.textContent = analysedFilesLabel(scene.files);
             files.hidden = files.textContent === '';
-            sceneStatus = initialSceneStatus(scene.url, reportedStatus);
+            sceneStatus = initialSceneStatus(scene.url, reports.status);
             updatedAt = sceneStatus ? reportedStatusAt : Date.now();
             if (sceneStatus?.files !== undefined) {
                 files.textContent = analysedFilesLabel(sceneStatus.files);
                 files.hidden = files.textContent === '';
             }
-            setLoad(initialSceneLoad(scene.url, reportedLoad));
+            setLoad(initialSceneLoad(scene.url, reports.load));
             const address = displayAddress(scene.url);
             localAddress.textContent = address;
             localAddress.title = address;

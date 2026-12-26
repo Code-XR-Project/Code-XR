@@ -86,7 +86,8 @@
         const orientation = new global.THREE.Quaternion();
         el.object3D.getWorldPosition(center);
         el.object3D.getWorldQuaternion(orientation);
-        const obstacle = orientedBox(center, orientation, width / 2, height / 2, 0.15);
+        const sides = el.__codexrSideExtents || { left: 0, right: 0 };
+        const obstacle = orientedBox(centerWithSides(center, orientation, sides), orientation, (width + sides.left + sides.right) / 2, height / 2, 0.15);
         // Screens hide each other when stacked in view (PANELS-3).
         obstacle.occluder = true;
         obstacles.push(obstacle);
@@ -97,21 +98,30 @@
       return obstacles;
     }
 
+    /** The centre of a screen and what its side panels reach past its edges. */
+    function centerWithSides(center, quaternion, { left, right }) {
+      return left || right ? center.add(new global.THREE.Vector3((right - left) / 2, 0, 0).applyQuaternion(quaternion)) : center;
+    }
+
     // Sample grid of the screen plane (corners, edge midpoints, center) at a
     // candidate world transform and size.
     function collectScreenSamplePoints(worldPosition, worldQuaternion, width) {
       const effectiveWidth = Number(width) > 0 ? Number(width) : state.screenWidth;
       const w = effectiveWidth / 2;
       const h = (effectiveWidth / refs.config.aspectRatio) / 2;
+      // The panels beside the screen (#1202, #1228) are part of it.
+      const sides = sidePanelExtents(effectiveWidth);
       const points = [
         [-w, -h], [w, -h], [-w, h], [w, h],
         [0, -h], [0, h], [-w, 0], [w, 0], [0, 0],
+        ...(sides.right ? [[w + sides.right, -h], [w + sides.right, 0], [w + sides.right, h]] : []),
+        ...(sides.left ? [[-w - sides.left, -h], [-w - sides.left, 0], [-w - sides.left, h]] : []),
       ].map(([x, y]) => new global.THREE.Vector3(x, y, 0)
         .applyQuaternion(worldQuaternion)
         .add(worldPosition));
       // The points test the room shell (a box contains the panel when it
       // contains its corners); the box tests the obstacles.
-      points.box = orientedBox(worldPosition.clone(), worldQuaternion, w, h, 0.02);
+      points.box = orientedBox(centerWithSides(worldPosition.clone(), worldQuaternion, sides), worldQuaternion, w + ((sides.left + sides.right) / 2), h, 0.02);
       return points;
     }
 
@@ -240,16 +250,12 @@
         return;
       }
       state.followTransform = followTransform;
+      state.followPeerId = getOwnPeerId();
       state.follow = true;
       updateLegendSide();
       layout();
       ensureFollowLoop();
       showChrome();
-      console.log('VIRTUAL_SCREEN: follow enabled', {
-        position: state.followTransform?.position
-          ? { x: state.followTransform.position.x, y: state.followTransform.position.y, z: state.followTransform.position.z }
-          : null,
-      });
       updateStatus(state.currentSourceLabel || 'Virtual screen follows the user.');
     }
 
@@ -258,6 +264,7 @@
         return;
       }
       state.follow = false;
+      state.followPeerId = '';
       state.followTransform = null;
       updateLegendSide();
       layout();
@@ -265,7 +272,6 @@
         ensureFaceCameraLoop();
       }
       showChrome();
-      console.log('VIRTUAL_SCREEN: follow disabled');
       updateStatus(state.currentSourceLabel || 'Virtual screen anchored in the scene.');
     }
 
@@ -282,7 +288,7 @@
       if (!refs.root) {
         return;
       }
-      if (state.follow) {
+      if (state.followTransform) {
         state.followTransform = captureFollowTransformFromCamera();
         applyFollowTransform();
       } else {
@@ -344,6 +350,7 @@
         return false;
       }
       state.follow = false;
+      state.followPeerId = '';
       state.followTransform = followTransform;
       if (!applyFollowTransform({ resolveFreeSpot: true })) {
         console.log('[CodeXR][VirtualScreen] placeInFrontOfUser failed: applyFollowTransform returned false', {
@@ -441,6 +448,7 @@
 
     function minimize() {
       state.presentationMode = 'minimized';
+      refs.foldedByStop = false;
       layout();
       refreshUi();
       updateStatus(refs.config.labels.minimized);
@@ -449,6 +457,7 @@
 
     function expand() {
       state.presentationMode = 'expanded';
+      refs.foldedByStop = false;
       layout();
       refreshUi();
       updateStatus(state.currentSourceLabel || refs.config.labels.idle);
@@ -541,6 +550,14 @@
     }
 
     function updateLegendSide() {
+      const taken = { left: isSidePanelShown('left'), right: isSidePanelShown('right') };
+      if (taken.left || taken.right) {
+        // Where no panel is; over the screen when both edges have one (#1202, #1228).
+        const free = !taken.right ? 'right' : !taken.left ? 'left' : 'above';
+        const moved = state.legendSide !== free;
+        state.legendSide = free;
+        return moved;
+      }
       if (!refs.root?.object3D || !global.THREE) {
         return false;
       }
@@ -682,12 +699,25 @@
       return applied;
     }
 
+    /** The others see it move with the person it follows. */
+    function publishFollowedTransform() {
+      const { position, quaternion } = refs.root.object3D;
+      const pose = [position.x, position.y, position.z, quaternion.x, quaternion.y, quaternion.z, quaternion.w]
+        .map(function (value) { return Math.round(value * 500); }).join(' ');
+      if (pose !== refs.publishedFollowPose) {
+        refs.publishedFollowPose = pose;
+        publishSharedTransform(false);
+      }
+    }
+
     function updateFollow() {
       if (!state.follow || !state.followTransform) {
         state.followLoopActive = false;
         return;
       }
-      applyFollowTransform();
+      if (applyFollowTransform()) {
+        publishFollowedTransform();
+      }
       scheduleAnimationFrame(updateFollow);
     }
 

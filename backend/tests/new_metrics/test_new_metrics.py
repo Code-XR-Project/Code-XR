@@ -272,5 +272,46 @@ class MaintainabilityIndexTests(unittest.TestCase):
         self.assertTrue(0 < record['maintainabilityIndex'] <= 100)
 
 
+class TokensWithoutTailCopies(list):
+    """The tokens of a file; a slice to the end of the list is the quadratic copy this pins out."""
+
+    def __getitem__(self, key):
+        if isinstance(key, slice) and key.stop is None:
+            raise AssertionError('the rest of the file was copied to look at one token')
+        return super().__getitem__(key)
+
+
+class LongFileCostTests(unittest.TestCase):
+    def test_a_ternary_or_a_loop_does_not_copy_the_rest_of_the_file(self):
+        from code_metrics.cognitive import _is_do_while_tail
+        from code_metrics.common import is_ternary
+        from code_metrics.lexer import Lexer
+        tokens = TokensWithoutTailCopies(
+            Lexer(LANGUAGES['JavaScript'].lexer).tokenize('do { a = b ? c : d; } while (a);\nx();\n'))
+        texts = [token.text for token in tokens]
+        self.assertTrue(is_ternary(LANGUAGES['JavaScript'], tokens, texts.index('?')))
+        self.assertTrue(_is_do_while_tail(tokens, texts.index('while')))
+
+
+class SwiftOptionalTests(unittest.TestCase):
+    def test_an_optional_type_is_not_a_conditional(self):
+        """`?` and the `:` of the next line were counted as a ternary: 5 in place of 2."""
+        source = (
+            'func f(x: Any) -> Int {\n'
+            '    let a: String?\n'
+            '    let b: Int = 1\n'
+            '    let c = x as? String\n'
+            '    let d: Int = 2\n'
+            '    let e = try? g()\n'
+            '    let h: Int = b > 1 ? 2 : 3\n'
+            '    return h\n'
+            '}\n'
+            'func g(x: Any) -> Int? {\n'
+            '    return ready ? x as? Int : 3\n'
+            '}\n'
+        )
+        functions, _ = analyze_source(source, LANGUAGES['Swift'])
+        self.assertEqual([(f.name, f.complexity, f.cognitive_complexity) for f in functions], [('f', 2, 1), ('g', 2, 1)])
+
 if __name__ == '__main__':
     unittest.main()

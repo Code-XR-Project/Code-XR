@@ -1,5 +1,6 @@
 import { RawData, WebSocket } from 'ws';
 import { DEFAULT_ROOM_ID } from '../ws/webSocketEndpoint';
+import { readWireMessage } from '../ws/wireMessage';
 import {
     CollaborationMessage,
     CollaborationPeer,
@@ -14,10 +15,10 @@ import {
  * the room registry.
  */
 
-export function parseMessage(raw: RawData): CollaborationMessage | null {
+export function parseMessage(raw: RawData, peer?: CollaborationPeer): CollaborationMessage | null {
     try {
-        const parsed = JSON.parse(raw.toString('utf8'));
-        return parsed && typeof parsed === 'object' ? parsed as CollaborationMessage : null;
+        const text = raw.toString('utf8');
+        return readWireMessage<CollaborationMessage>(peer?.guestView ? peer.guestView.received(text) : text);
     } catch {
         return null;
     }
@@ -25,15 +26,28 @@ export function parseMessage(raw: RawData): CollaborationMessage | null {
 
 export function send(peer: CollaborationPeer, payload: Record<string, unknown>): void {
     if (peer.socket.readyState === WebSocket.OPEN) {
-        peer.socket.send(JSON.stringify(payload));
+        peer.socket.send(messageText(peer, payload));
     }
 }
 
-export function sendError(peer: CollaborationPeer, code: string, message: string): void {
+/** A message as `peer` gets it. */
+export function messageText(peer: CollaborationPeer, payload: Record<string, unknown>): string {
+    return peer.guestView ? peer.guestView.message(payload) : JSON.stringify(payload);
+}
+
+/** A message written already, for one of several peers. */
+export function sendText(peer: CollaborationPeer, text: Buffer): void {
+    if (peer.socket.readyState === WebSocket.OPEN) {
+        peer.socket.send(text, { binary: false });
+    }
+}
+
+/** `messageType`: the message refused, for the panel that sent it (`onRefused` of the page's client). */
+export function sendError(peer: CollaborationPeer, code: string, message: string, messageType?: string): void {
     send(peer, {
         type: 'error',
         roomId: peer.roomId || undefined,
-        payload: { code, message },
+        payload: { code, message, ...(messageType ? { messageType } : {}) },
     });
 }
 
@@ -50,8 +64,7 @@ export function normalizeEntityState(value: unknown): (SharedEntityState & { ent
         ...(value as SharedEntityState),
         entityKind,
         entityId,
-        gestureOwnerPeerId: normalizeOptionalId((value as SharedEntityState).gestureOwnerPeerId),
-        transform: normalizeTransform((value as SharedEntityState).transform),
+        ...('transform' in value ? { transform: normalizeTransform((value as SharedEntityState).transform) } : {}),
         updatedAt: new Date().toISOString(),
     };
 }
@@ -85,10 +98,6 @@ export function resolveRoomId(preferred: unknown, fallback: string | null): stri
 
 export function normalizeId(value: unknown): string {
     return typeof value === 'string' ? value.trim() : '';
-}
-
-function normalizeOptionalId(value: unknown): string | null {
-    return normalizeId(value) || null;
 }
 
 export function getEntityKey(entityKind: string, entityId: string): string {

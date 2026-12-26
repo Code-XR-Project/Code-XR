@@ -793,3 +793,27 @@ test('a screen whose holder socket died mid-reconnect frees up for the next broa
         await new Promise((resolve) => server.close(resolve));
     }
 });
+
+test('a guest who waited for a broadcast and shares their own screen does not get it back (#1270)', async () => {
+    const { ScreenBroadcastSignalingServer } = loadBroadcastSignalingServer();
+    const server = http.createServer();
+    const signaling = new ScreenBroadcastSignalingServer(server, '/codexr-broadcast', () => true, () => 'remote');
+    await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const guest = new WebSocket(`ws://127.0.0.1:${server.address().port}/codexr-broadcast`);
+    const say = (type) => guest.send(JSON.stringify({ type, clientId: 'guest-1', roomId: 'room', screenId: 'default' }));
+    try {
+        await waitForOpen(guest);
+        say('register');
+        const parked = waitForMessage(guest, (message) => message.type === 'viewer-waiting');
+        say('viewer-join');
+        await parked;
+        const live = waitForMessage(guest, (message) => message.type === 'broadcast-live');
+        const quiet = waitForSilence(guest, 200, (message) => ['relay-start', 'relay-ready', 'relay-audience'].includes(message.type));
+        say('broadcast-start');
+        await Promise.all([live, quiet]);
+    } finally {
+        guest.close();
+        signaling.dispose();
+        await new Promise((resolve) => server.close(resolve));
+    }
+});

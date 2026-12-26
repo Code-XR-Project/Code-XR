@@ -297,8 +297,16 @@
     return root.CodeXRGitRefPickerRuntime.createSourceNameplate(source, zone, color);
   }
 
+  /**
+   * Resolves to false, and touches nothing more, when the person left the mode
+   * or another comparison took its place while this one was being drawn.
+   */
   async function renderComparison(result, leftPayload, rightPayload) {
     disposeComparisonGeometry(false);
+    var drawGeneration = state.drawGeneration;
+    var isDrawCurrent = function () {
+      return drawGeneration === state.drawGeneration && isHistoricalModeActiveOrActivating();
+    };
     var config = getConfig();
     var scene = getDocument()?.querySelector('a-scene');
     var original = getTemplateChart(config);
@@ -344,11 +352,13 @@
     );
 
     await nextFrame();
+    if (!isDrawCurrent()) { return false; }
     if (!isHierarchicalBoatsComponent(chartComponent)) {
       // Each side reads the row-budgeted slice of its own revision, like the
       // classic chart, instead of every raw row (CHARTS-9).
       leftFrom = await resolveComparisonSliceSource(leftFrom, chartComponent, original);
       rightFrom = await resolveComparisonSliceSource(rightFrom, chartComponent, original);
+      if (!isDrawCurrent()) { return false; }
     }
     var zones = root.CodeXRAnalysisTableRuntime?.getAnalysisTableZones?.('historical-compare') || [
       { id: 'left', anchorX: -1.45, anchorZ: -18, width: 2.7, depth: 3.218 },
@@ -392,6 +402,7 @@
     refs.comparisonRoot.appendChild(refs.rightLabel);
 
     await nextFrame();
+    if (!isDrawCurrent()) { return false; }
     refs.comparisonChartIds = activeChartIds.slice();
     root.CodeXRMappingUiRuntime?.setChartEntityIds?.(
       activeChartIds,
@@ -411,12 +422,14 @@
         pollMs: 140,
         stablePasses: 2
       });
+      if (!isDrawCurrent()) { return false; }
       if (stabilization && !stabilization.valid) {
         throw new Error('One side of the historical comparison could not build a valid chart.');
       }
     }
     refs.renderedRevision = result.revision;
     refs.renderedResult = result;
+    return true;
   }
 
   // Fast path for re-entering the mode with the comparison still mounted

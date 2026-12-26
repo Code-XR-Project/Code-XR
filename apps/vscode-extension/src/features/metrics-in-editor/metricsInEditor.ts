@@ -1,7 +1,9 @@
 import * as path from 'path';
 import * as vscode from 'vscode';
+import { isBelow, isSameOrInside } from '../../core/common/containment';
 import { onAnalysisLaunched, type AnalysisLaunched } from '../../core/analysis/analysisEvents';
 import { ExecutePython } from '../../core/analysis/python/executePython';
+import { changedSources } from '../../core/analysis/watchers/changedSources';
 import {
     METRICS_SOURCE,
     complexityBand,
@@ -10,9 +12,11 @@ import {
     type FunctionMetric,
     type FunctionMetricsSnapshot,
     type MetricThresholds,
+    type Problem,
 } from '../../core/metrics/functionMetrics';
 import { FunctionMetricsTracker } from '../../core/metrics/functionMetricsTracker';
 import { getLogger } from '../../platform/logging/sink';
+import { MeasuredFolder } from './measuredFolder';
 
 const logger = getLogger('METRICS_IN_EDITOR');
 
@@ -49,6 +53,14 @@ function bandDecoration(color: string): vscode.TextEditorDecorationType {
     });
 }
 
+function diagnosticOf(problem: Problem): vscode.Diagnostic {
+    const line = Math.max(0, problem.startLine - 1);
+    const diagnostic = new vscode.Diagnostic(new vscode.Range(line, 0, line, Number.MAX_SAFE_INTEGER), problem.message, vscode.DiagnosticSeverity.Warning);
+    diagnostic.source = problem.source;
+    diagnostic.code = problem.code;
+    return diagnostic;
+}
+
 /**
  * The Code-XR IDE's metric checks and editor lenses (#173, #178), in VS Code.
  * After a folder or project analysis the backend measures every function
@@ -57,32 +69,24 @@ function bandDecoration(color: string): vscode.TextEditorDecorationType {
  * - each function carries a CodeLens with its numbers;
  * - the functions the scene draws as high or critical complexity get a mark
  *   in the overview ruler and a line at the left of their code.
- * A saved file, or a measured file that changes on disk, is measured again.
- * The limits and the lenses are settings, applied without a new run.
+ * A saved file, a measured file that changes on disk, and a new or moved one
+ * are measured again.
+ * The limits and the lenses are settings, applied without a new run. Each folder
+ * keeps its own when another one is analysed.
  */
 class MetricsInEditor implements vscode.CodeLensProvider, vscode.CodeActionProvider {
     private readonly diagnostics = vscode.languages.createDiagnosticCollection('Code-XR');
     private readonly lensChanged = new vscode.EventEmitter<void>();
     private readonly decorations = { high: bandDecoration('editorWarning.foreground'), critical: bandDecoration('editorError.foreground') };
     private readonly staleDocuments = new Set<string>();
-    private readonly tracker: FunctionMetricsTracker;
-    private snapshot: FunctionMetricsSnapshot | null = null;
-    private watcher: vscode.FileSystemWatcher | undefined;
+    /** The analysed folders, the last one at the end. */
+    private folders: readonly MeasuredFolder[] = [];
+    /** The warnings in the Problems view, by file, as text to compare with. */
+    private readonly shown = new Map<string, string>();
 
     readonly onDidChangeCodeLenses = this.lensChanged.event;
 
-    constructor(executor: ExecutePython) {
-        this.tracker = new FunctionMetricsTracker(
-            (target, kind, root) => executor.executeFunctionMetrics(target, kind, root),
-            {
-                onChange: (next) => {
-                    this.snapshot = next;
-                    this.refresh();
-                },
-                onLog: (level, message) => (level === 'warn' ? logger.warn(message) : logger.info(message)),
-            },
-        );
-    }
+    constructor(private readonly executor: ExecutePython) {}
 
     register(context: vscode.ExtensionContext): void {
         context.subscriptions.push(
@@ -90,7 +94,7 @@ class MetricsInEditor implements vscode.CodeLensProvider, vscode.CodeActionProvi
             this.lensChanged,
             this.decorations.high,
             this.decorations.critical,
-            { dispose: () => { this.tracker.dispose(); this.watcher?.dispose(); } },
+            { dispose: () => this.folders.forEach((folder) => folder.dispose()) },
             vscode.languages.registerCodeLensProvider({ scheme: 'file' }, this),
             vscode.languages.registerCodeActionsProvider({ scheme: 'file' }, this, { providedCodeActionKinds: [vscode.CodeActionKind.QuickFix] }),
             onAnalysisLaunched((event) => this.analysisLaunched(event)),
@@ -143,9 +147,10 @@ class MetricsInEditor implements vscode.CodeLensProvider, vscode.CodeActionProvi
         });
     }
 
-    /** The measured functions and the limits, for the AI AGENTS commands (#536). */
-    measured(): { readonly snapshot: FunctionMetricsSnapshot | null; readonly thresholds: MetricThresholds } {
-        return { snapshot: this.snapshot, thresholds: readSettings().thresholds };
+    /** The measured functions and the limits, for the AI AGENTS commands (#536): those of the folder with `file`, else of the last one analysed. */
+    measured(file: string | undefined): { readonly snapshot: FunctionMetricsSnapshot | null; readonly thresholds: MetricThresholds } {
+        const folder = (file === undefined ? undefined : this.folderOf(file)) ?? this.folders.filter((one) => one.snapshot).at(-1);
+        return { snapshot: folder?.snapshot ?? null, thresholds: readSettings().thresholds };
     }
 
     /** A folder's analysis ran: measure its functions (and follow its files on disk). */
@@ -153,19 +158,39 @@ class MetricsInEditor implements vscode.CodeLensProvider, vscode.CodeActionProvi
         if (event.targetType !== 'directory') {
             return;
         }
-        if (this.snapshot?.root !== event.targetPath) {
-            this.watcher?.dispose();
-            this.watcher = vscode.workspace.createFileSystemWatcher(new vscode.RelativePattern(event.targetPath, '**/*'), true, false, true);
-            this.watcher.onDidChange((uri) => this.fileChanged(uri, true));
-        }
-        this.tracker.analyse(event.targetPath);
+        const root = event.targetPath;
+        const folder = this.folders.find((one) => one.root === root) ?? this.follow(root, this.folders.filter((one) => isBelow(root, one.root)));
+        this.folders = [...this.folders.filter((one) => one !== folder), folder];
+        folder.analyse();
     }
 
-    private saved(document: vscode.TextDocument): void {
-        if (this.staleDocuments.delete(document.uri.toString())) {
-            this.lensChanged.fire();
-        }
-        this.fileChanged(document.uri, false);
+    /** `inside` are the folders in it that were analysed before: it has their files once it is measured. */
+    private follow(root: string, inside: readonly MeasuredFolder[]): MeasuredFolder {
+        const tracker = new FunctionMetricsTracker(
+            (target, kind, base) => this.executor.executeFunctionMetrics(target, kind, base),
+            {
+                onChange: (next) => {
+                    folder.snapshot = next;
+                    if (inside.length > 0) {
+                        inside.forEach((one) => one.dispose());
+                        this.folders = this.folders.filter((one) => !inside.includes(one));
+                        inside = [];
+                    }
+                    this.refresh();
+                },
+                readChanges: changedSources,
+                onLog: (level, message) => (level === 'warn' ? logger.warn(message) : logger.info(message)),
+            },
+        );
+        const folder = new MeasuredFolder(root, tracker);
+        return folder;
+    }
+
+    /** The measured folder a file is in, the nearest one when there is one in another. */
+    private folderOf(file: string): MeasuredFolder | undefined {
+        return this.folders
+            .filter((folder) => folder.snapshot && isSameOrInside(folder.root, file))
+            .reduce<MeasuredFolder | undefined>((nearest, folder) => (nearest && nearest.root.length > folder.root.length ? nearest : folder), undefined);
     }
 
     /** A document's lenses turn "out of date" with its first unsaved change, and back on undo. */
@@ -177,48 +202,61 @@ class MetricsInEditor implements vscode.CodeLensProvider, vscode.CodeActionProvi
         }
     }
 
-    private relativePath(uri: vscode.Uri): string | undefined {
-        if (!this.snapshot || uri.scheme !== 'file') {
-            return undefined;
+    private saved(document: vscode.TextDocument): void {
+        if (this.staleDocuments.delete(document.uri.toString())) {
+            this.lensChanged.fire();
         }
-        const relative = path.relative(this.snapshot.root, uri.fsPath);
-        return relative.startsWith('..') || path.isAbsolute(relative) ? undefined : relative.split(path.sep).join('/');
-    }
-
-    private fileChanged(uri: vscode.Uri, onlyKnown: boolean): void {
-        const relative = this.relativePath(uri);
-        const root = this.snapshot?.root;
-        if (relative === undefined || root === undefined || (onlyKnown && !this.tracker.knows(root, relative))) {
-            return;
-        }
-        this.tracker.fileChanged(root, relative, uri.fsPath);
+        this.folders.forEach((folder) => folder.contentChanged(document.uri));
     }
 
     private functionsOf(document: vscode.TextDocument): readonly FunctionMetric[] {
-        const relative = this.relativePath(document.uri);
-        return relative === undefined ? [] : this.snapshot?.files.find((file) => file.path === relative)?.functions ?? [];
+        const folder = document.uri.scheme === 'file' ? this.folderOf(document.uri.fsPath) : undefined;
+        const relative = folder?.relativePath(document.uri);
+        return folder && relative ? folder.functionsOf(relative) : [];
     }
 
     private refresh(): void {
-        this.diagnostics.clear();
+        this.showProblems();
         // #536: the editor menu offers "Ask agent about this function" once something was measured.
-        void vscode.commands.executeCommand('setContext', 'codeXR.metrics.measured', this.snapshot !== null);
-        if (this.snapshot) {
-            const root = this.snapshot.root;
-            const byFile = new Map<string, vscode.Diagnostic[]>();
-            for (const problem of metricProblems(this.snapshot.files, readSettings().thresholds)) {
-                const line = Math.max(0, problem.startLine - 1);
-                const diagnostic = new vscode.Diagnostic(new vscode.Range(line, 0, line, Number.MAX_SAFE_INTEGER), problem.message, vscode.DiagnosticSeverity.Warning);
-                diagnostic.source = problem.source;
-                diagnostic.code = problem.code;
-                byFile.set(problem.path, [...(byFile.get(problem.path) ?? []), diagnostic]);
-            }
-            for (const [relativePath, list] of byFile) {
-                this.diagnostics.set(vscode.Uri.file(path.join(root, ...relativePath.split('/'))), list);
-            }
-        }
+        void vscode.commands.executeCommand('setContext', 'codeXR.metrics.measured', this.folders.some((folder) => folder.snapshot));
         vscode.window.visibleTextEditors.forEach((editor) => this.decorate(editor));
         this.lensChanged.fire();
+    }
+
+    /** The warnings of all the analysed folders, a file's from the nearest one. */
+    private problemsByFile(): Map<string, Problem[]> {
+        const byFile = new Map<string, Problem[]>();
+        const { thresholds } = readSettings();
+        for (const folder of this.folders) {
+            const nested = this.folders.some((one) => isBelow(folder.root, one.root));
+            for (const problem of metricProblems(folder.snapshot?.files ?? [], thresholds)) {
+                const file = path.join(folder.root, ...problem.path.split('/'));
+                if (nested && this.folderOf(file) !== folder) {
+                    continue; // The folder in this one says it.
+                }
+                const list = byFile.get(file);
+                if (list) { list.push(problem); } else { byFile.set(file, [problem]); }
+            }
+        }
+        return byFile;
+    }
+
+    /** Sends the files whose warnings changed: all of them after each save stopped the window of a big project. */
+    private showProblems(): void {
+        const byFile = this.problemsByFile();
+        for (const file of this.shown.keys()) {
+            if (!byFile.has(file)) {
+                this.shown.delete(file);
+                this.diagnostics.delete(vscode.Uri.file(file));
+            }
+        }
+        for (const [file, problems] of byFile) {
+            const text = JSON.stringify(problems);
+            if (this.shown.get(file) !== text) {
+                this.shown.set(file, text);
+                this.diagnostics.set(vscode.Uri.file(file), problems.map(diagnosticOf));
+            }
+        }
     }
 
     private decorate(editor: vscode.TextEditor): void {
@@ -241,8 +279,8 @@ let active: MetricsInEditor | undefined;
  * #536: what the metric checks measured, read lazily by the AI AGENTS
  * commands ("Ask agent", the prompt library). Nothing before activation.
  */
-export function currentFunctionMetrics(): { readonly snapshot: FunctionMetricsSnapshot | null; readonly thresholds: MetricThresholds } {
-    return active?.measured() ?? { snapshot: null, thresholds: readSettings().thresholds };
+export function currentFunctionMetrics(file?: string): { readonly snapshot: FunctionMetricsSnapshot | null; readonly thresholds: MetricThresholds } {
+    return active?.measured(file) ?? { snapshot: null, thresholds: readSettings().thresholds };
 }
 
 export function registerMetricsInEditor(context: vscode.ExtensionContext): void {

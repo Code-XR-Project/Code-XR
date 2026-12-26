@@ -31,9 +31,10 @@ async function apply({ data, changeSet, options, reanalysis = (files) => files.m
     const calls = [];
     try {
         return await withFakeVscode(fake, async ({ requireOut }) => {
+            const { analysisUpdateEvents } = requireOut('core/analysis/refresh/analysisUpdateEvents.js');
+            const { liveChannelHub } = requireOut('core/server/live/liveChannelHub.js');
+            requireOut('core/analysis/refresh/publishAnalysisData.js'); // bound to the two above
             const { DirectoryReAnalyzer } = requireOut(MODULE);
-            // The instance the analyzer already loaded (requireOut would load a fresh copy).
-            const { analysisUpdateEvents } = require(path.join(projectRoot, 'out', 'core', 'history', 'analysisUpdateEvents.js'));
             const events = [];
             const off = analysisUpdateEvents.on((event) => events.push({ sessionId: event.sessionId, targetPath: event.targetPath }));
             const analyzer = Object.create(DirectoryReAnalyzer.prototype);
@@ -43,7 +44,7 @@ async function apply({ data, changeSet, options, reanalysis = (files) => files.m
                     return reanalysis(files);
                 },
             };
-            analyzer.notifyLiveClients = (session) => { calls.push(['live', session.id]); };
+            liveChannelHub.publishDataRefresh = (id) => { calls.push(['live', id]); return 1; };
             const hashTracker = {
                 untrackFile: (file) => calls.push(['untrack', path.basename(file)]),
                 trackNewFile: async (file, hash) => calls.push(['track', path.basename(file), hash === '' ? 'empty' : 'hash']),
@@ -82,8 +83,9 @@ test('XR: remove, update and add in one change set, in that order', async () => 
     });
     assert.equal(outcome.changed, true);
     assert.deepEqual(outcome.written, [
-        entry('c.py'),
+        // where a full analysis puts them: a saved file keeps its place
         entry('b.py', { totalLines: 99 }),
+        entry('c.py'),
         // #577: an analysed file is keyed by its path in the analysed folder, not the backend's bare file name
         entry('d.py', { fresh: true, relativePath: 'd.py' }),
     ]);
@@ -162,7 +164,7 @@ test('LivePanel: the summary is recomputed and stamped after a change', async ()
         averageComplexity: 4,
         languages: { Python: 1 },
     });
-    assert.deepEqual(outcome.written.files.map((item) => item.fileName), ['b.py', 'a.py']);
+    assert.deepEqual(outcome.written.files.map((item) => item.fileName), ['a.py', 'b.py']);
 
     const noSummary = await apply({ data: { files: [entry('a.py')] }, changeSet: { removedFiles: ['a.py'] } });
     assert.equal(noSummary.changed, true);

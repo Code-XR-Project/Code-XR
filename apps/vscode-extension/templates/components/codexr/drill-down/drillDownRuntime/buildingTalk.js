@@ -89,7 +89,7 @@
   /** Only files of the analysed folder, from a scene on this computer with a live connection, while not paused. */
   function canTalk(target) {
     var connection = client();
-    return !talkPaused() && !!target && target.type === 'file' && !!target.filePath && isLocalScenePage()
+    return !talkPaused() && !!target && target.type === 'file' && !!target.filePath && !!common()?.isHostComputerPage?.()
       && typeof connection?.sendMessage === 'function' && !connection.isOfflineExport?.();
   }
 

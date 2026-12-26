@@ -1,6 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { isQuickTunnelUrl, sameShareState, SerialQueue, startShareOnce, STOPPED, toSceneShareState } from '../src/main/analysis/sceneShare.ts';
+import { SerialQueue } from '@codexr/core/common/serialTasks';
+import { isQuickTunnelUrl, sameShareState, shareIfAgreed, shareInTurn, STOPPED, toSceneShareState } from '../src/main/analysis/sceneShare.ts';
 
 describe('isQuickTunnelUrl', () => {
     it('accepts a Cloudflare quick tunnel', () => {
@@ -64,54 +65,30 @@ describe('sameShareState', () => {
     });
 });
 
-describe('SerialQueue', () => {
-    it('runs tasks one after another, even after a failure', async () => {
-        const queue = new SerialQueue();
-        const events: string[] = [];
-        let release: () => void = () => undefined;
-        const first = queue.run(async () => {
-            events.push('first:start');
-            await new Promise<void>((resolve) => { release = resolve; });
-            events.push('first:end');
-            throw new Error('boom');
-        });
-        const second = queue.run(async () => {
-            events.push('second');
-            return 2;
-        });
-        await Promise.resolve();
-        release();
-        await assert.rejects(first, /boom/);
-        assert.equal(await second, 2);
-        assert.deepEqual(events, ['first:start', 'first:end', 'second']);
+describe('shareIfAgreed', () => {
+    it('#1461 opens no link before the person agrees, nor when they do not', async () => {
+        const did: string[] = [];
+        const answer = (yes: boolean) => async () => { did.push('asked'); return yes; };
+        const share = async () => { did.push('shared'); return { status: 'shared', publicUrl: 'https://calm-river-42.trycloudflare.com' }; };
+        assert.deepEqual(await shareIfAgreed(answer(false), share), STOPPED);
+        assert.deepEqual(did, ['asked']);
+        assert.equal((await shareIfAgreed(answer(true), share)).status, 'shared');
+        assert.deepEqual(did, ['asked', 'asked', 'shared']);
     });
 });
 
-describe('startShareOnce', () => {
-    it('enables remote access only while the share starts', async () => {
-        const calls: string[] = [];
-        const state = await startShareOnce({
-            setEnabled: async (enabled) => { calls.push(`enabled:${enabled}`); },
-            start: async () => {
-                calls.push('start');
-                return { status: 'shared', publicUrl: 'https://calm-river-42.trycloudflare.com', pendingRequests: 0 };
-            },
-        });
-        assert.deepEqual(calls, ['enabled:true', 'start', 'enabled:false']);
-        assert.deepEqual(state, { status: 'shared', publicUrl: 'https://calm-river-42.trycloudflare.com' });
-    });
-
-    it('turns it off again when the share fails', async () => {
-        const calls: string[] = [];
-        await assert.rejects(startShareOnce({
-            setEnabled: async (enabled) => { calls.push(`enabled:${enabled}`); },
-            start: async () => { throw new Error('cloudflared exited before publishing the link.'); },
-        }), /cloudflared exited/);
-        assert.deepEqual(calls, ['enabled:true', 'enabled:false']);
-    });
-
-    it('reads a declined download (stopped) as stopped', async () => {
-        const state = await startShareOnce({ setEnabled: async () => undefined, start: async () => ({ status: 'stopped', pendingRequests: 0 }) });
-        assert.deepEqual(state, STOPPED);
+describe('shareInTurn', () => {
+    it('#1327 does not open a share whose turn comes after sharing was turned off', async () => {
+        const turns = new SerialQueue();
+        let analysisReady = (): void => undefined;
+        void turns.run(() => new Promise<void>((resolve) => { analysisReady = resolve; }));
+        let allowed = true;
+        let shared = 0;
+        const share = shareInTurn(turns, () => { if (!allowed) { throw new Error('off'); } }, async () => { shared += 1; });
+        await new Promise((resolve) => { setImmediate(resolve); });
+        allowed = false;
+        analysisReady();
+        await assert.rejects(share, /off/);
+        assert.equal(shared, 0);
     });
 });

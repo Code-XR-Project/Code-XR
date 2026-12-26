@@ -4,10 +4,11 @@ import * as vscode from 'vscode';
 import { ExtensionCommandRegistration } from '../../../platform/commands/commandRegistry';
 import { handleDictationMessage } from '../../../core/server/analysis/dictationHost';
 import { getLogger } from '../../../platform/logging/sink';
+import { langOf, type Lang } from '../../../core/common/lang';
 
 /**
  * #951: "Code-XR: Dictate Prompt". A small webview records through the same
- * local Whisper model as the scene's voice commands and the Code-XR IDE's
+ * local speech model as the scene's microphone and the Code-XR IDE's
  * chat dictation: the page runs the shared session (core/voice/
  * dictationSession.ts, bundled as dist/webview/dictation.js) and each of its
  * speech messages goes to the shared host (core/server/analysis/dictationHost.ts), which
@@ -27,7 +28,7 @@ const logger = getLogger('AI_AGENTS');
 const STRINGS = {
     en: {
         title: 'Dictate Prompt',
-        intro: 'Speak your prompt. It is transcribed on this computer with the local speech model of the voice commands, then inserted at the cursor (or copied when no editor is open).',
+        intro: 'Speak your prompt. It is transcribed on this computer with the local speech model of the scene microphone, then inserted at the cursor (or copied when no editor is open).',
         start: 'Start dictating', stop: 'Stop and insert', discard: 'Discard', wav: 'Transcribe a WAV file...',
         checking: 'Preparing the speech model...', listening: 'Listening... speak now', transcribing: 'Transcribing...',
         modelTitle: 'Download the speech model?',
@@ -45,7 +46,7 @@ const STRINGS = {
     },
     es: {
         title: 'Dictar prompt',
-        intro: 'Di tu prompt. Se transcribe en este ordenador con el modelo de voz local de los comandos de voz y se inserta en el cursor (o se copia si no hay ningún editor abierto).',
+        intro: 'Di tu prompt. Se transcribe en este ordenador con el modelo de voz local del micrófono de la escena y se inserta en el cursor (o se copia si no hay ningún editor abierto).',
         start: 'Empezar a dictar', stop: 'Detener e insertar', discard: 'Descartar', wav: 'Transcribir un archivo WAV...',
         checking: 'Preparando el modelo de voz...', listening: 'Escuchando... habla ahora', transcribing: 'Transcribiendo...',
         modelTitle: '¿Descargar el modelo de voz?',
@@ -63,17 +64,12 @@ const STRINGS = {
     },
 } as const;
 
-/** The panel's language: VS Code's display language (Spanish for es-*, else English). */
-export function dictationPanelLocale(language: string): 'en' | 'es' {
-    return /^es\b/i.test(language) ? 'es' : 'en';
-}
-
 let panel: vscode.WebviewPanel | undefined;
 let target: vscode.TextEditor | undefined;
 let pageCount = 0;
 
 /** The text goes in at the target editor's selections, else to the clipboard. */
-async function deliver(text: string, locale: 'en' | 'es'): Promise<void> {
+async function deliver(text: string, locale: Lang): Promise<void> {
     const editor = target && vscode.window.visibleTextEditors.includes(target) ? target : vscode.window.activeTextEditor;
     if (editor) {
         const ok = await editor.edit((edit) => editor.selections.forEach((selection) => edit.replace(selection, text)));
@@ -86,7 +82,7 @@ async function deliver(text: string, locale: 'en' | 'es'): Promise<void> {
     void vscode.window.showInformationMessage(locale === 'es' ? 'Texto dictado copiado al portapapeles.' : 'Dictated text copied to the clipboard.');
 }
 
-function pageHtml(webview: vscode.Webview, extensionUri: vscode.Uri, locale: 'en' | 'es'): string {
+function pageHtml(webview: vscode.Webview, extensionUri: vscode.Uri, locale: Lang): string {
     const nonce = randomBytes(16).toString('base64');
     const bundle = webview.asWebviewUri(vscode.Uri.joinPath(extensionUri, 'dist', 'webview', 'dictation.js'));
     const page = webview.asWebviewUri(vscode.Uri.joinPath(extensionUri, 'templates', 'dictation', 'dictationPage.js'));
@@ -112,7 +108,7 @@ function pageHtml(webview: vscode.Webview, extensionUri: vscode.Uri, locale: 'en
 
 export async function dictatePrompt(context: vscode.ExtensionContext): Promise<void> {
     target = vscode.window.activeTextEditor;
-    const locale = dictationPanelLocale(vscode.env.language);
+    const locale = langOf(vscode.env.language);
     if (panel) {
         panel.reveal(vscode.ViewColumn.Beside, true);
         void panel.webview.postMessage({ kind: 'start' });

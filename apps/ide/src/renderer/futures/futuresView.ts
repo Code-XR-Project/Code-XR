@@ -5,7 +5,9 @@ import {
     addRow, boardModel, canAddRow, canRemoveRow, defaultRows, letterOf, removeRow, startInputOf, TABLE_COLUMNS,
     type BoardModel, type FutureCardModel, type StrategyRow, type Tone,
 } from './futuresBoardModel.ts';
+import { errorText } from '../../shared/errorText.ts';
 import './futures.css';
+import { uiButton } from '../ui/buttons.ts';
 
 /**
  * #1004: the Futures board, an editor tab (`futures:project`) beside the
@@ -55,16 +57,8 @@ const ICONS = {
 
 const TONE_CLASS: Readonly<Record<Tone, string>> = { neutral: '', accent: 'is-accent', ok: 'is-ok', warn: 'is-warn', crit: 'is-crit' };
 
-function button(text: string, className: string, testId: string, iconPath?: string): HTMLButtonElement {
-    return el('button', { className: `ui-button ${className}`, attrs: { type: 'button', 'data-testid': testId } }, [...(iconPath ? [icon(iconPath)] : []), el('span', { text })]);
-}
-
 function badge(text: string, tone: Tone, testId?: string): HTMLElement {
     return el('span', { className: `ui-badge ${TONE_CLASS[tone]}`.trim(), text, attrs: testId ? { 'data-testid': testId } : {} });
-}
-
-function errorText(error: unknown): string {
-    return (error instanceof Error ? error.message : String(error)).replace(/^Error invoking remote method '[^']+': (Error: )?/, '');
 }
 
 /** Builds the board's DOM from the model; exported so a static render (the screenshot fixture) draws the same nodes. */
@@ -82,15 +76,15 @@ export function renderBoardSession(model: BoardModel, actions: {
         return [];
     }
     const [firstLine, ...rest] = session.task.split(/\r?\n/);
-    const openXr = button(t('futures.openInXr'), 'is-sm', 'fx-open-xr', ICONS.xr);
+    const openXr = uiButton(t('futures.openInXr'), 'is-sm', 'fx-open-xr', ICONS.xr);
     openXr.addEventListener('click', () => actions.openInXr());
-    const cancelAll = button(t('futures.cancelAll'), 'is-ghost is-sm', 'fx-cancel-all', ICONS.stop);
+    const cancelAll = uiButton(t('futures.cancelAll'), 'is-ghost is-sm', 'fx-cancel-all', ICONS.stop);
     cancelAll.hidden = !model.canCancelAll;
     cancelAll.addEventListener('click', () => actions.cancelAll());
-    const discardAll = button(t('futures.discardAll'), 'is-ghost is-sm is-danger', 'fx-discard-all', ICONS.trash);
+    const discardAll = uiButton(t('futures.discardAll'), 'is-ghost is-sm is-danger', 'fx-discard-all', ICONS.trash);
     discardAll.hidden = !model.canDiscardAll;
     discardAll.addEventListener('click', () => actions.discardAll());
-    const explore = button(t('futures.newExploration'), 'is-primary is-sm', 'fx-new', ICONS.plus);
+    const explore = uiButton(t('futures.newExploration'), 'is-primary is-sm', 'fx-new', ICONS.plus);
     explore.hidden = !model.canExplore;
     explore.addEventListener('click', () => actions.explore());
     const head = el('div', { className: 'ui-card fx-session', attrs: { 'data-testid': 'fx-session' } }, [
@@ -115,13 +109,13 @@ export function renderBoardSession(model: BoardModel, actions: {
 }
 
 function cardOf(card: FutureCardModel, actions: Parameters<typeof renderBoardSession>[1]): HTMLElement {
-    const openChat = button(t('futures.openChat'), 'is-ghost is-sm', 'fx-open-chat', ICONS.chat);
+    const openChat = uiButton(t('futures.openChat'), 'is-ghost is-sm', 'fx-open-chat', ICONS.chat);
     openChat.disabled = !card.canOpenChat;
     openChat.addEventListener('click', () => actions.openChat(card));
-    const openDiff = button(t('futures.openDiff'), 'is-ghost is-sm', 'fx-open-diff', ICONS.diff);
+    const openDiff = uiButton(t('futures.openDiff'), 'is-ghost is-sm', 'fx-open-diff', ICONS.diff);
     openDiff.disabled = !card.canOpenDiff;
     openDiff.addEventListener('click', () => actions.openDiff(card));
-    const adopt = button(t('futures.adopt'), card.suggested ? 'is-primary is-sm' : 'is-sm', 'fx-adopt', ICONS.check);
+    const adopt = uiButton(t('futures.adopt'), card.suggested ? 'is-primary is-sm' : 'is-sm', 'fx-adopt', ICONS.check);
     adopt.disabled = !card.canAdopt;
     adopt.hidden = card.adopted;
     adopt.addEventListener('click', () => actions.adopt(card));
@@ -209,7 +203,7 @@ export function createFuturesView(deps: FuturesViewDeps): FuturesView {
     const formSlot = el('div', { className: 'fx-form-slot' });
     const sessionSlot = el('div', { className: 'fx-session-slot' });
     const status = el('p', { className: 'muted fx-status', text: t('futures.loading'), attrs: { role: 'status' } });
-    const exploreButton = button(t('futures.explore'), 'is-primary', 'fx-explore', ICONS.plus);
+    const exploreButton = uiButton(t('futures.explore'), 'is-primary', 'fx-explore', ICONS.plus);
     exploreButton.addEventListener('click', () => openForm());
     const element = el('section', { className: 'fx-view', attrs: { 'aria-label': t('futures.title'), 'data-testid': 'fx-view', tabindex: '-1' } }, [
         el('header', { className: 'fx-head' }, [
@@ -352,14 +346,14 @@ export function createFuturesView(deps: FuturesViewDeps): FuturesView {
     function renderForm(): void {
         const task = el('textarea', { attrs: { id: 'fx-task', rows: '4', maxlength: '8000', placeholder: t('futures.form.taskPlaceholder'), 'data-testid': 'fx-task' } });
         const strategyList = el('ol', { className: 'fx-strategies', attrs: { 'data-testid': 'fx-strategies' } });
-        const addButton = button(t('futures.form.addStrategy'), 'is-ghost is-sm', 'fx-add-strategy', ICONS.plus);
-        const resetButton = button(t('futures.form.resetStrategies'), 'is-ghost is-sm', 'fx-reset-strategies');
+        const addButton = uiButton(t('futures.form.addStrategy'), 'is-ghost is-sm', 'fx-add-strategy', ICONS.plus);
+        const resetButton = uiButton(t('futures.form.resetStrategies'), 'is-ghost is-sm', 'fx-reset-strategies');
         const testCommand = el('input', { attrs: { id: 'fx-test-command', type: 'text', maxlength: '500', placeholder: t('futures.form.testCommandPlaceholder'), 'data-testid': 'fx-test-command' } });
         const error = el('p', { className: 'fx-form-error', attrs: { role: 'alert', hidden: '' } });
-        const start = button(t('futures.form.start', { count: rows.length }), 'is-primary', 'fx-start');
+        const start = uiButton(t('futures.form.start', { count: rows.length }), 'is-primary', 'fx-start');
         start.type = 'submit';
         const startLabel = start.querySelector('span') ?? start;
-        const cancel = button(t('futures.form.cancel'), '', 'fx-form-cancel');
+        const cancel = uiButton(t('futures.form.cancel'), '', 'fx-form-cancel');
         cancel.addEventListener('click', closeForm);
 
         const drawRows = (): void => {

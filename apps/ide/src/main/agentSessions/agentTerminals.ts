@@ -24,6 +24,14 @@ export const DEFAULT_OUTPUT_LIMIT = 1_000_000;
 export const MAX_TERMINALS_PER_SESSION = 32;
 /** How long a stopped command's process group has to end on SIGTERM before it gets SIGKILL. */
 export const KILL_GRACE_MS = 2000;
+/**
+ * A command that left something running in the background (`npm run dev &`)
+ * ends when its shell does, although its output stays open: it is reported
+ * once no output has come for `DRAIN_QUIET_MS`, and at the latest after
+ * `DRAIN_MAX_MS`.
+ */
+const DRAIN_QUIET_MS = 250;
+const DRAIN_MAX_MS = 2000;
 
 /**
  * O22 (#524): where agent commands are reported, so they die with the app
@@ -42,7 +50,10 @@ export interface TerminalEvents {
 
 interface Running {
     readonly child: ChildProcess;
+    /** The newest output: between `limit` and twice that, so a chunk does not copy it all. Read it with `keptOutput`. */
     output: string;
+    /** The size of `output` in UTF-8 bytes. */
+    bytes: number;
     truncated: boolean;
     readonly limit: number;
     exit: { exitCode: number | null; signal: string | null } | null;
@@ -63,6 +74,11 @@ export function keepTail(text: string, limit: number): { text: string; truncated
         start++;
     }
     return { text: bytes.subarray(start).toString('utf8'), truncated: true };
+}
+
+/** What an agent or the chat sees of a command's output: its last `limit` bytes. */
+function keptOutput(running: Running): string {
+    return running.bytes > running.limit ? keepTail(running.output, running.limit).text : running.output;
 }
 
 /** Quotes one argument for the platform's shell when it needs it. */
@@ -135,12 +151,20 @@ export class AgentTerminals {
         const exited = new Promise<void>((resolve) => {
             markExited = resolve;
         });
-        const running: Running = { child, output: '', truncated: false, limit, exit: null, exited, tracked: pid !== undefined };
+        const running: Running = { child, output: '', bytes: 0, truncated: false, limit, exit: null, exited, tracked: pid !== undefined };
         this.terminals.set(id, running);
+        let lastOutput = 0;
         const append = (chunk: string): void => {
-            const kept = keepTail(running.output + chunk, running.limit);
-            running.output = kept.text;
-            running.truncated ||= kept.truncated;
+            lastOutput = Date.now();
+            running.output += chunk;
+            running.bytes += Buffer.byteLength(chunk, 'utf8');
+            if (running.bytes > running.limit) {
+                running.truncated = true;
+            }
+            if (running.bytes > running.limit * 2) {
+                running.output = keptOutput(running);
+                running.bytes = Buffer.byteLength(running.output, 'utf8');
+            }
             this.events.onOutput(id, chunk, undefined, running.truncated);
         };
         child.stdout?.setEncoding('utf8');
@@ -164,18 +188,30 @@ export class AgentTerminals {
             finish(127, null);
         });
         child.on('close', (code, signal) => finish(code, signal));
+        child.on('exit', (code, signal) => {
+            const ended = Date.now();
+            const check = (): void => {
+                const now = Date.now();
+                if (now - Math.max(ended, lastOutput) >= DRAIN_QUIET_MS || now - ended >= DRAIN_MAX_MS) {
+                    finish(code, signal);
+                } else if (!running.exit) {
+                    setTimeout(check, 50);
+                }
+            };
+            setTimeout(check, DRAIN_QUIET_MS);
+        });
         return id;
     }
 
     snapshot(terminalId: string): TerminalSnapshot | undefined {
         const running = this.terminals.get(terminalId);
-        return running ? { output: running.output, exitCode: running.exit ? (running.exit.exitCode ?? 1) : null, truncated: running.truncated } : undefined;
+        return running ? { output: keptOutput(running), exitCode: running.exit ? (running.exit.exitCode ?? 1) : null, truncated: running.truncated } : undefined;
     }
 
     output(terminalId: string): TerminalOutputResponse {
         const running = this.get(terminalId);
         return {
-            output: running.output,
+            output: keptOutput(running),
             truncated: running.truncated,
             ...(running.exit ? { exitStatus: { exitCode: running.exit.exitCode, signal: running.exit.signal } } : {}),
         };

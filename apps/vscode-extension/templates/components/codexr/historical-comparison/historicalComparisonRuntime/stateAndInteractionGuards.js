@@ -28,7 +28,9 @@
     unregisterMappingCompanion: null,
     unregisterLifecycle: null,
     unregisterModeOption: null,
-    loadGeneration: 0
+    loadGeneration: 0,
+    // Which drawing of the charts is the last one started (renderComparison).
+    drawGeneration: 0
   };
   var refs = {};
   // A reference list asked for this recently is still fresh: entering the
@@ -173,46 +175,8 @@
     });
   }
 
-  function collectConfiguredIds(config, keys) {
-    var ids = [];
-    keys.forEach(function (key) {
-      var value = config?.[key];
-      if (Array.isArray(value)) {
-        value.forEach(function (id) { if (id) { ids.push(String(id)); } });
-      } else if (value) {
-        ids.push(String(value));
-      }
-    });
-    return ids;
-  }
-
-  function uniqueElements(elements) {
-    return elements.filter(function (element, index) {
-      return !!element && elements.indexOf(element) === index;
-    });
-  }
-
   function getNormalVisualizationRoots(config) {
-    var document = getDocument();
-    if (!document) { return []; }
-    var roots = [];
-    collectConfiguredIds(config || getConfig(), [
-      'normalEntityIds',
-      'visualizationEntityIds',
-      'chartEntityIds',
-      'chartEntityId',
-      'chartId'
-    ]).forEach(function (id) {
-      var element = document.getElementById?.(id);
-      if (element) { roots.push(element); }
-    });
-    if (config?.chartSelector && typeof document.querySelector === 'function') {
-      var selected = document.querySelector(config.chartSelector);
-      if (selected) { roots.push(selected); }
-    }
-    document.querySelectorAll?.('[data-codexr-normal-root="true"], [data-codexr-normal-visualization="true"]')
-      .forEach(function (element) { roots.push(element); });
-    return uniqueElements(roots);
+    return root.CodeXRCommonRuntime.getNormalChartRoots(config || getConfig());
   }
 
   function getTemplateChart(config) {
@@ -228,7 +192,7 @@
   }
 
   function getNormalMappingTargetIds(config) {
-    var ids = collectConfiguredIds(config, ['chartEntityIds', 'chartEntityId', 'chartId']);
+    var ids = root.CodeXRCommonRuntime.collectConfiguredIds(config, ['chartEntityIds', 'chartEntityId', 'chartId']);
     if (!ids.length) {
       ids = getNormalVisualizationRoots(config)
         .map(function (element) { return element.id; })

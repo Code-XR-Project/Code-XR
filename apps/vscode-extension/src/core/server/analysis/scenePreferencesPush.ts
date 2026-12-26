@@ -3,11 +3,11 @@ import { getScenePreferences } from '../../charts/scenePreferences';
 
 /**
  * #934: a scene that is already open follows a change of the host's scene
- * preferences (the Code-XR IDE's Reduce motion): every running analysis
+ * preferences (the IDE's Reduce motion, how Agent Flow starts #1154): every running analysis
  * server sends `scene-preferences` with the payload in force to its room,
- * where the common runtime (`codexrCommonRuntime.js`) applies it. A scene
+ * where the common and the Agent Flow runtimes apply it. A scene
  * loaded later gets it in its page (`withCurrentScenePreferences`).
- * Returns how many servers were told. The VS Code extension does not call it.
+ * Returns how many servers were told.
  */
 export const SCENE_PREFERENCES_MESSAGE = 'scene-preferences';
 

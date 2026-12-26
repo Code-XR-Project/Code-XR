@@ -90,12 +90,9 @@
   function prefersReducedMotion() { return common().prefersReducedMotion(); }
   function now() { return Date.now(); }
 
+  var TEXT = { position: '0 0 0.002', width: 1, color: COLORS.text, align: 'left', wrapCount: 40, fold: true };
   function text(value, position, width, color, align, wrapCount) {
-    return entity('a-text', {
-      value: sceneText(value || ''), position: position || '0 0 0.002', width: width || 1,
-      color: color || COLORS.text, align: align || 'left', baseline: 'center',
-      'wrap-count': wrapCount || 40
-    });
+    return common().createText(TEXT, value, position, width, color, align, wrapCount);
   }
 
   function setText(node, value, color) {

@@ -20,10 +20,13 @@ import {
     type AgentTraceEvent,
 } from './agentFlowModels';
 import { type CityLayout, type LayoutRect, layoutCity, PLATE_HEIGHT } from './agentFlowLayout';
-import { relativeToRoot } from './agentFlowPaths';
+import { isWindowsRoot, relativeToRoot } from './agentFlowPaths';
 import { foldTraceEvents, type MutableStep } from './agentFlowSteps';
+import { settleStanding } from './agentFlowStanding';
 import { buildLifecycle, type LifecycleResult } from './agentFlowLifecycle';
 import { buildFloors } from './agentFlowFloors';
+import { replayTree } from './agentFlowTree';
+import { attachTurnSummaries } from './agentFlowTurnSummary';
 import { applyMetricDeltas, computeBlastRadius, foldTouches, round, sessionMetrics, TOUCHING_KINDS } from './agentFlowMetrics';
 
 export { relativeToRoot } from './agentFlowPaths';
@@ -34,10 +37,14 @@ export const AGENT_FLOW_FILE_BUDGET = 900;
 export interface AgentFlowBuildInput {
     /** Absolute analysed root, any separator style. */
     root: string;
+    /** The root as the disk names it, when `root` goes through a link: the agent's own paths start there. */
+    realRoot?: string;
     session: AgentFlowSessionInfo;
     events: ReadonlyArray<AgentTraceEvent>;
     /** Metrics when the session was opened: they fix the city. */
     baseMetrics: ReadonlyArray<AgentFlowFileMetrics>;
+    /** When those metrics were measured: they already hold the edits made before. Unset: before the session. */
+    baseMeasuredAt?: number;
     /** Metrics now (the live re-analysis), for real deltas. */
     currentMetrics?: ReadonlyArray<AgentFlowFileMetrics>;
     /** Dependency edges `[importer, imported]`, root-relative paths. */
@@ -75,7 +82,8 @@ function metricsByPath(root: string, list: ReadonlyArray<AgentFlowFileMetrics>):
 function collectTouchedPaths(steps: MutableStep[], baseByPath: Map<string, AgentFlowFileMetrics>): Set<string> {
     const touchedPaths = new Set<string>();
     for (const step of steps) {
-        if (!TOUCHING_KINDS.has(step.kind)) { continue; }
+        // A failed call names files that may not exist (a mistyped path): it adds no building.
+        if (!TOUCHING_KINDS.has(step.kind) || step.noEffect) { continue; }
         for (const path of [...step.paths, ...step.createdPaths, ...step.deletedPaths]) { touchedPaths.add(path); }
     }
     // A search scope or `ls dir` names a folder: it touches nothing by itself.
@@ -88,6 +96,21 @@ function collectTouchedPaths(steps: MutableStep[], baseByPath: Map<string, Agent
         if (knownDirs.has(path)) { touchedPaths.delete(path); }
     }
     return touchedPaths;
+}
+
+/** On Windows `SRC\\A.ts` is `src/a.ts`: the steps take the spelling of the analysis, or one file would be two buildings. */
+function useAnalysedSpelling(root: string, steps: MutableStep[], baseByPath: Map<string, AgentFlowFileMetrics>): void {
+    if (!isWindowsRoot(root)) { return; }
+    const known = knownFilesByLowerCase(steps, baseByPath);
+    const spelled = (paths: string[]): string[] => [...new Set(paths.map((path) => known.get(path.toLowerCase()) ?? path))];
+    for (const step of steps) {
+        step.paths = spelled(step.paths);
+        step.createdPaths = spelled(step.createdPaths);
+        step.deletedPaths = spelled(step.deletedPaths);
+        const one = (path: string): string => known.get(path.toLowerCase()) ?? path;
+        step.movedPaths = step.movedPaths.map(([from, to]) => [one(from), one(to)]);
+        step.lineTouches = step.lineTouches.map((touch) => ({ ...touch, path: known.get(touch.path.toLowerCase()) ?? touch.path }));
+    }
 }
 
 /** The analysed files and those the session names, keyed by their lower-cased path (first spelling wins). */
@@ -115,17 +138,34 @@ function applySearchHits(steps: MutableStep[], baseByPath: Map<string, AgentFlow
     }
 }
 
+function budgetWarning(shown: number, total: number): string {
+    return `The city shows ${shown} of ${total} files: the largest ones and every file the agent touched.`;
+}
+
+/**
+ * The files of the city, chosen once per session: with more files than the
+ * budget, a file touched later goes to the strip beside the city. Choosing
+ * again would push another file out and move every building.
+ */
 function applyFileBudget(
     baseByPath: Map<string, AgentFlowFileMetrics>,
     touchedPaths: Set<string>,
+    previous: CityLayout | undefined,
     warnings: string[],
 ): AgentFlowFileMetrics[] {
     const baseList = [...baseByPath.values()];
     if (baseList.length <= AGENT_FLOW_FILE_BUDGET) { return baseList; }
+    if (previous) {
+        const kept = previous.basePaths.map((path) => baseByPath.get(path)).filter((file) => file !== undefined);
+        const inCity = new Set(previous.basePaths);
+        const beside = [...touchedPaths].filter((path) => baseByPath.has(path) && !inCity.has(path)).length;
+        warnings.push(budgetWarning(kept.length + beside, baseByPath.size));
+        return kept;
+    }
     const keep = baseList.filter((file) => touchedPaths.has(file.path));
     const rest = baseList.filter((file) => !touchedPaths.has(file.path)).sort((a, b) => b.loc - a.loc);
     const kept = [...keep, ...rest.slice(0, Math.max(0, AGENT_FLOW_FILE_BUDGET - keep.length))];
-    warnings.push(`The city shows ${kept.length} of ${baseByPath.size} files: the largest ones and every file the agent touched.`);
+    warnings.push(budgetWarning(kept.length, baseByPath.size));
     return kept;
 }
 
@@ -139,12 +179,13 @@ function resolveLayout(
         ? [...inBase, ...extraPaths].some((path) => !previous.files.has(path))
         : true;
     if (previous && !missingFromLayout) { return previous; }
-    // Keep the previous order of the extra strip so earlier arrivals stay put.
-    const previousExtra = previous ? extraPaths.filter((p) => previous.files.has(p)) : [];
-    const newExtra = extraPaths.filter((p) => !previousExtra.includes(p));
+    // Every file keeps its place in the strip, whatever order the steps name
+    // them in now (a sub-agent's older steps can land late): new ones go last.
+    const strip = new Set(previous ? [...previous.files.keys()].filter((path) => !inBase.has(path)) : []);
+    for (const path of extraPaths) { strip.add(path); }
     return layoutCity(
         baseList.map((file) => ({ path: file.path, weight: Math.max(1, file.loc) })),
-        [...previousExtra, ...newExtra].map((path) => ({ path, weight: 1 })),
+        [...strip].map((path) => ({ path, weight: 1 })),
         AGENT_FLOW_TABLE,
         true,
     );
@@ -190,19 +231,24 @@ function buildCityFiles(
     warnings: string[],
 ): CityFiles {
     const touchedPaths = collectTouchedPaths(steps, baseByPath);
-    const baseList = applyFileBudget(baseByPath, touchedPaths, warnings);
+    const baseList = applyFileBudget(baseByPath, touchedPaths, input.layout, warnings);
     const inBase = new Set(baseList.map((file) => file.path));
     const extraPaths = [...touchedPaths].filter((path) => !inBase.has(path));
     const layout = resolveLayout(input.layout, baseList, inBase, extraPaths);
 
-    const allPaths = [...baseList.map((file) => file.path), ...extraPaths];
-    const maxLoc = Math.max(1, ...baseList.map((file) => file.loc), ...[...currentByPath.values()].map((file) => file.loc));
+    // The strip in its layout's order, so that a file keeps its index too.
+    const drawnBeside = new Set(extraPaths);
+    const allPaths = [...baseList.map((file) => file.path), ...[...layout.files.keys()].filter((path) => drawnBeside.has(path))];
+    // A loop, not a spread: a huge project would overflow the call stack.
+    let maxLoc = 1;
+    for (const file of [...baseList, ...currentByPath.values()]) { maxLoc = Math.max(maxLoc, file.loc); }
     const files: AgentFlowFile[] = [];
     const indexByPath = new Map<string, number>();
     for (const path of allPaths) {
         const rect = layout.files.get(path);
         if (!rect) { continue; }
         const file = makeFile(files.length, path, rect, currentByPath.get(path) ?? baseByPath.get(path), maxLoc);
+        file.outside = !inBase.has(path);
         indexByPath.set(path, file.index);
         files.push(file);
     }
@@ -250,7 +296,7 @@ export function buildAgentFlowDataset(input: AgentFlowBuildInput): AgentFlowBuil
     const rootName = input.root.replace(/\\/g, '/').replace(/\/+$/, '').split('/').pop() || 'project';
 
     // ---- 1. Steps and turns, actors -----------------------------------------
-    const { steps, turns, actors, turnDeltas, outside, mcpServers } = foldTraceEvents(input.root, input.session.agent, input.events);
+    const { steps, turns, actors, turnDeltas, outside, mcpServers } = foldTraceEvents([input.root, input.realRoot ?? input.root], input.session.agent, input.events);
     if (outside > 0) {
         warnings.push(`${outside} location(s) outside the analysed folder were left out.`);
     }
@@ -258,17 +304,25 @@ export function buildAgentFlowDataset(input: AgentFlowBuildInput): AgentFlowBuil
     // ---- 2. Files ------------------------------------------------------------
     const baseByPath = metricsByPath(input.root, input.baseMetrics);
     const currentByPath = metricsByPath(input.root, input.currentMetrics ?? []);
+    useAnalysedSpelling(input.root, steps, baseByPath);
+    replayTree(steps, baseByPath, isWindowsRoot(input.root), input.baseMeasuredAt);
+    const stood = settleStanding(steps, baseByPath.keys(), input.baseMeasuredAt);
     applySearchHits(steps, baseByPath);
     const { files, indexByPath, layout } = buildCityFiles(input, steps, baseByPath, currentByPath, warnings);
 
     // ---- 3-6. Touches, deltas, blast radius, session metrics ----------------
     const touches = foldTouches(steps, turns, files, indexByPath);
-    const totalDelta = applyMetricDeltas({ steps, turns, files, indexByPath, baseByPath, currentByPath, turnDeltas });
+    const totalDelta = applyMetricDeltas({
+        steps, turns, files, indexByPath, baseByPath, currentByPath, turnDeltas, baseMeasuredAt: input.baseMeasuredAt ?? -Infinity,
+    });
     const { blastRadius, unreadDependents } = computeBlastRadius(files, indexByPath, input.dependencyEdges);
 
     // ---- 7. Lifecycle: which files exist at every step ----------------------
-    const lifecycle = buildLifecycle(steps, files.length, indexByPath);
-    files.forEach((file) => { file.existed = lifecycle.existed[file.index]; });
+    const lifecycle = buildLifecycle(steps.map((step) => ({
+        seq: step.seq, createdPaths: step.createdPaths, deletedPaths: step.deletedPaths, movedPaths: step.movedPaths,
+        files: step.noEffect || !TOUCHING_KINDS.has(step.kind) ? [] : step.files,
+    })), files.length, indexByPath);
+    files.forEach((file) => { file.existed = lifecycle.existed[file.index] || stood.has(file.path); });
 
     // ---- 8. Function floors -------------------------------------------------
     const stepFloors = applyFloors(input, files, steps, lifecycle, warnings);
@@ -283,7 +337,7 @@ export function buildAgentFlowDataset(input: AgentFlowBuildInput): AgentFlowBuil
         files,
         districts: datasetDistricts(layout),
         turns,
-        steps: steps.map(({ paths: _paths, createdPaths: _created, deletedPaths: _deleted, lineTouches: _lines, hitPaths: _hits, mcpRef: _mcp, ...step }) => {
+        steps: steps.map(({ paths: _paths, createdPaths: _created, deletedPaths: _deleted, tree: _tree, movedPaths: _moved, lineTouches: _lines, hitPaths: _hits, mcpRef: _mcp, ...step }) => {
             const floors = stepFloors.get(step.seq);
             const change = lifecycle.steps.get(step.seq);
             return {
@@ -300,5 +354,7 @@ export function buildAgentFlowDataset(input: AgentFlowBuildInput): AgentFlowBuil
         mcpServers,
         warnings,
     };
+    // ---- 9. Turn summaries (#1127): read from the finished steps and floors --
+    attachTurnSummaries(dataset);
     return { dataset, layout };
 }

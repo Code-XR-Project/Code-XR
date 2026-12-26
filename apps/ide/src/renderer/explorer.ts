@@ -1,11 +1,15 @@
 import { t } from '../shared/i18n/i18n.ts';
 import type { CodeXRApi, DirEntry, WorkspaceInfo } from '../shared/api.ts';
 import { el, fileIcon, icon } from './dom.ts';
+import { syncChildren } from './syncChildren.ts';
 import type { ExplorerGitDecoration } from '../shared/gitGutter.ts';
 import { treeKeyAction } from './treeKeyModel.ts';
 import { footprintKeeps, footprintMark, foldersToReveal, type ChatFootprint } from './chatFootprint.ts';
 import { treeKeyRow } from './treeKeyboard.ts';
 import { askConfirm } from './confirmDialog.ts';
+import { errorText } from '../shared/errorText.ts';
+import { baseName } from '../shared/baseName.ts';
+import { iconButton } from './ui/buttons.ts';
 
 /**
  * The explorer (#14): the open folder as a tree that loads each folder's
@@ -76,6 +80,8 @@ interface TreeNode {
     readonly row: HTMLElement;
     readonly item: HTMLLIElement;
     group: HTMLUListElement | null;
+    /** Its first listing, while it is read. */
+    loading: Promise<HTMLUListElement> | null;
     expanded: boolean;
 }
 
@@ -105,19 +111,14 @@ export function createExplorer(
     },
 ): Explorer {
     const title = el('h2', { className: 'side-bar-title', text: t('view.explorer') });
-    const actionButton = (label: string, path: string, testId: string, run: () => void): HTMLButtonElement => {
-        const button = el('button', { className: 'icon-button', attrs: { type: 'button', title: label, 'aria-label': label, 'data-testid': testId } }, [icon(path)]);
-        button.addEventListener('click', run);
-        return button;
-    };
     const actions = el('div', { className: 'side-bar-actions' }, [
-        actionButton(t('explorer.newFile'), NEW_FILE, 'new-file', () => void createEntry('file')),
-        actionButton(t('explorer.newFolder'), NEW_FOLDER, 'new-folder', () => void createEntry('directory')),
-        actionButton(t('explorer.refresh'), REFRESH, 'explorer-refresh', () => void refreshAll()),
-        actionButton(t('explorer.collapseAll'), COLLAPSE_ALL, 'explorer-collapse-all', () => collapseAll()),
+        iconButton(t('explorer.newFile'), NEW_FILE, 'new-file', () => void createEntry('file')),
+        iconButton(t('explorer.newFolder'), NEW_FOLDER, 'new-folder', () => void createEntry('directory')),
+        iconButton(t('explorer.refresh'), REFRESH, 'explorer-refresh', () => void refreshAll()),
+        iconButton(t('explorer.collapseAll'), COLLAPSE_ALL, 'explorer-collapse-all', () => collapseAll()),
     ]);
     // #525: "Files touched by this chat" hides every other row.
-    const chatFilter = actionButton(t('explorer.chatFilter'), FILTER, 'explorer-chat-filter', () => setChatFilter(!chatFilterOn));
+    const chatFilter = iconButton(t('explorer.chatFilter'), FILTER, 'explorer-chat-filter', () => setChatFilter(!chatFilterOn));
     chatFilter.setAttribute('aria-pressed', 'false');
     actions.prepend(chatFilter);
     const filterNote = el('p', { className: 'muted side-note small explorer-filter-note', attrs: { hidden: '', 'data-testid': 'explorer-filter-note' } });
@@ -128,6 +129,10 @@ export function createExplorer(
 
     const nodes = new Map<HTMLElement, TreeNode>();
     let tree: HTMLUListElement | null = null;
+    /** Counts the calls to `show`: a folder that is listed after the next one was opened is not drawn. */
+    let shows = 0;
+    /** Per group, the listing asked for last and the last one drawn: an older answer does not replace a newer one. */
+    const listings = new WeakMap<HTMLUListElement, { asked: number; drawn: number }>();
     /** #285: what Cut or Copy named, until it is pasted (cut) or replaced. */
     let clipboard: { readonly path: string; readonly mode: 'cut' | 'copy' } | null = null;
 
@@ -178,6 +183,9 @@ export function createExplorer(
      * for entries that disappeared are dropped with their descendants.
      */
     async function fillGroup(group: HTMLUListElement, parent: string, level: number, listed?: Promise<readonly DirEntry[]>): Promise<void> {
+        const turns = listings.get(group) ?? { asked: 0, drawn: 0 };
+        listings.set(group, turns);
+        const turn = ++turns.asked;
         let entries: readonly DirEntry[];
         try {
             // #499: a listing asked for ahead (the folder's root at start-up), or asked again if it failed.
@@ -186,6 +194,10 @@ export function createExplorer(
             callbacks.onError(`Could not list ${parent || 'the folder'}: ${String(error)}`);
             return;
         }
+        if (turn < turns.drawn) {
+            return;
+        }
+        turns.drawn = turn;
         const existing = new Map<string, TreeNode>();
         for (const row of group.querySelectorAll<HTMLElement>(':scope > li > [role="treeitem"]')) {
             const node = nodes.get(row);
@@ -204,7 +216,8 @@ export function createExplorer(
         for (const gone of existing.values()) {
             forget(gone.item);
         }
-        group.replaceChildren(...items);
+        // The box of a new entry's name has no row of its own: it stays.
+        syncChildren(group, items, (child) => child instanceof HTMLLIElement && child.querySelector(':scope > [role="treeitem"]') === null);
     }
 
     // #175: rows follow the last Git status; a row rendered later picks its state up in renderItem.
@@ -334,7 +347,7 @@ export function createExplorer(
         ]);
         row.style.paddingLeft = `${4 + (level - 1) * 12}px`;
         const item = el('li', { attrs: { role: 'none' } }, [row]);
-        nodes.set(row, { entry, row, item, group: null, expanded: false });
+        nodes.set(row, { entry, row, item, group: null, loading: null, expanded: false });
         decorate(row, entry.path);
         item.hidden = chatFilterOn && !footprintKeeps(footprint, entry.path, entry.kind);
         row.classList.toggle('is-cut', clipboard?.mode === 'cut' && clipboard.path === entry.path);
@@ -349,11 +362,17 @@ export function createExplorer(
         node.row.setAttribute('aria-expanded', String(expand));
         node.row.querySelector(':scope > .file-icon')?.replaceWith(fileIcon(node.entry.name, 'directory', expand));
         if (expand && !node.group) {
-            node.group = await loadChildren(node.entry.path, Number(node.row.getAttribute('aria-level')) + 1);
-            node.item.append(node.group);
+            // Closed and opened again while it is read: the same reading serves both.
+            node.loading ??= loadChildren(node.entry.path, Number(node.row.getAttribute('aria-level')) + 1);
+            const group = await node.loading;
+            node.loading = null;
+            if (!node.group) {
+                node.group = group;
+                node.item.append(group);
+            }
         }
         if (node.group) {
-            node.group.hidden = !expand;
+            node.group.hidden = !node.expanded;
         }
         callbacks.onExpandedChange?.();
     }
@@ -460,6 +479,7 @@ export function createExplorer(
     }
 
     async function show(workspace: WorkspaceInfo | null, rootListing?: Promise<readonly DirEntry[]>): Promise<void> {
+        const turn = ++shows;
         nodes.clear();
         tree = null;
         clipboard = null;
@@ -480,6 +500,10 @@ export function createExplorer(
         title.textContent = workspace.name;
         title.title = workspace.root;
         const root = await loadChildren('', 1, rootListing);
+        if (turn !== shows) {
+            forget(root);
+            return;
+        }
         root.className = 'tree';
         root.setAttribute('aria-label', t('explorer.filesOf', { name: workspace.name }));
         root.setAttribute('data-testid', 'explorer-tree');
@@ -522,7 +546,7 @@ export function createExplorer(
         }
         const list = el('ul', { className: 'recent-list', attrs: { 'aria-label': t('explorer.recentFolders'), 'data-testid': 'recent-folders' } });
         for (const folder of folders) {
-            const name = folder.split(/[\\/]/).filter(Boolean).pop() ?? folder;
+            const name = baseName(folder);
             const button = el('button', { className: 'recent-item', attrs: { type: 'button', title: folder } }, [
                 el('span', { className: 'recent-name', text: name }),
                 el('span', { className: 'recent-path muted small', text: folder }),
@@ -805,9 +829,4 @@ export function createExplorer(
         collapseAll,
         refreshAll,
     };
-}
-
-/** The message of an IPC rejection, without the bridge's "Error invoking remote method" prefix. */
-function errorText(error: unknown): string {
-    return String(error instanceof Error ? error.message : error).replace(/^Error invoking remote method '[^']*': (Error: )?/, '');
 }

@@ -16,21 +16,15 @@ from progress_logger import log_debug, log_error, log_info
 from xr_field_schema import get_xr_schema
 from dependency_analysis_engine import analyze_dependencies, analyze_file_dependencies
 
-LIVEPANELS_DIR = Path(__file__).resolve().parent / 'livePanels'
-XR_DIR = Path(__file__).resolve().parent / 'XR'
-
-for module_dir in (LIVEPANELS_DIR, XR_DIR):
-    if str(module_dir) not in sys.path:
-        sys.path.insert(0, str(module_dir))
 
 def main():
     parser = argparse.ArgumentParser(description='Python Analysis Entry Point')
     parser.add_argument('--mode', required=True, choices=['livePanel', 'xr', 'schema', 'dependencies', 'functions'], help='Analysis mode')
     parser.add_argument('--type', required=True, choices=['file', 'directory'], help='Analysis type')
     parser.add_argument('--target', help='Target path to analyze')
-    # --files is deliberately unused by the extension: executePython.ts never passes it, so
-    # args.files is always None and directory modes scan the whole target. It is kept as a
-    # documented hand-run entry (and is part of the pinned CLI surface, test/baseline).
+    # The extension passes --files only in the functions mode (executeFunctionMetricsForFiles).
+    # The other directory modes scan the whole target; there it is a hand-run entry, part of
+    # the pinned CLI surface (test/baseline).
     parser.add_argument('--files', nargs='*', help='Specific files to analyze (directory mode only)')
     parser.add_argument('--deep', action='store_true', help='Enable deep recursive analysis for directories')
     parser.add_argument('--cache', help='Private dependency extraction cache path')
@@ -63,7 +57,7 @@ def main():
 
 
 def _dispatch(args):
-    """Run the analysis the parsed arguments name. Coordinators are imported lazily."""
+    """Run the analysis the parsed arguments name. The engines are imported lazily."""
     if args.mode == 'schema':
         return execute_schema_request(args.type)
     if args.mode == 'dependencies':
@@ -89,20 +83,20 @@ def _dispatch(args):
             filtered_files=args.files,
             project_root=args.project_root,
         )
-    if args.mode == 'livePanel' and args.type == 'file':
-        from livePanel_file_analysis_coordinator import analyze_file_comprehensive
-        return analyze_file_comprehensive(args.target)
-    if args.mode == 'livePanel' and args.type == 'directory':
-        from livePanel_directory_analysis_coordinator import analyze_directory_comprehensive
-        from livePanel_directory_deep_analysis_coordinator import analyze_directory_deep_comprehensive
-        return analyze_directory_deep_comprehensive(args.target, args.files) if args.deep else analyze_directory_comprehensive(args.target, args.files)
-    if args.mode == 'xr' and args.type == 'file':
-        from xr_file_analysis_coordinator import analyze_file_for_xr
-        return analyze_file_for_xr(args.target)
-    if args.mode == 'xr' and args.type == 'directory':
-        from xr_directory_analysis_coordinator import analyze_directory_xr
-        return analyze_directory_xr(args.target, is_deep=args.deep, filtered_files=args.files)
+    if args.mode in ('livePanel', 'xr'):
+        return run_code_analysis(args.mode, args.type, args.target, deep=args.deep, files=args.files)
     raise ValueError(f'Unsupported combination: {args.mode} + {args.type}')
+
+
+def run_code_analysis(mode, target_type, target, deep=False, files=None):
+    """The metrics of a file (its functions) or a directory (its files). A LivePanel and an
+    XR scene draw the same payload; the mode only labels the debug lines on stderr."""
+    label = 'XR_ANALYSIS' if mode == 'xr' else 'LIVEPANEL_ANALYSIS'
+    if target_type == 'file':
+        from file_analysis_engine import run_file_analysis
+        return run_file_analysis(target, label)
+    from directory_analysis_engine import run_directory_analysis
+    return run_directory_analysis(target, deep, files, label)
 
 
 def _emit(payload):

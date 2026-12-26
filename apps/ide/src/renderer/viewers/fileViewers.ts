@@ -3,6 +3,7 @@ import { el } from '../dom.ts';
 import type { CustomEditorResolver, CustomEditorView } from '../editor/customEditor.ts';
 import { extensionOf, isSchemeId, VIEWER_IMAGE_EXTENSIONS } from '../editor/customEditorRegistry.ts';
 import { createImageView } from './imageViewer.ts';
+import { errorText } from '../../shared/errorText.ts';
 
 /**
  * #256: the built-in file viewers as a custom-editor resolver: a `.pdf` opens
@@ -52,7 +53,7 @@ function lazyView(loading: Promise<CustomEditorView>): CustomEditorView {
             loaded.focus?.();
         }
     }).catch((error: unknown) => {
-        element.replaceChildren(el('div', { className: 'viewer-message muted', text: `The viewer could not start: ${error instanceof Error ? error.message : String(error)}` }));
+        element.replaceChildren(el('div', { className: 'viewer-message muted', text: `The viewer could not start: ${errorText(error)}` }));
     });
     return {
         element,

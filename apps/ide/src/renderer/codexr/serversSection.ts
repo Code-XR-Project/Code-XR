@@ -2,12 +2,14 @@ import { t } from '../../shared/i18n/i18n.ts';
 import type { CodeXrViewApi, ParticipantInfo, ServerAction, ServerInfo, ServersSnapshot } from '../../shared/codexr.ts';
 import { closeIcon, el, icon } from '../dom.ts';
 import { showContextMenu } from '../contextMenu.ts';
-import { ipcErrorMessage } from '../sceneHeaderModel.ts';
+import { keepFocus } from '../keepFocus.ts';
 import type { CodeXrSection } from './codexrView.ts';
 import {
     actionDone, canRemove, connectedLabel, participantDetail, removeOutcome, removeQuestion, serverActions, serverDescription,
     shareBadge, sortParticipants, sortServers, stopAllOutcome, stopAllQuestion, userCountLabel,
 } from './serversModel.ts';
+import { errorText } from '../../shared/errorText.ts';
+import { iconButton } from '../ui/buttons.ts';
 
 /**
  * #397 (CI5): the Servers section of the Code-XR view: each running Code-XR
@@ -41,7 +43,7 @@ export function createServersSection(
         rightInset(): number;
     },
 ): ServersSection {
-    const stopAll = el('button', { className: 'icon-button', attrs: { type: 'button', title: t('servers.stopAll'), 'aria-label': t('servers.stopAll'), 'data-testid': 'servers-stop-all' } }, [icon(STOP_ICON)]);
+    const stopAll = iconButton(t('servers.stopAll'), STOP_ICON, 'servers-stop-all');
     section.actions.append(stopAll);
     const list = el('ul', { className: 'codexr-list', attrs: { 'data-testid': 'servers-list' } });
     const empty = el('p', { className: 'muted small codexr-empty', attrs: { 'data-testid': 'servers-empty' }, text: t('servers.empty') });
@@ -59,7 +61,7 @@ export function createServersSection(
                 const done = actionDone(action);
                 if (done) { hooks.onStatus(done); }
             },
-            (reason: unknown) => hooks.onError(ipcErrorMessage(reason)),
+            (reason: unknown) => hooks.onError(errorText(reason)),
         );
     }
 
@@ -76,7 +78,7 @@ export function createServersSection(
         }
         api.removeParticipant(server.id, participant.peerId).then(
             (result) => hooks.onStatus(removeOutcome(participant, result)),
-            (reason: unknown) => hooks.onError(ipcErrorMessage(reason)),
+            (reason: unknown) => hooks.onError(errorText(reason)),
         );
     }
 
@@ -86,7 +88,7 @@ export function createServersSection(
             // A colour from the core's fixed avatar palette (#38bdf8...), never text from a page.
             dot.style.setProperty('--avatar', participant.color);
         }
-        const row = el('li', { className: 'codexr-participant', attrs: { 'data-testid': 'server-participant', 'data-role': participant.role, 'data-peer': participant.peerId } }, [
+        const row = el('li', { className: 'codexr-participant', attrs: { 'data-testid': 'server-participant', 'data-role': participant.role, 'data-peer': participant.peerId, 'data-focus': `${server.id}/${participant.peerId}` } }, [
             dot,
             el('div', { className: 'codexr-row-text', attrs: { title: `${participant.displayName}\n${participantDetail(participant)}\n${connectedLabel(participant.connectedAt, now)}` } }, [
                 el('span', { className: 'codexr-row-name', text: participant.displayName }),
@@ -126,9 +128,9 @@ export function createServersSection(
             render();
         });
         const count = el('span', { className: 'codexr-count', text: userCountLabel(participants.length), attrs: { 'data-testid': 'server-user-count', title: `${userCountLabel(participants.length)} connected` } });
-        const openButton = el('button', { className: 'icon-button', attrs: { type: 'button', title: t('codexr.openInBrowser'), 'aria-label': t('codexr.openInBrowser'), 'data-testid': 'server-open' } }, [icon(OPEN_ICON)]);
+        const openButton = iconButton(t('codexr.openInBrowser'), OPEN_ICON, 'server-open');
         openButton.addEventListener('click', () => act(server, 'open-browser'));
-        const copyButton = el('button', { className: 'icon-button', attrs: { type: 'button', title: t('servers.copyLocal'), 'aria-label': t('servers.copyLocal'), 'data-testid': 'server-copy-local' } }, [icon(COPY_ICON)]);
+        const copyButton = iconButton(t('servers.copyLocal'), COPY_ICON, 'server-copy-local');
         copyButton.addEventListener('click', () => act(server, 'copy-local'));
         const more = el('button', { className: 'icon-button', attrs: { type: 'button', title: 'More actions', 'aria-label': `More actions for ${server.name}`, 'aria-haspopup': 'menu', 'data-testid': 'server-more' } }, [icon(MORE_ICON)]);
         more.addEventListener('click', () => {
@@ -163,7 +165,7 @@ export function createServersSection(
                 el('span', { className: 'codexr-address-value', text: server.share.publicUrl ?? server.share.error ?? '', attrs: { title: server.share.publicUrl ?? server.share.error ?? '' } }),
             ]));
         }
-        const item = el('li', { className: 'codexr-server', attrs: { 'data-testid': 'server-row', 'data-server': server.id } }, [head, el('div', { className: 'codexr-server-lines' }, lines)]);
+        const item = el('li', { className: 'codexr-server', attrs: { 'data-testid': 'server-row', 'data-server': server.id, 'data-focus': server.id } }, [head, el('div', { className: 'codexr-server-lines' }, lines)]);
         const group = el('ul', { className: 'codexr-participants', attrs: { id: groupId, 'aria-label': `People connected to ${server.name}` } });
         group.hidden = !open;
         if (open) {
@@ -177,7 +179,8 @@ export function createServersSection(
 
     function render(): void {
         const now = Date.now();
-        list.replaceChildren(...servers.map((server) => serverRow(server, now)));
+        const rows = servers.map((server) => serverRow(server, now));
+        keepFocus(list, () => list.replaceChildren(...rows));
         list.hidden = servers.length === 0;
         empty.hidden = servers.length > 0;
         stopAll.hidden = servers.length === 0;
@@ -205,11 +208,11 @@ export function createServersSection(
         if (servers.length === 0 || !await hooks.confirm(stopAllQuestion(servers))) {
             return;
         }
-        api.stopAllServers().then((result) => hooks.onStatus(stopAllOutcome(result)), (reason: unknown) => hooks.onError(ipcErrorMessage(reason)));
+        api.stopAllServers().then((result) => hooks.onStatus(stopAllOutcome(result)), (reason: unknown) => hooks.onError(errorText(reason)));
     });
 
     api.onDidChangeServers(show);
-    api.servers().then(show, (reason: unknown) => hooks.onError(`Could not list the servers: ${ipcErrorMessage(reason)}`));
+    api.servers().then(show, (reason: unknown) => hooks.onError(`Could not list the servers: ${errorText(reason)}`));
     setInterval(() => {
         if (servers.length > 0 && !document.hidden) {
             render();

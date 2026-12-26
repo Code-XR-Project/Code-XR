@@ -115,11 +115,3 @@
     views.forEach(function (entry, rank) { if (!entry.lit) { entry.color = twoTone(entry.color, rank); } });
     return views;
   }
-
-  /** The floor of `file` at height `y` (table-local) given the visible stack, or -1. */
-  function floorAtHeight(rects, y) {
-    for (var i = 0; i < rects.length; i += 1) {
-      if (y >= rects[i].y0 - 1e-4 && y <= rects[i].y1 + 1e-4) { return rects[i].floor; }
-    }
-    return -1;
-  }

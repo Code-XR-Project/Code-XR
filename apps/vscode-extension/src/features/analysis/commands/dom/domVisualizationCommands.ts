@@ -6,7 +6,7 @@
 import * as vscode from 'vscode';
 import { AnalysisOrchestrator } from '../../../../core/analysis/analysisOrchestrator';
 import { LauncherVisualizeDOM } from '../../../../core/analysis/launchers/launcherVisualizeDOM';
-import { CommandRegistration } from '../../sections/settings/analysis-file-mode/analysisFileModeCommands';
+import type { ExtensionCommandRegistration } from '../../../../platform/commands/commandRegistry';
 import { getFileSystemPathFromEditorOrInput } from './uriPathConverter';
 import { getLogger } from '../../../../platform/logging/sink';
 
@@ -18,12 +18,12 @@ export class DOMVisualizationCommands {
     static getCommandRegistrations(
         context: vscode.ExtensionContext,
         _refreshCallback?: () => void,
-    ): CommandRegistration[] {
+    ): ExtensionCommandRegistration[] {
         const domVisualizationInstance = new DOMVisualizationCommands(context);
         return [
             {
-                commandId: 'codeXR.analysis.visualizeDOM',
-                callback: (filePath?: unknown) => domVisualizationInstance.visualizeDOM(filePath),
+                id: 'codeXR.analysis.visualizeDOM',
+                handler: (filePath?: unknown) => domVisualizationInstance.visualizeDOM(filePath),
                 description: 'Visualize HTML DOM structure',
                 module: 'ANALYSIS',
                 errorMessage: 'Failed to visualize HTML DOM structure'

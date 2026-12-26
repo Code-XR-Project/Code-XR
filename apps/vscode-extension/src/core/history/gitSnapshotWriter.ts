@@ -78,7 +78,21 @@ export class GitSnapshotBlobStore {
             storedPath = this.store(file, read);
             this.stored.set(file.blobSha, storedPath);
         }
-        await linkOrCopy(await storedPath, destination);
+        const existing = await storedPath;
+        try {
+            await linkOrCopy(existing, destination);
+        } catch (error) {
+            if ((error as NodeJS.ErrnoException).code !== 'ENOENT') {
+                throw error;
+            }
+            // On Windows these files are in the temporary folder of the person
+            // (workFolders.ts), which the system or a cleaner may empty.
+            if (this.stored.get(file.blobSha) === storedPath) {
+                this.stored.delete(file.blobSha);
+                this.storedBytes -= file.size;
+            }
+            await fs.promises.writeFile(destination, await read(file.blobSha));
+        }
     }
 
     private async store(file: PlannedSnapshotFile, read: (blobSha: string) => Promise<Buffer>): Promise<string> {

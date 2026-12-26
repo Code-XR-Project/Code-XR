@@ -7,7 +7,7 @@ const test = require('node:test');
 const vm = require('node:vm');
 
 const projectRoot = path.resolve(__dirname, '..', '..');
-const { readAssembledRuntime } = require(path.join(projectRoot, 'test', 'helpers', 'runtimeAssembly.cjs'));
+const { readAssembledRuntime, installCommonRuntime } = require(path.join(projectRoot, 'test', 'helpers', 'runtimeAssembly.cjs'));
 
 const quietConsole = { error() {}, warn() {}, log() {}, table() {} };
 const tick = (ms = 0) => new Promise(resolve => setTimeout(resolve, ms));
@@ -66,10 +66,12 @@ function bootRuntime(options = {}) {
       },
     },
   };
+  installCommonRuntime(context);
   vm.runInNewContext(readAssembledRuntime('analysis-mode', 'analysisModeRuntime.js'), context);
   const runtime = context.CodeXRAnalysisModeRuntime;
   return {
     runtime,
+    context,
     sent,
     get panelView() { return panelView; },
     panelHeights,
@@ -85,6 +87,67 @@ function bootRuntime(options = {}) {
     },
   };
 }
+
+/** The classic analysis with one chart, a controller with its own state and a room. */
+function bootClassicScene() {
+  const chart = createFakeElement('a-entity');
+  chart.id = 'chart';
+  const triple = (value) => ({ x: value, y: value, z: value, set(x, y, z) { Object.assign(this, { x, y, z }); } });
+  chart.object3D = { position: triple(0), rotation: triple(0), scale: triple(1), updateMatrixWorld() {} };
+  chart.attributes['babia-queryjson'] = { url: 'data.json' };
+  const restored = [];
+  const controller = { chartId: 'boats', lastKnownGoodMapping: { area: 'totalLines' } };
+  const table = { setMode: (mode) => mode, stable: Promise.resolve({ valid: true }), waitForChartsStable: () => table.stable, renormalizeCharts() {} };
+  const booted = bootRuntime();
+  Object.assign(booted.context, { CodeXRAnalysisTableRuntime: table });
+  Object.assign(booted.context.CodeXRMappingUiRuntime, {
+    getState: () => ({ ...controller }),
+    selectChart(id) { controller.chartId = id; },
+    restoreState(snapshot, options) { restored.push([booted.runtime.getState().mode, snapshot.chartId, options?.applyToEntities !== false]); },
+  });
+  booted.context.document.getElementById = (id) => ({
+    chart, 'codexr-tooling-config-xr-mapping-ui': { textContent: JSON.stringify({ chartEntityIds: ['chart'], normalDataEntityIds: ['chart'] }) },
+  })[id] || null;
+  const saved = (revision) => booted.analysisView().applySharedState({ entityKind: 'analysis-view', mode: 'single', status: 'ready', modeRevision: { single: revision } });
+  return { ...booted, chart, controller, table, restored, saved };
+}
+
+test('leaving the classic analysis just after a save does not give its fields to the next one', async () => {
+  const { runtime, restored, saved } = bootClassicScene();
+  runtime.register('historical-compare', { activate: () => true, deactivate() {} });
+  saved(1);
+  await tick(20);
+  await runtime.changeAnalysis('historical-compare');
+  await tick(520);
+  assert.deepEqual(restored.filter(([, , applied]) => applied), [], 'nothing is applied over the comparison');
+});
+
+test('a chart picked while the classic analysis reads a save stays', async () => {
+  const { restored, controller, saved } = bootClassicScene();
+  saved(1);
+  await tick(20);
+  controller.chartId = 'bars';
+  await tick(520);
+  assert.deepEqual(restored, [['single', 'bars', true]]);
+});
+
+test('a chart picked on coming back to the classic analysis is not laid down as the one before it', async () => {
+  const { runtime, chart, controller, table } = bootClassicScene();
+  runtime.register('project-evolution', { activate: () => true, deactivate() {} });
+  chart.object3D.scale.set(2, 2, 2);
+  await runtime.changeAnalysis('project-evolution');
+  let ready;
+  table.stable = new Promise((resolve) => { ready = resolve; });
+  await runtime.changeAnalysis('single');
+  assert.equal(chart.object3D.scale.x, 2, 'it comes back as it was left');
+  controller.chartId = 'donut';
+  chart.object3D.scale.set(0.6, 0.6, 0.6);
+  chart.object3D.rotation.set(1.57, 0, 0);
+  ready({ valid: true });
+  await tick(20);
+  assert.equal(chart.object3D.scale.x, 0.6);
+  assert.equal(chart.object3D.rotation.x, 1.57);
+});
 
 test('a never-settling activate is abandoned when the user picks another mode', async () => {
   const { runtime } = bootRuntime();
@@ -274,6 +337,29 @@ test('a room snapshot after a server restart is applied even with a lower view r
   assert.equal(runtime.getState().lastAuthoritativeViewRevision, 3);
 });
 
+test('#1177 the room telling again the analysis on the table (a connection that came back) keeps the chart and fields it shows', async () => {
+  const { runtime, analysisView } = bootRuntime();
+  const saved = [];
+  const restored = [];
+  runtime.register('single', {
+    consumesSnapshot: true,
+    captureState: () => ({ chartId: 'boats' }),
+    restoreState: ({ savedState }) => { restored.push(savedState?.chartId); },
+    activate: ({ savedState }) => { saved.push(savedState?.chartId); },
+    deactivate() {},
+  });
+  runtime.register('dependency-graph', { activate() {}, deactivate() {} });
+  await runtime.changeAnalysis('single');
+  await runtime.changeAnalysis('dependency-graph');
+  await runtime.changeAnalysis('single');
+  assert.deepEqual([restored, saved], [['boats'], [undefined, 'boats']], 'coming back restores what was left');
+  analysisView().applySharedState({ mode: 'single', viewRevision: 3, status: 'ready' }, { source: 'snapshot' });
+  await tick(20);
+  assert.equal(saved.length, 3, 'the snapshot refreshes the analysis');
+  assert.equal(saved[2], undefined, 'and brings nothing old back');
+  assert.equal(restored.length, 1);
+});
+
 test('the selector panel grows with its options: none of them, nor a disabled one\'s tooltip, hangs below it', () => {
   const booted = bootRuntime();
   const { runtime } = booted;
@@ -295,4 +381,18 @@ test('the selector panel grows with its options: none of them, nor a disabled on
   }
   const headline = children.find(child => child.attributes['data-codexr-mode-selector-status']);
   assert.ok(y(headline) < height / 2 && y(headline) > y(options[0]), 'the headline stays inside the top, above the first option');
+});
+
+test('a classic chart left before it was fitted to the table does not come back at its raw size', async () => {
+  const { runtime, chart } = bootClassicScene();
+  runtime.register('project-evolution', { activate: () => true, deactivate() {} });
+  const containment = { normalized: false };
+  chart.components = { 'codexr-chart-containment': containment };
+  chart.object3D.scale.set(1.5, 1.5, 1.5);
+  await runtime.changeAnalysis('project-evolution');
+  containment.normalized = true;
+  chart.object3D.scale.set(0.2, 0.2, 0.2);
+  await runtime.changeAnalysis('single');
+  await tick(20);
+  assert.equal(chart.object3D.scale.x, 0.2);
 });

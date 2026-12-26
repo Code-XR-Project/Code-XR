@@ -12,6 +12,8 @@
   var ENTITY_ID = 'main';
   var COMPONENT = 'codexr-agent-flow';
   var RAYCAST_CLASS = 'babiaxraycasterclass';
+  // The buttons of Agent Flow's panels and cards.
+  var BUTTON_CLASS = 'codexr-agent-flow-button';
   var ACCENT = '#10b981';
   // Same anchor as the dependency graph root ('0 1.02 -18'), lowered onto the
   // tabletop: the table's top slab ends at y = 0.92 and its glass sits about
@@ -22,7 +24,6 @@
   // maxHeight keeps the skyline under a standing viewer's eye line (the table
   // top is 0.935 m up), so the UFO lane above it is at eye height.
   var CITY = { width: 4.7, depth: 2.35, maxHeight: 0.55, minHeight: 0.04 };
-  var SURFACE = { width: 6.514, depth: 4.118 };
   // The timeline is a lectern along the front edge (the side facing the
   // viewer, +z), tilted toward the user: flat on the table it would be read at
   // a grazing angle from where people stand.
@@ -95,11 +96,15 @@
     dataset: null,
     timeline: null,
     loadGeneration: 0,
+    // The download on its way: { sourceId, generation, done, next } (datasetAndProtocol.js).
+    download: null,
     viewGeneration: 0,
     loadError: null,
     sources: [],
     activeSourceId: null,
     sourcePage: 0,
+    // #1139: the Claude Code chat whose row asks "Delete this chat? Yes / No".
+    confirmDeleteId: null,
     sourcesRequested: false,
     toggles: { trail: true, heat: false, blast: false, rings: false, seeThrough: true, forecast: true },
     motion: true,
@@ -111,7 +116,11 @@
     unregisterPanel: null,
     unsubscribeBudget: null,
     originalRoots: [],
-    playback: null
+    playback: null,
+    // #1141: what the chat's agent or the editor points at (pointer.js).
+    pointer: null,
+    // #1148: the last replay request this page answered (its time).
+    replayedAt: 0
   };
   var refs = {};
 
@@ -130,12 +139,9 @@
   function setNodeVisible(node, visible) { common().setNodeVisible(node, visible); }
   function compact(value, max) { return common().truncateText(value, max); }
 
+  var TEXT = { position: '0 0 0.02', width: 5, color: '#ffffff', align: 'center', wrapCount: 42, fold: true };
   function text(value, position, width, color, align, wrapCount) {
-    return entity('a-text', {
-      value: sceneText(value || ''), position: position || '0 0 0.02', width: width || 5,
-      color: color || '#ffffff', align: align || 'center', baseline: 'center',
-      'wrap-count': wrapCount || 42
-    });
+    return common().createText(TEXT, value, position, width, color, align, wrapCount);
   }
 
   function setText(node, value, color) {

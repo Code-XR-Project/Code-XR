@@ -76,7 +76,7 @@ export class HeadWatcher {
     private dirs: { gitDir: string; commonDir: string } | null = null;
     private last: string | null = null;
     private timer: NodeJS.Timeout | null = null;
-    private polling = false;
+    private polling: Promise<void> | null = null;
     private stopped = false;
 
     constructor(options: HeadWatcherOptions) {
@@ -113,11 +113,17 @@ export class HeadWatcher {
     }
 
     /** One check (the timer's; tests call it directly). */
-    async poll(): Promise<void> {
-        if (this.polling || !this.dirs || this.stopped) {
+    poll(): Promise<void> {
+        this.polling ??= this.check().finally(() => {
+            this.polling = null;
+        });
+        return this.polling;
+    }
+
+    private async check(): Promise<void> {
+        if (!this.dirs || this.stopped) {
             return;
         }
-        this.polling = true;
         try {
             const current = await readHead(this.dirs.gitDir, this.dirs.commonDir).catch(() => null);
             const previous = this.last;
@@ -136,8 +142,6 @@ export class HeadWatcher {
             }
         } catch (error) {
             this.options.log?.(`Could not read HEAD: ${String(error)}`);
-        } finally {
-            this.polling = false;
         }
     }
 }

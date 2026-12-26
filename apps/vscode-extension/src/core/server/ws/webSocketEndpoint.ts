@@ -1,6 +1,7 @@
 import * as http from 'http';
 import * as net from 'net';
 import { WebSocket, WebSocketServer } from 'ws';
+import { requestPath } from '../http/requestPath';
 
 /**
  * The room every browser joins when it names none. It is part of the wire
@@ -24,12 +25,23 @@ export const WEBSOCKET_HEARTBEAT_MS = 25_000;
  */
 export const WEBSOCKET_MAX_PAYLOAD_BYTES = 5 * 1024 * 1024;
 
+/** What a device that does not answer has to say goodbye; `ws` alone waits 30 s for it. */
+const GOODBYE_MS = 2000;
+
+/** Closes a socket, also when the other side is asleep (#1341). */
+export function closeSocket(socket: WebSocket, code?: number, reason?: string): void {
+    socket.close(code, reason);
+    setTimeout(() => socket.terminate(), GOODBYE_MS).unref();
+}
+
 export interface WebSocketEndpointHandlers {
     /** Decides an upgrade on this path; a refused one has its socket destroyed. */
     authorize: (request: http.IncomingMessage) => boolean;
     onConnection: (socket: WebSocket, request: http.IncomingMessage) => void;
     /** A tighter per-message cap than the default, for endpoints that carry only JSON. */
     maxPayloadBytes?: number;
+    /** Sent with each ping, which a page cannot see: it tells the page that its connection is alive (#1375). */
+    heartbeatMessage?: string;
 }
 
 export interface WebSocketEndpoint {
@@ -70,6 +82,9 @@ export function attachWebSocketEndpoint(
             alive.delete(client);
             try {
                 client.ping();
+                if (handlers.heartbeatMessage) {
+                    client.send(handlers.heartbeatMessage);
+                }
             } catch {
                 client.terminate();
             }
@@ -77,8 +92,7 @@ export function attachWebSocketEndpoint(
     }, heartbeatMs);
     heartbeat.unref?.();
     const upgradeHandler = (req: http.IncomingMessage, socket: net.Socket, head: Buffer): void => {
-        const pathname = new URL(req.url || '/', 'http://codexr.local').pathname;
-        if (pathname !== endpointPath) {
+        if (requestPath(req.url) !== endpointPath) {
             return;
         }
         if (!handlers.authorize(req)) {
@@ -114,7 +128,7 @@ export function attachWebSocketEndpoint(
             for (const client of socketServer.clients) {
                 const request = upgradeRequests.get(client);
                 if (request && matches(request)) {
-                    client.close(code, reason);
+                    closeSocket(client, code, reason);
                     closed += 1;
                 }
             }

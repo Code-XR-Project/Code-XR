@@ -1,4 +1,5 @@
 import { app, type BrowserWindow } from './host/desktop.ts';
+import { setExcludedFolders } from '@codexr/core/analysis/watchers/excludedFolders';
 import { chatSyncSettingKey, type ChatSyncToolId } from '@codexr/core/chat-sync/chatSync';
 import path from 'node:path';
 import { registerIpcHandlers } from './ipc.ts';
@@ -10,7 +11,7 @@ import { KEYBINDINGS_FILE_NAME } from '../shared/keybindings.ts';
 import { applyColorTheme } from './settings/theme.ts';
 import { applyScenePreferences } from './settings/scenePreferences.ts';
 import { OutputService } from './outputPanel/outputService.ts';
-import { CLAUDE_REMOTE_CONTROL_SETTING, COLOR_THEME_SETTING, formatSettingsFile, REMEMBER_DECISIONS_SETTING } from '../shared/settings.ts';
+import { CLAUDE_REMOTE_CONTROL_SETTING, COLOR_THEME_SETTING, EXCLUDED_FOLDERS_SETTING, formatSettingsFile, REMEMBER_DECISIONS_SETTING } from '../shared/settings.ts';
 import { startCore, type CoreServices } from './core/coreRuntime.ts';
 import { installApplicationMenu, setAboutDependencies } from './menu.ts';
 import { checkForUpdates } from './updates/updateCheck.ts';
@@ -25,7 +26,7 @@ import { folderArgument } from './workspace/workspacePath.ts';
 import { initRecentFolders, openRecentFolder, recentFolderList, setWorkspace } from './workspace/workspaceWindows.ts';
 import { chooseStartupFolder } from './workspace/startupFolder.ts';
 import type { RecentFolderStore } from './recentFolders.ts';
-import { createTerminalHost, type TerminalHost } from './terminal/terminalHost.ts';
+import type { TerminalHost } from './terminal/terminalHost.ts';
 import { startAgents, type AgentServices } from './agents/agentsRuntime.ts';
 import { startAgentSessions, type AgentSessionsRuntime } from './agentSessions/agentSessionsRuntime.ts';
 import { agentMcpSpecs } from './agents/mcp/agentMcpServers.ts';
@@ -47,14 +48,12 @@ export interface BootOptions {
     readonly isDevelopment: boolean;
     readonly isSmoke: boolean;
     readonly isBench: boolean;
-    /** The extension host script, out of the asar archive when packaged. */
+    /** The extension host script. */
     readonly extensionHostPath: string;
-    /** #485: channels the shell answers itself (the Tauri core); they get no handler here. */
-    readonly nativeChannels?: ReadonlySet<string>;
-    /** #485: the terminal host, when the shell owns the ptys (the Tauri core); node-pty otherwise. */
-    readonly createTerminalHost?: (options: { readonly isSmoke: boolean }) => TerminalHost;
-    /** #485: the recent folders, when the shell keeps them (the Tauri core); a file here otherwise. */
-    readonly createRecentFolders?: (onChange: (list: readonly string[]) => void) => RecentFolderStore;
+    /** #485: this side's terminals, over the ptys the Rust core owns. */
+    readonly createTerminalHost: () => TerminalHost;
+    /** #485: the recent folders, which the Rust core keeps. */
+    readonly createRecentFolders: (onChange: (list: readonly string[]) => void) => RecentFolderStore;
 }
 
 export interface BootedServices {
@@ -113,9 +112,9 @@ export async function startServices(options: BootOptions): Promise<BootedService
     // #174: the Output panel collects from the first line on.
     const output = new OutputService();
     output.install();
-    const terminalHost = (options.createTerminalHost ?? createTerminalHost)({ isSmoke });
+    const terminalHost = options.createTerminalHost();
     terminals = terminalHost;
-    const core = startCore({ isSmoke });
+    const core = startCore({ isSmoke, isBench });
     setAboutDependencies({
         async describe() {
             const [python, parsers, cloudflared] = await Promise.all([core.python.status(), core.python.parsersStatus(), core.cloudflared.status()]);
@@ -179,18 +178,22 @@ export async function startServices(options: BootOptions): Promise<BootedService
     const hostManager = new ExtensionHostManager({ service: extensions, hostScript: options.extensionHostPath, isDevelopment });
     extensionHosts = hostManager;
     extensions.attachHost((handle) => hostManager.register(handle));
-    registerIpcHandlers(options.origins, isDevelopment, core, terminalHost, settings, keybindings, output, agentServices, lsp, agentSessions, extensions, options.nativeChannels, isSmoke);
+    registerIpcHandlers({
+        origins: options.origins, isDevelopment, isSmoke, core, terminal: terminalHost, settings, keybindings, output,
+        agents: agentServices, lsp, agentSessions, extensions,
+    });
     const userSettings = (await settings.snapshot(null)).effective;
     // #171: the stored theme, before the first window paints.
     applyColorTheme(userSettings[COLOR_THEME_SETTING]);
     // #714: the Voice settings (#934: and Reduce motion), written into every scene the core serves.
     applyScenePreferences(userSettings);
+    setExcludedFolders(userSettings[EXCLUDED_FOLDERS_SETTING]);
     // CI13 (#405): the display language, before the menu and the first window are built.
     const locale = decideDisplayLanguage(userSettings[LOCALE_SETTING], isSmoke);
     log.info(`Display language: ${locale}.`);
     installApplicationMenu(isDevelopment);
     if (!isSmoke && !isBench) {
-        await initRecentFolders(path.join(app.getPath('userData'), 'recent-folders.json'), (list) => installApplicationMenu(isDevelopment, list), options.createRecentFolders)
+        await initRecentFolders(options.createRecentFolders((list) => installApplicationMenu(isDevelopment, list)))
             .catch((error: unknown) => log.warn(`Recent folders unavailable: ${String(error)}`));
     }
     return { core, terminals: terminalHost, languageServers: lsp, settings, locale };

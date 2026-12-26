@@ -14,6 +14,8 @@ const HTML_ATTRIBUTE_ESCAPES: Record<string, string> = {
     '}': '&#125;',
 };
 
+const ESCAPED_IN_ATTRIBUTE = /[&"<>${}]/g;
+
 /**
  * Make a chart title safe inside `babia-<chart>="...; title: <here>; ..."`
  * (CHARTS-18). A-Frame splits a component string on `;` and has no escape
@@ -27,7 +29,12 @@ export function escapeChartTitleForComponent(title: string): string {
     return String(title ?? '')
         .replace(/[\r\n]+/g, ' ')
         .replace(/;/g, ',')
-        .replace(/[&"<>${}]/g, (character) => HTML_ATTRIBUTE_ESCAPES[character] ?? character);
+        .replace(ESCAPED_IN_ATTRIBUTE, (character) => HTML_ATTRIBUTE_ESCAPES[character] ?? character);
+}
+
+/** The name of a field in that attribute: the ones of a person's own JSON file have any character. */
+function escapeFieldName(fieldName: string): string {
+    return fieldName.replace(ESCAPED_IN_ATTRIBUTE, (character) => HTML_ATTRIBUTE_ESCAPES[character] ?? character);
 }
 
 /**
@@ -152,7 +159,7 @@ export class CreateChart {
         for (const mapping of mappings) {
             const dimension = chart.dimensions.find(d => d.name === mapping.dimension);
             if (dimension) {
-                const fieldName = mapping.dataField;
+                const fieldName = escapeFieldName(mapping.dataField);
                 const upperDimension = mapping.dimension.toUpperCase();
 
                 // Multiple placeholder formats for flexibility
@@ -238,34 +245,4 @@ export class CreateChart {
     private static escapeRegex(str: string): string {
         return str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
     }
-
-    /**
-     * Get available charts with their dimensions
-     */
-    public static getAvailableCharts(): { id: string; name: string; dimensions: string[] }[] {
-        return chartTemplates.map(chart => ({
-            id: chart.id,
-            name: chart.name,
-            dimensions: chart.dimensions.map(d => d.name)
-        }));
-    }
-
-    /**
-     * Get chart metadata by ID
-     */
-    public static getChartMetadata(chartId: string): ChartMetadata | null {
-        return chartTemplates.find(c => c.id === chartId) ?? null;
-    }
-
-    /**
-     * Create default mappings for XR analysis (boats chart)
-     */
-    public static createDefaultXRMappings(): DimensionMapping[] {
-        return [
-            { dimension: 'area', dataField: 'parameters' },
-            { dimension: 'height', dataField: 'lineCount' },
-            { dimension: 'color', dataField: 'complexity' }
-        ];
-    }
 }
-

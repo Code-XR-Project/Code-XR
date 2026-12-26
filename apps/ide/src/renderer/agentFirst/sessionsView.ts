@@ -1,4 +1,5 @@
 import { t } from '../../shared/i18n/i18n.ts';
+import { companyLabel, companyOf } from './agentHubModel.ts';
 import type { AgentSessionMessage, AgentSessionsApi, AgentView, ProjectSessions, SessionSummary } from '../../shared/agentSession.ts';
 import type { TerminalCreated } from '../../shared/api.ts';
 import { el, icon } from '../dom.ts';
@@ -16,6 +17,7 @@ import { highlightParts, type TextRange } from '@codexr/core/agent-transcript/tr
 import { createChatSearchController, searchProjects, searchStatus, type SessionMatch } from './chatSearch.ts';
 import { formatKeybinding, matchesKeybinding, parseKeybinding, type KeyPlatform } from '../commands/keybindings.ts';
 import { currentChatPreferences, onChatPreferences } from '../preferences/applyPreferences.ts';
+import { errorText } from '../../shared/errorText.ts';
 
 /**
  * The left column of the agent-first workbench (AF7, #272): the person's
@@ -72,6 +74,13 @@ export interface SessionsView {
     refreshAgents(probe?: boolean): Promise<void>;
     /** Called whenever the agents list changes (the first-run guide follows it). */
     onAgentsChange(listener: (agents: readonly AgentView[]) => void): void;
+    /** #1095: the projects and chats as the list read them last, and when they change (the Agents home follows them). */
+    projects(): readonly ProjectSessions[];
+    onProjectsChange(listener: (projects: readonly ProjectSessions[]) => void): void;
+    /** #1095: what an agent's setup actions need (the Agents home builds the same actions as the rows). */
+    readonly setupDeps: AgentSetupDeps;
+    /** #1095: opens the add-local-model form under the agents list. */
+    addLocalModel(): void;
     focusSearch(): void;
     /** #538: whether the keyboard focus is in the Chats view (Ctrl/Cmd+F then searches the chats). */
     hasFocus(): boolean;
@@ -140,6 +149,9 @@ export function createSessionsView(container: HTMLElement, deps: SessionsViewDep
     /** #942: the "Needs you" order the last walk saw (see `nextAttention`). */
     let walkOrder: readonly string[] = [];
     let refreshTimer = 0;
+    /** Lists asked for, and the newest one drawn: answers can come out of order. */
+    let refreshTurn = 0;
+    let shownTurn = 0;
     /** #509: a rename field or a delete confirmation is open: drawing the list again would destroy it. */
     let editing = false;
     /** #509: the row that holds the list's single Tab stop (roving tabindex), by its `data-key`. */
@@ -367,6 +379,7 @@ export function createSessionsView(container: HTMLElement, deps: SessionsViewDep
     ]));
 
     const agentListeners: ((list: readonly AgentView[]) => void)[] = [];
+    const projectListeners: ((list: readonly ProjectSessions[]) => void)[] = [];
     const setupDeps: AgentSetupDeps = {
         api: deps.api,
         onStatus: deps.onStatus,
@@ -429,6 +442,7 @@ export function createSessionsView(container: HTMLElement, deps: SessionsViewDep
                 ref: agent.ref,
                 availability: agent.availability,
                 name: agent.name,
+                company: companyLabel(companyOf(agent)),
                 version: agent.installedVersion ?? null,
                 dot: AGENT_DOT[agent.availability],
                 badge: el('span', { className: 'af-badge', attrs: { 'data-availability': agent.availability }, text: availabilityLabel(agent) }),
@@ -452,6 +466,8 @@ export function createSessionsView(container: HTMLElement, deps: SessionsViewDep
         ref: string;
         availability: string;
         name: string;
+        /** #1095: the company behind the agent (Anthropic, OpenAI, Google, Local models...). */
+        company?: string;
         version?: string | null;
         dot: string;
         badge: HTMLElement;
@@ -468,6 +484,7 @@ export function createSessionsView(container: HTMLElement, deps: SessionsViewDep
             icon(ICONS.chevron, 'af-agent-chevron'),
             el('span', { className: `ui-dot af-agent-dot ${row.dot}`, attrs: { 'aria-hidden': 'true' } }),
             el('span', { className: 'af-agent-name', text: row.name }),
+            ...(row.company ? [el('span', { className: 'af-agent-company', text: row.company })] : []),
             ...(row.version ? [el('span', { className: 'af-agent-version muted', text: row.version, attrs: { title: 'Installed by Code-XR IDE' } })] : []),
             // With a quick action in its place, the badge's words stay for a screen reader.
             ...(row.quick ? [el('span', { className: 'sr-only', text: row.badge.textContent ?? '' })] : []),
@@ -916,8 +933,18 @@ export function createSessionsView(container: HTMLElement, deps: SessionsViewDep
     }
 
     async function refresh(): Promise<void> {
-        projects = await deps.api.listProjects();
+        const turn = ++refreshTurn;
+        const listed = await deps.api.listProjects();
+        if (turn < shownTurn) {
+            // A later list is on screen already: this one is older.
+            return;
+        }
+        shownTurn = turn;
+        projects = listed;
         renderProjects();
+        for (const listener of projectListeners) {
+            listener(projects);
+        }
         scheduleWake();
         // #538: a chat that changed may now match (or not): its transcript is searched again, a little later.
         chatSearch.refresh();
@@ -985,6 +1012,14 @@ export function createSessionsView(container: HTMLElement, deps: SessionsViewDep
         onAgentsChange(listener): void {
             agentListeners.push(listener);
         },
+        projects: () => projects,
+        onProjectsChange(listener): void {
+            projectListeners.push(listener);
+        },
+        setupDeps,
+        addLocalModel: () => {
+            openLocalForm(null);
+        },
         focusSearch,
         hasFocus(): boolean {
             return document.activeElement instanceof Node && container.contains(document.activeElement);
@@ -1027,8 +1062,4 @@ function capitalize(text: string): string {
 function keyPlatform(platform: string | undefined): KeyPlatform {
     const name = platform ?? (navigator.userAgent.includes('Macintosh') ? 'darwin' : navigator.userAgent.includes('Windows') ? 'win32' : 'linux');
     return name as KeyPlatform;
-}
-
-function errorText(error: unknown): string {
-    return (error instanceof Error ? error.message : String(error)).replace(/^Error invoking remote method '[^']+': (Error: )?/, '');
 }

@@ -8,8 +8,8 @@
 
 /** The navigation order, top to bottom. */
 export const CATEGORY_ORDER: readonly string[] = [
-    'Appearance', 'Workbench', 'Editor', 'Chat', 'Agents', 'XR Scene', 'Voice', 'Team', 'Notifications',
-    'Files', 'Problems', 'Git', 'Terminal', 'Run', 'Outline', 'Breadcrumbs', 'Extensions', 'Application',
+    'Appearance', 'Workbench', 'Editor', 'Chat', 'Agents', 'AI Data', 'XR Scene', 'Agent Flow', 'Voice', 'Team', 'Notifications',
+    'Files', 'Analysis', 'Problems', 'Git', 'Terminal', 'Run', 'Outline', 'Breadcrumbs', 'Extensions', 'Application',
 ];
 
 /** Line icons (24x24 view box, stroked), one per known category. */
@@ -19,12 +19,17 @@ const CATEGORY_ICONS: Readonly<Record<string, string>> = {
     Editor: 'M8 7l-5 5 5 5M16 7l5 5-5 5M13.5 5l-3 14',
     Chat: 'M4 5h16v11H9l-5 4zM8 9h8M8 12h5',
     Agents: 'M6 8h12v11H6zM12 4v4M9.5 13v1M14.5 13v1M3 12v3M21 12v3',
+    // #1215: a document handed to the AI (a page with a folded corner and an arrow out of it).
+    'AI Data': 'M5 3h9l4 4v6M14 3v4h4M5 3v18h8M8 11h6M8 15h4M16 18h6M19 15l3 3-3 3',
     'XR Scene': 'M12 3l8 4.5v9L12 21l-8-4.5v-9zM12 12l8-4.5M12 12v9M12 12L4 7.5',
+    // #1154: a step's path from file to file.
+    'Agent Flow': 'M6 21a2.5 2.5 0 1 0 0-5a2.5 2.5 0 1 0 0 5zM18 8a2.5 2.5 0 1 0 0-5a2.5 2.5 0 1 0 0 5zM8.5 18.5H15a3.5 3.5 0 0 0 0-7H9a3 3 0 0 1 0-6h6.5',
     Voice: 'M12 3a3 3 0 0 1 3 3v5a3 3 0 0 1-6 0V6a3 3 0 0 1 3-3zM5 11a7 7 0 0 0 14 0M12 18v3',
     // #1013: the team ghosts (a ghost: rounded head, wavy hem, two eyes).
     Team: 'M6 20V10a6 6 0 0 1 12 0v10l-2-1.5-2 1.5-2-1.5-2 1.5-2-1.5zM10 10v1M14 10v1',
     Notifications: 'M6 16v-5a6 6 0 0 1 12 0v5l2 2H4zM10 20a2 2 0 0 0 4 0',
     Files: 'M6 3h8l4 4v14H6zM14 3v4h4',
+    Analysis: 'M4 20h16M6 20v-6h3v6M11 20V5h3v15M16 20v-9h3v9',
     Problems: 'M12 4l9 16H3zM12 10v4M12 17v.5',
     Git: 'M6 3v12M6 15a3 3 0 1 0 0 6a3 3 0 1 0 0-6zM18 9a3 3 0 1 0 0-6a3 3 0 1 0 0 6zM18 9c0 6-12 3-12 6',
     Terminal: 'M4 5h16v14H4zM7 9l3 3-3 3M12 15h5',

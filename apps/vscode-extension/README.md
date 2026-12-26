@@ -4,9 +4,9 @@
 
 Code-XR is a Visual Studio Code extension that analyzes your code (complexity, size, structure, dependencies, history) and turns the numbers into something you can actually look at: a 3D scene served locally and opened **in the browser you already have**. Walk around your codebase like a city, watch it update live as you edit, compare two points of its Git history side by side, or replay its whole evolution as a film.
 
-**No VR headset required.** Everything works on a normal desktop with mouse and keyboard, and the 2D LivePanel mode doesn't even leave VS Code. If you do have a headset, the same scene becomes immersive. That's the XR in Code-XR: an extra dimension when you want it, never a requirement.
+**No VR headset required.** Everything works on a normal desktop with mouse and keyboard, and the 2D LivePanel mode can open beside your code in VS Code (*Server Configuration* > *Open Mode*). If you do have a headset, the same scene becomes immersive. That's the XR in Code-XR: an extra dimension when you want it, never a requirement.
 
-Everything runs on your machine: local analysis, local servers, no telemetry, no account, and nothing is downloaded without asking you first (your answer is remembered, so you are asked once).
+Everything runs on your machine: local analysis, local servers, no telemetry, no account. Two things come from the internet by themselves: the first set-up installs the Python packages of the analyzer, in an environment of its own that leaves your Python as it is, and your browser loads the 3D libraries of a scene (A-Frame, BabiaXR) from their public servers. What an optional feature needs, such as `cloudflared` for a session across networks, is downloaded only after asking you (your answer is remembered, so you are asked once).
 
 [![VISSOFT 2025 Distinguished Artifact Award](https://img.shields.io/badge/VISSOFT%202025-Distinguished%20Artifact%20Award-FFD700)](https://conf.researchr.org/info/icsme-2025/icsme-2025-awards)
 [![DOI](https://img.shields.io/badge/DOI-10.1109%2FVISSOFT67405.2025.00034-1f6feb)](https://doi.org/10.1109/VISSOFT67405.2025.00034)
@@ -18,7 +18,7 @@ Everything runs on your machine: local analysis, local servers, no telemetry, no
 [![BabiaXR](https://img.shields.io/badge/BabiaXR-Powered-purple)](https://babiaxr.gitlab.io/)
 [![VS Code](https://img.shields.io/badge/VS%20Code-1.98%2B-007ACC?logo=visualstudiocode&logoColor=white)](https://code.visualstudio.com/)
 [![HTTPS](https://img.shields.io/badge/HTTPS-Supported-green)](https://developer.mozilla.org/en-US/docs/Web/Security/Secure_Contexts)
-[![Python](https://img.shields.io/badge/Python-3.7%2B-blue)](https://www.python.org/)
+[![Python](https://img.shields.io/badge/Python-3.10%2B-blue)](https://www.python.org/)
 [![Documentation](https://img.shields.io/badge/Docs-Official%20Website-blue)](https://code-xr.adrianmonteslinares.com/)
 [![Author](https://img.shields.io/badge/Author-adrianmonteslinares.com-lightgrey)](https://adrianmonteslinares.com/)
 [![Support](https://img.shields.io/badge/Support-Buy%20Me%20a%20Coffee-FFDD00?logo=buy-me-a-coffee&logoColor=black)](https://buymeacoffee.com/adrianadyrx)
@@ -100,7 +100,7 @@ They appear in *Files by Language* and get every metric, in the LivePanel, in th
 |---|---|---|
 | **Cognitive complexity** | How hard a function's control flow is to *read*. Each `if`, loop or `catch` costs more the deeper it is nested (SonarSource's definition). | Two functions with the same cyclomatic complexity can differ a lot here: the deeply nested one is harder to understand. |
 | **Halstead metrics** | Volume, difficulty, effort and estimated bugs, measured from the operators and operands a function uses. | Higher volume and effort mean more code to hold in your head; estimated bugs is a rough count of defects to expect. |
-| **Maintainability index** | One score from 0 to 100 that combines Halstead volume, cyclomatic complexity and lines of code. | Above 50 is good, 20 to 50 is moderate, below 20 is hard to maintain. |
+| **Maintainability index** | One score from 0 to 100 that combines Halstead volume, cyclomatic complexity and lines of code. | 20 or more is good, 10 to 19 is moderate, below 10 is hard to maintain (the bands of Visual Studio, and the colors of the LivePanel). |
 
 Where to see them: the LivePanel tables and cards, and any numeric axis of the chart control panel in the XR scene. Folder and project analyses add per-file summaries (average and maximum cognitive complexity, average and minimum maintainability index, total Halstead volume and estimated bugs).
 
@@ -138,7 +138,7 @@ Put a scene on a Quest (or any standalone headset) by scanning a QR code.
 WebXR needs a secure (HTTPS) address, so the panel picks one for you:
 
 - **Shared server** (*Start Remote Access*): the Cloudflare invitation link, which works from any network.
-- **HTTPS server**: its local network address. The headset must be on the same Wi-Fi and accept the certificate.
+- **HTTPS server**: its local network link, with the key that lets in. The headset must be on the same Wi-Fi and accept the certificate.
 - **Plain HTTP server, not shared**: the panel asks you to start remote access first.
 
 ## What's New in v1.2.0: "Threads, Timelines & Global Networks"
@@ -202,7 +202,7 @@ Where the comparison shows two photographs, Project Evolution plays the movie: t
 ### And the rest of 1.2.0
 
 - **Collaboration 2.0**: persistent identities, host/guest roles with automatic promotion, and a bundled animated avatar (CC0, works offline) with a per-participant colour and a name tag that always faces you.
-- **Cross-network sessions, ready out of the box**: every server you start opens an outbound Cloudflare tunnel automatically, so sharing with someone outside your network is one link away: no router changes, no published IP, a six-digit pairing code that burns itself on a wrong attempt, and full revocation the moment you stop sharing. The invitation link stays valid for as long as you keep sharing, and the whole capability can be turned off in Server Configuration.
+- **Cross-network sessions, when you ask for one**: share a server from Active Servers and it opens an outbound Cloudflare tunnel, so someone outside your network is one link away: no router changes, no published IP, a six-digit pairing code that burns itself on a wrong attempt, and full revocation the moment you stop sharing. The invitation link stays valid for as long as you keep sharing. If you share every time, Server Configuration can open the link with every analysis.
 - **Screen sharing that survives the trip**: guests arriving through the tunnel are served by your own Code-XR server; one encode for the whole audience, quality that follows the audience size.
 - **An in-room user guide**: six colour-coded tabs plus a 24-term metric glossary generated from the real analysis contracts, also served as `guide.html` for reading outside XR.
 - **LivePanel grows two sections**: *Dependency Summary* (counters, top fan-in/fan-out, cycles) and *Historical Comparison* in 2D with a searchable delta table.
@@ -215,7 +215,7 @@ The complete list, including a long round of chart, containment and collaboratio
 
 ## Tutorial: sharing a session across networks
 
-A VR session over your own network needs none of this: a headset on the same Wi-Fi opens the scene directly. Cross-network access exists for the other case, someone who is **not** on your network. It is enabled by default (turn it off in Server Configuration if you prefer): `cloudflared` opens an **outbound** tunnel, so your router never has to accept an incoming connection and your IP is never published, and nobody enters without the code you read out.
+A VR session over your own network needs none of this: a headset on the same Wi-Fi opens the scene directly. Cross-network access exists for the other case, someone who is **not** on your network. Nothing opens until you ask for it: then `cloudflared` opens an **outbound** tunnel, so your router never has to accept an incoming connection and your IP is never published, and nobody enters without the code you read out.
 
 The whole point of the flow below is that a link alone is never enough to get in. Whoever opens it still has to receive a code from you, through a channel you already trust.
 
@@ -223,7 +223,7 @@ Two people are involved, and each step below says which one acts: the **host** r
 
 ### 1. Host: start the server, the tunnel follows
 
-Cross-network connections are enabled by default, so when your analysis server starts, Code-XR opens the tunnel with it (the first time it will offer to download `cloudflared`, once). The sidebar shows the **Cross-network address**, the `trycloudflare.com` invitation link, which also lands on your clipboard; the link stays valid for as long as you keep sharing. If you stopped the connection, **Start remote access** on the server row brings it back. Send the link to your guest however you normally talk to them.
+Choose **Start remote connection** on the running server in Active Servers. Code-XR says what your guests will see and opens the tunnel (the first time it will offer to download `cloudflared`, once). The sidebar shows the **Cross-network address**, the `trycloudflare.com` invitation link, which also lands on your clipboard; the link stays valid for as long as you keep sharing. Your guests see the city and which files your AI agent touches, not what you and the agent write, until you allow it there too. Send the link to your guest however you normally talk to them.
 
 ![The Code-XR sidebar with the cross-network address on a trycloudflare.com link, plus View remote status and Stop remote connection](https://raw.githubusercontent.com/Code-XR-Project/Code-XR/v1.2.0/media/v1.2.0/collaboration/host_user/control_panel.png)
 
@@ -231,7 +231,7 @@ Right below it sit **View remote status** and **Stop remote connection**, and fu
 
 ### 2. Guest: pick how you will appear
 
-The link opens this page. Continue as anonymous, with an alias Code-XR reserves for you, or type a custom name of 2 to 32 characters. Then press **Request access**, which puts you in the waiting room: no code, no entry.
+The link opens this page. Continue without a name, as the User1 or User2 that Code-XR gives you, or type a custom name of 2 to 32 characters. Then press **Request access**, which puts you in the waiting room: no code, no entry.
 
 | | |
 |:---:|:---:|
@@ -267,7 +267,7 @@ A wrong code is burnt immediately on the server, so it can never be retried. The
 
 Click any of them to open their card: display name, role, avatar, when they connected, whether they arrived through the tunnel or from your local network, and the IP address they connected from. Guests carry a **Remove from Session** action; the host cannot be removed.
 
-Removing a remote guest also revokes their session, so the link they have stops working and they need both a new invitation and a new code to come back. Someone on your local network can still reopen the server address, since nothing is gating that beyond the server itself, so stop the server if that is what you want. Either way the person sees a message telling them they were removed rather than the session dying on them.
+Removing a remote guest also revokes their session, and nobody you remove can come back in with the link while the server is open, whether they came through the tunnel or from your local network. You can let them back in from the People panel of the scene. Either way the person sees a message telling them they were removed rather than the session dying on them.
 
 **Stop remote connection** ends everything at once: invitations, sessions and credentials are revoked, and the random `trycloudflare.com` address simply stops existing.
 
@@ -370,11 +370,11 @@ Everything above builds on the workflows introduced up to v1.1.0: the UI, the an
 - **Function List**: Sortable table with complexity, lines of code, and parameter counts
 - **Complexity Distribution**: Visual charts showing complexity patterns across your codebase
 - **Cyclomatic Density**: Advanced complexity metrics per function
-- **Drill-down Details**: Click any function for detailed analysis and code navigation
+- **Function Details**: Lines, nesting, density, cognitive complexity, maintainability and Halstead figures of each function, with a search box
 - **Aggregated Metrics**: Directory and project-level summaries
 - **Dependency Summary**: Node, edge, external and cycle counters with top fan-in / fan-out rankings
 - **Historical Comparison**: Pick two versions and get counts, a metric totals chart and a searchable delta table
-- **Export Capabilities**: Save analysis results for documentation and reporting
+- **Export**: Save a copy of the analysis from its menu in Active Analyses
 
 ### XR Visualization Features
 - **Four analyses on one table**: The classic chart, the dependency graph, the historical dual table and the evolution movie; switch between them in-scene, each keeps its state
@@ -396,16 +396,16 @@ Everything above builds on the workflows introduced up to v1.1.0: the UI, the an
 Code-XR offers powerful analysis modes, each optimized for different file types and use cases. **All analysis modes support 28 code languages plus HTML DOM visualization** with comprehensive file, directory, and project analysis capabilities.
 
 ### LivePanel Analysis Mode
-**Best for:** Detailed metrics review, reporting, and comprehensive code analysis without leaving VS Code
+**Best for:** Detailed metrics review, reporting, and comprehensive code analysis, in your browser or in a panel of VS Code
 
 **Features:**
 - Comprehensive function-level analysis with accurate metrics
 - Enhanced complexity distribution charts with improved layout
 - Cyclomatic density calculations and complexity metrics
-- Interactive drill-down panels for detailed function analysis
+- A table of every function with its metrics, to search and sort
 - Dependency Summary and 2D Historical Comparison sections
 - Real-time updates as you edit code, directories, and projects
-- Export capabilities for reporting and documentation
+- Export of a copy of the analysis from its menu in Active Analyses
 - Support for both standard and deep analysis modes
 
 ### XR Analysis Mode
@@ -427,7 +427,7 @@ Code-XR offers powerful analysis modes, each optimized for different file types 
 - Interactive DOM tree exploration with click-to-expand functionality
 - Element hierarchy visualization with clear parent-child relationships
 - Real-time DOM structure analysis and attribute inspection
-- Automatic routing from any analysis command when dealing with HTML files
+- An HTML file opens in this mode when you click it in the tree view, or with **Code-XR: Visualize DOM**
 - Element details including attributes, content, and positioning
 
 ## Comprehensive Analysis Capabilities
@@ -449,21 +449,21 @@ Code-XR offers powerful analysis modes, each optimized for different file types 
 
 - **Single File Focus**: Concentrated analysis of one file with detailed function-by-function breakdown
 - **Function-level Metrics**: Individual function complexity, parameters, and lines of code
-- **Code Navigation**: Direct navigation to specific functions and classes from analysis results
+- **Code Navigation**: *Open in editor*, in the dependency graph of the XR scene, opens a file or a symbol in VS Code
 - **Instant Analysis**: Immediate results for quick code quality assessment
-- **Export Individual Reports**: Save detailed reports for specific files
+- **Export**: Save a copy of the analysis of a file
 
 ### Directory Analysis Specifics
 Complete directory analysis implementation
 
 - **Batch Processing**: Analyze entire directories with progress tracking and status updates
-- **Recursive Scanning**: Deep analysis modes for comprehensive subdirectory traversal (configurable depth)
+- **Recursive Scanning**: Deep analysis modes for comprehensive subdirectory traversal
 - **Hierarchical Metrics**: Aggregated complexity and LOC metrics across directory structures
 - **Smart File Detection**: Automatic identification and filtering of analyzable files by extension
 - **Directory-level Reporting**: Combined metrics showing directory complexity distribution
 - **Subdirectory Comparison**: Compare complexity across different subdirectories
 - **Large Directory Optimization**: Efficient processing of directories with hundreds of files
-- **Selective Analysis**: Option to exclude certain subdirectories or file patterns
+- **Selective Analysis**: Leave out folders by name, with the setting `codeXR.analysis.excludedFolders`
 
 ### Project Analysis Specifics
 **Workspace-wide comprehensive analysis:**
@@ -537,7 +537,7 @@ Code-XR provides comprehensive analysis for 28 code languages, plus HTML DOM vis
 ### Desktop (no headset needed)
 - **Mouse**: Click and drag to rotate view around code visualizations
 - **WASD Keys**: Navigate through the 3D space like a first-person game
-- **Scroll Wheel**: Zoom in and out for detailed or overview perspectives
+- **Scroll Wheel**: Push or pull a screen while you drag it; to see the charts closer, walk to them
 - **Arrow Keys**: Alternative navigation for fine-tuned movement
 
 ### VR Controllers (optional)
@@ -559,7 +559,7 @@ The **"Active Analyses"** section in the tree view provides comprehensive sessio
 - **Easy Cleanup**: Close analyses you no longer need to free system resources
 - **Session Details**: View detailed information about each active analysis
 - **Browser Integration**: Open analyses directly in your browser
-- **Export a self-contained copy**: Exporting opens a selector where you choose what travels: the normal analysis (always included), the dependency graph (generated during export if you never opened it), and the two git analyses. Picking those pre-analyzes the whole git timeline (up to 240 revisions, shared between both modes, cancellable; it can take a while on big repositories) so the copy is fully interactive offline: serve it with any static HTTP server (`npx serve`) and you can compare ANY two exported revisions and generate ANY movie (Auto, Range or Manual) without Code-XR behind it. A `README-EXPORT.md` inside the copy explains the details
+- **Export a self-contained copy**: Exporting opens a selector where you choose what travels: the normal analysis (always included), the dependency graph (generated during export if you never opened it), and the two git analyses. Picking those pre-analyzes the git timeline that you choose, all the commits of the branch or the latest ones (shared between both modes, cancellable; it can take a while on big repositories) so the copy is fully interactive offline: serve it with any static HTTP server (`npx serve`) and you can compare ANY two exported revisions and generate ANY movie (Auto, Range or Manual) without Code-XR behind it. A `README-EXPORT.md` inside the copy explains the details
 
 ## Configuration and Customization
 
@@ -570,17 +570,16 @@ Access settings directly from the tree view or VS Code preferences:
 - **Deep Analysis Settings**: Configure default behavior for directory and project analysis
 - **Debounce Timing**: Adjust how quickly analysis responds to code changes
 - **Auto-analysis**: Enable/disable automatic re-analysis on file save
-- **File Filtering**: Configure which file types to include/exclude from analysis
-- **Cross-network Connections**: Enable or disable remote access on your servers (on by default; disabling stops every tunnel and removes the `cloudflared` copy Code-XR downloaded). Declining the one-time `cloudflared` download turns this off too, so you are asked again only once you re-enable it.
+- **Folders left out**: Name the folders that no analysis reads (`codeXR.analysis.excludedFolders`)
+- **Internet link with every analysis**: open a Cloudflare link with every server you start (off by default; you can share a single server from Active Servers either way). Turning it off stops every tunnel and removes the `cloudflared` copy Code-XR downloaded. Declining the one-time `cloudflared` download turns it off too.
 
 ### XR Environment Settings
 Customize your scene:
 
 - **Chart Types**: Bars, cylinders, bubbles, boats, and more visualization options
 - **Color Palettes**: Business, Blues, Commerce, Flat, Foxy, and other professional themes
-- **Environment Themes**: Forest, Dream, City, Space, and more immersive backgrounds
+- **Environment Presets**: Forest, Egypt, Dream, Volcano, Japan, and more
 - **Dimension Mapping**: Customize what metrics map to 3D dimensions and colors
-- **Performance Settings**: Adjust rendering quality for your hardware
 
 ## Installation & Setup
 
@@ -674,7 +673,7 @@ Customize your scene:
 ### End-User Requirements
 - **Visual Studio Code**: 1.98.0 or higher
 - **Node.js**: 16+ for extension runtime
-- **Python**: 3.7+ (automatically managed through virtual environment)
+- **Python**: 3.10+ (automatically managed through virtual environment)
 - **Memory**: 4GB RAM minimum, 8GB recommended for large projects
 - **Storage**: 100MB for extension, additional space for analysis results
 
@@ -734,7 +733,7 @@ npm run test
 
 ### Development Requirements (Contributors)
 - **Node.js**: 16+
-- **Python**: 3.7+ (for analysis components)
+- **Python**: 3.10+ (for analysis components)
 - **TypeScript**: For extension development
 - **Webpack**: For bundling (configured automatically)
 

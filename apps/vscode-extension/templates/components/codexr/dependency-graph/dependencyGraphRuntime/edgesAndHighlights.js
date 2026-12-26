@@ -157,7 +157,7 @@
         });
         edgeEl.addEventListener('click', function (clickEvent) {
           clickEvent.stopPropagation?.();
-          self.togglePinnedSelection({ type: 'edge', id: edge.id });
+          togglePinnedByPerson(self, { type: 'edge', id: edge.id });
         });
         this.el.appendChild(edgeEl);
         this.edgeObjects.push(hitMesh);

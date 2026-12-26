@@ -110,6 +110,21 @@ test('relativizeExportArtifacts rewrites only the URL fields, and is idempotent'
     assert.equal(await relativizeExportArtifacts(folder), 0);
 });
 
+test('the exported graph of one file opens on that file, not on an empty folder', async () => {
+    const folder = makeTempFolder();
+    writeJson(folder, 'dependencies/dependency-graph-1.json', {
+        revision: 1, targetType: 'file', targetRelativePath: 'JsonObject.java', nodes: [],
+    });
+    const { entities } = await buildExportManifest(folder, {
+        target: { name: 'JsonObject.java', type: 'file', analysisMode: 'XR' },
+        serverCapabilities: XR_CAPABILITIES,
+    });
+    assert.deepEqual(
+        entities.find((entity) => entity.entityKind === 'dependency-graph').scope,
+        { kind: 'file', relativePath: 'JsonObject.java' },
+    );
+});
+
 test('buildExportManifest snapshots the newest artifacts with relative URLs', async () => {
     const folder = buildFullFixture();
     await relativizeExportArtifacts(folder);
@@ -192,6 +207,18 @@ test('offline HTML disables broadcast before any WebSocket runtime initializes',
     );
     assert.equal(collaborationConfig.collaborationEnabled, true);
     assert.equal(collaborationConfig.offlineExport, true);
+});
+
+test('an exported LivePanel says it is a copy before its script runs', async () => {
+    const templates = path.join(__dirname, '..', '..', 'templates', 'analysis_livePanel');
+    for (const [kind, page] of [['directory', 'directoryAnalysis.html'], ['file', 'fileAnalysis.html']]) {
+        const folder = makeTempFolder();
+        fs.copyFileSync(path.join(templates, kind, page), path.join(folder, page));
+        assert.equal(await configureOfflineExportHtml(folder), true, page);
+        const html = fs.readFileSync(path.join(folder, page), 'utf8');
+        const mark = html.indexOf('window.codexrOfflineExport = true;');
+        assert.ok(mark > 0 && mark < html.indexOf('${scriptUri}'), page);
+    }
 });
 
 test('stale artifacts never reactivate modes excluded by the export selector', async () => {

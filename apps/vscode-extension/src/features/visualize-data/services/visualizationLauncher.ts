@@ -4,9 +4,10 @@ import * as fs from 'fs';
 import { BabiaChartRegistry } from '../../../core/charts/chartRegistry';
 import { VisualizeDataStateManager, VisualizeDataState } from '../model/visualizeDataState';
 import { JsonFieldAnalyzer } from './jsonFieldAnalyzer';
+import { measuredFields, writeVisualizationScene } from './visualizationScene';
+import { copyJsonAsUtf8, prepareRowsForScene } from './jsonText';
 import { DimensionMapping } from '../../../core/charts/chartModels';
 import { generateNonce } from '../../../shared/nonceGenerator';
-import { TemplateProcessor } from '../../../core/charts/processing/templateProcessor';
 import { launchServerWithFile } from '../../../core/server/launchServerWithFile';
 import { getLogger } from '../../../platform/logging/sink';
 
@@ -422,33 +423,21 @@ export class VisualizationLauncher {
 
             logger.debug('Using centralized TemplateProcessor for HTML generation');
 
-            // Copy JSON file as data.json
             const dataJsonPath = path.join(visualizationDir, 'data.json');
-            fs.copyFileSync(state.selectedJsonPath, dataJsonPath);
+            copyJsonAsUtf8(state.selectedJsonPath, dataJsonPath);
+            prepareRowsForScene(dataJsonPath, measuredFields(state.selectedChart, state.dimensionMappings));
             logger.debug('Copied data file to:', dataJsonPath);
 
-            // Prepare output path for index.html
-            const indexHtmlPath = path.join(visualizationDir, 'index.html');
-
-            // Use centralized TemplateProcessor to generate the complete XR visualization
-            const result = await TemplateProcessor.generateXRVisualization(
-                state.selectedChart.id,
-                state.dimensionMappings,
-                userVisualizationName,
-                './data.json',
-                this.context,
-                indexHtmlPath,
-                undefined // No analysis data available in data visualization context
-            );
-
-            if (!result.success) {
-                logger.error('TemplateProcessor failed:', result.error);
-                return { 
-                    success: false, 
-                    error: `Template processing failed: ${result.error}` 
-                };
+            const error = await writeVisualizationScene(this.context, visualizationDir, {
+                chart: state.selectedChart,
+                mappings: state.dimensionMappings,
+                fields: state.jsonAnalysis?.fields ?? [],
+                title: userVisualizationName,
+            });
+            if (error !== undefined) {
+                logger.error('TemplateProcessor failed:', error);
+                return { success: false, error: `Template processing failed: ${error}` };
             }
-
             logger.debug('Successfully generated index.html using TemplateProcessor');
             return { success: true };
 
@@ -467,12 +456,5 @@ export class VisualizationLauncher {
     public cleanup(): void {
         logger.debug('VISUALIZE_DATA: Action handler cleanup');
         // Note: We don't dispose the state manager here as it may be used by other components
-    }
-
-    /**
-     * Get state manager instance
-     */
-    public getStateManager(): VisualizeDataStateManager {
-        return this.stateManager;
     }
 }

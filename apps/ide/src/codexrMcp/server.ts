@@ -11,5 +11,5 @@
  * (index.ts) beside it.
  */
 export {
-    CODEXR_MCP_NAME, CODEXR_MCP_VERSION, createCodexrMcpServer, mcpDescription, mcpToolOf, parseArgs, toAnalysisPath, type CodexrMcpOptions,
+    CODEXR_MCP_NAME, CODEXR_MCP_VERSION, createAgentMcpServer, createCodexrMcpServer, mcpDescription, mcpToolOf, parseArgs, toAnalysisPath, type CodexrMcpOptions,
 } from '@codexr/core/agent-context/codexrMcpServer';

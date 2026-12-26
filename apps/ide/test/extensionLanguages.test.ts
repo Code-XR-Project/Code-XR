@@ -201,6 +201,11 @@ exports.activate = function (context) {
             provideCodeLenses() { return [new vscode.CodeLens(new vscode.Range(0, 0, 0, 0))]; },
             resolveCodeLens(lens) { lens.command = { command: 'lang.state', title: 'Show state', arguments: [1] }; return lens; },
         }),
+        vscode.languages.registerReferenceProvider(selector, {
+            provideReferences(doc, position, options, token) {
+                return new Promise((resolve) => token.onCancellationRequested(() => { seen.cancelled = token.isCancellationRequested; resolve([]); }));
+            },
+        }),
         vscode.commands.registerCommand('lang.state', () => {
             const editor = vscode.window.activeTextEditor;
             return {
@@ -310,7 +315,7 @@ describe('language features in the extension host (#260)', () => {
     });
 
     it('announces each provider with its selector and trigger characters', () => {
-        assert.deepEqual(registrations.map((registration) => registration.kind), ['hover', 'completion', 'definition', 'documentSymbol', 'codeAction', 'codeLens']);
+        assert.deepEqual(registrations.map((registration) => registration.kind), ['hover', 'completion', 'definition', 'documentSymbol', 'codeAction', 'codeLens', 'references']);
         const completion = registrations.find((registration) => registration.kind === 'completion');
         assert.deepEqual(completion?.selector, [{ language: 'plaintext', scheme: 'file' }]);
         assert.deepEqual(completion?.triggerCharacters, ['.']);
@@ -349,6 +354,15 @@ describe('language features in the extension host (#260)', () => {
         const lens = await main.request<{ command?: { id: string; args?: unknown[] } }>(HOST_METHODS.provide, { handle: handleOf('codeLens'), kind: 'resolveCodeLens', path: file, args: { cacheId: lenses.cacheId, index: 0 } });
         assert.deepEqual(lens.command, { id: 'lang.state', title: 'Show state', args: [1] });
         assert.equal(await main.request(HOST_METHODS.provide, { handle: 999, kind: 'hover', path: file, args: {} }), null, 'an unknown provider answers nothing');
+    });
+
+    it('tells a provider that the workbench does not need its answer any more', async () => {
+        const answer = main.request(HOST_METHODS.provide, { handle: handleOf('references'), kind: 'references', path: file, args: { position: [0, 0] }, requestId: 7 });
+        main.notify(HOST_METHODS.cancelProvide, 8);
+        main.notify(HOST_METHODS.cancelProvide, 7);
+        assert.deepEqual(await answer, []);
+        const state = await main.request<{ seen: { cancelled?: boolean } }>(HOST_METHODS.executeCommand, 'lang.state', []);
+        assert.equal(state.seen.cancelled, true);
     });
 
     it('applies the editor changes in order and fires the events, diagnostics included', async () => {

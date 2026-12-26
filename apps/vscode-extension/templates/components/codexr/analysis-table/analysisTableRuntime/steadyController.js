@@ -189,9 +189,9 @@
         && yStep.nextValue > 0
         && zStep.nextValue > 0
       ) {
-        changed = Math.abs(xStep.nextValue - object3D.scale.x) > 0.0001
-          || Math.abs(yStep.nextValue - object3D.scale.y) > 0.0001
-          || Math.abs(zStep.nextValue - object3D.scale.z) > 0.0001;
+        changed = isScaleChange(xStep.nextValue, object3D.scale.x)
+          || isScaleChange(yStep.nextValue, object3D.scale.y)
+          || isScaleChange(zStep.nextValue, object3D.scale.z);
         if (changed) {
           object3D.scale.set(xStep.nextValue, yStep.nextValue, zStep.nextValue);
           object3D.updateMatrixWorld(true);

@@ -12,8 +12,8 @@ const path = require('node:path');
 const vm = require('node:vm');
 
 const projectRoot = path.resolve(__dirname, '..', '..');
-const { readAssembledRuntime } = require(path.join(projectRoot, 'test', 'helpers', 'runtimeAssembly.cjs'));
-const common = require(path.join(projectRoot, 'templates', 'components', 'common', 'codexrCommonRuntime.js'));
+const { readAssembledRuntime, requireAssembledRuntime } = require(path.join(projectRoot, 'test', 'helpers', 'runtimeAssembly.cjs'));
+const common = requireAssembledRuntime('common', 'codexrCommonRuntime.js');
 const plain = (value) => JSON.parse(JSON.stringify(value));
 
 const day = (iso) => Date.parse(`${iso}T12:00:00Z`);
@@ -90,6 +90,19 @@ test('#654 the evolution HUD: the frame\'s window from its commit time or its da
     assert.equal(healthOfDataset({ status: 'ready', health: { windows: [] } }), null);
     assert.equal(healthOfDataset({ status: 'insufficient-history', health: HEALTH }), null);
     assert.equal(healthOfDataset(null), null);
+});
+
+test('while the Code forecast is paused, a movie does not ask to open it', () => {
+    const read = (dir, file) => readAssembledRuntime(dir, file);
+    const sandbox = { console, setTimeout() { return 1; }, clearTimeout() {}, CodeXRCommonRuntime: common };
+    sandbox.window = sandbox;
+    let paused = true;
+    sandbox.CodeXRAnalysisModeRuntime = { isModePaused: (mode) => mode === 'forecast' && paused };
+    vm.runInNewContext(read('project-evolution', 'projectEvolutionRuntime.js'), sandbox, { filename: 'projectEvolutionRuntime.js' });
+    const { healthHudModel } = sandbox.CodeXRProjectEvolutionRuntime.__testing;
+    assert.equal(healthHudModel(null, { date: '2026-02-10' }).line, '');
+    paused = false;
+    assert.match(healthHudModel(null, { date: '2026-02-10' }).line, /open the Code forecast/);
 });
 
 test('the evolution HUD fetches no forecast that the room does not have (no 404 on every load)', () => {

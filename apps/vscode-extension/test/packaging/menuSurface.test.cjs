@@ -13,6 +13,8 @@ const { commands, menus, submenus } = manifest.contributes;
 const UI_LOCK_GUARD = '!codeXR.pythonEnv.uiLocked';
 const SUBMENU = 'codeXR.analysis.contextMenu';
 const REVEAL_IN_SCENE = 'codeXR.analysis.revealInScene';
+/** #1221: reveal, with the camera going there. */
+const GO_TO_FILE = 'codeXR.scene.goToFile';
 const ANALYZE_IN_SCENE = 'codeXR.analysis.analyzeInScene';
 
 const RUN_LAST_FILE = ['analyzeFile', 'analyzeFileXR'];
@@ -28,6 +30,7 @@ const MENU_SURFACE = {
     ],
     'explorer/context': [
         ...runLast([...RUN_LAST_FILE, ...RUN_LAST_DIRECTORY, ...RUN_LAST_PROJECT, 'visualizeDOM']),
+        GO_TO_FILE,
         // #339 and #178: on a file or folder (reveal: files only), while an analysis server runs.
         ANALYZE_IN_SCENE,
         REVEAL_IN_SCENE,
@@ -36,6 +39,7 @@ const MENU_SURFACE = {
     // The editor has no folder under the cursor: no directory entries.
     'editor/context': [
         ...runLast([...RUN_LAST_FILE, ...RUN_LAST_PROJECT, 'visualizeDOM']),
+        GO_TO_FILE,
         // #1005: ask the file about itself (talk to the buildings), while an analysis server runs.
         'codeXR.editor.askFile',
         // #536: "Ask agent" about the function under the cursor, once the metric checks measured something.
@@ -51,6 +55,7 @@ const MENU_SURFACE = {
         'codeXR.analysis.activeAnalyses.viewInBrowser',
         'codeXR.analysis.activeAnalyses.exportFolder',
         'codeXR.analysis.activeAnalyses.close',
+        'codeXR.analysis.activeAnalyses.retry',
         'codeXR.activeServers.removeParticipant',
         // #953: a chat row of AI AGENTS > Agent chats.
         'codeXR.agentChats.openIn',
@@ -78,6 +83,10 @@ const MENU_SURFACE = {
         'codeXR.editor.riskLens.show',
         'codeXR.agents.askAboutFileRisk',
         'codeXR.editor.askFile',
+        // The team tour is of the paused Code Forecast (#1113).
+        'codeXR.analysis.showTeamGhosts',
+        'codeXR.analysis.replayTeamHistory',
+        'codeXR.analysis.newcomerTour',
     ],
 };
 
@@ -230,4 +239,19 @@ test('a command carries an icon if and only if a menu renders it (inert icons ar
         [],
         'an exemption that no longer applies must leave INERT_ICON_EXEMPTIONS (the list only shrinks)',
     );
+});
+
+test('the menus offer the analysis of a file for every language that Code-XR measures, and for no other', () => {
+    const { SUPPORTED_LANGUAGES } = require('../../out/core/analysis/languages/supportedLanguages.js');
+    const measured = Object.entries(SUPPORTED_LANGUAGES).filter(([id]) => id !== 'html').flatMap(([, language]) => language.extensions);
+    const entries = Object.values(menus).flat().filter((entry) => /\.analyzeFile(XR)?$/.test(entry.command) && entry.when !== 'false');
+    assert.equal(entries.length, 6);
+    for (const { command, when } of entries) {
+        const [, source, flags] = /resourceExtname =~ \/(.+?)\/(\w*)(?= &&)/.exec(when);
+        const offered = new RegExp(source, flags);
+        assert.deepEqual(measured.filter((extension) => !offered.test(extension)), [], command);
+        // Most files of R end in a capital letter.
+        assert.ok(offered.test('.R'), command);
+        assert.deepEqual(['.md', '.json', '.html', '.jsx'].filter((extension) => offered.test(extension)), [], command);
+    }
 });

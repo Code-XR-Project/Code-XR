@@ -1,4 +1,4 @@
-import { app, BrowserWindow } from '../host/desktop.ts';
+import { app } from '../host/desktop.ts';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -6,6 +6,7 @@ import { getHost, initializeHost } from '@codexr/core/host/hostRegistry';
 import { setServerBindHost } from '@codexr/core/server/serverBindHost';
 import { setLocalSceneLibraries } from '@codexr/core/server/http/localSceneLibraries';
 import { IPC_EVENTS, type HostNotification, type ProgressEvent } from '../../shared/api.ts';
+import { broadcast } from '../broadcast.ts';
 import { createIdeHost } from './ideHost.ts';
 import { PythonEnvironmentService } from '../python/pythonEnvironment.ts';
 import { AnalysisService } from '../analysis/analysisService.ts';
@@ -16,6 +17,8 @@ import { FunctionMetricsService } from '../problems/functionMetricsService.ts';
 import { installRoot as extensionInstallRoot } from '../appIcon.ts';
 import { CloudflaredService } from '../dependencies/cloudflaredService.ts';
 import { setFolderChangeListener } from '../workspace/workspaceWindows.ts';
+import { sweepWorkspaceStorage, WORKSPACES_FOLDER } from './workspaceStorage.ts';
+import { log } from '../log.ts';
 import type { HostDisposable } from '@codexr/core/host/codeXRHost';
 
 /**
@@ -41,13 +44,18 @@ export interface CoreServices {
 /** Disposed when the app quits: what the core registered (collaboration profiles...). */
 const subscriptions: HostDisposable[] = [];
 
-export function startCore(options: { readonly isSmoke: boolean }): CoreServices {
+export function startCore(options: { readonly isSmoke: boolean; readonly isBench: boolean }): CoreServices {
     // The smoke run must leave no trace in the person's profile (nor in the temp folder).
     const storageDir = options.isSmoke
         ? fs.mkdtempSync(path.join(os.tmpdir(), 'codexr-ide-smoke-core-'))
         : path.join(app.getPath('userData'), 'core');
     if (options.isSmoke) {
         process.once('exit', () => fs.rmSync(storageDir, { recursive: true, force: true }));
+    }
+    if (!options.isSmoke && !options.isBench) {
+        // One IDE runs at a time (single_instance in main.rs); a benchmark may run beside it.
+        void sweepWorkspaceStorage(path.join(storageDir, WORKSPACES_FOLDER), Date.now())
+            .catch((error: unknown) => log.warn(`Could not clean the files of closed analyses: ${String(error)}`));
     }
     const installRoot = extensionInstallRoot();
 
@@ -94,12 +102,4 @@ export function startCore(options: { readonly isSmoke: boolean }): CoreServices 
         }
     });
     return { python, analysis, cloudflared, metrics, servers, codexrSettings, analyses };
-}
-
-function broadcast(event: string, payload: unknown): void {
-    for (const win of BrowserWindow.getAllWindows()) {
-        if (!win.webContents.isDestroyed()) {
-            win.webContents.send(event, payload);
-        }
-    }
 }

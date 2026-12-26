@@ -4,10 +4,9 @@
 // check run in one go; labels added or removed mid-pass restart it.
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const path = require('node:path');
 
-const runtimePath = path.resolve(__dirname, '..', '..', 'templates', 'components', 'common', 'codexrCommonRuntime.js');
-const runtime = require(runtimePath);
+const { requireAssembledRuntime } = require('../helpers/runtimeAssembly.cjs');
+const runtime = requireAssembledRuntime('common', 'codexrCommonRuntime.js');
 
 function seeded(seed) {
     let s = seed >>> 0;

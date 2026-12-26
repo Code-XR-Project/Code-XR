@@ -47,11 +47,10 @@ interface DirectoryScanEntry {
     isSymbolicLink: boolean;
 }
 
-interface DirectoryScanResult {
-    node: WorkspaceSnapshotNode;
-    supportedFiles: FilesByLanguage;
-    unsupportedFiles: string[];
-}
+/** What a scan has found so far, filled by every folder. */
+type FoundFiles = Pick<WorkspaceSnapshot, 'supportedFiles' | 'unsupportedFiles'>;
+
+const byName = new Intl.Collator(undefined, { sensitivity: 'base' });
 
 export class WorkspaceSnapshotService {
     private static instance: WorkspaceSnapshotService | undefined;
@@ -65,6 +64,7 @@ export class WorkspaceSnapshotService {
     private readonly directoryIndex = new Map<string, WorkspaceSnapshotNode>();
     private fileWatcher: vscode.FileSystemWatcher | null = null;
     private refreshTimer: NodeJS.Timeout | undefined;
+    private changedFilesTimer: NodeJS.Timeout | undefined;
     private pendingRefreshAfterCurrentScan = false;
 
     private constructor(private readonly context: vscode.ExtensionContext) {
@@ -143,6 +143,7 @@ export class WorkspaceSnapshotService {
             this.refreshTimer = undefined;
         }
 
+        clearTimeout(this.changedFilesTimer);
         this.fileWatcher?.dispose();
         this.fileWatcher = null;
         this.snapshot = null;
@@ -171,9 +172,11 @@ export class WorkspaceSnapshotService {
             new vscode.RelativePattern(workspaceFolder, '**/*'),
         );
 
-        this.fileWatcher.onDidCreate((uri) => this.handleWorkspaceChange(uri));
-        this.fileWatcher.onDidDelete((uri) => this.handleWorkspaceChange(uri));
-        this.fileWatcher.onDidChange((uri) => this.handleWorkspaceChange(uri));
+        const root = workspaceFolder.uri.fsPath;
+        const isShown = (uri: vscode.Uri) => !path.relative(root, uri.fsPath).split(path.sep).some(shouldSkipWorkspaceEntry);
+        this.fileWatcher.onDidCreate((uri) => isShown(uri) && this.handleWorkspaceChange(uri));
+        this.fileWatcher.onDidDelete((uri) => isShown(uri) && this.handleWorkspaceChange(uri));
+        this.fileWatcher.onDidChange((uri) => isShown(uri) && this.handleFileContentChange());
 
         this.context.subscriptions.push(this.fileWatcher);
     }
@@ -188,6 +191,12 @@ export class WorkspaceSnapshotService {
         }
 
         this.scheduleBackgroundRefresh();
+    }
+
+    /** The same files are there, so the scan still holds; the lists sorted by date are drawn again. */
+    private handleFileContentChange(): void {
+        clearTimeout(this.changedFilesTimer);
+        this.changedFilesTimer = setTimeout(() => this._onDidChangeSnapshot.fire(), WATCHER_REFRESH_DEBOUNCE_MS);
     }
 
     private scheduleBackgroundRefresh(): void {
@@ -259,9 +268,10 @@ export class WorkspaceSnapshotService {
         }
 
         const workspaceRootPath = workspaceFolder.uri.fsPath;
-        const rootResult = await this.scanDirectory(workspaceFolder.uri, '');
-        const supportedFiles = this.sortSupportedFiles(rootResult.supportedFiles);
-        const unsupportedFiles = [...rootResult.unsupportedFiles].sort();
+        const found: FoundFiles = { supportedFiles: {}, unsupportedFiles: [] };
+        const root = await this.scanDirectory(workspaceFolder.uri, '', found);
+        const supportedFiles = this.sortSupportedFiles(found.supportedFiles);
+        const unsupportedFiles = found.unsupportedFiles.sort();
         const totalLanguages = Object.keys(supportedFiles).length;
         const totalSupportedFiles = Object.values(supportedFiles).reduce((sum, group) => sum + group.files.length, 0);
         const totalFiles = totalSupportedFiles + unsupportedFiles.length;
@@ -270,7 +280,7 @@ export class WorkspaceSnapshotService {
         return {
             workspaceName: path.basename(workspaceRootPath),
             workspaceRootPath,
-            rootItems: rootResult.node.children,
+            rootItems: root.children,
             supportedFiles,
             unsupportedFiles,
             totalLanguages,
@@ -279,18 +289,15 @@ export class WorkspaceSnapshotService {
         };
     }
 
-    private async scanDirectory(directoryUri: vscode.Uri, relativePath: string): Promise<DirectoryScanResult> {
+    /** The tree of a folder; its files are added to `found`, one by one: a project may have hundreds of thousands. */
+    private async scanDirectory(directoryUri: vscode.Uri, relativePath: string, found: FoundFiles): Promise<WorkspaceSnapshotNode> {
         let directoryEntries: [string, vscode.FileType][];
 
         try {
             directoryEntries = await vscode.workspace.fs.readDirectory(directoryUri);
         } catch (error) {
             logger.warn(() => `Failed to read directory ${directoryUri.fsPath}; skipping it in workspace snapshot.`, error);
-            return {
-                node: this.createDirectoryNode(directoryUri, relativePath, []),
-                supportedFiles: {},
-                unsupportedFiles: [],
-            };
+            return this.createDirectoryNode(directoryUri, relativePath, []);
         }
 
         const normalizedEntries = sortWorkspaceEntries(
@@ -305,18 +312,14 @@ export class WorkspaceSnapshotService {
         );
 
         const children: WorkspaceSnapshotNode[] = [];
-        const supportedFiles: FilesByLanguage = {};
-        const unsupportedFiles: string[] = [];
+        const { supportedFiles, unsupportedFiles } = found;
 
         for (const entry of normalizedEntries) {
             const entryUri = vscode.Uri.joinPath(directoryUri, entry.name);
             const entryRelativePath = relativePath ? path.join(relativePath, entry.name) : entry.name;
 
             if (entry.isDirectory) {
-                const childDirectory = await this.scanDirectory(entryUri, entryRelativePath);
-                children.push(childDirectory.node);
-                this.mergeSupportedFiles(supportedFiles, childDirectory.supportedFiles);
-                unsupportedFiles.push(...childDirectory.unsupportedFiles);
+                children.push(await this.scanDirectory(entryUri, entryRelativePath, found));
                 continue;
             }
 
@@ -345,11 +348,7 @@ export class WorkspaceSnapshotService {
             }
         }
 
-        return {
-            node: this.createDirectoryNode(directoryUri, relativePath, children),
-            supportedFiles,
-            unsupportedFiles,
-        };
+        return this.createDirectoryNode(directoryUri, relativePath, children);
     }
 
     private createDirectoryNode(
@@ -366,26 +365,13 @@ export class WorkspaceSnapshotService {
         };
     }
 
-    private mergeSupportedFiles(target: FilesByLanguage, incoming: FilesByLanguage): void {
-        for (const [languageName, group] of Object.entries(incoming)) {
-            if (!target[languageName]) {
-                target[languageName] = {
-                    language: group.language,
-                    files: [],
-                };
-            }
-
-            target[languageName].files.push(...group.files);
-        }
-    }
-
     private sortSupportedFiles(groups: FilesByLanguage): FilesByLanguage {
         const sortedGroups: FilesByLanguage = {};
 
         for (const [languageName, group] of Object.entries(groups)) {
             sortedGroups[languageName] = {
                 language: group.language,
-                files: [...group.files].sort((left, right) => left.localeCompare(right, undefined, { sensitivity: 'base' })),
+                files: group.files.sort(byName.compare),
             };
         }
 

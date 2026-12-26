@@ -11,6 +11,7 @@ import type { FuturesAdoptResult, FuturesAvailability, FuturesBoardState, Future
 import { chatFutureAgent, type FutureChatsPort } from './chatFutureAgent.ts';
 import { parseFutureId, parseFuturesStartInput } from './futuresInput.ts';
 import { futuresSessionView } from './futuresView.ts';
+import { errorText } from '../../shared/errorText.ts';
 
 /**
  * #1004: alternative futures in the IDE (main process). One entry per
@@ -81,10 +82,6 @@ interface Entry {
 
 const AVAILABILITY_TTL_MS = 10_000;
 
-function message(error: unknown): string {
-    return error instanceof Error ? error.message : String(error);
-}
-
 function isClosed(session: FuturesSession | null): boolean {
     return !session || session.status === 'adopted' || session.status === 'discarded';
 }
@@ -143,7 +140,7 @@ export class FuturesService {
         this.hold(entry, controller);
         entry.running = true;
         this.options.log?.(`Futures session ${controller.current.id} started with ${controller.current.futures.length} futures.`);
-        void controller.run().catch((error: unknown) => this.options.log?.(`Futures session ${controller.current.id} failed: ${message(error)}`)).finally(() => {
+        void controller.run().catch((error: unknown) => this.options.log?.(`Futures session ${controller.current.id} failed: ${errorText(error)}`)).finally(() => {
             entry.running = false;
             this.scheduleSend(entry);
         });
@@ -238,7 +235,7 @@ export class FuturesService {
         if (!worktrees.ok) {
             return { ok: false, reason: 'not-git', message: worktrees.message };
         }
-        const claude = await window.chats.claudeCode().catch((error: unknown) => ({ ok: false, message: message(error) }));
+        const claude = await window.chats.claudeCode().catch((error: unknown) => ({ ok: false, message: errorText(error) }));
         if (!claude.ok) {
             return { ok: false, reason: 'no-agent', message: claude.message ?? 'Claude Code is not available. Install it from the Chats view first.' };
         }
@@ -402,7 +399,7 @@ export class FuturesService {
                 }
                 entry.reloadTimer = setTimeout(() => {
                     entry.reloadTimer = null;
-                    void this.reload(entry, true).catch((error: unknown) => this.options.log?.(`Could not read the futures sessions: ${message(error)}`));
+                    void this.reload(entry, true).catch((error: unknown) => this.options.log?.(`Could not read the futures sessions: ${errorText(error)}`));
                 }, this.options.debounceMs ?? 250);
             });
             entry.watcher.on('error', () => {
@@ -410,7 +407,7 @@ export class FuturesService {
                 entry.watcher = null;
             });
         } catch (error) {
-            this.options.log?.(`Could not watch ${entry.dir}: ${message(error)}`);
+            this.options.log?.(`Could not watch ${entry.dir}: ${errorText(error)}`);
         }
     }
 

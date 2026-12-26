@@ -16,11 +16,6 @@
   var REVEAL_POLL_MS = 250;
   var REVEAL_POLL_LIMIT = 60;
 
-  function revealIsLocalPage() {
-    var host = String(root.location?.hostname || '');
-    return host === 'localhost' || host === '[::1]' || host === '::1' || /^127(?:\.\d{1,3}){3}$/.test(host);
-  }
-
   function normalizeRevealPath(value) {
     return String(value || '').replace(/\\/g, '/').replace(/^\.\//, '').replace(/^\/+/, '');
   }
@@ -152,11 +147,24 @@
     return true;
   }
 
+  /**
+   * #1141: Agent Flow marks with its own beacon and legend (pointer.js)
+   * and never flies: the viewer keeps their camera, also with `fly: true`.
+   * `by` is the chat's agent that points, `functionName` the floor to mark.
+   * Only `moveCamera` (#1148, the person typed `/code-xr focus`) takes it there.
+   */
+  function pointInAgentFlow(relativePath, details) {
+    var runtime = root.CodeXRAgentFlowRuntime;
+    if (typeof runtime?.pointAt !== 'function') { return { shown: false }; }
+    return runtime.pointAt({ path: relativePath, by: details?.by, functionName: details?.function, moveCamera: details?.moveCamera === true });
+  }
+
   /** Marks the file in the analysis on show; false when the scene does not show it. */
-  function revealInScene(path) {
+  function revealInScene(path, details) {
     var relativePath = normalizeRevealPath(path);
     if (!relativePath) { return false; }
     var mode = revealMode();
+    if (mode === 'agent-flow') { return pointInAgentFlow(relativePath, details).shown; }
     var target = mode === 'dependency-graph' ? dependencyElementForPath(relativePath)
       : mode === 'single' ? chartElementForPath(relativePath)
         : null;
@@ -185,12 +193,14 @@
    * pin + flight in the forecast city and the evolution movie. In a headset
    * the flight declines and the mark alone stays. { mode, shown, flight }.
    */
-  function flyToFileInScene(path) {
+  function flyToFileInScene(path, details) {
     var relativePath = normalizeRevealPath(path);
     var mode = revealMode();
     var outcome;
     if (!relativePath) {
       outcome = { shown: false, flight: null };
+    } else if (mode === 'agent-flow') {
+      outcome = pointInAgentFlow(relativePath, details);
     } else if (mode === 'forecast' && root.CodeXRForecastRuntime?.flyToFile) {
       outcome = root.CodeXRForecastRuntime.flyToFile(relativePath);
     } else if (mode === 'project-evolution' && root.CodeXRProjectEvolutionRuntime?.flyToFiles) {
@@ -262,7 +272,7 @@
       revealState.last = { path: normalizeRevealPath(payload.path), mode: 'forecast', fly: false, shown: !!started?.started, flown: null, tour: true };
       return;
     }
-    var fly = payload.fly === true;
+    var fly = payload.fly === true || payload.moveCamera === true;
     var relativePath = normalizeRevealPath(payload.path);
     // #637: the editor's risk lens asks for the Code Forecast, focused on the file.
     if (payload.mode === 'forecast' && root.CodeXRForecastRuntime?.reveal) {
@@ -277,15 +287,15 @@
     }
     // #635: the host asked to fly there too (the Code-XR IDE).
     if (fly) {
-      flyToFileInScene(payload.path);
+      flyToFileInScene(payload.path, payload);
       return;
     }
-    var shown = revealInScene(payload.path);
+    var shown = revealInScene(payload.path, payload);
     revealState.last = { path: relativePath, mode: revealMode(), fly: false, shown: !!shown, flown: false };
   }
 
   function registerSceneReveal(attempt) {
-    if (revealState.registered || !revealIsLocalPage()) { return; }
+    if (revealState.registered || !root.CodeXRCommonRuntime?.isHostComputerPage?.()) { return; }
     var client = root.CodeXRCollaborationRuntime?.getClient?.(root);
     if (typeof client?.onMessage !== 'function') {
       // The collaboration client can load after this runtime; a page with no

@@ -5,6 +5,7 @@ import { el } from '../dom.ts';
 import { applySessionEvent } from '../../shared/agentSession.ts';
 import { BOARD_THROTTLE_MS, activityToRead, buildBoard, columnLabel, movesColumns, staleDetails, stepLabel, type BoardCard } from './boardModel.ts';
 import { shortTime, statusLabel } from './sessionsModel.ts';
+import { errorText } from '../../shared/errorText.ts';
 
 /**
  * #530 (O27): the agent board, an editor tab (`board:agents`) that shows every
@@ -421,8 +422,4 @@ function writeIdleOpen(open: boolean): void {
     } catch {
         // Remembering the fold is a convenience.
     }
-}
-
-function errorText(error: unknown): string {
-    return (error instanceof Error ? error.message : String(error)).replace(/^Error invoking remote method '[^']+': (Error: )?/, '');
 }

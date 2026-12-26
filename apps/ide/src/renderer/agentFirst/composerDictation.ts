@@ -12,7 +12,7 @@ import './composerDictation.css';
  * `chat.dictate` key, Ctrl/Cmd+Shift+Space) starts and stops it; Esc
  * discards. The words heard so far show under the message box while you
  * speak, and the final text goes in at the caret (or over the selection) when
- * it stops. Speech is transcribed on this computer by the local Whisper model
+ * it stops. Speech is transcribed on this computer by the local speech model
  * of the voice commands, through the shared session
  * (`@codexr/core/voice/dictationSession`) and the main process's speech host;
  * when the model is missing the panel shows the same consent the scene asks
@@ -144,7 +144,7 @@ export function createComposerDictation(deps: ComposerDictationDeps): ComposerDi
         card.hidden = phase !== 'needs-model' && phase !== 'downloading';
         if (!card.hidden) {
             cardTitle.textContent = t('dictation.modelTitle');
-            const body = t('dictation.modelBody', { model: model?.label ?? 'Whisper', size: String(model?.megabytes ?? '—'), source: model?.source ?? 'huggingface.co' });
+            const body = t('dictation.modelBody', { model: model?.label ?? 'Parakeet', size: String(model?.megabytes ?? '—'), source: model?.source ?? 'huggingface.co' });
             cardBody.textContent = snapshot.problem === 'download-failed' ? `${problemText(snapshot)} ${body}` : body;
             const progress = snapshot.download;
             const percent = progress && progress.total > 0 ? Math.min(99, Math.floor((progress.received / progress.total) * 100)) : 0;

@@ -1,4 +1,5 @@
 import type { SceneBounds } from '../../shared/api.ts';
+import { baseName } from '../../shared/baseName.ts';
 
 /**
  * Pure checks for the analysis scene view (#16): which URLs it may show and
@@ -48,8 +49,7 @@ export function sanitizeBounds(value: unknown): SceneBounds | null {
 
 /** The analysed folder or file's own name (#155: the header's target). */
 export function targetName(target: string): string {
-    const parts = target.split(/[\\/]/).filter(Boolean);
-    return parts.at(-1) ?? target;
+    return baseName(target);
 }
 
 /** A short title for the scene's header: how it is shown, and the analysed folder or file's name. */

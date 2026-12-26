@@ -9,6 +9,7 @@ import type { CodeXRApi, TerminalCreated } from '../shared/api.ts';
 import type { Problem } from '../shared/problems.ts';
 import { RESTRICTED_TASKS_MESSAGE, USER_TASKS_PATH, type TaskDefinition } from '../shared/tasks.ts';
 import type { NotificationCenter } from './notifications.ts';
+import { errorText } from '../shared/errorText.ts';
 
 const CONFIGURE_ID = '\u0000configure';
 
@@ -112,5 +113,5 @@ function describe(task: TaskDefinition): string {
 }
 
 function message(error: unknown): string {
-    return error instanceof Error ? error.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, '') : String(error);
+    return errorText(error);
 }

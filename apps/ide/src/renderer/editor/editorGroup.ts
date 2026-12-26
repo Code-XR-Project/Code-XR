@@ -25,9 +25,10 @@ import {
     type CloseKind, type GroupSession, type TabSession,
 } from './tabsModel.ts';
 import { EDITORCONFIG_NAME, editorConfigFolders, parseEditorConfig, resolveEditorConfig, type EditorConfigFile, type EditorConfigProperties } from './editorConfig.ts';
-import { FORMAT_TIMEOUT_MS, indentationOf, saveRules, whitespaceEdits, type AutoSave, type FileSettings, type SaveReason } from './saveTransforms.ts';
+import { FORMAT_TIMEOUT_MS, indentationOf, lineEndingOf, saveRules, whitespaceEdits, type AutoSave, type FileSettings, type SaveReason } from './saveTransforms.ts';
 import { createClosedEditors } from './closedEditors.ts';
 import { askConfirm } from '../confirmDialog.ts';
+import { errorText } from '../../shared/errorText.ts';
 
 /**
  * The editor area (#14): one model per open file, and one or two editor
@@ -84,8 +85,8 @@ interface Doc {
     lensStale: boolean;
     /** #170: the pending auto save after a delay. */
     autoSaveTimer: ReturnType<typeof setTimeout> | undefined;
-    /** #170: a save is being written (an auto save does not start a second one). */
-    saving: boolean;
+    /** #170: the save being written (an auto save does not start a second one, Save waits for it); null without one. */
+    saving: Promise<boolean> | null;
     readonly listener: monaco.IDisposable;
     /** #256: a custom tab's input (its model is an empty placeholder, never shown); null for a text file. */
     readonly custom: CustomEditorInput | null;
@@ -488,6 +489,8 @@ export function createEditorGroup(
         }));
     }
     const isDirty = (doc: Doc): boolean => doc.model.getAlternativeVersionId() !== doc.savedVersion;
+    /** What is lost if the window or the folder closes now: files, and custom tabs that hold text of their own. */
+    const unsavedDocs = (): Doc[] => [...docs.values()].filter((doc) => isDirty(doc) || doc.customDirty);
     // #178: a tab with unsaved changes no longer matches the measured file on disk.
     const metricLens = installMetricLens(FILE_SCHEME, {
         isStale: (model) => [...docs.values()].some((doc) => doc.model === model && isDirty(doc)),
@@ -579,7 +582,7 @@ export function createEditorGroup(
 
     let reportedUnsaved = 0;
     function reportUnsaved(force = false): void {
-        const count = [...docs.values()].filter(isDirty).length;
+        const count = unsavedDocs().length;
         if (force || count !== reportedUnsaved) {
             reportedUnsaved = count;
             callbacks.onUnsavedChange?.(count);
@@ -723,7 +726,7 @@ export function createEditorGroup(
         startupMarkOnce('editor-model-created');
         const doc: Doc = {
             path: content.path, model, savedVersion: model.getAlternativeVersionId(), mtimeMs: content.mtimeMs,
-            diskState: 'same', bom: content.text.startsWith(BOM), config: {}, autoSaveTimer: undefined, saving: false, lensStale: false,
+            diskState: 'same', bom: content.text.startsWith(BOM), config: {}, autoSaveTimer: undefined, saving: null, lensStale: false,
             custom: null, customDirty: false,
             listener: model.onDidChangeContent(() => {
                 refreshDoc(doc);
@@ -761,7 +764,7 @@ export function createEditorGroup(
         const model = monaco.editor.getModel(uri) ?? monaco.editor.createModel('', 'plaintext', uri);
         const doc: Doc = {
             path: input.id, model, savedVersion: model.getAlternativeVersionId(), mtimeMs: 0,
-            diskState: 'same', bom: false, config: {}, autoSaveTimer: undefined, saving: false, lensStale: false,
+            diskState: 'same', bom: false, config: {}, autoSaveTimer: undefined, saving: null, lensStale: false,
             listener: { dispose: () => undefined }, custom: input, customDirty: false,
         };
         docs.set(doc.path, doc);
@@ -840,7 +843,7 @@ export function createEditorGroup(
             activate(group, tab);
             callbacks.showTabMenu?.(doc.path, event.clientX, event.clientY);
         });
-        group.strip.insertBefore(element, before);
+        group.strip.insertBefore(element, before?.parentElement === group.strip ? before : null);
         group.tabs.set(doc.path, tab);
         refreshDoc(doc);
         return tab;
@@ -1028,7 +1031,7 @@ export function createEditorGroup(
             try {
                 await formatActive();
             } catch (error) {
-                callbacks.onStatus(`${doc.path} was saved without formatting: ${error instanceof Error ? error.message : String(error)}`);
+                callbacks.onStatus(`${doc.path} was saved without formatting: ${errorText(error)}`);
             }
         }
         const cursorLines = reason === 'afterDelay' && isActive
@@ -1052,7 +1055,15 @@ export function createEditorGroup(
     }
 
     async function saveFile(doc: Doc, reason: SaveReason = 'explicit'): Promise<boolean> {
-        if (!isDirty(doc)) {
+        // The file it is being written over would look changed by someone else.
+        while (doc.saving && reason === 'explicit') {
+            await doc.saving.catch(() => undefined);
+        }
+        if (!isOpen(doc)) {
+            return false;
+        }
+        // A file deleted on disk is written again even when nothing was typed.
+        if (!isDirty(doc) && !(reason === 'explicit' && doc.diskState === 'deleted')) {
             return true;
         }
         if (reason !== 'explicit' && (doc.saving || doc.diskState !== 'same')) {
@@ -1060,20 +1071,37 @@ export function createEditorGroup(
             return false;
         }
         clearTimeout(doc.autoSaveTimer);
-        doc.saving = true;
+        doc.saving = writeFile(doc, reason);
         try {
-            return await writeFile(doc, reason);
+            return await doc.saving;
         } finally {
-            doc.saving = false;
+            doc.saving = null;
             // CI9 (#401): edits typed while the file was being written wait for the next auto save.
-            if (docs.get(doc.path) === doc) {
+            if (isOpen(doc)) {
                 scheduleAutoSave(doc);
             }
         }
     }
 
+    const isOpen = (doc: Doc): boolean => docs.get(doc.path) === doc;
+
+    /** Makes a deleted file again, with the folders that went with it, empty. */
+    async function createAgain(path: string): Promise<void> {
+        const folders = path.split('/');
+        const name = folders.pop() ?? '';
+        let parent = '';
+        for (const folder of folders) {
+            await api.createEntry(parent, folder, 'directory').catch(() => undefined); // most are still there
+            parent = parent ? `${parent}/${folder}` : folder;
+        }
+        await api.createEntry(parent, name, 'file');
+    }
+
     async function writeFile(doc: Doc, reason: SaveReason): Promise<boolean> {
         await prepareSave(doc, reason);
+        if (!isOpen(doc)) {
+            return false; // closed while it was being formatted
+        }
         const version = doc.model.getAlternativeVersionId();
         const write = (expected: number | undefined) => api.writeFile(doc.path, fileText(doc), expected);
         try {
@@ -1081,20 +1109,26 @@ export function createEditorGroup(
             try {
                 result = await write(doc.mtimeMs);
             } catch (error) {
-                if (!String(error).includes(MODIFIED_ON_DISK)) {
+                const deleted = String(error).includes('ENOENT');
+                if (!isOpen(doc) || (!deleted && !String(error).includes(MODIFIED_ON_DISK))) {
                     throw error;
                 }
                 if (reason !== 'explicit') {
-                    doc.diskState = 'changed';
+                    doc.diskState = deleted ? 'deleted' : 'changed';
                     refreshDoc(doc);
-                    callbacks.onStatus(`${doc.path} changed on disk, so it was not auto-saved. Save it to choose.`);
+                    callbacks.onStatus(`${doc.path} ${deleted ? 'was deleted' : 'changed'} on disk, so it was not auto-saved. Save it to ${deleted ? 'write it again' : 'choose'}.`);
                     return false;
                 }
-                if (!await askConfirm(`${doc.path} changed on disk since it was opened.\n\nOverwrite it with your version?`)) {
+                if (deleted) {
+                    await createAgain(doc.path);
+                } else if (!await askConfirm(`${doc.path} changed on disk since it was opened.\n\nOverwrite it with your version?`)) {
                     callbacks.onStatus(`${doc.path} was not saved: it changed on disk.`);
                     return false;
                 }
                 result = await write(undefined);
+            }
+            if (!isOpen(doc)) {
+                return true;
             }
             doc.savedVersion = version;
             doc.mtimeMs = result.mtimeMs;
@@ -1120,16 +1154,25 @@ export function createEditorGroup(
             }
             return;
         }
+        const known = doc.mtimeMs;
         let content: FileContent;
         try {
             content = await api.readFile(doc.path);
         } catch {
-            if (doc.diskState !== 'deleted') {
+            if (isOpen(doc) && doc.diskState !== 'deleted') {
                 doc.diskState = 'deleted';
                 refreshDoc(doc);
                 callbacks.onStatus(`${doc.path} was deleted on disk. Its text stays open until you close the tab.`);
             }
             return;
+        }
+        if (!isOpen(doc)) {
+            return; // closed while reading
+        }
+        if (doc.saving || doc.mtimeMs !== known) {
+            // Saved while it was being read: that may be the text of before, or this very save's.
+            await doc.saving?.catch(() => undefined);
+            return followDisk(doc);
         }
         if (content.kind !== 'text' || content.mtimeMs === doc.mtimeMs) {
             if (doc.diskState === 'deleted' && content.kind === 'text') {
@@ -1137,9 +1180,6 @@ export function createEditorGroup(
                 refreshDoc(doc);
             }
             return;
-        }
-        if (docs.get(doc.path) !== doc) {
-            return; // closed while reading
         }
         if (isDirty(doc)) {
             doc.diskState = 'changed';
@@ -1150,12 +1190,24 @@ export function createEditorGroup(
         takeDiskText(doc, content);
     }
 
+    /**
+     * Puts a whole file's text in the document, as one undoable edit. The model holds neither the byte
+     * order mark (it would show as a character on line 1) nor, in an edit, other line endings than its own.
+     */
+    function replaceText(doc: Doc, text: string): void {
+        doc.model.pushEditOperations([], [{ range: doc.model.getFullModelRange(), text: text.startsWith(BOM) ? text.slice(BOM.length) : text }], () => null);
+        const eol = lineEndingOf(text);
+        if (eol !== null && eol !== doc.model.getEOL()) {
+            doc.model.pushEOL(eol === '\r\n' ? monaco.editor.EndOfLineSequence.CRLF : monaco.editor.EndOfLineSequence.LF);
+        }
+    }
+
     /** The file's text on disk becomes the document's, as one undoable edit, and the tab is clean. */
     function takeDiskText(doc: Doc, content: Extract<FileContent, { kind: 'text' }>): void {
         clearTimeout(doc.autoSaveTimer);
         doc.bom = content.text.startsWith(BOM);
         if (content.text !== fileText(doc)) {
-            doc.model.pushEditOperations([], [{ range: doc.model.getFullModelRange(), text: content.text }], () => null);
+            replaceText(doc, content.text);
         }
         doc.savedVersion = doc.model.getAlternativeVersionId();
         doc.mtimeMs = content.mtimeMs;
@@ -1174,6 +1226,12 @@ export function createEditorGroup(
             }
             group.strip.classList.remove('is-drop-target');
         }
+    };
+
+    const endDrag = (): void => {
+        dragged?.element.classList.remove('is-dragging');
+        dragged = null;
+        clearDropMarks();
     };
 
     /** Opens `doc` in `group` (a tab of its own there), or activates the tab it already has. */
@@ -1328,6 +1386,8 @@ export function createEditorGroup(
             }
             event.preventDefault();
             const { before } = dropTarget(event);
+            // The strip hears no dragend when the tab leaves it for the other group.
+            endDrag();
             if (moving.group !== group) {
                 moveTabToGroup(moving, group, before);
                 return;
@@ -1341,11 +1401,7 @@ export function createEditorGroup(
             moving.element.scrollIntoView({ block: 'nearest', inline: 'nearest' });
             sessionChanged();
         });
-        strip.addEventListener('dragend', () => {
-            dragged?.element.classList.remove('is-dragging');
-            dragged = null;
-            clearDropMarks();
-        });
+        strip.addEventListener('dragend', endDrag);
         // A vertical wheel scrolls an overflowing strip sideways, as in VS Code.
         strip.addEventListener('wheel', (event) => {
             if (Math.abs(event.deltaY) > Math.abs(event.deltaX) && strip.scrollWidth > strip.clientWidth) {
@@ -1588,12 +1644,16 @@ export function createEditorGroup(
         current.editor.focus();
     }
 
+    /** Counts the resets (another folder): what was still being opened or restored then belongs to the old one. */
+    let resets = 0;
+
     /** Opens `path` in `group`: the document if it is already open (in either group), else read from disk. */
     async function openIn(group: Group, path: string, options: OpenOptions & { viewState?: monaco.editor.ICodeEditorViewState | null; focus?: boolean; before?: Element | null } = {}): Promise<Tab | null> {
         const known = docs.get(path) ?? customDocFor(path);
         if (known) {
             return showDoc(group, known, options);
         }
+        const during = resets;
         let content: FileContent;
         try {
             content = await api.readFile(path);
@@ -1606,8 +1666,8 @@ export function createEditorGroup(
             callbacks.onStatus(content.kind === 'binary' ? `${path} is a binary file.` : `${path} is too large to edit (${size}).`);
             return null;
         }
-        if (!groups.includes(group)) {
-            return null; // the group went while reading
+        if (during !== resets || !groups.includes(group)) {
+            return null; // another folder was opened, or the group went, while reading
         }
         // Opened meanwhile (a double click's first click opened the preview): reuse it.
         const doc = docs.get(path) ?? createDoc(content);
@@ -1616,17 +1676,19 @@ export function createEditorGroup(
 
     /** Restores one group's saved tabs into `group`. */
     async function restoreGroup(group: Group, saved: GroupSession): Promise<void> {
+        const during = resets;
         for (const entry of saved.tabs) {
             if (group.tabs.has(entry.path)) {
                 continue;
             }
             let doc = docs.get(entry.path) ?? customDocFor(entry.path) ?? undefined;
             if (!doc) {
-                let content: FileContent;
-                try {
-                    content = await api.readFile(entry.path);
-                } catch {
-                    continue; // gone since: skipped
+                const content = await api.readFile(entry.path).catch(() => null); // null: gone since, skipped
+                if (during !== resets) {
+                    return;
+                }
+                if (content === null) {
+                    continue;
                 }
                 if (content.kind !== 'text' || group.tabs.has(entry.path)) {
                     continue;
@@ -1706,7 +1768,7 @@ export function createEditorGroup(
             if (fileText(doc) !== expected) {
                 return 'unsaved-changes';
             }
-            doc.model.pushEditOperations([], [{ range: doc.model.getFullModelRange(), text }], () => null);
+            replaceText(doc, text);
             return (await saveFile(doc, 'explicit')) ? 'saved' : 'save-failed';
         },
         async applyWorkspaceEdit(files) {
@@ -1736,7 +1798,7 @@ export function createEditorGroup(
                 try {
                     after = applyTextEdits(bom ? content.text.slice(BOM.length) : content.text, file.edits);
                 } catch (error) {
-                    return { applied: [], error: error instanceof Error ? error.message : String(error) };
+                    return { applied: [], error: errorText(error) };
                 }
                 closed.push({ path: file.path, before: content.text, after: bom ? BOM + after : after, mtimeMs: content.mtimeMs });
             }
@@ -1978,7 +2040,7 @@ export function createEditorGroup(
             try {
                 return await formatActive();
             } catch (error) {
-                callbacks.onStatus(`Could not format ${doc.path}: ${error instanceof Error ? error.message : String(error)}`);
+                callbacks.onStatus(`Could not format ${doc.path}: ${errorText(error)}`);
                 return true;
             }
         },
@@ -2052,12 +2114,19 @@ export function createEditorGroup(
             return { ...firstSession, second: groupSession(second), split, focus: current === second ? 1 : 0 };
         },
         async restore(session: TabSession): Promise<void> {
+            const during = resets;
             const first = groups[0] ?? current;
             await restoreGroup(first, session);
+            if (during !== resets) {
+                return;
+            }
             if (session.second && session.second.tabs.length > 0) {
                 split = clampSplit(session.split ?? DEFAULT_SPLIT);
                 const second = groups[1] ?? createGroup();
                 await restoreGroup(second, session.second);
+                if (during !== resets) {
+                    return;
+                }
                 collapseEmptyGroups();
             }
             const focus = groups[session.focus ?? 0] ?? groups[0];
@@ -2074,7 +2143,13 @@ export function createEditorGroup(
             }
         },
         async saveAll(): Promise<void> {
-            const results = await Promise.all([...docs.values()].map((doc) => saveFile(doc)));
+            const results = await Promise.all(unsavedDocs().map(async (doc) => {
+                if (!doc.custom) {
+                    return saveFile(doc);
+                }
+                await tabsOf(doc)[0]?.view?.save?.();
+                return !doc.customDirty;
+            }));
             const failed = results.filter((ok) => !ok).length;
             if (failed === 0) {
                 callbacks.onStatus('All files saved');
@@ -2094,7 +2169,7 @@ export function createEditorGroup(
             try {
                 result = await api.saveAs(doc.path, fileText(doc));
             } catch (error) {
-                const message = (error instanceof Error ? error.message : String(error)).replace(/^Error invoking remote method '[^']+': (Error: )?/, '');
+                const message = errorText(error);
                 callbacks.onStatus(`Could not save ${doc.path} as another file: ${message}`);
                 return;
             }
@@ -2127,7 +2202,7 @@ export function createEditorGroup(
             try {
                 content = await api.readFile(doc.path);
             } catch (error) {
-                callbacks.onStatus(`Could not revert ${doc.path}: ${error instanceof Error ? error.message : String(error)}`);
+                callbacks.onStatus(`Could not revert ${doc.path}: ${errorText(error)}`);
                 return;
             }
             if (content.kind !== 'text' || docs.get(doc.path) !== doc) {
@@ -2169,6 +2244,7 @@ export function createEditorGroup(
             }
         },
         reset(): void {
+            resets += 1;
             closePreview();
             for (const group of [...groups].reverse()) {
                 for (const tab of group.tabs.values()) {
@@ -2191,11 +2267,12 @@ export function createEditorGroup(
             reportUnsaved();
             callbacks.onOpenFilesChange?.();
         },
-        dirtyPaths: () => [...docs.values()].filter(isDirty).map((doc) => doc.path),
+        dirtyPaths: () => unsavedDocs().map((doc) => doc.custom?.title ?? doc.path),
         openPaths: () => [...new Set([...docs.values()].flatMap(watchedPaths))],
         async entryMoved(from: string, to: string | null): Promise<void> {
             const affected = [...docs.values()].filter((doc) => doc.path === from || doc.path.startsWith(`${from}/`));
-            const reopen: { group: Group; path: string; active: boolean }[] = [];
+            const reopen: { group: Group; path: string; active: boolean; viewState: monaco.editor.ICodeEditorViewState | null; before: Element | null }[] = [];
+            const wasActive = new Set(groups.map((group) => group.active));
             for (const doc of affected) {
                 if (isDirty(doc)) {
                     doc.diskState = 'deleted';
@@ -2204,7 +2281,14 @@ export function createEditorGroup(
                 }
                 for (const tab of tabsOf(doc)) {
                     if (to !== null) {
-                        reopen.push({ group: tab.group, path: to + doc.path.slice(from.length), active: tab.group.active === tab });
+                        const active = wasActive.has(tab);
+                        // A renamed file keeps its place in the strip and where it was scrolled.
+                        const after = ordered(tab.group).slice(ordered(tab.group).indexOf(tab) + 1);
+                        reopen.push({
+                            group: tab.group, path: to + doc.path.slice(from.length), active,
+                            viewState: tab.group.active === tab && !tab.view ? tab.group.editor.saveViewState() : tab.viewState,
+                            before: after.find((next) => !affected.includes(next.doc) || isDirty(next.doc))?.element ?? null,
+                        });
                     }
                     closeTabs(tab.group, [tab], true, false);
                 }
@@ -2213,7 +2297,7 @@ export function createEditorGroup(
             }
             const focused = current;
             for (const entry of reopen) {
-                await openIn(entry.group, entry.path, { focus: false });
+                await openIn(entry.group, entry.path, { focus: false, viewState: entry.viewState, before: entry.before });
             }
             for (const entry of reopen.filter((item) => item.active)) {
                 await openIn(entry.group, entry.path, { focus: false });

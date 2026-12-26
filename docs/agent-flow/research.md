@@ -171,6 +171,8 @@ A synchronized web panel shows the transcript snippet for the current event, the
 | Churn | edits to the same region of a file across turns | flailing, cf. longer failed trajectories [34] |
 | ΔLOC, Δcomplexity | per file and total | quality impact |
 
+The export for the user study (per step, per turn and per session, with a codebook) is defined in [process-metrics.md](process-metrics.md) (#1129).
+
 ### 4.6 Research questions and evaluation for the TFM
 
 - **RQ1 (comprehension).** Do developers understand *what an agent did* (files touched, order, rationale, risk) more accurately or faster with Agent Flow than with the transcript plus final diff?

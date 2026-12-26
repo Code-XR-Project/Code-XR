@@ -91,6 +91,10 @@ export function createNotificationCenter(host: HTMLElement, centerOptions: Notif
     const stack = el('div', { className: 'notifications', attrs: { 'data-testid': 'notifications' } });
     const announcer = el('div', { className: 'sr-only', attrs: { role: 'status' } });
     host.append(stack, announcer);
+    /** Progress whose toast the person closed: its task runs on, and its updates do not bring the toast back. */
+    const closedProgress = new Set<string>();
+    /** Closes a toast as its X does, so that whoever waits for its answer hears of it. */
+    const dismissals = new WeakMap<HTMLElement, () => void>();
     const progressToasts = new Map<string, { root: HTMLElement; title: HTMLElement; message: HTMLElement; bar: HTMLElement; track: HTMLElement }>();
 
     function announce(text: string): void {
@@ -193,10 +197,13 @@ export function createNotificationCenter(host: HTMLElement, centerOptions: Notif
     }
 
     function trim(): void {
-        // The oldest plain toasts make room; progress toasts stay while their task runs.
-        const plain = toasts().filter((child) => !child.dataset['progress'] && child.dataset['pinned'] !== 'true');
+        // The oldest plain toasts make room, never the one just added; progress toasts stay while their task runs.
+        const plain = toasts().slice(0, -1).filter((child) => !child.dataset['progress'] && child.dataset['pinned'] !== 'true');
         while (toasts().length > MAX_KEPT && plain.length > 0) {
-            plain.shift()?.remove();
+            const oldest = plain.shift();
+            if (oldest) {
+                (dismissals.get(oldest) ?? (() => drop(oldest)))();
+            }
         }
         relayout();
     }
@@ -232,6 +239,7 @@ export function createNotificationCenter(host: HTMLElement, centerOptions: Notif
             root.setAttribute('aria-labelledby', message.id);
         }
         root.dataset['pinned'] = String(pinned);
+        dismissals.set(root, onClose);
         stack.append(root);
         trim();
         return root;
@@ -291,6 +299,9 @@ export function createNotificationCenter(host: HTMLElement, centerOptions: Notif
         },
 
         progress(key, update): void {
+            if (closedProgress.has(key)) {
+                return;
+            }
             let toast = progressToasts.get(key);
             const percent = clampPercent(update.percent);
             if (!toast) {
@@ -312,6 +323,7 @@ export function createNotificationCenter(host: HTMLElement, centerOptions: Notif
                     // Hiding a running task's toast does not stop the task.
                     drop(root);
                     progressToasts.delete(key);
+                    closedProgress.add(key);
                 });
                 root.dataset['progress'] = key;
                 toast = { root, title, message, bar, track };
@@ -339,6 +351,7 @@ export function createNotificationCenter(host: HTMLElement, centerOptions: Notif
                 drop(toast.root);
             }
             progressToasts.delete(key);
+            closedProgress.delete(key);
         },
 
         setRightInset(px: number): void {

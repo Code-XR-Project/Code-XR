@@ -10,6 +10,7 @@
     "edgesAndHighlights.js",
     "flowAndAxes.js",
     "tooltipsAndSelection.js",
+    "sharedSelection.js",
     "viewLifecycle.js"
   ]
 }

@@ -21,12 +21,6 @@ const { createFakeVscode, fakeExtensionContext, withFakeVscode } = require('../h
  * still mirrors every save into that key. Every tagged release (v1.0.0 to
  * v1.2.0) ships this code unchanged, so installed copies hold values in both
  * places and any of them may be the only one left.
- *
- * Only members with a live caller in src/ are driven. hasStoredSettings(),
- * getFormattedSettings() and validateSettings() have none. Neither has
- * getAllSelectedSettings(), but the de-duplication rewrites it instead of
- * deleting it, so it is pinned - in one test of its own, so that removing it
- * later turns that test red and no other.
  */
 
 // Where the file lives under globalStorage, and the keys inside it, are a
@@ -103,10 +97,11 @@ async function withSettings(callback, options = {}) {
         await withQuietConsole(() => withFakeVscode(fake, ({ requireOut }) => {
             const { DEFAULT_VISUALIZATION_SETTINGS } = requireOut('core/charts/settings/settingsModel.js');
             const { VisualizationSettingsStorage } = requireOut('core/charts/settings/settingsStorage.js');
-            const accessors = requireOut('core/charts/settings/settingsAccessors.js');
+            const { initializeSettingsAccessors } = requireOut('core/charts/settings/settingsAccessors.js');
+            const accessors = requireOut('core/charts/getVisualizationConfiguration.js');
 
             if (options.initializeAccessors !== false) {
-                accessors.initializeSettingsAccessors(context);
+                initializeSettingsAccessors(context);
             }
 
             return callback({
@@ -129,14 +124,9 @@ async function withSettings(callback, options = {}) {
     }
 }
 
-/** The four single accessors: what scene generation asks, one setting at a time. */
-async function selected(accessors) {
-    return {
-        backgroundColor: await accessors.getSelectedBackgroundColor(),
-        groundColor: await accessors.getSelectedGroundColor(),
-        environment: await accessors.getSelectedEnvironment(),
-        palette: await accessors.getSelectedPalette(),
-    };
+/** What scene generation asks: the four settings, through its own entry point. */
+function selected({ getVisualizationConfiguration }) {
+    return getVisualizationConfiguration();
 }
 
 // ---------------------------------------------------------------- defaults
@@ -164,9 +154,7 @@ test('with nothing stored, the storage and every accessor answer with the shippe
 });
 
 test('the accessors answer with the defaults, without throwing, before they are given the extension context', async () => {
-    // Scene generation falls back to a different palette, environment and
-    // colours when an accessor throws, so 'not initialized yet' has to stay a
-    // quiet default here.
+    // 'Not initialized yet' has to stay a quiet default here.
     await withSettings(async ({ accessors }) => {
         assert.deepEqual(await selected(accessors), asStored(SHIPPED_DEFAULTS));
     }, { initializeAccessors: false });
@@ -335,14 +323,12 @@ test('colours in the settings file win over the colours in globalState', async (
     });
 });
 
-test('getAllSelectedSettings() answers with the same four values as the single accessors, whatever is stored', async () => {
+test('scene generation gets the same four values whatever is stored', async () => {
     const defaults = asStored(SHIPPED_DEFAULTS);
     const legacyColours = { backgroundColor: LEGACY_VALUE.backgroundColor, groundColor: LEGACY_VALUE.groundColor };
     const withoutColours = { environment: 'egypt', palette: 'blues' };
 
-    // One situation per branch of the accessors. Today it reads the file three
-    // times and repeats the environment and palette lookups; it is about to
-    // read the file once.
+    // One situation per branch of the accessors.
     const situations = [
         { name: 'nothing stored', expected: defaults },
         { name: 'not given the extension context yet', initializeAccessors: false, expected: defaults },
@@ -362,8 +348,7 @@ test('getAllSelectedSettings() answers with the same four values as the single a
                 await context.globalState.update(LEGACY_KEY, { ...situation.legacy });
             }
 
-            assert.deepEqual(await accessors.getAllSelectedSettings(), situation.expected, situation.name);
-            assert.deepEqual(await selected(accessors), situation.expected, `${situation.name}: the single accessors`);
+            assert.deepEqual(await selected(accessors), situation.expected, situation.name);
         }, { initializeAccessors: situation.initializeAccessors });
     }
 });

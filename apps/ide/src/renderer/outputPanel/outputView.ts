@@ -2,6 +2,7 @@ import type { CodeXRApi } from '../../shared/api.ts';
 import { MAX_OUTPUT_LINES, OUTPUT_CHANNELS, type OutputChannelId } from '../../shared/output.ts';
 import { copyText, el, icon } from '../dom.ts';
 import type { PanelHost } from '../panel/panelHost.ts';
+import { iconButton } from '../ui/buttons.ts';
 
 /**
  * The Output view of the bottom panel (#174): what the IDE, the analysis
@@ -34,12 +35,10 @@ export function createOutputView(host: PanelHost, api: CodeXRApi['output'], hook
     for (const { id, label } of OUTPUT_CHANNELS) {
         select.append(el('option', { text: label, attrs: { value: id } }));
     }
-    const button = (label: string, path: string, testId: string): HTMLButtonElement =>
-        el('button', { className: 'icon-button', attrs: { type: 'button', title: label, 'aria-label': label, 'data-testid': testId } }, [icon(path)]);
-    const lockButton = button('Turn Auto Scrolling Off', ICONS.unlock, 'output-scroll-lock');
+    const lockButton = iconButton('Turn Auto Scrolling Off', ICONS.unlock, 'output-scroll-lock');
     lockButton.setAttribute('aria-pressed', 'false');
-    const copyButton = button('Copy Output', ICONS.copy, 'output-copy');
-    const clearButton = button('Clear Output', ICONS.clear, 'output-clear');
+    const copyButton = iconButton('Copy Output', ICONS.copy, 'output-copy');
+    const clearButton = iconButton('Clear Output', ICONS.clear, 'output-clear');
     const lines = el('div', { className: 'output-lines', attrs: { role: 'log', 'aria-live': 'off', tabindex: '0', 'data-testid': 'output-lines' } });
     const empty = el('p', { className: 'muted output-empty', text: 'Nothing has been written to this channel yet.' });
     const body = el('div', { className: 'output-body', attrs: { 'data-testid': 'output-body' } }, [empty, lines]);

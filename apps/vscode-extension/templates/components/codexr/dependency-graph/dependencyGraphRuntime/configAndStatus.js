@@ -133,11 +133,6 @@
 
   function doc() { return root.document; }
   function client() { return root.CodeXRCollaborationRuntime?.getClient?.(root) || null; }
-  /** The page is served to this machine (loopback), not to a guest through a tunnel or the LAN (#16). */
-  function isLocalPage() {
-    var host = String(root.location?.hostname || '');
-    return host === 'localhost' || host === '[::1]' || host === '::1' || /^127(?:\.\d{1,3}){3}$/.test(host);
-  }
   function config() {
     var script = doc()?.getElementById('codexr-tooling-config-xr-mapping-ui');
     try { return JSON.parse(script?.textContent || '{}'); } catch { return {}; }
@@ -165,22 +160,18 @@
   // loaded before this runtime in every A-Frame scene (COMPONENTS.md, load order).
   function common() { return root.CodeXRCommonRuntime; }
   function entity(tag, attributes) { return common().createEntity(tag, attributes); }
+  var TEXT = { position: '0 0 0.02', width: 5, color: '#fff', align: 'center', wrapCount: 42 };
   function text(value, position, width, color, align, wrapCount) {
-    return entity('a-text', {
-      value: value || '', position: position || '0 0 0.02', width: width || 5,
-      color: color || '#fff', align: align || 'center', baseline: 'center',
-      'wrap-count': wrapCount || 42
-    });
+    return common().createText(TEXT, value, position, width, color, align, wrapCount);
   }
+
   function button(label, position, width, onClick, color) {
     var el = entity('a-plane', {
       position: position, width: width || 1.5, height: 0.38,
-      material: 'color: ' + (color || '#4c1d95') + '; opacity: 0.96; shader: flat',
-      class: onClick ? RAYCAST_CLASS : '', 'data-codexr-interactive': onClick ? 'true' : 'false'
+      material: 'color: ' + (color || '#4c1d95') + '; opacity: 0.96; shader: flat'
     });
     el.appendChild(text(label, '0 0 0.02', Math.max(2, (width || 1.5) * 1.7)));
-    if (onClick) { el.addEventListener('click', onClick); }
-    return el;
+    return onClick ? root.CodeXRCommonRuntime.pressable(el, onClick) : el;
   }
   function attachHelp(el, message) {
     if (!message) { return el; }
@@ -245,21 +236,4 @@
     refs.status.setAttribute('value', message || '');
     refs.status.setAttribute('color', error ? '#fca5a5' : '#fde68a');
     refs.status.setAttribute('visible', !!message);
-  }
-  function collectConfiguredIds(cfg, keys) {
-    var ids = [];
-    keys.forEach(function (key) {
-      var value = cfg?.[key];
-      if (Array.isArray(value)) {
-        value.forEach(function (id) { if (id) { ids.push(String(id)); } });
-      } else if (value) {
-        ids.push(String(value));
-      }
-    });
-    return ids;
-  }
-  function uniqueElements(elements) {
-    return elements.filter(function (element, index) {
-      return !!element && elements.indexOf(element) === index;
-    });
   }

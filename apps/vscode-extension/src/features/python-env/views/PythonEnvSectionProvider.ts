@@ -18,17 +18,6 @@ export class PythonEnvSectionProvider extends BaseSectionProvider<PythonEnvModul
         this.uiStateSubscription = this.uiState.onDidChangeState(() => this.refresh());
     }
 
-    getSectionName(): string {
-        return 'pythonEnv';
-    }
-
-    getSectionItem(): PythonEnvModularTreeItem {
-        return PythonEnvItems.createSectionItem(
-            this.venvManager.getEnvironmentStatus(),
-            this.uiState.getState(),
-        );
-    }
-
     async getChildren(element?: PythonEnvModularTreeItem): Promise<PythonEnvModularTreeItem[]> {
         if (element) {
             return [];

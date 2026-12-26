@@ -191,6 +191,8 @@
       var position = object.geometry.attributes.position;
       put(object.id);
       put(shownUnder(object, root3d.parent) ? 1 : 0);
+      // A text that changes gets a new attribute, whose version is 0 again: the id tells it apart.
+      put(position ? position.id : -1);
       put(position ? position.version : -1);
       put(position ? position.count : 0);
       put(object.geometry.index ? object.geometry.index.version : -1);

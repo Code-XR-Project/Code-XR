@@ -24,7 +24,7 @@
           setBroadcastState('sender', 'live');
           setSharedBroadcastState({
             active: true,
-            broadcasterPeerId: getCollaborationClient()?.getPeerId?.() || getOwnerPeerId(),
+            broadcasterPeerId: getOwnPeerId() || getOwnerPeerId(),
             hasAudio: state.hasAudio,
             sourceKind: state.lastIntent || 'screen',
           });
@@ -99,6 +99,9 @@
         case 'viewer-join':
           void handleViewerJoin(message.viewerId || '');
           return;
+        case 'viewer-left':
+          closePeerConnection(message.viewerId || '');
+          return;
         // Relay control: the server routes viewers it knows peer-to-peer
         // cannot reach (see relayTransport.js).
         case 'relay-start':
@@ -155,6 +158,8 @@
       });
     }
 
+    const SIGNALING_SILENCE_MS = 60_000;
+
     function connectSignaling() {
       if (refs.destroyed || refs.removedFromSession || !refs.config.broadcastEnabled || !canUseBroadcastTransport()) {
         return;
@@ -174,13 +179,31 @@
       refs.signalingSocket = socket;
       refs.broadcastRegistered = false;
 
+      // As the room does (#1375, #1385): the server speaks every 25 s, and a dead connection may never say that it closed.
+      let silence = null;
+      function heard() {
+        win.clearTimeout(silence);
+        silence = win.setTimeout(function () {
+          if (refs.signalingSocket !== socket) {
+            return;
+          }
+          const closed = socket.onclose;
+          socket.onclose = null;
+          socket.onmessage = null;
+          socket.close();
+          closed();
+        }, SIGNALING_SILENCE_MS);
+      }
+
       socket.onopen = function () {
+        heard();
         refs.broadcastRegistered = false;
         setBroadcastState(state.broadcastRole, state.streamSourceType === 'local' ? 'connecting' : state.broadcastStatus);
         void registerWhenRoomKnown(socket);
       };
 
       socket.onmessage = function (event) {
+        heard();
         if (event.data instanceof win.ArrayBuffer) {
           handleRelayFrame(event.data);
           return;
@@ -200,6 +223,7 @@
       };
 
       socket.onclose = function (event) {
+        win.clearTimeout(silence);
         refs.broadcastRegistered = false;
         refs.signalingSocket = null;
         if (refs.destroyed) {
@@ -207,9 +231,15 @@
         }
         // 4001: the host removed this person and revoked their session; a
         // retry every 1.4 s would only be refused forever (COLLAB-SYNC-10).
-        if (event?.code === 4001) {
+        const room = getCollaborationClient()?.getState?.();
+        if (event?.code === 4001 || room?.kicked || room?.sessionEnded) {
           refs.removedFromSession = true;
-          detachRemoteBroadcast(null, { notifyServer: false });
+          if (state.streamSourceType === 'local') {
+            // The browser would go on capturing for nobody.
+            stopCapture();
+          } else {
+            detachRemoteBroadcast(null, { notifyServer: false });
+          }
           return;
         }
         if (state.streamSourceType === 'local') {
@@ -349,6 +379,12 @@
 
       try {
         const stream = await requestCapture(intent);
+        if (isForeignBroadcastActive()) {
+          // Somebody else began to share while the list was open: the screen is theirs (#1308).
+          stream.getTracks().forEach((track) => track.stop());
+          updateStatus(`${getBroadcasterDisplayName()} ${refs.config.labels.screenBusy}`);
+          return;
+        }
         // The relay encoder reads the previous tracks: switching source left
         // it pumping an ended track and relay viewers frozen on the last
         // frame (COLLAB-SCREEN-3). Restart it on the new stream below.
@@ -369,7 +405,7 @@
         setMode('broadcasting', SOURCE_MESSAGES[intent].active);
         setSharedBroadcastState({
           active: true,
-          broadcasterPeerId: getCollaborationClient()?.getPeerId?.() || getOwnerPeerId(),
+          broadcasterPeerId: getOwnPeerId() || getOwnerPeerId(),
           hasAudio: state.hasAudio,
           sourceKind: intent || 'screen',
         });
@@ -393,6 +429,10 @@
           state.currentSourceLabel = previousLabel;
           setMode('broadcasting', previousLabel || refs.config.labels.idle);
           publishSharedScreenState();
+          return;
+        }
+        if (isForeignBroadcastActive()) {
+          // Somebody else began to share while the list was open: that picture stays (#1308).
           return;
         }
         state.currentSourceLabel = '';

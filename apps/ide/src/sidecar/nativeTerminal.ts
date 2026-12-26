@@ -2,7 +2,7 @@ import type { WebContents } from '../main/host/desktop.ts';
 import type { TerminalCreated, TerminalProfile } from '../shared/api.ts';
 import { ptyCommandRunner, shellInvocation } from '../main/agents/tools/commandTool.ts';
 import type { TerminalHost } from '../main/terminal/terminalHost.ts';
-import type { CommandHooks, PtyProcess, SpawnOptions } from '../main/terminal/terminalService.ts';
+import type { CommandHooks, PtyProcess, SpawnOptions } from '../main/terminal/pty.ts';
 import { log } from '../main/log.ts';
 import type { RpcPeer } from './rpc.ts';
 import { coreRequest, type TauriWebContents } from './tauriHost.ts';
@@ -15,7 +15,7 @@ import { coreRequest, type TauriWebContents } from './tauriHost.ts';
  * commands) ask the core for one (`host.terminal.spawn`) and hear its output
  * and exit as `terminal.output` / `terminal.exit` notifications. One set of
  * ids: a task terminal is typed into, resized and killed from the panel like
- * any other. node-pty is not loaded at all on this build.
+ * any other.
  */
 
 interface Listener {
@@ -93,7 +93,7 @@ function labelOf(contents: WebContents): string {
     return (contents as unknown as TauriWebContents).label;
 }
 
-/** A pty with no window (an agent's command): node-pty's interface over the core's terminal. */
+/** A pty with no window (an agent's command): `PtyProcess` over the core's terminal. */
 async function spawnHidden(file: string, args: readonly string[], options: SpawnOptions): Promise<PtyProcess> {
     const spawned = await spawnInCore({ window: null, file, args, env: options.env, cwd: options.cwd, cols: options.cols, rows: options.rows });
     const dataListeners: Array<(data: string) => void> = [];
@@ -121,10 +121,6 @@ function hooked(spawned: Spawned, hooks: CommandHooks): TerminalCreated {
     return { id: spawned.id, profile: spawned.profile, cwd: spawned.cwd };
 }
 
-function answeredByCore(): never {
-    throw new Error('On Tauri the Rust core answers the terminal channels (src-tauri/src/native.rs).');
-}
-
 async function defaultProfile(): Promise<TerminalProfile> {
     return (await coreRequest('terminal.defaultProfile')) as TerminalProfile;
 }
@@ -133,18 +129,10 @@ export function createNativeTerminalHost(): TerminalHost {
     const commandRunner = ptyCommandRunner(spawnHidden, async () => (await defaultProfile()).path, process.env);
     return {
         commandRunner,
-        profiles: answeredByCore,
-        setDefaultProfile: answeredByCore,
-        addCustomProfile: answeredByCore,
-        removeCustomProfile: answeredByCore,
-        create: answeredByCore,
-        // The renderer types, resizes and kills through the core directly; these are this side's own calls
+        // The renderer types and kills through the core directly; these are this side's own calls
         // on a window's terminal (the smoke run types into a program it started, #489), sent the same way.
         input(contents, id, data) {
             void coreRequest('terminal.input', { window: labelOf(contents), id, data }).catch((error: unknown) => log.warn(`Typing into terminal ${String(id)} failed: ${String(error)}`));
-        },
-        resize(contents, id, cols, rows) {
-            void coreRequest('terminal.resize', { window: labelOf(contents), id, cols, rows }).catch(() => undefined);
         },
         kill(contents, id) {
             void coreRequest('terminal.kill', { window: labelOf(contents), id }).catch(() => undefined);

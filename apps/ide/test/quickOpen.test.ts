@@ -145,4 +145,13 @@ describe('quick open (#164)', () => {
         quickOpen.opened('a.ts');
         assert.deepEqual(quickOpen.recent(), ['a.ts', 'b.ts']);
     });
+
+    it('past the row limit the best matches are still the first ones, ties in path order', () => {
+        const files = Array.from({ length: 1_000 }, (_, index) => `lib/item${String(999 - index).padStart(3, '0')}.ts`);
+        files.splice(700, 0, 'Item.ts', 'docs/İtem.ts');
+        const view = paletteView('item', context({ files }));
+        assert.equal(view.entries.length, 200);
+        assert.equal(view.entries[0]?.id, 'Item.ts');
+        assert.deepEqual(view.entries.slice(1, 4).map((entry) => entry.id), ['lib/item000.ts', 'lib/item001.ts', 'lib/item002.ts']);
+    });
 });

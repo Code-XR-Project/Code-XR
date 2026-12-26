@@ -143,7 +143,6 @@
 .kb-drop svg { width: 11px; height: 11px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
 .kb-drop:hover { background: var(--hover); color: var(--fg); }
 .kb-row:hover .kb-drop, .kb-row:focus-within .kb-drop, .kb-drop:focus-visible { opacity: 1; }
-.kb-none { color: var(--muted); }
 .keybindings-editor .se-scope-note { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 .kb-when-clause { display: block; overflow: hidden; color: var(--muted); font-family: var(--font-mono); font-size: var(--fs-xs); text-overflow: ellipsis; white-space: nowrap; }

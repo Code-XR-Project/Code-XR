@@ -31,7 +31,7 @@ export const REFACTOR_ADDED_MESSAGE = 'scene-refactor-added';
 /** Room message, server to scene: `{ reason }` when it did not. */
 export const REFACTOR_REFUSED_MESSAGE = 'scene-refactor-refused';
 /** Room message, server to scene: `{ items: [{ source, name, target }] }`, proposals still waiting (paths relative to the analysed folder). */
-export const REFACTOR_MARKERS_MESSAGE = 'scene-refactor-markers';
+export const REFACTOR_MARKERS_KIND = 'scene-refactor-markers';
 
 /** Proposals waiting at once; the oldest gives way past it. */
 export const REFACTOR_MAX_PROPOSALS = 10;

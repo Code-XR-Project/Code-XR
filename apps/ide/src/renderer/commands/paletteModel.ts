@@ -1,6 +1,6 @@
 import { t } from '../../shared/i18n/i18n.ts';
 import { commandLabel, type CommandDefinition } from './commandRegistry.ts';
-import { fuzzyMatch } from './fuzzy.ts';
+import { fuzzyMatch, fuzzyMatchNeedle, fuzzyNeedle } from './fuzzy.ts';
 
 /**
  * What the quick-input box shows for a given text (#18, #164), as data:
@@ -192,22 +192,46 @@ function fileEntry(path: string, highlights: readonly number[], group?: string):
  * highlights in the name (none when only the path matched).
  */
 export function scoreFile(query: string, path: string): { score: number; highlights: readonly number[] } | null {
+    return scoreFileNeedle(fuzzyNeedle(query), path, path.toLowerCase());
+}
+
+function scoreFileNeedle(needle: string, path: string, lowerPath: string): { score: number; highlights: readonly number[] } | null {
     const name = baseName(path);
+    const lowerName = lowerPath.length === path.length ? lowerPath.slice(path.length - name.length) : name.toLowerCase();
     // The query typed as is, inside the name ("test" in "smoke.test.ts"),
     // beats letters picked across word starts ("terminalService").
-    const needle = query.replace(/\s+/g, '').toLowerCase();
-    const at = name.toLowerCase().indexOf(needle);
+    const at = lowerName.indexOf(needle);
     if (needle !== '' && at >= 0) {
         const positions = Array.from({ length: needle.length }, (_, index) => at + index);
         return { score: 200 + needle.length * 2 + (at === 0 ? 20 : 0) - name.length * 0.01, highlights: positions };
     }
-    const inName = fuzzyMatch(query, name);
+    const inName = fuzzyMatchNeedle(needle, name, lowerName);
     if (inName) {
         return { score: inName.score + 100, highlights: inName.positions };
     }
     // "src/edgrp" or "renderer edgrp": the query may name folders too.
-    const inPath = fuzzyMatch(query, path);
+    const inPath = fuzzyMatchNeedle(needle, path, lowerPath);
     return inPath ? { score: inPath.score, highlights: [] } : null;
+}
+
+/** The folder's paths in lower case, made once per listing: every key typed searches all of them. */
+const lowerPaths = new WeakMap<readonly string[], readonly string[]>();
+function lowerCased(files: readonly string[]): readonly string[] {
+    let lower = lowerPaths.get(files);
+    if (!lower) {
+        lower = files.map((path) => path.toLowerCase());
+        lowerPaths.set(files, lower);
+    }
+    return lower;
+}
+
+/** The `count` best-scored matches and whatever ties with the last one, unordered: only they are worth sorting. */
+function bestOf<T extends { readonly score: number }>(matches: T[], count: number): T[] {
+    if (matches.length <= count) {
+        return matches;
+    }
+    const worst = Float64Array.from(matches, (match) => match.score).sort().at(-count) ?? -Infinity;
+    return matches.filter((match) => match.score >= worst);
 }
 
 function fileView(value: string, context: PaletteContext): PaletteView {
@@ -227,16 +251,21 @@ function fileView(value: string, context: PaletteContext): PaletteView {
     }
     const recentRank = new Map((context.recentFiles ?? []).map((path, index) => [path, index]));
     const matches: { path: string; score: number; highlights: readonly number[] }[] = [];
-    for (const path of files) {
-        const match = scoreFile(query, path);
+    const needle = fuzzyNeedle(query);
+    const lower = lowerCased(files);
+    for (let index = 0; index < files.length; index++) {
+        const path = files[index] ?? '';
+        const match = scoreFileNeedle(needle, path, lower[index] ?? '');
         if (match) {
             // A recently opened file wins a close call.
             const rank = recentRank.get(path);
             matches.push({ path, score: match.score + (rank === undefined ? 0 : 5 - Math.min(rank, 5) * 0.5), highlights: match.highlights });
         }
     }
-    matches.sort((a, b) => b.score - a.score || a.path.length - b.path.length || a.path.localeCompare(b.path));
-    const entries = matches.slice(0, MAX_FILE_RESULTS).map((match) => fileEntry(match.path, match.highlights));
+    const entries = bestOf(matches, MAX_FILE_RESULTS)
+        .sort((a, b) => b.score - a.score || a.path.length - b.path.length || a.path.localeCompare(b.path))
+        .slice(0, MAX_FILE_RESULTS)
+        .map((match) => fileEntry(match.path, match.highlights));
     return { entries, action, empty: context.filesTruncated ? t('palette.noFilesTruncated') : t('palette.noFiles') };
 }
 

@@ -11,6 +11,7 @@
  * hands call `n` on only after call `n - 1`, and answers each as it finishes.
  */
 import { decodeValue, encodeArgs } from '../shared/jsonCodec.ts';
+import { errorText } from '../shared/errorText.ts';
 
 export type TauriInvoke = (command: string, args?: Record<string, unknown>) => Promise<unknown>;
 
@@ -42,8 +43,8 @@ export function createIpcCalls(tauriInvoke: TauriInvoke, page: string = newPageI
                 // Encoded before `send` takes a number.
                 result = await send(channel, encodeArgs(args));
             } catch (error) {
-                // The IDE's rejection shape ("Error invoking remote method '<channel>': ..."), which the renderer strips where it shows one.
-                throw new Error(`Error invoking remote method '${channel}': Error: ${error instanceof Error ? error.message : String(error)}`);
+                // Tauri rejects with the core's text; views show it as it is, so nothing is added (IDE-B3).
+                throw new Error(errorText(error));
             }
             return decodeValue(result);
         },

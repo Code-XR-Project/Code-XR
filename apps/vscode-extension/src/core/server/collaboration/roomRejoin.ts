@@ -28,6 +28,17 @@ export function socketsOf(
         && participantIdOf(candidate) === participantId);
 }
 
+/**
+ * Somebody from another device. They can be made host, but never become it on
+ * their own, even when they are first in: the host sees the codes and expels
+ * people (#1166, #1181, #1228).
+ */
+export function isVisitor(registry: CollaborationRoomRegistry, room: CollaborationRoomState, participantId: string): boolean {
+    return socketsOf(registry, room, participantId).some((peer) => !!peer.guestView);
+}
+
+const hasHost = (room: CollaborationRoomState): boolean => Array.from(room.participants.values()).some((participant) => participant.role === 'host');
+
 export interface RejoinHooks {
     /** Drops a participant's sockets at once and runs the leave path. */
     evict(room: CollaborationRoomState, participantId: string): void;
@@ -62,7 +73,7 @@ export function resolveRejoin(
         room = registry.ensureRoom(roomId);
     }
     const resumed = takeResumable(room, resumeToken);
-    let role: CollaborationRole = room.participants.size === 0 ? 'host' : 'guest';
+    let role: CollaborationRole = !peer.guestView && !hasHost(room) ? 'host' : 'guest';
     if (resumed?.wasHost && reclaimHostRole(room, hooks)) {
         role = 'host';
     }
@@ -86,5 +97,5 @@ function reclaimHostRole(room: CollaborationRoomState, hooks: RejoinHooks): bool
         }
         return true;
     }
-    return !Array.from(room.participants.values()).some((participant) => participant.role === 'host');
+    return !hasHost(room);
 }

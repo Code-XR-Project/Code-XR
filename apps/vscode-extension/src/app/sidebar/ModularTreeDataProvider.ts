@@ -150,8 +150,17 @@ export class ModularTreeDataProvider implements vscode.TreeDataProvider<ModularT
         for (const definition of sectionDefinitions) {
             this.registerSection(definition);
         }
-        this.pythonEnvUiStateSubscription = this.pythonEnvUiState.onDidChangeState(() => {
-            this.refreshSection('pythonEnv');
+        let shown = this.pythonEnvUiState.getState();
+        this.pythonEnvUiStateSubscription = this.pythonEnvUiState.onDidChangeState((state) => {
+            // #1225: every section shows itself disabled while Python is being set up, so all of
+            // them are drawn again when that ends; the progress in between only moves its own row.
+            const lockChanged = state.isUiRestricted !== shown.isUiRestricted || state.status !== shown.status;
+            shown = state;
+            if (lockChanged) {
+                this.refresh();
+            } else {
+                this.refreshSection('pythonEnv');
+            }
         });
     }
 
@@ -222,23 +231,27 @@ export class ModularTreeDataProvider implements vscode.TreeDataProvider<ModularT
                 );
             }
 
-            const header = this.cacheSectionHeader(sectionName, definition.createHeader());
-            const uiState = this.pythonEnvUiState.getState();
-
-            if (uiState.isUiRestricted && !this.isSectionInteractive(sectionName)) {
-                header.description = uiState.status === 'error'
-                    ? 'Disabled until Python environment setup is retried'
-                    : 'Disabled while Python environment setup is running';
-                header.tooltip = uiState.detail
-                    ? `${header.label}\n\n${uiState.detail}`
-                    : `${header.label} is temporarily unavailable while Code-XR prepares the Python environment.`;
-                header.iconPath = new vscode.ThemeIcon(
-                    uiState.status === 'error' ? 'lock' : 'loading~spin',
-                );
-            }
-
-            return header;
+            return this.drawSectionHeader(definition);
         });
+    }
+
+    private drawSectionHeader(definition: LazySectionDefinition): ModularTreeItem {
+        const header = this.cacheSectionHeader(definition.sectionName, definition.createHeader());
+        const uiState = this.pythonEnvUiState.getState();
+
+        if (uiState.isUiRestricted && !this.isSectionInteractive(definition.sectionName)) {
+            header.description = uiState.status === 'error'
+                ? 'Disabled until Python environment setup is retried'
+                : 'Disabled while Python environment setup is running';
+            header.tooltip = uiState.detail
+                ? `${header.label}\n\n${uiState.detail}`
+                : `${header.label} is temporarily unavailable while Code-XR prepares the Python environment.`;
+            header.iconPath = new vscode.ThemeIcon(
+                uiState.status === 'error' ? 'lock' : 'loading~spin',
+            );
+        }
+
+        return header;
     }
 
     private async getSectionChildren(element: ModularTreeItem): Promise<ModularTreeItem[]> {
@@ -333,6 +346,11 @@ export class ModularTreeDataProvider implements vscode.TreeDataProvider<ModularT
             child.contextValue,
         );
 
+        if (child.id && modularItem.collapsibleState !== vscode.TreeItemCollapsibleState.None) {
+            // A group whose label counts something stays open when the count changes.
+            modularItem.id = `codexr.${sectionName}.${child.id}`;
+        }
+
         // Every discriminator the child carries is copied with its payload, so
         // the item can be rebuilt by convertToSectionItem when it is expanded
         // or handed to a context-menu command.
@@ -402,7 +420,10 @@ export class ModularTreeDataProvider implements vscode.TreeDataProvider<ModularT
         }
 
         for (const sectionName of sectionsToRefresh) {
-            this._onDidChangeTreeData.fire(this.sectionHeaders.get(sectionName));
+            const definition = this.sectionDefinitions.get(sectionName);
+            const shown = this.sectionHeaders.has(sectionName);
+            // Its title may count what the section has: "ACTIVE SERVERS (2 running)".
+            this._onDidChangeTreeData.fire(definition && shown ? this.drawSectionHeader(definition) : undefined);
         }
     }
 

@@ -66,6 +66,8 @@ export interface ProjectPaths {
     readonly stateFile: string;
     /** The running scene (URL, server, pid), for `codexr status` / `codexr open` from another process. */
     readonly sceneFile: string;
+    /** How the files were at each prompt of a chat (turnSnapshots.ts). */
+    readonly turnsDir: string;
 }
 
 export function projectPaths(storageDir: string, root: string): ProjectPaths {
@@ -74,5 +76,6 @@ export function projectPaths(storageDir: string, root: string): ProjectPaths {
         workspaceStorageDir,
         stateFile: path.join(workspaceStorageDir, 'agent-context', 'state.json'),
         sceneFile: path.join(workspaceStorageDir, 'agent-context', 'scene.json'),
+        turnsDir: path.join(workspaceStorageDir, 'turns'),
     };
 }

@@ -7,7 +7,8 @@ import {
     ASSIGNABLE_AVATAR_IDS,
     normalizeCollaborationProfile,
 } from '../collaboration/collaborationProfile';
-import { buildStarWarsDisplayName } from '../collaboration/anonymousName';
+import { AnonymousNames, type NameLanguage } from '../collaboration/anonymousName';
+import { INVITATION_TOKEN_BYTES } from './invitationLink';
 import {
     AuthenticatedCollaborationSession,
     CollaborationClientKind,
@@ -15,7 +16,7 @@ import {
 
 /**
  * An invitation lives for as long as the host keeps sharing: it is minted once
- * per share and dies only through revocation (`revokeSession`/`revokeAll` when
+ * per share and dies only through revocation (`revokeRemote` when
  * sharing stops). It used to carry a 30-minute TTL, which silently outlived
  * the sidebar's copy of the link: the tunnel stayed up, the sidebar kept
  * showing the address, and guests got a 404. The real gate against a leaked
@@ -29,9 +30,8 @@ interface InvitationRecord {
 interface PairingRequest {
     id: string;
     invitationHash: string;
-    codeHash: string;
-    codeSalt: string;
-    codeValid: boolean;
+    /** Null once a wrong try burnt it. */
+    code: string | null;
     displayName: string;
     remoteAddress: string;
     installationId: string;
@@ -78,7 +78,8 @@ export interface PairingRequestSummary {
     displayName: string;
     remoteAddress: string;
     clientKind: CollaborationClientKind;
-    codeValid: boolean;
+    /** For who shares the scene only: a code lets somebody in. Null once a wrong try burnt it. */
+    code: string | null;
     expiresAt: number;
 }
 
@@ -93,9 +94,11 @@ const SESSION_TTL_MS = 12 * 60 * 60 * 1000;
 const BROWSER_TOKEN_TTL_MS = 2 * 60 * 1000;
 const BROWSER_IDENTITY_TTL_MS = 5 * 60 * 1000;
 const MAX_PAIRING_ATTEMPTS = 5;
-const MAX_PENDING_PER_ADDRESS = 3;
+/** An address may be a whole classroom's or company's. */
+const MAX_PENDING_PER_ADDRESS = 10;
 const MAX_PENDING_REQUESTS = 50;
-const MAX_IDENTITIES_PER_ADDRESS = 3;
+/** Every load of the invitation page takes one, so the oldest makes room: its page asks for another when it needs it (#1258). */
+const MAX_IDENTITIES_PER_ADDRESS = 10;
 const MAX_BROWSER_IDENTITIES = 50;
 
 export class RemoteSessionAuthority {
@@ -106,7 +109,12 @@ export class RemoteSessionAuthority {
     private readonly extensionTokens = new Map<string, string>();
     private readonly browserTokens = new Map<string, OneTimeBrowserToken>();
     private readonly browserIdentities = new Map<string, BrowserIdentityRecord>();
-    private nextAnonymousNameIndex = 0;
+    /** What the people of this scene are called when they give no name; the room shares it. */
+    public readonly anonymousNames = new AnonymousNames();
+
+    constructor() {
+        this.anonymousNames.hold('invitations', () => this.anonymousAliases());
+    }
 
     public onPairingRequest(listener: (event: PairingRequestCreatedEvent) => void): () => void {
         this.events.on('pairing-request', listener);
@@ -125,7 +133,7 @@ export class RemoteSessionAuthority {
 
     public createInvitation(): string {
         this.cleanup();
-        const token = this.randomToken(32);
+        const token = this.randomToken(INVITATION_TOKEN_BYTES);
         const hash = this.hash(token);
         this.invitations.set(hash, { hash });
         return token;
@@ -147,19 +155,18 @@ export class RemoteSessionAuthority {
     public createBrowserIdentity(input: {
         invitationToken: string;
         remoteAddress: string;
+        language?: NameLanguage;
     }): { identityToken: string; anonymousAlias: string; expiresAt: number } {
         this.cleanup();
         const invitationHash = this.requireInvitation(input.invitationToken);
-        if (this.browserIdentities.size >= MAX_BROWSER_IDENTITIES) {
-            throw new Error('too-many-pairing-requests');
+        const identities = Array.from(this.browserIdentities.values());
+        const ofAddress = identities.filter((identity) => identity.remoteAddress === input.remoteAddress);
+        const oldest = ofAddress.length >= MAX_IDENTITIES_PER_ADDRESS ? ofAddress[0]
+            : identities.length >= MAX_BROWSER_IDENTITIES ? identities[0] : null;
+        if (oldest) {
+            this.browserIdentities.delete(oldest.hash);
         }
-        const identitiesForAddress = Array.from(this.browserIdentities.values()).filter(
-            (identity) => identity.remoteAddress === input.remoteAddress,
-        ).length;
-        if (identitiesForAddress >= MAX_IDENTITIES_PER_ADDRESS) {
-            throw new Error('too-many-pairing-requests');
-        }
-        const anonymousAlias = this.createAnonymousAlias();
+        const anonymousAlias = this.anonymousNames.next(input.language);
         const identityToken = this.randomToken(24);
         const hash = this.hash(identityToken);
         const expiresAt = Date.now() + BROWSER_IDENTITY_TTL_MS;
@@ -207,21 +214,20 @@ export class RemoteSessionAuthority {
                 input.remoteAddress,
             );
             anonymousAlias = identity.anonymousAlias;
+        } else if (profile.identityMode === 'anonymous') {
+            anonymousAlias = this.anonymousNames.next();
         }
 
         const requestId = this.randomToken(18);
         const code = this.createPairingCode();
-        const codeSalt = this.randomToken(16);
         const expiresAt = Date.now() + PAIRING_TTL_MS;
         const request: PairingRequest = {
             id: requestId,
             invitationHash,
-            codeHash: this.hash(`${codeSalt}:${code}`),
-            codeSalt,
-            codeValid: true,
+            code,
             displayName: profile.identityMode === 'custom'
                 ? profile.customName
-                : anonymousAlias || 'Usuario anonimo de Code-XR',
+                : anonymousAlias!,
             remoteAddress: input.remoteAddress,
             installationId: this.normalizeInstallationId(input.installationId),
             profile,
@@ -255,9 +261,7 @@ export class RemoteSessionAuthority {
         }
 
         const code = this.createPairingCode();
-        request.codeSalt = this.randomToken(16);
-        request.codeHash = this.hash(`${request.codeSalt}:${code}`);
-        request.codeValid = true;
+        request.code = code;
         request.attempts = 0;
         request.expiresAt = Date.now() + PAIRING_TTL_MS;
 
@@ -282,7 +286,7 @@ export class RemoteSessionAuthority {
             displayName: request.displayName,
             remoteAddress: request.remoteAddress,
             clientKind: request.clientKind,
-            codeValid: request.codeValid,
+            code: request.code,
             expiresAt: request.expiresAt,
         }));
     }
@@ -298,11 +302,11 @@ export class RemoteSessionAuthority {
             throw new Error('pairing-expired');
         }
         if (remoteAddress && request.remoteAddress !== remoteAddress) {
-            throw new Error('invalid-pairing-code');
+            throw new Error('pairing-address-changed');
         }
         // A burnt code stays dead even if the right digits arrive later: the
         // host must issue a new one.
-        if (!request.codeValid) {
+        if (request.code === null) {
             throw new Error('pairing-code-revoked');
         }
         request.attempts += 1;
@@ -313,11 +317,10 @@ export class RemoteSessionAuthority {
             throw new Error('pairing-attempts-exceeded');
         }
 
-        const candidate = this.hash(`${request.codeSalt}:${String(code || '').trim()}`);
-        if (!this.constantTimeEqual(candidate, request.codeHash)) {
+        if (!this.constantTimeEqual(this.hash(String(code || '').trim()), this.hash(request.code))) {
             // One wrong guess burns the code; the request itself survives so
             // the host can hand over a fresh one.
-            request.codeValid = false;
+            request.code = null;
             if (request.attempts >= MAX_PAIRING_ATTEMPTS) {
                 this.pairingRequests.delete(requestId);
                 this.emitPendingCount();
@@ -394,6 +397,16 @@ export class RemoteSessionAuthority {
         return updated;
     }
 
+    /** A guest changed their name from the scene (#1228): their own session, whichever program they came with. */
+    public renameSession(sessionId: string, customName: string): AuthenticatedCollaborationSession | null {
+        const session = this.sessions.get(sessionId);
+        if (!session) {
+            return null;
+        }
+        session.profile = this.validateProfile({ ...session.profile, identityMode: customName ? 'custom' : 'anonymous', customName });
+        return session;
+    }
+
     public updateInstallationProfile(
         installationId: string,
         profile: CollaborationProfile,
@@ -438,14 +451,29 @@ export class RemoteSessionAuthority {
         return existed;
     }
 
-    public revokeAll(): void {
+    /**
+     * Ends a share (#1229): its invitations, who was waiting, and every session
+     * of a guest with the credentials that resolve to it. The sessions and
+     * one-use links of this computer stay.
+     */
+    public revokeRemote(): void {
         this.invitations.clear();
         this.pairingRequests.clear();
+        this.browserIdentities.clear();
+        for (const session of [...this.sessions.values()]) {
+            if (session.remote) {
+                this.revokeSession(session.sessionId);
+            }
+        }
+        this.emitPendingCount();
+    }
+
+    /** The server closes: nobody keeps anything. */
+    public revokeAll(): void {
+        this.revokeRemote();
         this.sessions.clear();
         this.extensionTokens.clear();
         this.browserTokens.clear();
-        this.browserIdentities.clear();
-        this.emitPendingCount();
     }
 
     private createSession(
@@ -546,7 +574,8 @@ export class RemoteSessionAuthority {
         return normalized.slice(0, 80) || `installation-${this.randomToken(8)}`;
     }
 
-    private scopeInstallationId(value: string, remote: boolean): string {
+    /** What the session of that installation of Code-XR carries. */
+    public scopeInstallationId(value: string, remote: boolean): string {
         return `${remote ? 'remote' : 'local'}:${this.normalizeInstallationId(value)}`;
     }
 
@@ -595,24 +624,10 @@ export class RemoteSessionAuthority {
         return identity;
     }
 
-    private createAnonymousAlias(): string {
-        const reservedNames = new Set(
-            [
-                ...Array.from(this.browserIdentities.values()).map((identity) => identity.anonymousAlias),
-                ...Array.from(this.pairingRequests.values())
-                    .map((request) => request.anonymousAlias)
-                    .filter((value): value is string => !!value),
-                ...Array.from(this.sessions.values())
-                    .map((session) => session.anonymousAlias)
-                    .filter((value): value is string => !!value),
-            ].map((value) => value.toLocaleLowerCase()),
-        );
-        let candidate = '';
-        do {
-            candidate = buildStarWarsDisplayName(this.nextAnonymousNameIndex);
-            this.nextAnonymousNameIndex += 1;
-        } while (reservedNames.has(candidate.toLocaleLowerCase()));
-        return candidate;
+    /** The numbered names given to who has not entered yet, or may come back with their session (#1210). */
+    private anonymousAliases(): string[] {
+        const unnamed = [...this.pairingRequests.values(), ...this.sessions.values()].filter((entry) => entry.profile.identityMode === 'anonymous');
+        return [...this.browserIdentities.values(), ...unnamed].map((entry) => entry.anonymousAlias ?? '');
     }
 
     private randomToken(bytes: number): string {

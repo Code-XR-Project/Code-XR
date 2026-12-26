@@ -10,6 +10,7 @@ import { dictationEn } from './dictation.en.ts';
 import { experimentEn } from './experiment.en.ts';
 import { automationsEn } from './automations.en.ts';
 import { futuresEn } from './futures.en.ts';
+import { agentHubEn } from './agentHub.en.ts';
 
 export const en = {
     // #709/#710: the MCP panel (its own module, mcp.en.ts).
@@ -23,6 +24,8 @@ export const en = {
     ...automationsEn,
     // #1004: the Futures board (futures.en.ts).
     ...futuresEn,
+    // #1093: the agent hub (agentHub.en.ts).
+    ...agentHubEn,
     // Native application menu (main process).
     'menu.file': 'File',
     'menu.openFolder': 'Open Folder...',
@@ -337,8 +340,8 @@ export const en = {
     'codexr.couldNotListAnalyses': 'Could not list the analyses: {error}',
     // #548: the Settings section of the Code-XR view and its avatar picker.
     'codexr.settings.displayName': 'Display name',
-    'codexr.settings.displayNamePlaceholder': 'Anonymous (a random name)',
-    'codexr.settings.displayNameHelp': 'What guests see in the scene. Empty: a random name each session.',
+    'codexr.settings.displayNamePlaceholder': 'No name (User1, User2...)',
+    'codexr.settings.displayNameHelp': 'What guests see in the scene. Empty: User1, User2...',
     'codexr.settings.avatar': 'Avatar',
     'codexr.settings.avatarHelp': 'How the others see you in the room. Automatic picks a colour nobody else is using.',
     'codexr.settings.avatarCard': '{name} avatar',
@@ -358,7 +361,7 @@ export const en = {
     'codexr.settings.reset': 'Reset to defaults',
     'codexr.settings.resetConfirm': 'Reset the Code-XR settings to their defaults?\n\nThe display name, avatar, default port and cross-network connections go back to their defaults.',
     'codexr.settings.resetDone': 'Code-XR settings reset.',
-    'codexr.settings.nameRandom': 'Guests now see a random name.',
+    'codexr.settings.nameRandom': 'Guests now see you as User1, User2...',
     'codexr.settings.nameSaved': 'Guests now see you as {name}.',
     'codexr.settings.portSaved': 'The next analysis server asks for port {port}.',
     'codexr.settings.crossNetworkOn': 'Cross-network connections are on.',
@@ -442,7 +445,7 @@ export const en = {
     'python.installFailed': 'The analysis dependencies could not be installed.',
 
     // Welcome page and the Get started guide.
-    'welcome.tagline': 'Edit, analyse and explore your code in extended reality.',
+    'welcome.tagline': 'Your coding agents from every company, working on your project while you watch it change in extended reality.',
     'welcome.aboutBuild': 'About this build',
     'welcome.connecting': 'Connecting to the main process…',
     'welcome.version': 'Version',

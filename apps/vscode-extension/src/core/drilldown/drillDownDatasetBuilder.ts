@@ -11,10 +11,14 @@ import type { DrillTargetKind } from './drillDownModels';
  * to Python (the same per-file summaries the incremental re-analysis uses).
  */
 export interface DrillAnalyzer {
-    /** The files a folder analysis covers (the analyzer's own file policy). */
+    /** The files the analysis of a folder watches: style sheets and others that it does not measure too. */
     listFolderFiles(folderAbsolutePath: string, deep: boolean): Promise<string[]>;
+    /** Whether the analysis of a folder has this file: its own file policy. */
+    measures(absolutePath: string): boolean;
     /** Per-file summary rows (the directory analysis' row shape) for these files. */
     analyzeFiles(absolutePaths: readonly string[], signal: AbortSignal): Promise<unknown[]>;
+    /** Writes in these rows the heat of each one against the hottest of them. */
+    scaleHeat(rows: unknown[]): void;
     /** Function rows of one file (the file analysis). */
     analyzeFunctions(absolutePath: string, signal: AbortSignal): Promise<unknown[]>;
     /** Stat and SHA-256 of a file, for the cache. */
@@ -25,6 +29,8 @@ export interface DrillAnalyzer {
 export interface DrillSessionSeed {
     readonly rows: readonly unknown[];
     readonly hashes: ReadonlyArray<{ filePath: string; hash: string; size?: number; mtimeMs?: number }>;
+    /** Saved files whose new hash is known and whose rows are still the old ones: their re-analysis has not ended. */
+    readonly outdated?: Iterable<string>;
 }
 
 /** A dataset ready to draw. */
@@ -33,6 +39,8 @@ export interface DrillDataset {
     readonly source: 'cache' | 'analysis';
     readonly analyzed: number;
     readonly reused: number;
+    /** The source files of the folder, when it has more than one analysis takes. */
+    readonly found?: number;
 }
 
 export interface DrillDatasetBuilderOptions {
@@ -48,6 +56,24 @@ export interface DrillDatasetBuilderOptions {
 
 const DATASET_FOLDER = 'drilldown';
 
+/** The most files one analysis draws: MAX_ANALYZED_FILES in the backend's directory_scan_utils.py. */
+const MAX_FOLDER_FILES = 5000;
+
+const byText = (left: string, right: string): number => (left < right ? -1 : Number(left > right));
+
+/** The order in which the analysis of a folder reads it, which says what stays out at the limit: the files of a folder, then its subfolders. */
+function inReadingOrder(files: readonly string[]): string[] {
+    const folders = new Map(files.map((file) => [path.dirname(file), path.dirname(file).split(path.sep)]));
+    const compareFolders = (left: readonly string[], right: readonly string[]): number => {
+        const at = left.findIndex((name, index) => name !== right[index]);
+        return at < 0 || at >= right.length ? left.length - right.length : byText(left[at], right[at]);
+    };
+    return [...files].sort((left, right) => {
+        const [leftFolder, rightFolder] = [path.dirname(left), path.dirname(right)];
+        return leftFolder === rightFolder ? byText(left, right) : compareFolders(folders.get(leftFolder) ?? [], folders.get(rightFolder) ?? []);
+    });
+}
+
 /**
  * The rows of a drilled target (#334), analysing only what the caches
  * cannot answer: files with no result yet, or whose content hash changed.
@@ -59,7 +85,13 @@ export class DrillDatasetBuilder {
     /** Function rows of each file analysed on its own, by content hash. */
     private readonly functionRows: DrillFileCache<unknown[]>;
     private seeded = false;
+    /** The files in the rows of the session: a save may bring one in that a new analysis leaves out. */
+    private sessionFiles: ReadonlySet<string> = new Set();
+    /** Of its hottest file: the heat of a folder is on the scale of the city it was opened from. */
+    private sessionPeak = 0;
     private datasetRevision = 0;
+    /** The datasets a page may be reading, the one on the table last. */
+    private readonly served: string[] = [];
 
     constructor(options: DrillDatasetBuilderOptions) {
         this.options = options;
@@ -84,16 +116,25 @@ export class DrillDatasetBuilder {
             : this.computeFolder(absolutePath, signal);
     }
 
-    /** Writes a dataset under the static root and returns its URL. */
-    public async write(rows: unknown[]): Promise<string> {
-        const revision = ++this.datasetRevision;
+    /**
+     * Writes a dataset under the static root and returns its URL, or null when
+     * nobody waits for it any more once it is on disk (`isWanted`).
+     */
+    public async write(rows: unknown[], isWanted: () => boolean = () => true): Promise<string | null> {
         const folder = path.join(this.options.staticRoot, DATASET_FOLDER);
+        const remove = (name: string): Promise<void> => fs.promises.rm(path.join(folder, name), { force: true }).catch(() => undefined);
+        const name = `drill-${++this.datasetRevision}.json`;
         await fs.promises.mkdir(folder, { recursive: true });
-        const name = `drill-${revision}.json`;
         await fs.promises.writeFile(path.join(folder, name), JSON.stringify(rows), 'utf8');
+        if (!isWanted()) {
+            await remove(name);
+            return null;
+        }
         // Keep the previous dataset: a peer may still be fetching it.
-        const stale = path.join(folder, `drill-${revision - 2}.json`);
-        await fs.promises.rm(stale, { force: true }).catch(() => undefined);
+        this.served.push(name);
+        if (this.served.length > 2) {
+            void remove(this.served.shift() as string);
+        }
         return `/${DATASET_FOLDER}/${name}`;
     }
 
@@ -103,23 +144,32 @@ export class DrillDatasetBuilder {
         if (cached) {
             return { rows: cached, source: 'cache', analyzed: 0, reused: 1 };
         }
+        const marks = await this.functionRows.mark([absolutePath]);
         const rows = await this.options.analyzer.analyzeFunctions(absolutePath, signal);
         if (!Array.isArray(rows)) {
             throw new Error('The analysis returned no rows.');
         }
-        await this.functionRows.store([{ filePath: absolutePath, value: rows }]);
+        await this.functionRows.store([{ filePath: absolutePath, value: rows }], marks);
         return { rows, source: 'analysis', analyzed: 1, reused: 0 };
     }
 
     private async computeFolder(absolutePath: string, signal: AbortSignal): Promise<DrillDataset> {
-        const files = await this.options.analyzer.listFolderFiles(absolutePath, this.options.deep);
+        const watched = await this.options.analyzer.listFolderFiles(absolutePath, this.options.deep);
+        const sources = watched.filter((file) => this.options.analyzer.measures(file) || this.sessionFiles.has(this.fileRows.keyOf(file)));
+        const cut = sources.length > MAX_FOLDER_FILES;
+        // By path, as the rows of an analysis are.
+        const files = (cut ? inReadingOrder(sources).slice(0, MAX_FOLDER_FILES) : sources).sort(byText);
         const report = await this.fileRows.check(files);
         const fresh = await this.analyzeStale(report.stale, signal);
+        const rows = assembleFolderRows(absolutePath, files, fresh, report);
+        // Each batch comes with a heat of its own scale.
+        this.options.analyzer.scaleHeat([...rows, { recentCommits: this.sessionPeak }]);
         return {
-            rows: assembleFolderRows(absolutePath, files, fresh, report),
+            rows,
             source: report.stale.length ? 'analysis' : 'cache',
             analyzed: report.stale.length,
             reused: report.reused.size,
+            ...(cut ? { found: sources.length } : {}),
         };
     }
 
@@ -132,6 +182,7 @@ export class DrillDatasetBuilder {
                 throw new Error('Superseded by a newer request.');
             }
             const batch = stale.slice(index, index + batchSize);
+            const marks = await this.fileRows.mark(batch);
             const rows = await this.options.analyzer.analyzeFiles(batch, signal);
             const byKey = new Map<string, unknown>();
             for (const row of Array.isArray(rows) ? rows : []) {
@@ -148,7 +199,7 @@ export class DrillDatasetBuilder {
                     results.push({ filePath: file, value: row });
                 }
             }
-            await this.fileRows.store(results);
+            await this.fileRows.store(results, marks);
         }
         return fresh;
     }
@@ -165,8 +216,16 @@ export class DrillDatasetBuilder {
         this.seeded = true;
         const seed = this.options.readSessionSeed?.();
         if (seed && Array.isArray(seed.rows) && isDirectoryRows(seed.rows)) {
+            this.sessionFiles = new Set(seed.rows.map((row) => this.fileRows.keyOf(rowFilePath(row) ?? '')));
+            this.sessionPeak = seed.rows.reduce<number>((peak, row) => Math.max(peak, Number((row as { recentCommits?: unknown } | null)?.recentCommits) || 0), 0);
             this.fileRows.seed(this.seedEntries(seed));
         }
+    }
+
+    /** Without the saved files: the old row under the new hash would be taken for current from then on. */
+    private currentRows(seed: DrillSessionSeed): readonly unknown[] {
+        const outdated = new Set(Array.from(seed.outdated ?? [], (filePath) => this.fileRows.keyOf(filePath)));
+        return outdated.size ? seed.rows.filter((row) => !outdated.has(this.fileRows.keyOf(rowFilePath(row) ?? ''))) : seed.rows;
     }
 
     private seedEntries(seed: DrillSessionSeed): Array<SeedEntry<unknown>> {
@@ -177,7 +236,7 @@ export class DrillDatasetBuilder {
             }
         }
         const entries: Array<SeedEntry<unknown>> = [];
-        for (const row of seed.rows) {
+        for (const row of this.currentRows(seed)) {
             const filePath = rowFilePath(row);
             if (filePath) {
                 const known = hashes.get(this.fileRows.keyOf(filePath));

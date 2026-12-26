@@ -1,0 +1,11 @@
+{
+  "name": "code-xr",
+  "version": "0.1.0",
+  "description": "See your code as a city, from the chat: /code-xr measures the repository and opens it as an XR scene in the browser or a headset. /code-xr stop stops it.",
+  "mcpServers": {
+    "code-xr": {
+      "command": "node",
+      "args": ["${extensionPath}${/}lib${/}codexr.js", "mcp"]
+    }
+  }
+}

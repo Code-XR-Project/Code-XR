@@ -327,43 +327,6 @@
     // Inject theme from server
     window.initialTheme = '${theme}';
     console.log('DIRECTORY_ANALYSIS_TEMPLATE: Injected theme:', window.initialTheme);
-    
-    // Check if we're in VS Code webview or browser
-    // Avoid redeclaring vsCodeApi if it already exists
-    if (typeof vsCodeApi === 'undefined') {
-      let vsCodeApi = null;
-      try {
-        if (typeof acquireVsCodeApi !== 'undefined') {
-          vsCodeApi = acquireVsCodeApi();
-        }
-      } catch (error) {
-        console.log('Running in browser mode, VS Code API not available');
-      }
-      
-      // Make it available globally for compatibility
-      window.vscode = vsCodeApi;
-    }
-    
-    // Ensure data.json is loaded on startup
-    document.addEventListener('DOMContentLoaded', function() {
-      console.log('Template: Attempting to load data.json...');
-      fetch('./data.json')
-        .then(response => {
-          if (!response.ok) {
-            throw new Error(`HTTP ${response.status}: ${response.statusText}`);
-          }
-          return response.json();
-        })
-        .then(data => {
-          console.log('Template: Successfully loaded data.json', data);
-          window.analysisData = data;
-          // Dispatch event to notify main script
-          window.dispatchEvent(new CustomEvent('analysisDataLoaded', { detail: data }));
-        })
-        .catch(error => {
-          console.error('Template: Failed to load data.json:', error);
-        });
-    });
   </script>
   <script nonce="${nonce}" src="${scriptUri}"></script>
 </body>

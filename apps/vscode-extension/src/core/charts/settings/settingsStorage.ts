@@ -174,38 +174,4 @@ export class VisualizationSettingsStorage {
         await this.saveSettings({ ...DEFAULT_VISUALIZATION_SETTINGS });
         logger.debug('VISUALIZATION-SETTINGS: Settings reset to defaults');
     }
-
-    /**
-     * Check if settings exist in storage
-     */
-    public hasStoredSettings(): boolean {
-        const settingsFilePath = this.getSettingsFilePath();
-        return fs.existsSync(settingsFilePath);
-    }
-
-    /**
-     * Get formatted settings for display
-     */
-    public getFormattedSettings(): Record<string, string> {
-        const settings = this.getSettings();
-        return {
-            backgroundColor: settings.backgroundColor,
-            groundColor: settings.groundColor,
-            environmentPreset: settings.environmentPreset,
-            chartPalette: settings.chartPalette
-        };
-    }
-
-    /**
-     * Validate settings structure
-     */
-    public validateSettings(settings: any): settings is VisualizationSettings {
-        return (
-            typeof settings === 'object' &&
-            typeof settings.backgroundColor === 'string' &&
-            typeof settings.groundColor === 'string' &&
-            typeof settings.environmentPreset === 'string' &&
-            typeof settings.chartPalette === 'string'
-        );
-    }
 }

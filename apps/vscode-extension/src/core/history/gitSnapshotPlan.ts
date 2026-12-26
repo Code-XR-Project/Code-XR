@@ -4,9 +4,11 @@
  */
 import * as path from 'path';
 import {
+    EXPORT_MANIFEST_FILE_NAME,
     isDirectoryAnalysisFile,
     shouldIgnoreDirectoryName,
 } from '../analysis/watchers/analysisFilePolicy';
+import { GIT_SYMLINK_MODE } from './gitSymlinks';
 import { PARTIAL_CLONE_MISSING_MESSAGE } from './gitOfflineEnvironment';
 
 export const MAX_SNAPSHOT_FILES = 5000;
@@ -18,6 +20,8 @@ export interface PlannedSnapshotFile {
     repositoryPath: string;
     blobSha: string;
     size: number;
+    /** A symbolic link: the blob is the text of the link, not the file it points at. */
+    link?: boolean;
 }
 
 /** A repository path relative to the analyzed target (POSIX). */
@@ -50,7 +54,7 @@ function planTreeEntry(
     targetRelativePath: string,
     recursive: boolean,
 ): PlannedSnapshotFile | { warning: string } | null {
-    const match = entry.match(/^(\d+)\s+(\w+)\s+([0-9a-f]{40})\s+(\S+)\t(.+)$/);
+    const match = entry.match(/^(\d+)\s+(\w+)\s+([0-9a-f]{40,64})\s+(\S+)\t([\s\S]+)$/);
     if (!match) {
         return null;
     }
@@ -76,7 +80,28 @@ function planTreeEntry(
     if (!Number.isFinite(size) || size > MAX_SINGLE_FILE_BYTES) {
         return { warning: `Skipped oversized file: ${repositoryPath}` };
     }
-    return { repositoryPath, blobSha, size };
+    return { repositoryPath, blobSha, size, link: mode === GIT_SYMLINK_MODE };
+}
+
+function entryPath(entry: string, targetRelativePath: string): string {
+    return relativeToTarget(targetRelativePath, entry.slice(entry.indexOf('\t') + 1));
+}
+
+/** The folders that hold an exported scene: none of the project's files, as in the analysis (#1393). */
+function exportedFolders(entries: string[], targetRelativePath: string): Set<string> {
+    const manifest = `/${EXPORT_MANIFEST_FILE_NAME}`;
+    return new Set(entries.filter((entry) => entry.endsWith(manifest))
+        .map((entry) => path.posix.dirname(entryPath(entry, targetRelativePath)))
+        .filter((folder) => folder !== '.'));
+}
+
+function isInside(folders: Set<string>, file: string): boolean {
+    for (let at = file.lastIndexOf('/'); at > 0; at = file.lastIndexOf('/', at - 1)) {
+        if (folders.has(file.slice(0, at))) {
+            return true;
+        }
+    }
+    return false;
 }
 
 /**
@@ -88,11 +113,16 @@ export function planDirectorySnapshot(
     rawTree: Buffer,
     targetRelativePath: string,
     recursive = true,
-): { repositoryPaths: string[]; files: PlannedSnapshotFile[]; warnings: string[] } {
+): { repositoryPaths: string[]; files: PlannedSnapshotFile[]; links: string[]; warnings: string[] } {
     let totalBytes = 0;
     const warnings: string[] = [];
     const files: PlannedSnapshotFile[] = [];
-    for (const entry of rawTree.toString('utf8').split('\0').filter(Boolean)) {
+    const entries = rawTree.toString('utf8').split('\0').filter(Boolean);
+    const exported = exportedFolders(entries, targetRelativePath);
+    for (const entry of entries) {
+        if (exported.size > 0 && isInside(exported, entryPath(entry, targetRelativePath))) {
+            continue;
+        }
         const planned = planTreeEntry(entry, targetRelativePath, recursive);
         if (!planned) {
             continue;
@@ -110,5 +140,10 @@ export function planDirectorySnapshot(
         }
         files.push(planned);
     }
-    return { repositoryPaths: files.map((file) => file.repositoryPath), files, warnings };
+    return {
+        repositoryPaths: files.map((file) => file.repositoryPath),
+        files,
+        links: files.filter((file) => file.link).map((file) => file.repositoryPath),
+        warnings,
+    };
 }

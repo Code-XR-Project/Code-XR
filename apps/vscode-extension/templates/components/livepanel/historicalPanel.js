@@ -54,6 +54,10 @@ class CodexrHistoricalPanel {
   }
 
   initialize() {
+    if (window.codexrOfflineExport) {
+      this.setStatus('Comparing versions needs the running analysis: it is not part of an exported copy.', false);
+      return Promise.resolve();
+    }
     return fetch('/api/historical/references')
       .then((response) => {
         if (!response.ok) {
@@ -299,7 +303,7 @@ class CodexrHistoricalPanel {
     }
     if (message.type === 'historical-updated') {
       this.setBusy(false);
-      this.loadResult(message.revision);
+      this.loadResult(message.comparisonRevision);
       return true;
     }
     return false;
@@ -367,7 +371,7 @@ class CodexrHistoricalPanel {
 
   renderDetailTable(result, leftPayload, rightPayload) {
     const metrics = (result.delta.metrics || []).map((metric) => metric.metric).slice(0, 4);
-    const rows = this.buildDetailRows(leftPayload, rightPayload, metrics);
+    const rows = this.buildDetailRows(leftPayload, rightPayload, metrics, result.delta.modifiedKeys);
 
     const columns = [
       { key: 'label', label: 'Item' },
@@ -408,8 +412,11 @@ class CodexrHistoricalPanel {
   }
 
   // Join both payloads on comparisonKey and derive a per-item status plus
-  // left/right/delta values for each compared metric.
-  buildDetailRows(leftPayload, rightPayload, metrics) {
+  // left/right/delta values for each compared metric. `modifiedKeys` are the
+  // items the tiles count as modified: an item can change in a metric that has
+  // no column here. A comparison written before 1.3.0 has none.
+  buildDetailRows(leftPayload, rightPayload, metrics, modifiedKeys) {
+    const modified = Array.isArray(modifiedKeys) ? new Set(modifiedKeys) : null;
     const leftEntries = Array.isArray(leftPayload) ? leftPayload : [];
     const rightEntries = Array.isArray(rightPayload) ? rightPayload : [];
     const byKey = new Map();
@@ -437,7 +444,7 @@ class CodexrHistoricalPanel {
         // function name is the identity. Directory rows have no functionName
         // and fall back to their file path.
         label: String(reference.functionName || reference.filePath || key),
-        status: !pair.left ? 'added' : !pair.right ? 'removed' : 'unchanged',
+        status: !pair.left ? 'added' : !pair.right ? 'removed' : modified && modified.has(key) ? 'modified' : 'unchanged',
       };
       metrics.forEach((metric) => {
         const left = Number(pair.left && pair.left[metric]) || 0;
@@ -445,7 +452,7 @@ class CodexrHistoricalPanel {
         row[`left:${metric}`] = left;
         row[`right:${metric}`] = right;
         row[`delta:${metric}`] = right - left;
-        if (row.status === 'unchanged' && left !== right) {
+        if (!modified && row.status === 'unchanged' && left !== right) {
           row.status = 'modified';
         }
       });

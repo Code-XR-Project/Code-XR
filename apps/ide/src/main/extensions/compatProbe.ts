@@ -9,6 +9,7 @@ import {
 import { HOST_VSCODE_API_VERSION, type ContributionSummary, type ExtensionId } from '../../shared/extensions.ts';
 import { ExtensionStore, type LoadedExtension } from './extensionStore.ts';
 import { engineSupported, summarizeContributions } from './manifest.ts';
+import { errorText } from '../../shared/errorText.ts';
 
 /**
  * #264: the compatibility probe. Installs a .vsix through the IDE's own
@@ -89,7 +90,7 @@ export async function probeVsix(file: string, options: ProbeOptions): Promise<Pr
         try {
             await store.install(file, 'vsix');
         } catch (error) {
-            return { ...base, outcome: 'not-installed', milliseconds: Date.now() - started, detail: error instanceof Error ? error.message : String(error) };
+            return { ...base, outcome: 'not-installed', milliseconds: Date.now() - started, detail: errorText(error) };
         }
         const installed = store.list();
         const extension = installed.at(-1);
@@ -215,7 +216,7 @@ async function runHost(
         }
         return { outcome: settled.state === 'active' ? 'activated' : 'failed', missingApi, errors, registeredCommands: outcome, detail: settled.error ?? null };
     } catch (error) {
-        return { outcome: 'failed', missingApi, errors, registeredCommands: 0, detail: error instanceof Error ? error.message : String(error) };
+        return { outcome: 'failed', missingApi, errors, registeredCommands: 0, detail: errorText(error) };
     } finally {
         if (child.exitCode === null && child.signalCode === null) {
             await withTimeout(main.request(HOST_METHODS.shutdown).catch(() => undefined), 3000);

@@ -1,8 +1,6 @@
-import type { IpcMainInvokeEvent } from '../host/desktop.ts';
 import { AGENT_SESSION_CHANNELS } from '../../shared/agentSession.ts';
 import type { AgentSessionsRuntime } from './agentSessionsRuntime.ts';
-
-type Handle = (channel: string, handler: (event: IpcMainInvokeEvent, ...args: unknown[]) => unknown) => void;
+import type { IpcHandle } from '../ipcHandle.ts';
 
 /**
  * AF1: the main-process side of `window.codexr.agentSessions`, registered
@@ -11,7 +9,7 @@ type Handle = (channel: string, handler: (event: IpcMainInvokeEvent, ...args: un
  * validated there, and the calling window (never an id the page sends) decides
  * which folder a chat belongs to. Only the documented members are returned.
  */
-export function registerAgentSessionHandlers(handle: Handle, runtime: AgentSessionsRuntime): void {
+export function registerAgentSessionHandlers(handle: IpcHandle, runtime: AgentSessionsRuntime): void {
     const { service, portOf } = runtime;
     const C = AGENT_SESSION_CHANNELS;
     handle(C.listAgents, (event) => service.listAgents(portOf(event.sender)));
@@ -45,6 +43,7 @@ export function registerAgentSessionHandlers(handle: Handle, runtime: AgentSessi
     handle(C.rename, (event, id, title) => service.rename(portOf(event.sender), id, title));
     handle(C.remove, (event, id, options) => service.remove(portOf(event.sender), id, options));
     handle(C.markRead, (event, id) => service.markRead(portOf(event.sender), id));
+    handle(C.reconnect, (event, id) => service.reconnect(portOf(event.sender), id));
     // #942: snoozes live beside the chat store; the time is computed in main from the kind.
     handle(C.snooze, (event, id, kind) => service.snooze(portOf(event.sender), id, kind));
     handle(C.unsnooze, (event, id) => service.unsnooze(portOf(event.sender), id));

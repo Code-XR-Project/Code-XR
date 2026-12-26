@@ -220,6 +220,43 @@ describe('SessionStore', () => {
         assert.equal(await reopened.load('/projects/one', 'chat-c'), null);
         assert.equal(await reopened.load('/projects/one', '../escape'), null);
     });
+
+    it('lists what a chat says now: after a save, a debounced save, a change of its file by another window, and its removal', async () => {
+        const dir = path.join(base, 'store-list');
+        const store = new SessionStore(dir, { debounceMs: 60_000 });
+        const chat = emptySession({ id: 'chat-a', title: 'First', agentRef: 'acp:claude', agentName: 'Claude Code', workspaceRoot: '/projects/one', createdAt: AT, updatedAt: AT });
+        const titles = async (): Promise<string[]> => (await store.list('/projects/one')).map((session) => session.title);
+        await store.saveNow(chat);
+        assert.deepEqual(await titles(), ['First']);
+        await store.saveNow({ ...chat, title: 'Other' });
+        assert.deepEqual(await titles(), ['Other']);
+        store.save({ ...chat, title: 'Later' });
+        assert.deepEqual(await titles(), ['Later']);
+        await store.flush();
+        assert.deepEqual(await titles(), ['Later']);
+        await new SessionStore(dir).saveNow({ ...chat, title: 'From another window' });
+        assert.deepEqual(await titles(), ['From another window']);
+        await store.remove('/projects/one', 'chat-a');
+        assert.deepEqual(await titles(), []);
+    });
+
+    it('reads a chat for the list once, however often the list is shown', async () => {
+        const dir = path.join(base, 'store-list-once');
+        const store = new SessionStore(dir, { debounceMs: 5 });
+        for (const id of ['chat-a', 'chat-b']) {
+            await store.saveNow(emptySession({ id, title: id, agentRef: 'acp:claude', agentName: 'Claude Code', workspaceRoot: '/projects/one', createdAt: AT, updatedAt: AT }));
+        }
+        let reads = 0;
+        const load = store.load.bind(store);
+        store.load = (root, id) => {
+            reads++;
+            return load(root, id);
+        };
+        await store.listProjects('/projects/one');
+        assert.equal(reads, 2);
+        await store.listProjects('/projects/one');
+        assert.equal(reads, 2);
+    });
 });
 
 describe('AgentCatalog', () => {
@@ -568,6 +605,20 @@ describe('AgentSessionService with a fake ACP agent', () => {
         assert.equal(projects[0]?.sessions[0]?.id, created.id);
         await service.remove(window, created.id);
         await assert.rejects(service.get(window, created.id), /no longer exists/);
+        await service.stopAll();
+    });
+
+    it('an action asked right after the answer waits for what is left of the turn instead of refusing', async () => {
+        let compared = (_count: number): void => undefined;
+        const { service, window, messages, ref } = await setup('ending', { afterTurn: () => new Promise((resolve) => { compared = resolve; }) });
+        const created = await service.create(window, ref);
+        const turn = service.prompt(window, created.id, 'hello', []);
+        await waitFor(() => messages.some((message) => message.kind === 'event' && message.event.type === 'turn-end'), 'the end of the turn');
+        // The window shows the turn as ended; its files are still being compared.
+        const asked = service.continueInTerminal(window, created.id, 80, 24);
+        setTimeout(() => compared(0), 20);
+        await assert.rejects(asked, /not a Claude Code session id/);
+        await turn;
         await service.stopAll();
     });
 

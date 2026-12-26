@@ -50,9 +50,6 @@ export class BabiaExampleItemFactory {
     }
     
     /**
-     * Create "Error loading examples" message item
-     */
-    /**
      * Credits row for the libraries the example scenes are built on.
      */
     static createLibraryInfoItem(): BabiaExampleTreeItem {

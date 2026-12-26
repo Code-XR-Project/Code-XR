@@ -22,9 +22,12 @@
           return;
         case 'room-snapshot':
           shared.snapshotReady = true;
+          // A server that started again counts from the beginning.
+          shared.revision = Number(message.revision) || 0;
           handleSnapshotEntities(message.payload?.entities || []);
           replaceParticipants(message.payload?.participants || []);
           shared.presenterPeerId = message.payload?.presenterPeerId || null;
+          standAside(message.payload?.presence || []);
           handleSnapshotPresence(message.payload?.presence || []);
           emitStateChanged();
           return;
@@ -37,6 +40,10 @@
           shared.socket?.close();
           setError({ code: 'removed', message: 'The room host removed this connection.' });
           showDisconnectScreen('removed');
+          return;
+        case 'host-notice':
+          // #1166: somebody waits to enter, never with their code (#1211); the server tells this computer's pages only.
+          showNotice(message.payload?.message, 20000);
           return;
         case 'session-ended':
           shared.sessionEnded = true;
@@ -58,6 +65,7 @@
           return;
         case 'error':
           setError(message.payload || { code: 'server-error', message: 'Collaboration operation failed.' });
+          emitMessage('error', message);
           return;
         case 'entity-added':
         case 'entity-updated':
@@ -106,8 +114,10 @@
     }
 
     function replaceParticipants(participants) {
-      shared.participants.clear();
-      (Array.isArray(participants) ? participants : []).forEach(upsertParticipant);
+      const everybody = (Array.isArray(participants) ? participants : []).filter(function (participant) { return participant?.peerId; });
+      // All at once: who listens takes somebody that is not in the list for gone.
+      shared.participants = new Map(everybody.map(function (participant) { return [participant.peerId, participant]; }));
+      everybody.forEach(upsertParticipant);
     }
 
     function upsertParticipant(participant) {
@@ -160,16 +170,22 @@
         }
       });
       shared.roomEntities.clear();
+      shared.entityRevisions.clear();
       // The analysis view goes last, so a mode activates with its data
       // entities (dependency graph, comparison, evolution) already applied.
-      const ordered = (Array.isArray(entities) ? entities : []).slice().sort(function (left, right) {
-        return Number(left?.entityKind === 'analysis-view') - Number(right?.entityKind === 'analysis-view');
+      const ordered = (Array.isArray(entities) ? entities : []).filter(function (entity) {
+        return entity?.entityKind && entity?.entityId;
+      }).sort(function (left, right) {
+        return Number(left.entityKind === 'analysis-view') - Number(right.entityKind === 'analysis-view');
+      });
+      // The whole room is known before any of it is applied: what is shared on
+      // a table asks which table it is (tableEpoch).
+      ordered.forEach(function (entity) {
+        const key = getEntityKey(entity.entityKind, entity.entityId);
+        shared.roomEntities.set(key, entity);
+        shared.entityRevisions.set(key, shared.revision);
       });
       ordered.forEach(function (entity) {
-        if (!entity?.entityKind || !entity?.entityId) {
-          return;
-        }
-        shared.roomEntities.set(getEntityKey(entity.entityKind, entity.entityId), entity);
         applyEntityStateToRuntime(entity, { source: 'snapshot', type: 'room-snapshot' });
       });
       shared.manager?.applyCollaborationSnapshot?.(entities);
@@ -190,7 +206,9 @@
       if (!entity?.entityKind || !entity?.entityId) {
         return;
       }
-      shared.roomEntities.set(getEntityKey(entity.entityKind, entity.entityId), entity);
+      const key = getEntityKey(entity.entityKind, entity.entityId);
+      shared.roomEntities.set(key, entity);
+      shared.entityRevisions.set(key, message.revision);
       applyEntityStateToRuntime(entity, {
         source: 'room',
         type: message.type,

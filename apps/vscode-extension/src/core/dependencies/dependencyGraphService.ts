@@ -1,12 +1,16 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import * as crypto from 'crypto';
+import { isSameOrInside, relativeInside } from '../common/containment';
+import { replaceFile } from '../common/replaceFile';
 import { UnifiedSessionRegistry } from '../analysis/session/sessionRegistry';
 import { ExecutePython } from '../analysis/python/executePython';
 import { DependencyGraphDataset, DependencyRefreshRequest } from './dependencyGraphModels';
 import { computeArchitectureSmells } from './architectureSmells';
+import { analysisRefreshCoordinator } from '../analysis/refresh/analysisRefreshCoordinator';
 import { JobRunner } from '../analysis/launch/jobRunner';
 import { runWithLaunchSignal } from '../analysis/launch/launchControl';
+import { DEPENDENCY_GRAPH_STORAGE_FOLDER } from '../analysis/launch/storageFolders';
 import { hostPathsFromContext, privateStorageRoot, type ExtensionContextPaths } from '../host/hostPaths';
 import { getHost } from '../host/hostRegistry';
 
@@ -27,6 +31,8 @@ export class DependencyGraphService {
     private generated = false;
     private readonly extractionCachePath: string;
     private readonly fileScopeCache = new Map<string, DependencyGraphDataset>();
+    /** Project analyses started: a file graph made across one may describe the files before it. */
+    private projectRuns = 0;
 
     public constructor(
         private readonly context: ExtensionContextPaths,
@@ -36,7 +42,7 @@ export class DependencyGraphService {
         const storageRoot = privateStorageRoot(hostPathsFromContext(context));
         this.extractionCachePath = path.join(
             storageRoot,
-            'dependency-graphs',
+            DEPENDENCY_GRAPH_STORAGE_FOLDER,
             sessionId,
             'extraction-cache.json',
         );
@@ -55,10 +61,6 @@ export class DependencyGraphService {
         return { enabled: true, reason: null };
     }
 
-    public isBusy(): boolean {
-        return this.jobs.isBusy();
-    }
-
     public getInitialScope(): { kind: 'file' | 'directory'; relativePath: string } {
         const session = this.getSession();
         return session.targetType === 'file'
@@ -70,10 +72,16 @@ export class DependencyGraphService {
         request?: DependencyRefreshRequest,
         onProgress?: (message: string) => void,
     ): Promise<DependencyGraphDataset> {
-        // A start while one runs joins it rather than being refused.
+        // A start while one runs joins it rather than being refused. Changed
+        // files wait for it instead: that run may have read them already.
         const running = this.jobs.current();
         if (running) {
-            return running;
+            return hasChanges(request)
+                ? running.then(() => undefined, () => undefined).then(() => this.analyze(request, onProgress))
+                : running;
+        }
+        if (this.disposal.signal.aborted) {
+            return Promise.reject(new Error('dependency-graph-cancelled'));
         }
         const ticket = this.jobs.tryReserve({});
         if (!ticket) {
@@ -114,6 +122,7 @@ export class DependencyGraphService {
             return dataset;
         }
         onProgress?.('Analyzing symbols and calls in the selected file...');
+        const { projectRuns } = this;
         const result = await runWithLaunchSignal(this.disposal.signal, () => new ExecutePython(this.context).executeDependencyAnalysis(
             targetPath,
             'file',
@@ -123,7 +132,7 @@ export class DependencyGraphService {
             this.resolveProjectRoot(targetPath),
         ));
         if (!result || result.error === true || !Array.isArray(result.nodes) || !Array.isArray(result.edges)) {
-            throw new Error(String(result?.message || 'File dependency analysis returned an invalid dataset.'));
+            throw new Error(String(result?.message || result?.error || 'File dependency analysis returned an invalid dataset.'));
         }
         const dataset: DependencyGraphDataset = {
             ...result,
@@ -135,7 +144,9 @@ export class DependencyGraphService {
             generatedAt: new Date().toISOString(),
         };
         this.evictFileScopeEntries(targetPath);
-        this.fileScopeCache.set(cacheKey, dataset);
+        if (projectRuns === this.projectRuns) {
+            this.fileScopeCache.set(cacheKey, dataset);
+        }
         await this.writeFileScopeDataset(dataset);
         return dataset;
     }
@@ -153,10 +164,9 @@ export class DependencyGraphService {
         const targetPath = session.targetType === 'file'
             ? path.resolve(session.targetPath)
             : path.resolve(analysisRoot, String(relativePath || ''));
-        const relative = path.relative(analysisRoot, targetPath);
+        const relative = relativeInside(analysisRoot, targetPath);
         if (
-            relative.startsWith('..')
-            || path.isAbsolute(relative)
+            relative === null
             || !fs.existsSync(targetPath)
             || !fs.statSync(targetPath).isFile()
         ) {
@@ -197,6 +207,9 @@ export class DependencyGraphService {
             removedFiles: [],
             forceFullScan: true,
         };
+        // A file's graph also says which project files its imports reach.
+        this.projectRuns += 1;
+        this.fileScopeCache.clear();
         const requestDirectory = path.dirname(this.extractionCachePath);
         await fs.promises.mkdir(requestDirectory, { recursive: true });
         const requestPath = path.join(requestDirectory, 'refresh-request.json');
@@ -213,7 +226,7 @@ export class DependencyGraphService {
             session.targetType === 'file' ? this.resolveProjectRoot(session.targetPath) : undefined,
         );
         if (!result || result.error === true || !Array.isArray(result.nodes) || !Array.isArray(result.edges)) {
-            throw new Error(String(result?.message || 'Dependency analysis returned an invalid dataset.'));
+            throw new Error(String(result?.message || result?.error || 'Dependency analysis returned an invalid dataset.'));
         }
 
         onProgress?.('Calculating graph metrics and cycles...');
@@ -235,8 +248,14 @@ export class DependencyGraphService {
         const fileName = `dependency-graph-${dataset.revision}.json`;
         const serialized = JSON.stringify(dataset);
         await fs.promises.writeFile(path.join(outputDirectory, fileName), serialized, 'utf8');
-        await fs.promises.writeFile(path.join(this.staticRoot, 'dependency-graph.json'), serialized, 'utf8');
+        // Agents and the LivePanel read this one while it is written.
+        await replaceFile(path.join(this.staticRoot, 'dependency-graph.json'), serialized);
         await pruneDatasetRevisions(outputDirectory, 'dependency-graph-');
+        if (refreshRequest.forceFullScan && session.targetType === 'directory') {
+            analysisRefreshCoordinator.noteFullRead(session.id, dataset.nodes
+                .filter((node) => node.kind === 'file' && !node.external && node.relativePath)
+                .map((node) => path.join(session.targetPath, String(node.relativePath))));
+        }
         onProgress?.('Dependency graph ready.');
         return dataset;
     }
@@ -257,10 +276,7 @@ export class DependencyGraphService {
         const resolvedTarget = path.resolve(targetPath);
         const workspace = getHost().workspaceFolders()
             .map((folder) => path.resolve(folder))
-            .filter((folderPath) => {
-                const relative = path.relative(folderPath, resolvedTarget);
-                return !relative.startsWith('..') && !path.isAbsolute(relative);
-            })
+            .filter((folderPath) => isSameOrInside(folderPath, resolvedTarget))
             .sort((left, right) => right.length - left.length)[0];
         if (workspace) {
             return workspace;
@@ -277,6 +293,10 @@ export class DependencyGraphService {
             current = parent;
         }
     }
+}
+
+function hasChanges(request: DependencyRefreshRequest | undefined): boolean {
+    return !!request && request.changedFiles.length + request.addedFiles.length + request.removedFiles.length > 0;
 }
 
 /**

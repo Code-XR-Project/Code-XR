@@ -81,7 +81,7 @@ function load({ bridge = false, hostname = '127.0.0.1', offline = false } = {}) 
     sandbox.window = sandbox;
     installCommonRuntime(sandbox);
     vm.runInNewContext(runtimeSource, sandbox, { filename: 'agentFlowRuntime.js' });
-    return { api: sandbox.CodeXRAgentFlowRuntime.__testing, opened, sent };
+    return { api: sandbox.CodeXRAgentFlowRuntime.__testing, opened, sent, sandbox };
 }
 
 function view() {
@@ -166,4 +166,33 @@ test('unpinning leaves no clickable button behind', () => {
     const buttons = editorButtons(v);
     assert.equal(buttons.length, 2);
     assert.ok(buttons.every((el) => !clickable(el)), 'hidden and out of the raycaster');
+});
+
+test('a building in front of the pinned card: the click the cursor hands it belongs to the card (#1140)', () => {
+    const { api, opened, sandbox } = load({ bridge: true, hostname: 'tauri.localhost' });
+    const v = view();
+    api.togglePin(v, 0, -1);
+    const [button] = editorButtons(v);
+    // The cursor's ray crosses the card; a taller neighbour is nearer, so the click lands on the buildings.
+    let onCard = true;
+    v.placer = { labelOnRay: (origin, direction, ids) => (onCard && ids.includes('legend:pinned') ? { id: 'legend:pinned', distance: 3 } : null) };
+    const raycaster = { ray: { origin: { x: 0, y: 1, z: 4 }, direction: { x: 0, y: 0, z: -1 } } };
+    v.raycasterEls = [{ components: { raycaster: { data: { enabled: true }, raycaster, getIntersection: () => ({ distance: 0.8, object: {} }) } } }];
+    let onButton = true;
+    sandbox.CodeXRCommonRuntime.buttonOnRay = (caster, els) => {
+        assert.equal(caster, raycaster, 'the pointer\'s own ray');
+        return onButton && els.includes(button) ? button : null;
+    };
+    v.buildingsEl = new FakeElement('a-entity');
+    api.bindLegendClicks(v);
+    assert.equal(api.pointerOnLegend(v), true, 'the card takes the pointer though a building is nearer');
+    assert.equal(v.buildingsEl.click(), true, 'the click does not reach the building in front');
+    assert.deepEqual(opened, [{ path: 'src/a.py' }], 'it is the button\'s: the file opens');
+    assert.equal(v.pin.file, 0, 'the pin stays');
+    onButton = false;
+    assert.equal(v.buildingsEl.click(), true, 'on the card\'s face: nothing');
+    assert.equal(opened.length, 1);
+    assert.equal(v.pin.file, 0);
+    onCard = false;
+    assert.equal(api.pointerOnLegend(v), false, 'off the card the buildings take the pointer again');
 });

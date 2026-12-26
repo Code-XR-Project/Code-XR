@@ -9,8 +9,10 @@
  * question the classifier recognises.
  */
 
+import type { Lang } from '../../common/lang';
+
 export type TalkIntent = 'complexity' | 'history' | 'authors' | 'bugs' | 'risk' | 'dependencies' | 'refactor' | 'size' | 'summary';
-export type TalkLang = 'en' | 'es';
+export type TalkLang = Lang;
 
 export const TALK_INTENTS: readonly TalkIntent[] = ['summary', 'complexity', 'history', 'authors', 'bugs', 'risk', 'dependencies', 'refactor', 'size'];
 

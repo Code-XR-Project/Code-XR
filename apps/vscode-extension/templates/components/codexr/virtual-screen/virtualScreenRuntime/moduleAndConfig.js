@@ -122,6 +122,9 @@
       sharedBy: 'is sharing this screen.',
       someone: 'Another participant',
       audioUnlock: 'Enable Audio',
+      soundMute: 'Mute sound',
+      soundUnmute: 'Unmute sound',
+      soundMissing: 'Get voice',
     },
   };
 
@@ -139,6 +142,21 @@
       active: 'Sharing VS Code window',
     },
   };
+
+  // The buttons under the screen (#1191, #1196): width of each in metres, and its text's width and wrap (smaller for the chat's name).
+  const SOUND_ROW = {
+    height: 0.4, gap: 0.12,
+    sound: { width: 1.6, text: 2.4, wrap: 18 },
+    language: { width: 0.6, text: 2.4, wrap: 18 },
+    chat: { width: 2.36, text: 2.4, wrap: 28 },
+  };
+
+  // The panels attached to the edges (setSidePanel): the conversation at the right (#1202), the people at the left (#1228).
+  // Their width and the gap that leaves room for the handles, in metres at the default screen size, and how far they turn
+  // in towards whoever stands before the screen, in degrees. `way`: which way the edge is.
+  const SIDE_PANELS = { right: { width: 5.2, way: 1 }, left: { width: 4.4, way: -1 } };
+  const SIDE_PANEL_GAP = 0.24;
+  const SIDE_PANEL_TURN = 24;
 
   const HEADER_BUTTONS = {
     lookAt: 'codexrHeaderLookAt',
@@ -306,6 +324,8 @@
       presentationMode: 'expanded',
       lookAtCameraEnabled: true,
       follow: false,
+      // Who it follows, and where it stands from their eyes (only on their page).
+      followPeerId: '',
       followTransform: null,
       legendSide: 'right',
       chromeVisible: false,
@@ -315,11 +335,15 @@
       streamSourceType: null,
       hasAudio: false,
       audioUnlockRequired: false,
+      // #1191: this person muted the sound of what others share here.
+      soundMuted: false,
       // The viewer chose to leave this screen's broadcast: nothing may
       // auto-rejoin them until they press Join, the broadcast ends, or the
       // broadcaster changes. Local preference — never travels in the entity.
       viewerOptOut: false,
       infoOverlayVisible: false,
+      // Whether the idle content (setIdleContent) wants the empty panel (#1165).
+      idleContentActive: false,
       screenWidth: DEFAULT_CONFIG.sizeSteps[DEFAULT_CONFIG.defaultSizeIndex],
       sizeIndex: DEFAULT_CONFIG.defaultSizeIndex,
       lastIntent: 'screen',
@@ -363,7 +387,22 @@
       joinButton: null,
       infoOverlay: null,
       infoOverlayTimer: null,
+      // What fills the panel while nobody shares (#1165): its builder, the
+      // entity it was mounted into, and the timer that clears a passing notice.
+      idleContentBuild: null,
+      soundSource: null,
+      idleRoot: null,
+      // The panels beside the screen, each: its builder, its entity, what the builder answered, whether it has something
+      // to show, and whether only its header does.
+      sidePanels: { left: {}, right: {} },
+      idleNoticeTimer: null,
+      idleNotice: '',
+      idleLaidOut: false,
       audioUnlockButton: null,
+      soundButton: null,
+      // #1196: the language and the chat of the voice, beside it.
+      languageButton: null,
+      chatButton: null,
       headerButtons: {},
       cornerHandles: {},
       edgeHandles: {},
@@ -373,6 +412,7 @@
       chromeHideTimer: null,
       signalingSocket: null,
       signalingReconnectTimer: null,
+      foldedByStop: false,
       peerConnections: new Map(),
       remoteStream: null,
       activeBroadcasterId: '',

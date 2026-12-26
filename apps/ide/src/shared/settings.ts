@@ -11,12 +11,16 @@
 
 import { LOCALE_SETTING, LOCALE_SETTING_VALUES } from './i18n/i18n.ts';
 import { SCENE_PREFERENCES, type ScenePreferenceDefinition } from '@codexr/user-preferences/scenePreferences.js';
+import { stripJsonc } from '@codexr/mcp-config/jsonc.js';
 import {
     ACCENT_COLOR_SETTING, ACCENT_COLORS, AGENT_SOUND_SETTING, CHAT_FONT_SIZE_DEFAULT, CHAT_FONT_SIZE_MAX, CHAT_FONT_SIZE_MIN, CHAT_FONT_SIZE_SETTING,
     CHAT_SEND_KEY_SETTING, CHAT_SEND_KEYS, CHAT_TOOL_CALLS, CHAT_TOOL_CALLS_SETTING, CHAT_COLLAPSE_TURNS_SETTING, DEFAULT_AGENT_SETTING, DENSITIES, DENSITY_SETTING,
     INTERFACE_FONT_SETTING, INTERFACE_SIZE_SETTING, INTERFACE_SIZES, REDUCE_MOTION_SETTING, REDUCE_MOTION_VALUES, SOUND_ONLY_UNFOCUSED_SETTING,
 } from './workbenchPreferences.ts';
 import { DICTATION_LANGUAGE_SETTING, DICTATION_LANGUAGES } from './workbenchPreferences.ts';
+import { errorText } from './errorText.ts';
+
+export const EXCLUDED_FOLDERS_SETTING = 'analysis.excludedFolders';
 
 export type SettingScope = 'user' | 'folder';
 
@@ -124,6 +128,8 @@ export const SETTINGS: readonly SettingDefinition[] = [
     { key: 'files.autoSaveDelay', category: 'Files', title: 'Auto save delay', description: 'Milliseconds after the last edit before an auto save, when Auto save is "After a delay".', type: 'number', min: 100, max: 60000, integer: true, default: 1000 },
     { key: 'files.trimTrailingWhitespace', category: 'Files', title: 'Trim trailing whitespace', description: 'Remove spaces and tabs at the end of lines when saving.', type: 'boolean', default: false },
     { key: 'files.insertFinalNewline', category: 'Files', title: 'Insert final newline', description: 'End the file with a newline when saving.', type: 'boolean', default: false },
+    // #1168: shared with the extension (codeXR.analysis.excludedFolders) and Claude Code's /config; the core applies it.
+    { key: EXCLUDED_FOLDERS_SETTING, category: 'Analysis', title: 'Folders to leave out', description: 'Folders every analysis skips, by name and wherever they are, separated by commas (vendor, docs). The usual ones (node_modules, dist, build and the like) are always skipped. Applies from the next analysis.', type: 'string', maxLength: 1000, default: '', userOnly: true },
     // #173: the Code-XR metric checks of the Problems panel, applied to the functions the last analysis measured.
     // #178: the same functions in the editor: a lens over each and a strip beside the complex ones.
     { key: 'problems.metrics.showInEditor', category: 'Problems', title: 'Show metrics in the editor', description: 'After an analysis, show each function\'s complexity, lines of code and parameters above it, and mark the functions the scene draws as high or critical complexity in the gutter.', type: 'boolean', default: true },
@@ -158,7 +164,7 @@ export const SETTINGS: readonly SettingDefinition[] = [
     // #713: the chat.
     { key: CHAT_FONT_SIZE_SETTING, category: 'Chat', title: 'Font size', description: 'The size of the messages in a chat and of the message box, in pixels (scaled with Interface size).', type: 'number', min: CHAT_FONT_SIZE_MIN, max: CHAT_FONT_SIZE_MAX, integer: true, default: CHAT_FONT_SIZE_DEFAULT, userOnly: true },
     { key: CHAT_SEND_KEY_SETTING, category: 'Chat', title: 'Send messages with', description: 'Which key sends a message. With Enter, Shift+Enter starts a new line; with Ctrl+Enter (Cmd+Enter on macOS), Enter starts a new line. Ctrl+Enter sends in both.', type: 'enum', options: CHAT_SEND_KEYS, optionLabels: ['Enter', 'Ctrl+Enter (Cmd+Enter on macOS)'], default: 'enter', userOnly: true },
-    // #951: the language Whisper hears when dictating into the chat.
+    // #951: the language of dictation into the chat.
     { key: DICTATION_LANGUAGE_SETTING, category: 'Chat', title: 'Dictation language', description: 'The language you dictate in (the microphone button of the message box, Ctrl+Shift+Space or Cmd+Shift+Space). Auto follows the IDE\'s display language. Dictation runs on this computer with the local speech model of the voice commands.', type: 'enum', options: DICTATION_LANGUAGES, optionLabels: ['Auto (display language)', 'English', 'Spanish'], default: 'auto', userOnly: true },
     { key: CHAT_TOOL_CALLS_SETTING, category: 'Chat', title: 'Tool calls', description: 'Whether the cards of the tools an agent used (reads, edits, commands) start open. Auto opens edits, commands and failures, the ones you review, and folds the rest. Applies to cards drawn after the change.', type: 'enum', options: CHAT_TOOL_CALLS, optionLabels: ['Auto (edits, commands and failures open)', 'Collapsed', 'Expanded'], default: 'auto', userOnly: true },
     { key: CHAT_COLLAPSE_TURNS_SETTING, category: 'Chat', title: 'Collapse finished turns', description: 'Whether each finished agent turn folds its steps (tool calls, thinking, intermediate messages) under its "Worked for" header, keeping the agent\'s final message visible. Click the header to open or fold one turn. The running turn is always open.', type: 'boolean', default: true, userOnly: true },
@@ -300,44 +306,8 @@ export function parseSettingsFile(text: string): { readonly values: SettingValue
         return { values: {}, error: null };
     }
     try {
-        return { values: cleanSettings(JSON.parse(stripJsonComments(text))), error: null };
+        return { values: cleanSettings(JSON.parse(stripJsonc(text))), error: null };
     } catch (error) {
-        return { values: {}, error: error instanceof Error ? error.message : String(error) };
+        return { values: {}, error: errorText(error) };
     }
-}
-
-/** Removes comments and trailing commas outside strings. */
-export function stripJsonComments(text: string): string {
-    let out = '';
-    let inString = false;
-    for (let i = 0; i < text.length; i++) {
-        const char = text[i];
-        const next = text[i + 1];
-        if (inString) {
-            out += char;
-            if (char === '\\') {
-                out += next ?? '';
-                i++;
-            } else if (char === '"') {
-                inString = false;
-            }
-            continue;
-        }
-        if (char === '"') {
-            inString = true;
-            out += char;
-        } else if (char === '/' && next === '/') {
-            while (i < text.length && text[i] !== '\n') { i++; }
-            out += '\n';
-        } else if (char === '/' && next === '*') {
-            i += 2;
-            while (i < text.length && !(text[i] === '*' && text[i + 1] === '/')) { i++; }
-            i++;
-        } else if (char === ',' && /^\s*[}\]]/.test(text.slice(i + 1))) {
-            // A trailing comma: dropped.
-        } else {
-            out += char;
-        }
-    }
-    return out;
 }

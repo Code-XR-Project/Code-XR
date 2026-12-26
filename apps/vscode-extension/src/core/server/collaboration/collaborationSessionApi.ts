@@ -1,5 +1,7 @@
 import * as http from 'http';
 import * as fs from 'fs';
+import * as path from 'path';
+import { getHost, hasHost } from '../../host/hostRegistry';
 import { fileToServerMap, type ServerInfo } from '../fileToServerMap';
 import { getActiveServerRegistry } from '../registry/activeServerRegistry';
 import { DEFAULT_COLLABORATION_PROFILE } from '../../collaboration/collaborationProfile';
@@ -9,6 +11,9 @@ import {
 } from '../../collaboration/collaborationProfileManager';
 import { RemoteSessionAuthority } from '../../remote-access/remoteSessionAuthority';
 import { sendErrorResponse, sendJsonResponse } from '../http/httpRespond';
+import type { CollaborationRoomServer } from './collaborationRoomServer';
+import { handleNameChange } from './nameChange';
+import type { VisitorNames } from './visitorName';
 
 /** Availability of one optional analysis feature, as reported to browsers. */
 export interface FeatureAvailability {
@@ -26,20 +31,64 @@ export interface AnalysisAvailabilitySnapshot {
     futures: FeatureAvailability;
 }
 
+let cachedAppIdentity: { appName: string; appVersion: string | null } | null = null;
+
+/**
+ * The app serving the scene and its version (#1128: stamped into an Agent
+ * Flow replay file), read once from the install root's package.json: the
+ * extension's in VS Code, the IDE's in the Code-XR IDE. Null when unknown.
+ */
+export function appIdentity(): { appName: string; appVersion: string | null } {
+    if (cachedAppIdentity) { return cachedAppIdentity; }
+    let identity: { appName: string; appVersion: string | null } = { appName: 'Code-XR', appVersion: null };
+    try {
+        if (hasHost()) {
+            const manifest = JSON.parse(fs.readFileSync(path.join(getHost().paths.installRoot, 'package.json'), 'utf8')) as { name?: unknown; version?: unknown };
+            identity = {
+                appName: manifest.name === 'code-xr-ide' ? 'Code-XR IDE' : 'Code-XR',
+                appVersion: typeof manifest.version === 'string' && /^\d+\.\d+\.\d+[\w.+-]*$/.test(manifest.version) ? manifest.version : null,
+            };
+        }
+    } catch {
+        // No readable manifest: the version stays unknown.
+    }
+    if (hasHost()) { cachedAppIdentity = identity; }
+    return identity;
+}
+
 /** What the collaboration session endpoints need from their host server. */
 export interface CollaborationSessionApiDeps {
     port: number;
     authority: RemoteSessionAuthority;
+    visitorNames: VisitorNames;
     getAnalysisAvailability(): Promise<AnalysisAvailabilitySnapshot>;
+    getRoom(): CollaborationRoomServer | null;
 }
 
 /**
  * The `/api/collaboration/*` surface: the session descriptor a browser scene
- * bootstraps from, and the bundled avatar model stream. Also owns the room-id
+ * bootstraps from, the name each person gives, and the bundled avatar model stream. Also owns the room-id
  * derivation shared with the WebSocket wiring.
  */
 export class CollaborationSessionApi {
     constructor(private readonly deps: CollaborationSessionApiDeps) {}
+
+    /** False when `apiPath` is not one of these. */
+    public async handle(apiPath: string, req: http.IncomingMessage, res: http.ServerResponse): Promise<boolean> {
+        switch (apiPath) {
+            case '/collaboration/session':
+                await this.handleSessionDescriptor(req, res);
+                return true;
+            case '/collaboration/name':
+                await handleNameChange(req, res, this.deps);
+                return true;
+            case '/collaboration/avatar-model':
+                await this.serveAvatarModel(req, res);
+                return true;
+            default:
+                return false;
+        }
+    }
 
     public async handleSessionDescriptor(
         req: http.IncomingMessage,
@@ -106,7 +155,7 @@ export class CollaborationSessionApi {
         const collaborationConfiguration = CollaborationProfileManager.getInstance()?.getConfiguration()
             ?? this.getDefaultCollaborationConfiguration();
         const session = this.deps.authority.resolveCookie(req.headers.cookie);
-        const profile = session?.profile ?? DEFAULT_COLLABORATION_PROFILE;
+        const profile = session?.profile ?? this.deps.visitorNames.profileOf(req) ?? DEFAULT_COLLABORATION_PROFILE;
         const { historicalComparison, projectEvolution, dependencyGraph, agentFlow, drillDown, forecast, futures } =
             await this.deps.getAnalysisAvailability();
 
@@ -134,6 +183,7 @@ export class CollaborationSessionApi {
                 futures: futures.enabled,
                 futuresReason: futures.reason,
             },
+            ...appIdentity(),
             roomSocketPath: '/codexr-room',
             broadcastSocketPath: '/codexr-broadcast',
             collaborationProfile: profile,

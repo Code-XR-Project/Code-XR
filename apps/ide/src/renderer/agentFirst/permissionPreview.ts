@@ -3,6 +3,7 @@ import { t } from '../../shared/i18n/i18n.ts';
 import { el } from '../dom.ts';
 import { changeCounts } from './chatModel.ts';
 import { impactView, permissionEditOf, previewLines, type PermissionEdit } from './permissionPreviewModel.ts';
+import { errorText } from '../../shared/errorText.ts';
 
 /**
  * #948 (M8): the diff preview and the Code-XR metric impact on the card of a
@@ -38,7 +39,7 @@ function requestsFor(api: PermissionPreviewDeps['api'], sessionId: string, permi
     if (!entry) {
         entry = {
             edit: api.pendingEdit(sessionId, toolCallId).catch(() => null),
-            impact: api.pendingEditImpact(sessionId, toolCallId).catch((error: unknown): PendingEditImpactView => ({ status: 'unavailable', reason: 'error', message: error instanceof Error ? error.message : String(error) })),
+            impact: api.pendingEditImpact(sessionId, toolCallId).catch((error: unknown): PendingEditImpactView => ({ status: 'unavailable', reason: 'error', message: errorText(error) })),
         };
         requests.set(key, entry);
     }

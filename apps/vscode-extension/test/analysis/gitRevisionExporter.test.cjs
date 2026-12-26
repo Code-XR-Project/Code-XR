@@ -152,7 +152,7 @@ function buildRepeatedBlobRepository() {
     return { temporaryRoot, repositoryPath };
 }
 
-function writeStubPersistentWorker(temporaryRoot) {
+function writeStubPersistentWorker(temporaryRoot, fileRows = []) {
     const workerPath = path.join(temporaryRoot, 'stub-worker.cjs');
     fs.writeFileSync(workerPath, [
         "const fs=require('node:fs');",
@@ -164,11 +164,11 @@ function writeStubPersistentWorker(temporaryRoot) {
         " const job=JSON.parse(line);",
         " if(job.type==='shutdown'){send({type:'stopped'});process.exit(0);}",
         " const text=fs.readFileSync(job.inputPath,'utf8');",
-        " const result=job.targetType==='file'?[]:{filePath:job.inputPath,totalLines:text.split(/\\r?\\n/).length-1};",
+        " const result=job.targetType==='file'?FILE_ROWS:{filePath:job.inputPath,totalLines:text.split(/\\r?\\n/).length-1};",
         " fs.writeFileSync(job.outputPath,JSON.stringify(result),'utf8');",
         " send({type:'complete',id:job.id});",
         "});",
-    ].join('\n'), 'utf8');
+    ].join('\n').replace('FILE_ROWS', () => JSON.stringify(fileRows)), 'utf8');
     return workerPath;
 }
 
@@ -715,6 +715,28 @@ test('the real Git blob pipeline analyzes unchanged files once across revisions'
     assert.equal(fs.existsSync(cacheRoot), false, 'the per-export cache must be removed');
 });
 
+test('functions that share a name keep one building each in an exported revision', async (t) => {
+    const { temporaryRoot, repositoryPath } = buildFixtureRepository();
+    t.after(() => fs.rmSync(temporaryRoot, { recursive: true, force: true }));
+    // What the analysis answers for a file with two methods `draw`: a tree path each.
+    const workerPath = writeStubPersistentWorker(temporaryRoot, ['draw', 'draw (2)', 'other']
+        .map((name) => ({ functionName: name.split(' ')[0], treePath: `blob.py/${name}` })));
+    const store = await new GitTimelineBlobAnalyzer({
+        repositoryRoot: repositoryPath,
+        targetRelativePath: 'module.py',
+        originalTargetPath: path.join(repositoryPath, 'module.py'),
+        targetType: 'file',
+        recursive: false,
+        pythonExecutable: process.execPath,
+        workerScriptPath: workerPath,
+        workerCount: 1,
+        temporaryRoot: path.join(temporaryRoot, 'pipeline-cache'),
+    }).prepare([{ id: 'git:head', label: 'HEAD', kind: 'gitRef', commitSha: runGit(repositoryPath, ['rev-parse', 'HEAD']) }]);
+    const { entries } = await store.get({ kind: 'gitRef', commitSha: runGit(repositoryPath, ['rev-parse', 'HEAD']) });
+    await store.dispose();
+    assert.deepEqual(entries.map((entry) => entry.treePath), ['module.py/draw', 'module.py/draw (2)', 'module.py/other']);
+});
+
 test('the persistent worker pool retries a crashed job and respects its worker bound', async (t) => {
     const temporaryRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'codexr-worker-retry-'));
     t.after(() => fs.rmSync(temporaryRoot, { recursive: true, force: true }));
@@ -805,4 +827,79 @@ test('cancelling the persistent pool terminates active work without publishing a
     cancellationListener();
     await assert.rejects(running, /cancelled/);
     assert.equal(fs.existsSync(outputPath), false);
+});
+
+test('a worker the system ends between two files is replaced at once', async (t) => {
+    const temporaryRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'codexr-worker-killed-'));
+    t.after(() => fs.rmSync(temporaryRoot, { recursive: true, force: true }));
+    const workerPath = path.join(temporaryRoot, 'worker.cjs');
+    fs.writeFileSync(workerPath, [
+        `require('node:fs').writeFileSync(${JSON.stringify(path.join(temporaryRoot, 'pid'))},String(process.pid));`,
+        "const send=(value)=>process.stdout.write(JSON.stringify(value)+'\\n');",
+        "send({type:'ready',protocol:1,pid:process.pid});",
+        "require('node:readline').createInterface({input:process.stdin}).on('line',(line)=>{",
+        " const job=JSON.parse(line);",
+        " if(job.type==='shutdown'){process.exit(0);}",
+        " send({type:'complete',id:job.id});",
+        "});",
+    ].join('\n'), 'utf8');
+    let killed = false;
+    const killWorker = async () => {
+        if (!killed) {
+            killed = true;
+            process.kill(Number(fs.readFileSync(path.join(temporaryRoot, 'pid'), 'utf8')), 'SIGKILL');
+            await new Promise((resolve) => { setTimeout(resolve, 200); });
+        }
+    };
+    const job = (id, prepareInput) => ({ id, inputPath: id, outputPath: id, targetType: 'directory', prepareInput });
+    // Without the check of the signal the file waits for its whole deadline, two minutes in the product.
+    const pool = new GitExportPythonWorkerPool(process.execPath, workerPath, 1, undefined, 8000);
+    const started = Date.now();
+    const result = await pool.run([job('a', async () => {}), job('b', killWorker)]);
+    assert.equal(result.failures.size, 0);
+    assert.ok(Date.now() - started < 6000, `it took ${Date.now() - started} ms`);
+    await pool.dispose();
+});
+
+test('cancelling while the workers start ends the export at once', async (t) => {
+    const temporaryRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'codexr-worker-start-'));
+    t.after(() => fs.rmSync(temporaryRoot, { recursive: true, force: true }));
+    const workerPath = path.join(temporaryRoot, 'starting-worker.cjs');
+    fs.writeFileSync(workerPath, 'setTimeout(() => {}, 60000);\n', 'utf8');
+    let cancel;
+    const token = {
+        isCancellationRequested: false,
+        onCancellationRequested(listener) {
+            cancel = () => { token.isCancellationRequested = true; listener(); };
+            return { dispose() {} };
+        },
+    };
+    const pool = new GitExportPythonWorkerPool(process.execPath, workerPath, 1, token);
+    const running = pool.run([{ id: 'a', inputPath: 'a', outputPath: 'a', targetType: 'directory', prepareInput: async () => {} }]);
+    await new Promise((resolve) => { setTimeout(resolve, 100); });
+    const started = Date.now();
+    cancel();
+    await assert.rejects(running, /cancelled/);
+    assert.ok(Date.now() - started < 5000, 'the 30 s wait for the first answer does not hold a cancelled export');
+});
+
+test('an export that cannot write its files fails with that reason, never as a partial one', async (t) => {
+    const { temporaryRoot, repositoryPath } = buildFixtureRepository();
+    t.after(() => fs.rmSync(temporaryRoot, { recursive: true, force: true }));
+    const destination = makeDestination();
+    const lastSha = runGit(repositoryPath, ['rev-parse', 'HEAD']);
+    // Stands in for a full disk: the last of the three payloads has nowhere to go.
+    fs.mkdirSync(path.join(destination, 'git-revisions', `${lastSha.slice(0, 12)}.json`), { recursive: true });
+    const GitRepositoryService = loadGitRepositoryService();
+    const outcome = await runGitRevisionExport(
+        {
+            gitService: new GitRepositoryService(repositoryPath, path.join(temporaryRoot, 'snapshots')),
+            prepareRevisionStore: stubRevisionStore([]),
+            readWorkingCopyPayload: async () => [{ fileName: 'module.py', totalLines: 3 }],
+        },
+        { targetPath: repositoryPath, targetType: 'directory', destinationPath: destination },
+    );
+    assert.equal(outcome.gitData, undefined);
+    assert.equal(outcome.cancelled, false);
+    assert.match(outcome.failureReason, /EISDIR|EPERM|EACCES/);
 });

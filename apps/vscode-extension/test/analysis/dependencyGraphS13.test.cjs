@@ -194,6 +194,9 @@ test('an empty scope says so instead of an unexplained bare table; smell counts 
   assert.match(helpers.emptyScopeNotice({ nodes: [portal, externals] }, { scope: { kind: 'directory', relativePath: 'a' } }), /^Nothing to draw/);
   assert.match(helpers.emptyScopeNotice({ nodes: [] }, { scope: { kind: 'file', relativePath: 'a.ts' } }), /^No symbols or relations/);
   assert.equal(helpers.emptyScopeNotice({ nodes: [file('f:a', 'a.ts')] }, { scope: { kind: 'directory', relativePath: '' } }), '');
+  // A project with its code in subfolders (Maven, src/): the folders are what is drawn.
+  const folder = { id: 'scope:dir:src', kind: 'group', syntheticKind: 'directory', metrics: {} };
+  assert.equal(helpers.emptyScopeNotice({ nodes: [folder, externals] }, { scope: { kind: 'directory', relativePath: '' } }), '');
 
   assert.equal(helpers.smellSummaryLine({ summary: { cycles: 1, hubs: 1, sdpViolations: 1, modules: 1 } }),
     '1 cycle · 1 hub · 1 SDP violation · 1 module');

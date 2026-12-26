@@ -7,7 +7,8 @@
   // guide, the very content served at /guide.html — through the parent's
   // content-provider seam (contentKind: 'fixed'), plus its own interactions:
   // section tabs, the Guide/Data glossary toggle and ‹ n/N › pagination.
-  // Tab/page/view state is local per participant (reading pace is personal).
+  // The tab, the view and the page on it are the room's too (#1177): people
+  // read one screen on one wall together.
   // On pages without A-Frame (guide.html itself) only the DOM renderer is used.
 
   var GUIDE_SCREEN_ID = 'guide';
@@ -33,20 +34,20 @@
     lineStep: 0.3,
     contentSpan: 1.5,
     // Rows per page; longer sections paginate with the ‹ n/N › controls.
-    rowsPerPage: 8,
-    raycastClass: 'babiaxraycasterclass'
+    rowsPerPage: 8
   };
 
   var guideState = {
     initialized: false,
     sectionIndex: 0,
     // Per-section sub-view: 'lines' (how to use) or 'metrics' (data glossary).
-    // Local to each participant, reset to 'lines' when switching tabs.
+    // Reset to 'lines' when switching tabs.
     view: 'lines',
     pageIndex: 0,
     screen: null,
     contentRoot: null,
-    tabButtons: []
+    tabButtons: [],
+    shared: null
   };
 
   function guideDocument() { return root.document || null; }
@@ -97,14 +98,12 @@
     ].forEach(function (option) {
       var active = guideState.view === option.id;
       var button = guideEntity('a-plane', {
-        class: SCREEN.raycastClass,
-        'data-codexr-interactive': 'true',
         position: option.x + ' 0.92 0.02',
         width: 0.78, height: 0.26,
         material: 'color: ' + (active ? section.color : '#334155') + '; opacity: .96; shader: flat'
       });
       button.appendChild(guideText(option.label, '0 0 0.012', 1.0, '#f8fafc', 'center', 10));
-      button.addEventListener('click', function () { setGuideView(option.id); });
+      root.CodeXRCommonRuntime.pressable(button, function () { setGuideView(option.id); shareGuidePage(); });
       content.appendChild(button);
     });
   }
@@ -161,14 +160,12 @@
     if (pages <= 1) { return; }
     [{ label: '<', delta: -1, x: 1.55 }, { label: '>', delta: 1, x: 2.35 }].forEach(function (option) {
       var button = guideEntity('a-plane', {
-        class: SCREEN.raycastClass,
-        'data-codexr-interactive': 'true',
         position: option.x + ' -1.28 0.02',
         width: 0.34, height: 0.22,
         material: 'color: ' + section.color + '; opacity: .9; shader: flat'
       });
       button.appendChild(guideText(option.label, '0 0 0.012', 0.9, '#0b1220', 'center', 4));
-      button.addEventListener('click', function () { setGuidePage(guideState.pageIndex + option.delta); });
+      root.CodeXRCommonRuntime.pressable(button, function () { setGuidePage(guideState.pageIndex + option.delta); shareGuidePage(); });
       content.appendChild(button);
     });
     content.appendChild(guideText(
@@ -198,6 +195,29 @@
     renderGuideSection();
   }
 
+  /** The person turned the guide to this page: everyone's screen shows it. */
+  function shareGuidePage() {
+    guideState.shared?.share({ section: guideState.sectionIndex, view: guideState.view, page: guideState.pageIndex });
+  }
+
+  function applySharedGuidePage(entry) {
+    if (!guideState.contentRoot) { return false; }
+    var wanted = entry.value || {};
+    setGuideSection(wanted.section);
+    setGuideView(wanted.view);
+    setGuidePage(wanted.page);
+    return true;
+  }
+
+  function registerSharedGuidePage() {
+    guideState.shared = root.CodeXRCollaborationRuntime?.getClient?.(root)?.createSharedInteraction?.({
+      facet: 'guide:page',
+      context: function () { return 'guide'; },
+      apply: applySharedGuidePage,
+      describe: function () { return 'turned the page of the guide'; }
+    }) || null;
+  }
+
   // Content provider: the guide's fixed face, mounted into the parent screen's
   // content slot at design size (the parent scales it with the screen width).
   function buildGuideContent(slotRoot) {
@@ -217,14 +237,12 @@
     var startX = -((GUIDE_SECTIONS.length - 1) / 2) * pitch;
     guideState.tabButtons = GUIDE_SECTIONS.map(function (section, index) {
       var tab = guideEntity('a-plane', {
-        class: SCREEN.raycastClass,
-        'data-codexr-interactive': 'true',
         position: (startX + index * pitch) + ' ' + tabsY + ' 0.02',
         width: SCREEN.tabWidth, height: SCREEN.tabHeight,
         material: 'color: #334155; opacity: .96; shader: flat'
       });
       tab.appendChild(guideText(section.tab, '0 0 0.012', 1.15, '#f8fafc', 'center', 12));
-      tab.addEventListener('click', function () { setGuideSection(index); });
+      root.CodeXRCommonRuntime.pressable(tab, function () { setGuideSection(index); shareGuidePage(); });
       slotRoot.appendChild(tab);
       return tab;
     });
@@ -238,6 +256,7 @@
       3.6, '#7c8aa5', 'left', 52
     ));
     renderGuideSection();
+    if (guideConfig().collaborationEnabled !== false) { registerSharedGuidePage(); }
   }
 
   // Default placement: stacked directly above the 'default' broadcast screen —
@@ -363,6 +382,8 @@
     destroy: function () {
       guideState.screen?.destroy?.();
       guideState.screen = null;
+      guideState.shared?.dispose();
+      guideState.shared = null;
       guideState.contentRoot = null;
       guideState.tabButtons = [];
       guideState.initialized = false;

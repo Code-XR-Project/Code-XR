@@ -1,4 +1,5 @@
 import { DapMessageReader, encodeDapMessage, type DapMessage } from '../../shared/debug.ts';
+import { errorText } from '../../shared/errorText.ts';
 
 /**
  * #180: a Debug Adapter Protocol client over a byte stream (an adapter's
@@ -55,7 +56,7 @@ export class DapClient {
             try {
                 messages = this.reader.push(chunk);
             } catch (error) {
-                this.close(error instanceof Error ? error.message : String(error));
+                this.close(errorText(error));
                 return;
             }
             for (const message of messages) {
@@ -102,7 +103,7 @@ export class DapClient {
         try {
             this.transport.write(encodeDapMessage(message));
         } catch (error) {
-            this.close(error instanceof Error ? error.message : String(error));
+            this.close(errorText(error));
         }
     }
 
@@ -127,7 +128,7 @@ export class DapClient {
                 (body) => this.send({ seq: this.seq++, type: 'response', request_seq: message.seq, command, success: true, ...(body === undefined ? {} : { body }) }),
                 (error: unknown) => this.send({
                     seq: this.seq++, type: 'response', request_seq: message.seq, command, success: false,
-                    message: error instanceof Error ? error.message : String(error),
+                    message: errorText(error),
                 }),
             );
         }

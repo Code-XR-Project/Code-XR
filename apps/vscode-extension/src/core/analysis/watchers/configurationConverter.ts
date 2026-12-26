@@ -1,8 +1,9 @@
 /**
  * Configuration Converter
- * Convierte la configuración de AutoAnalysisDelay a milisegundos
+ * Turns the AutoAnalysisDelay setting into milliseconds.
  */
 
+import type { AnalysisConfigurationStorage } from '../configuration/analysisConfigurationStorage';
 import { AutoAnalysisDelayConfig } from '../configuration/analysisConfiguration';
 import { getLogger } from '../../../platform/logging/sink';
 
@@ -11,7 +12,7 @@ const logger = getLogger('CONFIG_CONVERTER');
 export class ConfigurationConverter {
     
     /**
-     * Convierte AutoAnalysisDelayConfig a milisegundos
+     * The delay in milliseconds
      */
     public static convertToMilliseconds(config: AutoAnalysisDelayConfig): number {
         logger.debug(`Converting delay config`, config);
@@ -28,34 +29,23 @@ export class ConfigurationConverter {
             case '10s':
                 return 10000;
             case 'Custom':
-                return config.customMs || 3000; // Default a 3s si no hay valor custom
+                return config.customMs ?? 3000; // 3 s when there is no custom value
             default:
                 logger.warn(`Unknown delay type ${config.type}, defaulting to 3s`);
                 return 3000;
         }
     }
-
-    /**
-     * Obtiene una descripción legible del delay
-     */
-    public static getDisplayName(config: AutoAnalysisDelayConfig): string {
-        switch (config.type) {
-            case 'RealTime':
-                return 'Real-time';
-            case '1s':
-                return '1 second';
-            case '3s':
-                return '3 seconds';
-            case '5s':
-                return '5 seconds';
-            case '10s':
-                return '10 seconds';
-            case 'Custom':
-                return `${config.customMs || 3000}ms custom`;
-            default:
-                return 'Unknown';
-        }
-    }
 }
 
-export default ConfigurationConverter;
+/** How long a watcher waits after a save, in milliseconds; -1 when auto-analysis is off. */
+export async function loadAutoAnalysisDelay(storage: AnalysisConfigurationStorage): Promise<number> {
+    try {
+        if (!await storage.getAutoAnalysisEnabled()) {
+            return -1;
+        }
+        const { autoAnalysisDelay } = await storage.loadConfiguration();
+        return ConfigurationConverter.convertToMilliseconds(autoAnalysisDelay);
+    } catch {
+        return 3000;
+    }
+}

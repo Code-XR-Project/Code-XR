@@ -79,10 +79,12 @@ export default {
             evidence.needsHuman('vsix-in-ide and compat on the Tauri build', 'no Code-XR .vsix here (set CODEXR_ACCEPTANCE_VSIX): run `node apps/ide/scripts/vsixE2e.mjs <vsix>` and `npm run compat:built --workspace=code-xr-ide -- <vsix>`', { issues: [489] });
         }
 
-        await evidence.check('CI wiring: ide-tauri.yml runs clippy -D warnings, cargo test, both smoke runs, vsix-in-ide and compat on Windows, Ubuntu and macOS; ide-bench.yml measures the Electron baseline and Tauri', () => {
+        await evidence.check('CI wiring: ide-tauri.yml runs clippy -D warnings, cargo test, both smoke runs, vsix-in-ide and compat on Windows and Ubuntu, and on macOS through macos.yml; ide-bench.yml measures the Electron baseline and Tauri', () => {
             const tauri = fs.readFileSync(path.join(REPO_ROOT, '.github', 'workflows', 'ide-tauri.yml'), 'utf8');
             const bench = fs.readFileSync(path.join(REPO_ROOT, '.github', 'workflows', 'ide-bench.yml'), 'utf8');
-            assert.match(tauri, /os: \[windows-latest, ubuntu-latest, macos-latest\]/);
+            const macos = fs.readFileSync(path.join(REPO_ROOT, '.github', 'workflows', 'macos.yml'), 'utf8');
+            assert.match(tauri, /inputs\.os \|\| '\["windows-latest", "ubuntu-latest"\]'/);
+            assert.match(macos, /uses: \.\/\.github\/workflows\/ide-tauri\.yml\s+with:\s+os: '\["macos-latest"\]'/);
             assert.match(tauri, /cargo clippy --release --locked --all-targets -- -D warnings/);
             assert.match(tauri, /cargo test --release --locked/);
             assert.match(tauri, /smoke\.mjs --hung-keyring/);

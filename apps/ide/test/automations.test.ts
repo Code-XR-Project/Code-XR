@@ -32,11 +32,11 @@ function repo(name: string): string {
 }
 
 /** A stand-in for the backend: each `if` adds one to the complexity of the single function `total`. */
-const fakeFunctionMetrics = async (target: string, _kind: 'file', root: string): Promise<unknown> => {
-    const text = fs.readFileSync(target, 'utf8');
+const fakeMeasureFiles = async (root: string, files: readonly string[]): Promise<unknown> => files.map((file) => {
+    const text = fs.readFileSync(file, 'utf8');
     const ifs = text.match(/\bif\b/g)?.length ?? 0;
-    return [{ relativePath: path.relative(root, target).replace(/\\/g, '/'), functions: [{ functionName: 'total', lineStart: 1, lineEnd: 10, lineCount: 4, complexity: 1 + ifs, parameters: 1 }] }];
-};
+    return { relativePath: path.relative(root, file).replace(/\\/g, '/'), functions: [{ functionName: 'total', lineStart: 1, lineEnd: 10, lineCount: 4, complexity: 1 + ifs, parameters: 1 }] };
+});
 
 function chatState(id: string, stopReason: 'end_turn' | 'error' | 'cancelled'): AgentSessionState {
     return { id, items: [{ kind: 'turn-end', id: 't', stopReason, at: '' }] } as unknown as AgentSessionState;
@@ -72,7 +72,7 @@ function service(storageDir: string): AutomationService {
     return new AutomationService({
         storageDir,
         git: runGit,
-        measure: { functionMetrics: fakeFunctionMetrics, dependencyGraph: async () => ({ nodes: [], edges: [] }) },
+        measure: { measureFiles: fakeMeasureFiles, dependencyGraph: async () => ({ nodes: [], edges: [] }) },
         runsAllowed: true,
         headIntervalMs: 60_000,
     });
@@ -156,6 +156,30 @@ describe('automations in the IDE (#950)', () => {
         again.dispose();
     });
 
+    it('a commit made by the run of an automation does not start it again', async () => {
+        const root = repo('own-commit');
+        const automations = service(path.join(base, 'storage-own-commit'));
+        const { window, prompts } = fakeWindow(root);
+        const send = window.chats.prompt;
+        window.chats.prompt = async (sessionId, text) => {
+            await send(sessionId, text);
+            git(root, 'commit', '-q', '--allow-empty', '-m', 'By the agent');
+        };
+        automations.windowFolderChanged(window);
+        automations.save(window, null, { name: 'Tidy', trigger: { kind: 'commit' }, agentRef: 'acp:x', target: { kind: 'new-chat' }, prompt: 'Tidy and commit {commit}' });
+        await until(() => automations.snapshot(window).git);
+        await new Promise((resolve) => setTimeout(resolve, 200));
+        git(root, 'commit', '-q', '--allow-empty', '-m', 'Mine');
+        await automations.pollHead(root);
+        await until(() => prompts.length > 0);
+        await automations.engineOf(root)?.settled();
+        await automations.pollHead(root);
+        await new Promise((resolve) => setTimeout(resolve, 300));
+        assert.equal(prompts.length, 1);
+        assert.deepEqual(automations.snapshot(window).items[0]?.runs.map((run) => run.outcome), ['skipped', 'done']);
+        automations.dispose();
+    });
+
     it('an untrusted folder runs nothing and says why', async () => {
         const root = repo('untrusted');
         const automations = service(path.join(base, 'storage-untrusted'));
@@ -168,6 +192,33 @@ describe('automations in the IDE (#950)', () => {
         assert.equal(after.trusted, false);
         assert.equal(after.items[0]?.runs[0]?.outcome, 'skipped');
         assert.match(after.items[0]?.runs[0]?.detail ?? '', /not trusted/);
+        automations.dispose();
+    });
+
+    it('starts no watcher for a project whose window closed while git was asked about it', async () => {
+        const root = repo('closed');
+        const storage = path.join(base, 'storage-closed');
+        const { window } = fakeWindow(root);
+        const first = service(storage);
+        first.windowFolderChanged(window);
+        first.save(window, null, { name: 'On commit', trigger: { kind: 'commit' }, agentRef: 'acp:x', target: { kind: 'new-chat' }, prompt: 'Hi' });
+        await until(() => fs.existsSync(projectStorageFile(storage, root)) && fs.readFileSync(projectStorageFile(storage, root), 'utf8').includes('On commit'));
+        first.dispose();
+        const asked: string[] = [];
+        const automations = new AutomationService({
+            storageDir: storage,
+            git: (cwd, args, options) => {
+                asked.push(args.join(' '));
+                return runGit(cwd, args, options);
+            },
+            measure: { measureFiles: fakeMeasureFiles, dependencyGraph: async () => ({ nodes: [], edges: [] }) },
+            runsAllowed: true,
+            headIntervalMs: 20,
+        });
+        automations.windowFolderChanged(window);
+        automations.windowClosed(window);
+        await new Promise((resolve) => setTimeout(resolve, 300));
+        assert.deepEqual(asked, ['rev-parse --is-inside-work-tree']);
         automations.dispose();
     });
 

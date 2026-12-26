@@ -286,8 +286,15 @@
     // Dead zone relative to the axis' CURRENT scale (the per-axis `epsilon`
     // stays as an absolute floor): boats runs at 0.01 scale and flat charts at
     // 1.5+, so one absolute number cannot serve both.
-    relativeEpsilonRatio: 0.002
+    relativeEpsilonRatio: 0.002,
+    epsilonShareOfScale: 0.15
   };
+
+  // Whether a new scale is worth writing. Boats over numbers in the millions
+  // are drawn at scales below 0.0001, where a fixed step sees no change at all.
+  function isScaleChange(next, current) {
+    return Math.abs(next - current) > Math.min(0.0001, Math.abs(current) * 0.001);
+  }
 
   // `lookat` keeps camera-facing billboards out of the measurements: their
   // world AABB changes as the user turns, which is measurement noise, never

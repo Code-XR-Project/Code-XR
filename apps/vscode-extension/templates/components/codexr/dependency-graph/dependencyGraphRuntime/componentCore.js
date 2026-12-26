@@ -326,7 +326,7 @@
         });
         nodeEl.addEventListener('click', function (clickEvent) {
           clickEvent.stopPropagation?.();
-          self.togglePinnedSelection({ type: 'node', id: node.id });
+          togglePinnedByPerson(self, { type: 'node', id: node.id });
         });
         this.el.appendChild(nodeEl);
         return {

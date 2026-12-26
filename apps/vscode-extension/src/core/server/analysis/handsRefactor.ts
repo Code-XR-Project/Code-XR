@@ -1,5 +1,6 @@
 import * as fs from 'fs';
 import * as path from 'path';
+import { isSameOrInside } from '../../common/containment';
 import { getHost } from '../../host/hostRegistry';
 import { getActiveServerRegistry } from '../registry/activeServerRegistry';
 import { getLogger } from '../../../platform/logging/sink';
@@ -120,8 +121,7 @@ function workspaceFolderOf(workspaceFolders: readonly string[], absolutePath: st
         } catch {
             root = path.resolve(folder);
         }
-        const relative = path.relative(root, real);
-        if (relative === '' || (!relative.startsWith('..') && !path.isAbsolute(relative))) {
+        if (isSameOrInside(root, real)) {
             return root;
         }
     }
@@ -131,11 +131,7 @@ function workspaceFolderOf(workspaceFolders: readonly string[], absolutePath: st
 /** Why a proposal's paths could not be placed: outside the analysed folder (said first, never looked up), else a missing file. */
 function unplacedReason(analysisRoot: string, input: RefactorProposalInput): 'outside-project' | 'missing-file' {
     const paths = [input.source.path, input.target.path].map((requested) => path.resolve(analysisRoot, requested));
-    const inside = (file: string): boolean => {
-        const relative = path.relative(path.resolve(analysisRoot), file);
-        return relative === '' || (!relative.startsWith('..') && !path.isAbsolute(relative));
-    };
-    if (!paths.every(inside)) {
+    if (!paths.every((file) => isSameOrInside(analysisRoot, file))) {
         return 'outside-project';
     }
     return paths.every((file) => fs.existsSync(file)) ? 'outside-project' : 'missing-file';

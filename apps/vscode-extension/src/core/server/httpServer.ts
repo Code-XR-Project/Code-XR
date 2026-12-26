@@ -1,39 +1,44 @@
 import * as http from 'http';
+import type { Duplex } from 'stream';
 import type { HostDisposable } from '../host/codeXRHost';
 import { fileToServerMap } from './fileToServerMap';
-import { NetworkUtils } from './networkUtils';
+import { NetworkAccess, type NetworkCertificate, type NetworkOpening } from './networkListener';
 import { ScreenBroadcastSignalingServer } from './broadcast/screenBroadcastSignalingServer';
 import { CollaborationApplicationMessageContext, CollaborationMessage, CollaborationRoomServer } from './collaboration/collaborationRoomServer';
-import type { ParticipantRemovalResult } from './collaboration/roomTypes';
 import { CollaborationProfileManager } from '../collaboration/collaborationProfileManager';
 import { ConnectedParticipantSummary } from '../collaboration/connectedParticipant';
 import { RemoteSessionAuthority } from '../remote-access/remoteSessionAuthority';
-import { handleOpenInEditorMessage, isLoopbackAddress, sessionAnalysisRoot } from './analysis/editorNavigation';
-import { handleVoiceInterpretMessage } from './analysis/voiceInterpretBridge';
+import { isLoopbackAddress, sessionAnalysisRoot } from './analysis/editorNavigation';
 import { BUILDING_ASK_MESSAGE, handleBuildingAskMessage, pythonFunctionsMeasure } from './analysis/buildingTalkBridge';
-import { VOICE_INTERPRET_MESSAGE } from '../voice/voiceIntentCatalogue';
-import { handleVoicePartialMessage, handleVoiceSpeechMessage, handleVoiceTranscribeMessage } from './analysis/voiceSpeechBridge';
-import { VOICE_SPEECH_MESSAGE, VOICE_TRANSCRIBE_MESSAGE, VOICE_TRANSCRIBE_PARTIAL_MESSAGE } from '../voice/speechProtocol';
 import { REVEAL_IN_SCENE_MESSAGE, revealPayloadOptions, scenePathOf, type RevealInSceneOptions } from './analysis/sceneReveal';
 import { buildSceneHighlightPayload, clearSceneHighlightPayload, HIGHLIGHT_IN_SCENE_MESSAGE, type SceneHighlightInput } from './analysis/sceneHighlight';
-import { handleSceneNoteMessage, sceneNoteMarkersPayload } from './analysis/sceneNotes';
-import { SCENE_NOTE_MARKERS_MESSAGE, SCENE_NOTE_MESSAGE } from '../agent-prompts/sceneNotes';
+import { sceneNoteMarkersPayload } from './analysis/sceneNotes';
+import { SCENE_NOTE_MARKERS_KIND } from '../agent-prompts/sceneNotes';
 import { hostMessageContext, sceneModeOptions, switchSceneMode, type SceneModeResult, type SceneModes } from './analysis/sceneModeControl';
-import { handleRefactorPreviewMessage, handleRefactorProposeMessage, refactorMarkersPayload, type AbsoluteRefactorMarker } from './analysis/handsRefactor';
-import { REFACTOR_MARKERS_MESSAGE, REFACTOR_PREVIEW_MESSAGE, REFACTOR_PROPOSE_MESSAGE } from '../agent-prompts/handsRefactor';
+import { refactorMarkersPayload, type AbsoluteRefactorMarker } from './analysis/handsRefactor';
+import { REFACTOR_MARKERS_KIND } from '../agent-prompts/handsRefactor';
+import { configPayload, statusPayload } from './http/serverInfo';
+import { requestPath } from './http/requestPath';
 import { addCorsHeaders, sendErrorResponse, sendJsonResponse } from './http/httpRespond';
 import { StaticAssetServer } from './http/staticAssets';
+import { GuestView } from './remote/guestView';
 import { withCurrentScenePreferences } from '../charts/scenePreferences';
 import { SCENE_PREFERENCES_MESSAGE } from './analysis/scenePreferencesPush';
 import { contentTypeOf, localLibraryFileOf, localSceneLibrariesEnabled, readLocalLibrary, rewriteSceneLibraryUrls } from './http/localSceneLibraries';
-import { RemoteAccessPolicy } from './remote/remoteAccessPolicy';
+import { isOwnOrigin, isReboundName, RemoteAccessPolicy } from './remote/remoteAccessPolicy';
+import { sendNotInvited } from './remote/pairingPage';
 import { RemotePairingApi } from './remote/remotePairingApi';
 import { CollaborationSessionApi } from './collaboration/collaborationSessionApi';
+import { VisitorNames } from './collaboration/visitorName';
+import { deviceOf, ExpelledPeople } from './collaboration/expelledPeople';
+import { PeopleAdmin } from './collaboration/peopleAdmin';
+import { ROOM_HANDLERS_WITH_ROOT, VOICE_ROOM_HANDLERS } from './analysis/roomMessageHandlers';
 import { AnalysisFeatureHost } from './analysis/analysisFeatureHost';
 import { AnalysisMessageRouter } from './analysis/analysisMessageRouter';
 import { DependencyGraphBridge } from './analysis/dependencyGraphBridge';
 import { HistoricalComparisonBridge } from './analysis/historicalComparisonBridge';
 import { ProjectEvolutionBridge } from './analysis/projectEvolutionBridge';
+import { LIVE_CHANNEL_PATH } from './live/liveChannelProtocol';
 import { attachLiveChannelEndpoint, type LiveChannelEndpoint } from './live/liveChannelEndpoint';
 import { getLogger } from '../../platform/logging/sink';
 import { resolveTemplatePath } from '../../platform/templatePaths';
@@ -41,46 +46,33 @@ import type { CoreContext } from '../host/hostPaths';
 
 const logger = getLogger('SERVER');
 
-/**
- * HTTP Server Configuration
- */
+const ROOM_PATH = '/codexr-room';
+const BROADCAST_PATH = '/codexr-broadcast';
+/** What only reads. */
+const READING_METHODS: ReadonlySet<string> = new Set(['GET', 'HEAD', 'OPTIONS']);
+/** A page of another site, open in the same browser, may not act here. */
+const isForeignWrite = (req: http.IncomingMessage): boolean => !READING_METHODS.has(req.method ?? 'GET') && !isOwnOrigin(req);
+const SOCKET_PATHS: ReadonlySet<string> = new Set([ROOM_PATH, BROADCAST_PATH, LIVE_CHANNEL_PATH]);
+
 /** What the host learns after removing a participant from the session. */
 export interface ParticipantRemovalOutcome {
     removed: boolean;
-    /** True when the guest also lost their remote session (re-pairing needed). */
-    sessionRevoked: boolean;
+    /** The link does not work for them any more; false for a page of this computer. */
+    keptOut: boolean;
 }
 
+/**
+ * HTTP Server Configuration
+ */
 export interface HttpServerConfig {
     port: number;
     host?: string;
     staticRoot?: string;
     enableCors?: boolean;
-    allowedOrigins?: string[];
     mainFile?: string; // Optional main file to serve at root
     extensionContext?: CoreContext;
     analysisSessionId?: string;
 }
-
-type RoomHandler<A extends unknown[]> = (context: CollaborationApplicationMessageContext, payload: unknown, ...rest: A) => Promise<boolean> | boolean;
-
-/** Room messages answered with the session's analysed folder: #16 "Open in editor", #591 scene notes, #1015 refactor proposals. */
-// Maps, not object literals: a message type such as "constructor" must find nothing.
-const ROOM_HANDLERS_WITH_ROOT: ReadonlyMap<string, RoomHandler<[root: string | null]>> = new Map<string, RoomHandler<[root: string | null]>>([
-    ['open-in-editor', handleOpenInEditorMessage],
-    [SCENE_NOTE_MESSAGE, handleSceneNoteMessage],
-    [REFACTOR_PREVIEW_MESSAGE, handleRefactorPreviewMessage],
-    [REFACTOR_PROPOSE_MESSAGE, handleRefactorProposeMessage],
-]);
-
-/** #682 voice: answered for every analysis and every host, from the payload alone. */
-const VOICE_ROOM_HANDLERS: ReadonlyMap<string, RoomHandler<[]>> = new Map<string, RoomHandler<[]>>([
-    [VOICE_INTERPRET_MESSAGE, handleVoiceInterpretMessage],
-    [VOICE_SPEECH_MESSAGE, handleVoiceSpeechMessage],
-    [VOICE_TRANSCRIBE_MESSAGE, handleVoiceTranscribeMessage],
-    [VOICE_TRANSCRIBE_PARTIAL_MESSAGE, handleVoicePartialMessage],
-]);
-
 
 /**
  * HTTP Server instance
@@ -88,39 +80,42 @@ const VOICE_ROOM_HANDLERS: ReadonlyMap<string, RoomHandler<[]>> = new Map<string
  */
 export class HttpServer {
     private server: http.Server | null = null;
+    /** Whose requests this one answers: its own server, or the one of an HTTPS server (httpsServerBase.ts). */
+    private nodeServer: http.Server | null = null;
     private readonly staticAssets: StaticAssetServer;
     private readonly policy: RemoteAccessPolicy;
     private readonly pairingApi: RemotePairingApi;
     private readonly sessionApi: CollaborationSessionApi;
     private config: HttpServerConfig;
     private isRunning: boolean = false;
-    private upgradeAttached = false;
+    private stopping: Promise<void> | null = null;
     private broadcastSignalingServer: ScreenBroadcastSignalingServer | null = null;
     private collaborationRoomServer: CollaborationRoomServer | null = null;
     private liveChannelEndpoint: LiveChannelEndpoint | null = null;
     private collaborationProfileSubscription: HostDisposable | null = null;
     private readonly remoteSessionAuthority = new RemoteSessionAuthority();
     private remotePublicUrl: string | null = null;
+    private readonly guestView = new GuestView(() => this.projectRoot());
+    private readonly network = new NetworkAccess();
+    /** #1181: the local network reads the chat in Agent Flow and the conversation (#1202), but not where the project is on this computer. */
+    private readonly networkView = new GuestView(() => this.projectRoot(), true);
+    private readonly visitorNames: VisitorNames;
+    private readonly expelled = new ExpelledPeople();
+    private readonly peopleAdmin: PeopleAdmin;
     private readonly analysisHost: AnalysisFeatureHost;
     private readonly dependencyBridge: DependencyGraphBridge;
     private readonly historicalBridge: HistoricalComparisonBridge;
     private readonly analysisRouter: AnalysisMessageRouter;
 
     constructor(config: HttpServerConfig) {
-        // Ensure port is a number and create clean config
-        const cleanConfig: HttpServerConfig = {
-            ...config,
-            port: Number(config.port)
-        };
-        
         this.config = {
             host: '0.0.0.0',  //  Listen on all network interfaces for VR/mobile access
-            staticRoot: cleanConfig.extensionContext
-                ? resolveTemplatePath(cleanConfig.extensionContext.extensionPath)
+            staticRoot: config.extensionContext
+                ? resolveTemplatePath(config.extensionContext.extensionPath)
                 : undefined,
             enableCors: true,
-            allowedOrigins: ['*'],
-            ...cleanConfig
+            ...config,
+            port: Number(config.port),
         };
         if (!this.config.staticRoot) {
             throw new Error('SERVER: HttpServer needs a staticRoot or an extension context');
@@ -135,13 +130,16 @@ export class HttpServer {
         this.policy = new RemoteAccessPolicy(this.remoteSessionAuthority);
         this.pairingApi = new RemotePairingApi({
             authority: this.remoteSessionAuthority,
-            getOrigin: (req) => this.getRequestOrigin(req),
+            getOrigin: (req) => this.policy.originOf(req, this.remotePublicUrl, this.config.port),
             isRemoteRequest: (req) => this.policy.isRemoteRequest(req),
+            isInside: (req) => this.policy.isRequestAuthorized(req, '/'),
+            isExpelled: (req, installationId) => this.expelled.has(deviceOf(req, this.remoteSessionAuthority.scopeInstallationId(installationId, true))),
             getRoom: () => this.collaborationRoomServer,
         });
+        this.visitorNames = new VisitorNames(this.config.port, (req) => this.isLocal(req), (req) => this.isNetworkVisitor(req));
         this.sessionApi = new CollaborationSessionApi({
-            port: this.config.port,
-            authority: this.remoteSessionAuthority,
+            port: this.config.port, authority: this.remoteSessionAuthority, visitorNames: this.visitorNames,
+            getRoom: () => this.collaborationRoomServer,
             getAnalysisAvailability: () => this.analysisHost.getAnalysisAvailability(),
         });
 
@@ -151,6 +149,7 @@ export class HttpServer {
             getRoom: () => this.collaborationRoomServer,
             getRoomId: () => this.sessionApi.getCollaborationRoomId(),
         };
+        this.peopleAdmin = new PeopleAdmin({ authority: this.remoteSessionAuthority, expelled: this.expelled, ...roomHooks });
         this.analysisHost = new AnalysisFeatureHost(
             {
                 extensionContext: this.config.extensionContext,
@@ -189,7 +188,10 @@ export class HttpServer {
 
                 this.server.on('error', (error: NodeJS.ErrnoException) => {
                     logger.error('HTTP server error:', error);
-                    this.isRunning = false;
+                    if (this.isRunning) {
+                        // It goes on listening (too many open files, #1338).
+                        return;
+                    }
                     
                     if (error.code === 'EADDRINUSE') {
                         reject(new Error(`SERVER: Port ${this.config.port} is already in use`));
@@ -205,13 +207,10 @@ export class HttpServer {
                     logger.debug(() => `HTTP server listening on http://${this.config.host}:${this.config.port}`);
                     logger.debug('Server address info:', address);
                     
-                    // Display network information for external access
-                    NetworkUtils.displayNetworkInfo(portNumber, 'http');
-                    
                     this.isRunning = true;
                     
                     // Return the localhost URL for browser/panel access
-                    const localhostUrl = NetworkUtils.getLocalhostUrl(portNumber, 'http');
+                    const localhostUrl = `http://localhost:${portNumber}`;
                     resolve(localhostUrl);
                 });
 
@@ -234,7 +233,13 @@ export class HttpServer {
      * Stop the HTTP server
      * @returns Promise<void>
      */
-    public async stop(): Promise<void> {
+    public stop(): Promise<void> {
+        // Stop and Stop all at once: the second waits for the first (#1342).
+        this.stopping ??= this.stopNow().finally(() => { this.stopping = null; });
+        return this.stopping;
+    }
+
+    private async stopNow(): Promise<void> {
         if (!this.server || !this.isRunning) {
             logger.debug('HTTP server is not running');
             return;
@@ -243,7 +248,7 @@ export class HttpServer {
         // Release the long-lived connections FIRST: server.close() waits for
         // every socket to drain, and the sockets that never drain on their own
         // are exactly the ones these features own (collaboration/broadcast
-        // WebSockets and open SSE responses). Disposing inside the close
+        // WebSockets, the live channel). Disposing inside the close
         // callback deadlocks the shutdown.
         this.disposeRuntimeFeatures();
         this.server.closeAllConnections();
@@ -261,6 +266,39 @@ export class HttpServer {
                 }
             });
         });
+    }
+
+    /** #1151: also serves this scene to the local network, at this computer's `addresses`, to who has the link with `key` (networkListener.ts); without a certificate unless one is given. */
+    public async openToNetwork(key: string, addresses: readonly string[], certificate: NetworkCertificate = { kind: 'none' }): Promise<NetworkOpening> {
+        const server = this.nodeServer;
+        return this.network.open({
+            context: this.config.extensionContext, port: this.getListeningPort() ?? this.config.port, addresses, key, certificate,
+            onRequest: (request, response) => this.handleRequest(request, response),
+            onUpgrade: (request, socket, head) => { server?.emit('upgrade', request, socket, head); },
+        }, () => !!server?.listening);
+    }
+
+    /** #1181: only this computer (and who came through the tunnel) keeps the scene; false when the network did not have it. */
+    public closeToNetwork(): boolean {
+        return this.network.close(() => this.collaborationRoomServer?.endNetworkSessions());
+    }
+
+    /** From this computer. */
+    private isLocal(request: http.IncomingMessage): boolean {
+        return this.policy.isLocalRequest(request, isLoopbackAddress);
+    }
+
+    /** Whether a socket may be opened: with a session through the tunnel, and by nobody who was expelled. */
+    private letIn(request: http.IncomingMessage): boolean {
+        return this.policy.isWebSocketAuthorized(request) && (this.isLocal(request) || this.expelled.letIn(request));
+    }
+
+    /** What a visitor gets of what this server says; undefined for this computer, which gets everything. */
+    private viewOf(request: http.IncomingMessage): GuestView | undefined {
+        if (this.policy.isRemoteRequest(request)) {
+            return this.guestView;
+        }
+        return this.isLocal(request) ? undefined : this.networkView;
     }
 
     /**
@@ -282,7 +320,7 @@ export class HttpServer {
 
     /** The port the listener is actually bound to, or null when not listening. */
     public getListeningPort(): number | null {
-        const address = this.server?.address();
+        const address = this.nodeServer?.address();
         return address && typeof address === 'object' ? address.port : null;
     }
 
@@ -322,48 +360,12 @@ export class HttpServer {
     }
 
     /**
-     * Disconnect one participant on the host's behalf. A remote guest also
-     * loses their session, so the removal cannot be undone by reloading the
-     * invitation link; local-network guests keep no session to revoke.
+     * Disconnect one participant on the host's behalf, as when they are
+     * expelled inside the scene (PeopleAdmin.expel).
      */
     public removeParticipant(peerId: string): ParticipantRemovalOutcome {
-        if (!this.collaborationRoomServer) {
-            return { removed: false, sessionRevoked: false };
-        }
-
-        // The room emits 'participant-removed', which revokes the session and
-        // closes the other sockets (handleParticipantRemoved).
-        const result = this.collaborationRoomServer.removeParticipant(
-            this.sessionApi.getCollaborationRoomId(),
-            peerId,
-        );
-        const sessionRevoked = result.removed && result.remote && !!result.sessionId
-            && this.remoteSessionAuthority.resolveCookie(`codexr_session=${result.sessionId}`) === null;
-
-        return { removed: result.removed, sessionRevoked };
-    }
-
-    /**
-     * A removed participant (from the host's UI or kicked inside the room)
-     * leaves completely: their screen-broadcast and live sockets close too,
-     * and a remote guest's session is revoked so a reload cannot bring them
-     * back (COLLAB-ROOM-3, COLLAB-SYNC-10).
-     */
-    private handleParticipantRemoved(result: ParticipantRemovalResult): void {
-        if (!result.removed || result.local) {
-            return;
-        }
-        const sessionId = result.sessionId;
-        const matches = sessionId
-            ? (request: http.IncomingMessage) => this.remoteSessionAuthority.resolveCookie(request.headers.cookie)?.sessionId === sessionId
-            : (request: http.IncomingMessage) => !!result.remoteAddress
-                && !isLoopbackAddress(request.socket.remoteAddress)
-                && request.socket.remoteAddress === result.remoteAddress;
-        this.broadcastSignalingServer?.closeWhere(matches);
-        this.liveChannelEndpoint?.closeWhere(matches);
-        if (result.removed && result.remote && !!result.sessionId) {
-            this.remoteSessionAuthority.revokeSession(result.sessionId);
-        }
+        const result = this.collaborationRoomServer?.removeParticipant(this.sessionApi.getCollaborationRoomId(), peerId);
+        return { removed: !!result?.removed, keptOut: !!result?.removed && !result.local };
     }
 
     public onConnectedParticipantsChanged(
@@ -387,32 +389,41 @@ export class HttpServer {
         this.remotePublicUrl = publicUrl;
     }
 
+    /** #1166: whether guests from other networks see the words of the chat in Agent Flow (guestView.ts) and the conversation from the scene (#1202): only once told so (#1219). */
+    public setRemoteChatVisible(visible: boolean): void {
+        this.guestView.chatVisible = this.guestView.conversationVisible = visible;
+        // #1202: who is already here gets the conversation, or loses it, now.
+        this.collaborationRoomServer?.republishConversation(this.sessionApi.getCollaborationRoomId());
+    }
+
+    /** #1166: ends the sessions of the guests from other networks, who see it on their page; how many there were. */
+    public endRemoteSessions(): number {
+        const guests = this.collaborationRoomServer?.endRemoteSessions() ?? 0;
+        [this.broadcastSignalingServer, this.liveChannelEndpoint].forEach((sockets) => sockets?.closeWhere((request) => this.policy.isRemoteRequest(request)));
+        this.remoteSessionAuthority.revokeRemote();
+        return guests;
+    }
+
+    /** #1166: a notice on the pages open on this computer, and on no other; how many got it. */
+    public notifyLocalViews(message: string): number {
+        return this.collaborationRoomServer?.sendToLocalViews(this.sessionApi.getCollaborationRoomId(), { type: 'host-notice', payload: { message } }) ?? 0;
+    }
+
     /** #178: sends `reveal-in-scene` to the room when `absolutePath` is under the analysed folder (#637: with the mode to show it in). */
     public revealInScene(absolutePath: string, options: RevealInSceneOptions = {}): boolean {
-        const root = sessionAnalysisRoot(this.config.extensionContext, this.config.analysisSessionId);
+        const root = this.analysedFolder();
         // #1013: a team action names no file, so it reaches every scene of this server.
         const teamAction = options.mode === 'forecast' && !!options.team;
         const scenePath = teamAction ? '' : (root === null ? null : scenePathOf(root, absolutePath));
-        if (scenePath === null || !this.collaborationRoomServer) {
+        if (scenePath === null) {
             return false;
         }
-        this.collaborationRoomServer.broadcastServerMessage(this.sessionApi.getCollaborationRoomId(), {
-            type: REVEAL_IN_SCENE_MESSAGE,
-            payload: { path: scenePath, ...revealPayloadOptions(options) },
-        });
-        return true;
+        return this.tellRoom(REVEAL_IN_SCENE_MESSAGE, { path: scenePath, ...revealPayloadOptions(options) });
     }
 
     /** #934: sends `scene-preferences` (the host's payload) to the room, so an open scene follows a change; false without a room. */
     public sendScenePreferences(payload: object): boolean {
-        if (!this.collaborationRoomServer) {
-            return false;
-        }
-        this.collaborationRoomServer.broadcastServerMessage(this.sessionApi.getCollaborationRoomId(), {
-            type: SCENE_PREFERENCES_MESSAGE,
-            payload: { ...payload },
-        });
-        return true;
+        return this.tellRoom(SCENE_PREFERENCES_MESSAGE, { ...payload });
     }
 
     /**
@@ -421,23 +432,16 @@ export class HttpServer {
      * when no file is under it (nothing is sent then) or there is no room.
      */
     public highlightInScene(inputs: readonly SceneHighlightInput[] | null): boolean {
-        if (!this.collaborationRoomServer) {
-            return false;
-        }
         let payload = clearSceneHighlightPayload();
         if (inputs !== null) {
-            const root = sessionAnalysisRoot(this.config.extensionContext, this.config.analysisSessionId);
+            const root = this.analysedFolder();
             const built = root === null ? null : buildSceneHighlightPayload(root, inputs);
             if (built === null) {
                 return false;
             }
             payload = built;
         }
-        this.collaborationRoomServer.broadcastServerMessage(this.sessionApi.getCollaborationRoomId(), {
-            type: HIGHLIGHT_IN_SCENE_MESSAGE,
-            payload,
-        });
-        return true;
+        return this.tellRoom(HIGHLIGHT_IN_SCENE_MESSAGE, payload);
     }
 
     /**
@@ -446,7 +450,7 @@ export class HttpServer {
      * False without a room.
      */
     public showSceneNoteMarkers(absolutePaths: readonly string[]): boolean {
-        return this.broadcastWithRoot(SCENE_NOTE_MARKERS_MESSAGE, (root) => sceneNoteMarkersPayload(root, absolutePaths));
+        return this.publishWithRoot(SCENE_NOTE_MARKERS_KIND, (root) => sceneNoteMarkersPayload(root, absolutePaths));
     }
 
     /**
@@ -455,16 +459,31 @@ export class HttpServer {
      * False without a room.
      */
     public showRefactorMarkers(entries: readonly AbsoluteRefactorMarker[]): boolean {
-        return this.broadcastWithRoot(REFACTOR_MARKERS_MESSAGE, (root) => refactorMarkersPayload(root, entries));
+        return this.publishWithRoot(REFACTOR_MARKERS_KIND, (root) => refactorMarkersPayload(root, entries));
     }
 
-    /** Broadcasts a message whose payload needs the session's analysed folder; false without a room or a folder. */
-    private broadcastWithRoot(type: string, payloadOf: (root: string) => unknown): boolean {
-        const root = sessionAnalysisRoot(this.config.extensionContext, this.config.analysisSessionId);
+    private analysedFolder(): string | null {
+        return sessionAnalysisRoot(this.config.extensionContext, this.config.analysisSessionId);
+    }
+
+    /** Says something to everyone in the room now; false without a room. */
+    private tellRoom(type: string, payload: object): boolean {
+        this.collaborationRoomServer?.broadcastServerMessage(this.sessionApi.getCollaborationRoomId(), { type, payload });
+        return !!this.collaborationRoomServer;
+    }
+
+    /** The outermost folder a scene names: the one the drill-down may go up to, which holds the analysed one. */
+    private projectRoot(): string | null {
+        return this.analysisHost.drillDown.service?.root ?? this.analysedFolder();
+    }
+
+    /** Publishes a server-owned entity that needs the session's analysed folder; false without a room or a folder. Who joins later gets it too. */
+    private publishWithRoot(entityKind: string, payloadOf: (root: string) => object): boolean {
+        const root = this.analysedFolder();
         if (!this.collaborationRoomServer || root === null) {
             return false;
         }
-        this.collaborationRoomServer.broadcastServerMessage(this.sessionApi.getCollaborationRoomId(), { type, payload: payloadOf(root) });
+        this.collaborationRoomServer.upsertServerEntity(this.sessionApi.getCollaborationRoomId(), { ...payloadOf(root), entityKind, entityId: 'main' });
         return true;
     }
 
@@ -528,6 +547,8 @@ export class HttpServer {
     }
 
     public disposeRuntimeFeatures(): void {
+        this.network.close();
+        this.peopleAdmin.dispose();
         this.collaborationProfileSubscription?.dispose();
         this.collaborationProfileSubscription = null;
         this.collaborationRoomServer?.dispose();
@@ -548,19 +569,22 @@ export class HttpServer {
     public handleRequest(req: http.IncomingMessage, res: http.ServerResponse): void {
         const startTime = Date.now();
         const requestUrl = req.url || '/';
-        const safeRequestUrl = new URL(requestUrl, 'http://codexr.local').pathname;
+        const safeRequestUrl = requestPath(requestUrl);
         const method = req.method || 'GET';
+        if (safeRequestUrl === null) {
+            sendErrorResponse(res, 400, 'Bad request');
+            return;
+        }
         
         logger.debug(() => `${method} ${safeRequestUrl} - Processing request`);
 
-        if (!this.policy.isRequestAuthorized(req, requestUrl)) {
-            sendErrorResponse(res, 404, 'Resource not found');
+        if (this.refuse(req, res, requestUrl)) {
             return;
         }
 
         // Add CORS headers if enabled
         if (this.config.enableCors) {
-            addCorsHeaders(res, this.config.allowedOrigins);
+            addCorsHeaders(req, res);
         }
 
         // Handle preflight requests
@@ -582,6 +606,30 @@ export class HttpServer {
             });
     }
 
+    /** Whether who asks may not have this; answered here then. */
+    private refuse(req: http.IncomingMessage, res: http.ServerResponse, requestUrl: string): boolean {
+        if (!this.policy.isRemoteRequest(req) && isReboundName(req)) {
+            sendErrorResponse(res, 403, 'Open this scene at localhost, or with the link its host shares.');
+            return true;
+        }
+        if (!this.isLocal(req) && this.expelled.refuse(req, res)) {
+            return true;
+        }
+        if (!this.policy.isRequestAuthorized(req, requestUrl)) {
+            sendNotInvited(req, res);
+            return true;
+        }
+        const visitor = this.viewOf(req);
+        if (visitor && !visitor.guard(req, res)) {
+            return true;
+        }
+        if (isForeignWrite(req)) {
+            sendErrorResponse(res, 403, 'Another site may not do this.');
+            return true;
+        }
+        return false;
+    }
+
     /**
      * Route incoming requests
      * @param req - HTTP request
@@ -597,7 +645,7 @@ export class HttpServer {
         // pages sent to this machine load them from here, not from the CDNs.
         const localLibraries = localSceneLibrariesEnabled() && !this.policy.isRemoteRequest(req);
         // #934: every page gets the scene preferences in force now, so a scene reloaded after a change follows it.
-        const rewriteHtml = (html: string): string => withCurrentScenePreferences(localLibraries ? rewriteSceneLibraryUrls(html) : html);
+        const rewriteHtml = (html: string): string => this.visitorNames.pageFor(req, withCurrentScenePreferences(localLibraries ? rewriteSceneLibraryUrls(html) : html));
         if (localLibraries && url.startsWith('/__codexr/')) {
             await this.serveLocalLibrary(res, url);
             return;
@@ -631,7 +679,21 @@ export class HttpServer {
         }
 
         // Static files
+        if (await this.isHiddenFrom(req, url)) {
+            sendErrorResponse(res, 404, 'File not found');
+            return;
+        }
         await this.staticAssets.serveStaticFile(req, res, url, rewriteHtml);
+    }
+
+    /** Whether `url` is a hidden file, for a visitor (#1276). */
+    private async isHiddenFrom(req: http.IncomingMessage, url: string): Promise<boolean> {
+        return this.viewOf(req) !== undefined && this.staticAssets.isHiddenFile(url);
+    }
+
+    /** Somebody on another device of the network (#1203): not this computer, nor a guest of the tunnel, nor a page this computer's person opened as themselves. */
+    private isNetworkVisitor(req: http.IncomingMessage): boolean {
+        return !this.policy.isRemoteRequest(req) && !this.isLocal(req) && !this.remoteSessionAuthority.resolveCookie(req.headers.cookie);
     }
 
     /** A vendored scene library (localSceneLibraries.ts); anything else under the route is not found. */
@@ -658,33 +720,17 @@ export class HttpServer {
         url: string
     ): Promise<void> {
         const apiPath = new URL(url, 'http://codexr.local').pathname.replace('/api', '');
+        if (await this.sessionApi.handle(apiPath, req, res)) {
+            return;
+        }
 
         switch (apiPath) {
             case '/status':
-                sendJsonResponse(res, 200, {
-                    server: 'Code-XR HTTP Server',
-                    mode: 'HTTP',
-                    port: this.config.port,
-                    uptime: process.uptime(),
-                    timestamp: new Date().toISOString()
-                });
+                sendJsonResponse(res, 200, statusPayload(this.config.port));
                 break;
 
             case '/config':
-                sendJsonResponse(res, 200, {
-                    mode: 'HTTP',
-                    host: this.config.host,
-                    port: this.config.port,
-                    cors: this.config.enableCors
-                });
-                break;
-
-            case '/collaboration/session':
-                await this.sessionApi.handleSessionDescriptor(req, res);
-                break;
-
-            case '/collaboration/avatar-model':
-                await this.sessionApi.serveAvatarModel(req, res);
+                sendJsonResponse(res, 200, configPayload(this.config));
                 break;
 
             case '/remote/pair/request':
@@ -732,55 +778,64 @@ export class HttpServer {
         }
     }
 
-    private getRequestOrigin(req: http.IncomingMessage): string {
-        if (this.policy.isRemoteRequest(req) && this.remotePublicUrl) {
-            return this.remotePublicUrl;
-        }
-        const forwardedProtocol = String(req.headers['x-forwarded-proto'] || '').split(',')[0].trim();
-        const protocol = forwardedProtocol || (this.policy.isRemoteRequest(req) ? 'https' : 'http');
-        return `${protocol}://${req.headers.host || `localhost:${this.config.port}`}`;
-    }
-
-    /** Room messages for the analysis; #16 "Open in editor", #682 "voice-interpret" and #1000 "building-ask" are answered for every analysis and every host. */
+    /** Room messages for the analysis; #16 "Open in editor", #1159 "agent-voice-*" and #1000 "building-ask" are answered for every analysis and every host. */
     private handleRoomMessage(
         messageContext: CollaborationApplicationMessageContext,
         message: CollaborationMessage,
     ): Promise<boolean> | boolean {
+        if (this.peopleAdmin.handle(messageContext, message)) {
+            return true;
+        }
+        const folder = this.analysedFolder();
         const withRoot = ROOM_HANDLERS_WITH_ROOT.get(message.type);
         if (withRoot) {
-            return withRoot(messageContext, message.payload, sessionAnalysisRoot(this.config.extensionContext, this.config.analysisSessionId));
+            return withRoot(messageContext, message.payload, folder, this.config.staticRoot ?? null);
         }
         const voice = VOICE_ROOM_HANDLERS.get(message.type);
         if (voice) {
             return voice(messageContext, message.payload);
         }
         if (message.type === BUILDING_ASK_MESSAGE) {
-            const folder = sessionAnalysisRoot(this.config.extensionContext, this.config.analysisSessionId);
-            return handleBuildingAskMessage(messageContext, message.payload, {
-                analysisRoot: this.config.staticRoot ?? null, folder, measureFunctions: pythonFunctionsMeasure(this.config.extensionContext),
-            });
+            const roots = { analysisRoot: this.config.staticRoot ?? null, folder, measureFunctions: pythonFunctionsMeasure(this.config.extensionContext) };
+            return handleBuildingAskMessage(messageContext, message.payload, roots);
         }
         return this.analysisRouter.handleCollaborationMessage(messageContext, message);
     }
 
     public attachToNodeServer(server: http.Server): void {
-        if (this.upgradeAttached) {
+        if (this.nodeServer) {
             return;
         }
-        this.upgradeAttached = true;
+        this.nodeServer = server;
+        // Each endpoint leaves the other paths to their owner; one that nobody has would stay open for ever.
+        server.on('upgrade', (request: http.IncomingMessage, socket: Duplex) => {
+            if (!SOCKET_PATHS.has(requestPath(request.url) ?? '')) {
+                socket.destroy();
+            }
+        });
         // Live updates (live reload, LivePanel) share the upgrade event and the
         // room's authorisation policy; channels are keyed like the watchers publish.
         this.liveChannelEndpoint = attachLiveChannelEndpoint(server, {
-            authorize: (request) => this.policy.isWebSocketAuthorized(request),
+            authorize: (request) => this.letIn(request),
             resolveChannel: () => fileToServerMap.findFileByPort(this.config.port) ?? null,
+            guestViewOf: (request) => this.viewOf(request),
         });
-        this.collaborationRoomServer = new CollaborationRoomServer(server, '/codexr-room', {
-            authorizeUpgrade: (request) => this.policy.isWebSocketAuthorized(request),
+        const roomId = (): string => this.sessionApi.getCollaborationRoomId();
+        this.collaborationRoomServer = new CollaborationRoomServer(server, ROOM_PATH, {
+            roomId,
+            authorizeUpgrade: (request) => this.letIn(request),
             resolveSession: (request) => this.remoteSessionAuthority.resolveCookie(request.headers.cookie),
-            isLocalRequest: (request) => this.policy.isLocalRequest(request, isLoopbackAddress),
+            resolveProfile: (request) => this.visitorNames.profileOf(request),
+            anonymousNames: this.remoteSessionAuthority.anonymousNames,
+            isLocalRequest: (request) => this.isLocal(request),
+            guestViewOf: (request) => this.viewOf(request),
             handleApplicationMessage: (messageContext, message) => this.handleRoomMessage(messageContext, message),
         });
-        this.collaborationRoomServer.onParticipantRemoved((_roomId, result) => this.handleParticipantRemoved(result));
+        // Expelled from the scene or by the host: their screen-broadcast and live sockets close too (COLLAB-ROOM-3).
+        this.collaborationRoomServer.onParticipantRemoved((_roomId, result) => this.peopleAdmin.expel(result, (isOut) => {
+            [this.broadcastSignalingServer, this.liveChannelEndpoint].forEach((sockets) => sockets?.closeWhere((request) => !this.isLocal(request) && isOut(request)));
+        }));
+        this.collaborationRoomServer.onParticipantsChanged(() => this.peopleAdmin.publish());
         if (this.config.analysisSessionId) {
             this.analysisHost.publishAnalysisViewState();
         }
@@ -793,14 +848,17 @@ export class HttpServer {
             for (const session of sessions) {
                 this.collaborationRoomServer?.updateSessionProfile(session.sessionId, session.profile);
             }
+            this.collaborationRoomServer?.updateLocalProfile(configuration.profile);
         }) ?? null;
         this.broadcastSignalingServer = new ScreenBroadcastSignalingServer(
             server,
-            '/codexr-broadcast',
-            (request) => this.policy.isWebSocketAuthorized(request),
+            BROADCAST_PATH,
+            (request) => this.letIn(request),
             // Guests arriving through the tunnel cannot be reached peer-to-peer,
             // so their media is relayed by this server instead.
             (request) => (this.policy.isRemoteRequest(request) ? 'remote' : 'local'),
+            roomId,
+            (request) => (this.isLocal(request) ? 'this computer' : deviceOf(request).id),
         );
     }
 

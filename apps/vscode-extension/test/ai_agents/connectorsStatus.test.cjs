@@ -209,9 +209,9 @@ test('#782 the AI AGENTS view shows the Connectors group, its rows and Check aga
 
             const rows = await provider.getChildren(group);
             assert.deepEqual(rows.map((row) => [row.label, row.description, row.command && row.command.command]), [
-                ['Claude Code', 'Not installed', 'codeXR.connectors.setUpAgent'],
-                ['Codex', 'Not signed in', 'codeXR.connectors.setUpAgent'],
-                ['Gemini CLI', 'Not installed', 'codeXR.connectors.setUpAgent'],
+                ['Claude Code', 'Anthropic · Not installed', 'codeXR.connectors.setUpAgent'],
+                ['Codex', 'OpenAI · Needs sign-in · chats synced', 'codeXR.connectors.setUpAgent'],
+                ['Gemini CLI', 'Google · Not installed', 'codeXR.connectors.setUpAgent'],
                 ['Code-XR MCP server', 'Needs VS Code 1.101 or later', undefined],
                 ['Check again', undefined, 'codeXR.connectors.refresh'],
             ]);

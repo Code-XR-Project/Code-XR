@@ -1,5 +1,7 @@
+import * as fs from 'fs';
 import { defaultControllerView } from './analysisViewModes';
 import { getLogger } from '../../../platform/logging/sink';
+import { getFileStatSnapshot, isUntouched, type FileStatSnapshot } from '../watchers/directorySnapshot';
 
 const logger = getLogger('ANALYSIS_REFRESH_COORDINATOR');
 
@@ -32,6 +34,22 @@ export interface AnalysisViewState {
 type RefreshHandler = (batch: AnalysisSourceChangeBatch) => Promise<void>;
 type PathChangeKind = 'changed' | 'added' | 'removed';
 
+type Looks = ReadonlyMap<string, FileStatSnapshot | null>;
+/** Whether what a refresh read of a file may not be what it had when `known` was taken of it. */
+export type MayHaveMisread = (filePath: string, known: Omit<FileStatSnapshot, 'filePath'> | null) => boolean;
+
+/** What a refresh read: the files as they were when it began and when it ended, or null for all of them. */
+interface RefreshRead {
+    before: Promise<Looks> | null;
+    after?: Promise<Looks>;
+    endedAt: number;
+}
+
+async function lookAt(filePaths: readonly string[]): Promise<Looks> {
+    const looks = filePaths.map(async (filePath) => [filePath, await getFileStatSnapshot(filePath)] as const);
+    return new Map(await Promise.all(looks));
+}
+
 interface SessionRefreshState {
     activeMode: AnalysisViewMode;
     controllerView: string;
@@ -45,8 +63,15 @@ interface SessionRefreshState {
     pending: Record<AnalysisRefreshMode, Map<string, PathChangeKind>>;
     handlers: Partial<Record<AnalysisRefreshMode, RefreshHandler>>;
     running: Partial<Record<AnalysisRefreshMode, Promise<void>>>;
+    /** The changed files each running refresh took. */
+    inProgress: Partial<Record<AnalysisRefreshMode, Map<string, PathChangeKind>>>;
+    reads: RefreshRead[];
+    /** The files that runs over the whole folder found, until the watcher compares them with the disk. */
+    readInFull: string[];
+    fullReadListeners: Set<() => void>;
     rerunRequested: Set<AnalysisRefreshMode>;
     stateListeners: Set<(state: AnalysisViewState) => void>;
+    exportWaiters: Set<() => void>;
     refreshEnabled: Record<AnalysisRefreshMode, boolean>;
     // Modes that refresh on every source change even while another mode is active
     // (e.g. LivePanel keeps its dependency graph in lockstep with the classic view).
@@ -71,6 +96,8 @@ function emptyPending(): Record<AnalysisRefreshMode, Map<string, PathChangeKind>
 export class AnalysisRefreshCoordinator {
     private static readonly instance = new AnalysisRefreshCoordinator();
     private readonly sessions = new Map<string, SessionRefreshState>();
+    /** Counts what happens, in order: no clock goes back in it. */
+    private ticks = 0;
 
     public static getInstance(): AnalysisRefreshCoordinator {
         return AnalysisRefreshCoordinator.instance;
@@ -216,7 +243,30 @@ export class AnalysisRefreshCoordinator {
         void this.runIfNeeded(sessionId, requestedMode, true);
     }
 
-    public async refreshMode(sessionId: string, mode: AnalysisRefreshMode): Promise<void> {
+    /** Brings the data of a mode up to date, waiting also for a run that is already making it; `timeoutMs`: rejects when that takes longer. */
+    public async refreshMode(sessionId: string, mode: AnalysisRefreshMode, timeoutMs?: number): Promise<void> {
+        const refreshed = this.bringUpToDate(sessionId, mode);
+        if (timeoutMs === undefined) {
+            return refreshed;
+        }
+        let timeout: NodeJS.Timeout | undefined;
+        try {
+            await Promise.race([refreshed, new Promise<never>((_resolve, reject) => {
+                timeout = setTimeout(() => reject(new Error(`Timed out waiting for the ${mode} data.`)), Math.max(1, timeoutMs));
+                // Who cancelled is not waiting for it.
+                timeout.unref();
+            })]);
+        } finally {
+            clearTimeout(timeout);
+        }
+    }
+
+    private async bringUpToDate(sessionId: string, mode: AnalysisRefreshMode): Promise<void> {
+        const state = this.sessions.get(sessionId);
+        const wanted = state?.sourceRevision ?? 0;
+        while (state?.running[mode] && state.appliedRevision[mode] < wanted) {
+            await state.running[mode].catch(() => undefined);
+        }
         await this.runIfNeeded(sessionId, mode, false, true);
     }
 
@@ -245,7 +295,8 @@ export class AnalysisRefreshCoordinator {
         }
         const requiredSourceRevision = state.sourceRevision;
         const baselineModeRevision = state.modeRevision[mode];
-        await this.runIfNeeded(sessionId, mode, true);
+        // Not awaited: a run that hangs is what the limit is for.
+        const run = this.runIfNeeded(sessionId, mode, true);
 
         return new Promise<AnalysisViewState>((resolve, reject) => {
             let settled = false;
@@ -256,7 +307,7 @@ export class AnalysisRefreshCoordinator {
                 }
                 settled = true;
                 clearTimeout(timeout);
-                state.stateListeners.delete(check);
+                state.exportWaiters.delete(check);
                 if (error) {
                     reject(error);
                 } else {
@@ -281,9 +332,79 @@ export class AnalysisRefreshCoordinator {
             timeout = setTimeout(() => {
                 finish(new Error(`Timed out waiting for ${mode} export data.`));
             }, Math.max(1, timeoutMs));
-            state.stateListeners.add(check);
-            check();
+            state.exportWaiters.add(check);
+            run.then(check, finish);
         });
+    }
+
+    /** The files that changed and that the data of this mode does not show yet. */
+    public getUnappliedFiles(sessionId: string, mode: AnalysisRefreshMode): string[] {
+        const state = this.sessions.get(sessionId);
+        return state ? [...state.pending[mode].keys(), ...(state.inProgress[mode]?.keys() ?? [])] : [];
+    }
+
+    /** The moment in which a listing of the files begins, for `filesReadSince`. */
+    public now(): number {
+        return ++this.ticks;
+    }
+
+    /**
+     * What the refreshes of any mode read at `moment` or later. A file that was
+     * touched since a listing of its folder, and has the hash it had then, may
+     * have had other content, or been away, while one of them read it: only one
+     * that was as it was `known` when the refresh began and when it ended was
+     * read well. Older refreshes are forgotten.
+     */
+    public async filesReadSince(sessionId: string, moment: number): Promise<MayHaveMisread> {
+        const state = this.getOrCreateState(sessionId);
+        state.reads = state.reads.filter(({ endedAt }) => endedAt >= moment);
+        const reads = await Promise.all(state.reads.map(async ({ before, after }) => ({ before: await before, after: await after })));
+        return (filePath, known) => reads.some(({ before, after }) => before === null || (before.has(filePath)
+            && !(isUntouched(known, before.get(filePath) ?? null) && isUntouched(known, after?.get(filePath) ?? null))));
+    }
+
+    /**
+     * A run that listed the folder by itself, as the first dependency graph does,
+     * found these files. One that was there only for a moment is in its data and
+     * in no listing of the watcher: nobody would ever take it out.
+     */
+    public noteFullRead(sessionId: string, filePaths: readonly string[]): void {
+        const state = this.sessions.get(sessionId);
+        if (state) {
+            state.readInFull = [...new Set([...state.readInFull, ...filePaths])];
+            state.fullReadListeners.forEach((listener) => listener());
+        }
+    }
+
+    public onFullRead(sessionId: string, listener: () => void): () => void {
+        const state = this.getOrCreateState(sessionId);
+        state.fullReadListeners.add(listener);
+        return () => state.fullReadListeners.delete(listener);
+    }
+
+    /** The files of the full runs that are gone and that no listing had: `listed` are those of the last one. One that is there waits for the next. */
+    public takeGoneUnseen(sessionId: string, listed: readonly string[]): string[] {
+        const state = this.sessions.get(sessionId);
+        if (!state?.readInFull.length) {
+            return [];
+        }
+        const known = new Set(listed);
+        const unseen = state.readInFull.filter((filePath) => !known.has(filePath));
+        state.readInFull = unseen.filter((filePath) => fs.existsSync(filePath));
+        const waiting = new Set(state.readInFull);
+        return unseen.filter((filePath) => !waiting.has(filePath));
+    }
+
+    /** A refresh begins to read its files, or all of them when it is told none; returns what to call when it ends. */
+    private beginReading(state: SessionRefreshState, batch: AnalysisSourceChangeBatch): () => void {
+        const filePaths = [...batch.changedFiles, ...batch.addedFiles, ...batch.removedFiles];
+        const some = !batch.forceRefresh && filePaths.length > 0;
+        const read: RefreshRead = { before: some ? lookAt(filePaths) : null, endedAt: Infinity };
+        state.reads.push(read);
+        return () => {
+            read.endedAt = this.now();
+            read.after = some ? lookAt(filePaths) : undefined;
+        };
     }
 
     public setSnapshotAvailable(
@@ -296,7 +417,13 @@ export class AnalysisRefreshCoordinator {
         if (available) {
             delete state.errors[mode];
         }
-        this.emitState(sessionId, state);
+        // The view of another mode did not change. Telling it again just before
+        // its own mode opens sends the scene back to it for a moment (#1448).
+        if (state.activeMode === mode) {
+            this.emitState(sessionId, state);
+        } else {
+            state.exportWaiters.forEach((check) => check());
+        }
     }
 
     public setRefreshEnabled(
@@ -398,8 +525,13 @@ export class AnalysisRefreshCoordinator {
                 pending: emptyPending(),
                 handlers: {},
                 running: {},
+                inProgress: {},
+                reads: [],
+                readInFull: [],
+                fullReadListeners: new Set(),
                 rerunRequested: new Set(),
                 stateListeners: new Set(),
+                exportWaiters: new Set(),
                 refreshEnabled: {
                     single: true,
                     'historical-compare': true,
@@ -422,6 +554,7 @@ export class AnalysisRefreshCoordinator {
         for (const listener of state.stateListeners) {
             listener(snapshot);
         }
+        state.exportWaiters.forEach((check) => check());
     }
 
     private mergeChanges(
@@ -439,12 +572,9 @@ export class AnalysisRefreshCoordinator {
             target.set(filePath, previous === 'removed' ? 'changed' : 'added');
         }
         for (const filePath of changes.removedFiles) {
-            const previous = target.get(filePath);
-            if (previous === 'added') {
-                target.delete(filePath);
-            } else {
-                target.set(filePath, 'removed');
-            }
+            // Also one that this mode never read: the classic view and the comparison
+            // share data.json, and the other may have added it there.
+            target.set(filePath, 'removed');
         }
     }
 
@@ -473,6 +603,8 @@ export class AnalysisRefreshCoordinator {
         pending.clear();
         const targetRevision = state.sourceRevision;
         const batch = this.toBatch(sessionId, targetRevision, consumed, force);
+        state.inProgress[mode] = consumed;
+        const endReading = this.beginReading(state, batch);
         const job = handler(batch);
         state.running[mode] = job;
         delete state.errors[mode];
@@ -485,22 +617,32 @@ export class AnalysisRefreshCoordinator {
             state.snapshotAvailable[mode] = true;
             succeeded = true;
         } catch (error) {
+            // What arrived during the run comes after what the run had taken.
+            const newer = this.toBatch(sessionId, targetRevision, new Map(pending), force);
+            pending.clear();
             this.mergeChanges(pending, batch);
+            this.mergeChanges(pending, newer);
             state.errors[mode] = error instanceof Error ? error.message : String(error);
             logger.error(`[CodeXR][RefreshCoordinator] ${mode} refresh failed:`, error);
         } finally {
+            endReading();
             delete state.running[mode];
+            delete state.inProgress[mode];
             this.emitState(sessionId, state);
             const rerun = state.rerunRequested.delete(mode);
-            if (succeeded && (rerun || this.needsRefresh(state, mode))) {
+            // A failed run is not repeated by itself, but the changes that
+            // arrived during it (a run that failed on a half-saved file) get theirs.
+            if (succeeded ? rerun || this.needsRefresh(state, mode) : state.sourceRevision > targetRevision) {
                 void this.runIfNeeded(sessionId, mode);
             }
         }
     }
 
     /**
-     * A registered mode runs when its refresh is enabled and it is the active
-     * mode, unless the caller forces it or allows a background (inactive) run.
+     * A registered mode runs by itself when its refresh is enabled and it is the
+     * active mode or a background one. A caller that asks for its data gets it in
+     * any case: the comparison of two commits stops the automatic refresh, and the
+     * next one can have the working copy.
      */
     private canRun(
         state: SessionRefreshState,
@@ -508,7 +650,8 @@ export class AnalysisRefreshCoordinator {
         force: boolean,
         allowInactive: boolean,
     ): boolean {
-        return !!state.refreshEnabled[mode] && (force || allowInactive || state.activeMode === mode);
+        return allowInactive || (!!state.refreshEnabled[mode]
+            && (force || state.activeMode === mode || state.backgroundModes.has(mode)));
     }
 
     private needsRefresh(state: SessionRefreshState, mode: AnalysisRefreshMode): boolean {

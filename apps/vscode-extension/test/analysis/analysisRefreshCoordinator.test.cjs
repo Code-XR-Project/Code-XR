@@ -1,5 +1,9 @@
 const assert = require('node:assert/strict');
 const test = require('node:test');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const { getFileStatSnapshot } = require('../../out/core/analysis/watchers/directorySnapshot.js');
 
 const {
   AnalysisRefreshCoordinator,
@@ -74,6 +78,31 @@ test('refresh coordinator catches a stale mode up once on entry', async () => {
   assert.deepEqual(calls[0].addedFiles, ['added.ts']);
   assert.deepEqual(calls[0].removedFiles, ['temporary.ts']);
   assert.equal(calls[0].sourceRevision, 2);
+});
+
+test('a file that came and went is taken out by every mode: another one may have put it in the data they share', async () => {
+  const coordinator = new AnalysisRefreshCoordinator();
+  const data = new Set(['a.ts']);
+  const refresh = async ({ changedFiles, addedFiles, removedFiles }) => {
+    [...changedFiles, ...addedFiles].forEach(file => data.add(file));
+    removedFiles.forEach(file => data.delete(file));
+  };
+  coordinator.registerHandler('session', 'single', refresh);
+  coordinator.registerHandler('session', 'historical-compare', refresh);
+  const change = async (changes) => {
+    coordinator.publishChanges('session', { changedFiles: [], addedFiles: [], removedFiles: [], ...changes });
+    await flush();
+  };
+  for (const [first, last] of [['single', 'historical-compare'], ['historical-compare', 'single']]) {
+    coordinator.changeActiveMode('session', first);
+    await change({ addedFiles: ['branch.ts'] });
+    assert.deepEqual([...data], ['a.ts', 'branch.ts']);
+    coordinator.changeActiveMode('session', 'dependency-graph');
+    await change({ removedFiles: ['branch.ts'] });
+    coordinator.changeActiveMode('session', last);
+    await flush();
+    assert.deepEqual([...data], ['a.ts'], `${first}, then ${last}`);
+  }
 });
 
 test('refresh coordinator queues one combined rerun while a job is active', async () => {
@@ -313,4 +342,171 @@ test('an uncached mode reports loading until its first dataset succeeds', async 
   const ready = coordinator.getViewState('session');
   assert.equal(ready.status, 'ready');
   assert.equal(ready.hasUsableSnapshot, true);
+});
+
+const only = (changes) => ({ changedFiles: [], addedFiles: [], removedFiles: [], ...changes });
+
+test('a change that arrives while a background mode runs is refreshed too', async () => {
+  const coordinator = new AnalysisRefreshCoordinator();
+  const seen = [];
+  let finish;
+  coordinator.registerHandler('bg-late', 'dependency-graph', (batch) => {
+    seen.push(batch.changedFiles);
+    return new Promise((resolve) => { finish = resolve; });
+  });
+  coordinator.setBackgroundRefresh('bg-late', 'dependency-graph', true);
+  coordinator.publishChanges('bg-late', only({ changedFiles: ['a.ts'] }));
+  await flush();
+  coordinator.publishChanges('bg-late', only({ changedFiles: ['b.ts'] }));
+  finish();
+  await flush();
+  assert.deepEqual(seen, [['a.ts'], ['b.ts']]);
+  finish();
+});
+
+test('changes that arrive during a run that fails get their own run; the failed one is not repeated by itself', async () => {
+  const coordinator = new AnalysisRefreshCoordinator();
+  const seen = [];
+  const outcomes = [];
+  coordinator.registerHandler('late', 'single', (batch) => {
+    seen.push(batch.changedFiles);
+    return new Promise((resolve, reject) => outcomes.push({ resolve, reject }));
+  });
+  coordinator.publishChanges('late', only({ changedFiles: ['a.ts'] }));
+  coordinator.publishChanges('late', only({ changedFiles: ['b.ts'] }));
+  outcomes[0].reject(new Error('half saved'));
+  await flush();
+  assert.deepEqual(seen, [['a.ts'], ['b.ts', 'a.ts'].sort()]);
+  outcomes[1].reject(new Error('again'));
+  await flush();
+  assert.equal(seen.length, 2);
+});
+
+test('after a failed run, a file deleted before it and written again during it is still refreshed', async () => {
+  const coordinator = new AnalysisRefreshCoordinator();
+  const batches = [];
+  let fail;
+  coordinator.registerHandler('order', 'single', (batch) => {
+    batches.push(batch);
+    return batches.length === 1 ? new Promise((_, reject) => { fail = reject; }) : Promise.resolve();
+  });
+  coordinator.publishChanges('order', only({ removedFiles: ['a.ts'] }));
+  coordinator.publishChanges('order', only({ addedFiles: ['a.ts'] }));
+  fail(new Error('backend'));
+  await flush();
+  assert.deepEqual(batches[1].changedFiles, ['a.ts']);
+});
+
+test('the view is not told again when the data of another mode is there', () => {
+  const coordinator = new AnalysisRefreshCoordinator();
+  const told = [];
+  coordinator.changeActiveMode('session', 'single');
+  coordinator.onStateChanged('session', ({ mode, hasUsableSnapshot }) => told.push([mode, hasUsableSnapshot]));
+  coordinator.setSnapshotAvailable('session', 'dependency-graph', true);
+  coordinator.changeActiveMode('session', 'dependency-graph');
+  assert.deepEqual(told, [['dependency-graph', true]], 'straight to the new one');
+  coordinator.setSnapshotAvailable('session', 'dependency-graph', false);
+  assert.deepEqual(told.at(-1), ['dependency-graph', false], 'the one on show is told');
+});
+
+test('an export of a mode that is not on show ends when its data comes', async () => {
+  const coordinator = new AnalysisRefreshCoordinator();
+  coordinator.registerHandler('session', 'dependency-graph', async () => {});
+  coordinator.changeActiveMode('session', 'single');
+  const exported = coordinator.forceRefreshModeAndWait('session', 'dependency-graph', 2000);
+  await flush();
+  coordinator.setSnapshotAvailable('session', 'dependency-graph', true);
+  assert.equal((await exported).mode, 'single');
+});
+
+test('who asks for the data of a mode waits for the run that is making it', async () => {
+  const coordinator = new AnalysisRefreshCoordinator();
+  const finish = [];
+  coordinator.registerHandler('wait', 'single', () => new Promise(resolve => finish.push(resolve)));
+  coordinator.changeActiveMode('wait', 'single');
+  coordinator.publishChanges('wait', { changedFiles: ['a.ts'], addedFiles: [], removedFiles: [] });
+  coordinator.changeActiveMode('wait', 'project-evolution');
+  coordinator.publishChanges('wait', { changedFiles: ['b.ts'], addedFiles: [], removedFiles: [] });
+  let done = false;
+  const asked = coordinator.refreshMode('wait', 'single').then(() => { done = true; });
+  await flush();
+  assert.equal(done, false, 'a.ts is still being measured');
+  finish[0]();
+  await flush();
+  assert.equal(finish.length, 2, 'b.ts gets its run, with another mode on show');
+  assert.equal(done, false);
+  finish[1]();
+  await asked;
+  assert.deepEqual(coordinator.getUnappliedFiles('wait', 'single'), []);
+});
+
+test('who asks for the data of a mode gets it also while its automatic refresh is off', async () => {
+  const coordinator = new AnalysisRefreshCoordinator();
+  const batches = [];
+  coordinator.registerHandler('s1', 'historical-compare', async (batch) => { batches.push(batch.changedFiles); });
+  coordinator.changeActiveMode('s1', 'historical-compare');
+  // Two commits are on show: a save does not change them.
+  coordinator.setRefreshEnabled('s1', 'historical-compare', false);
+  coordinator.publishChanges('s1', { changedFiles: ['a.py'], addedFiles: [], removedFiles: [] });
+  assert.deepEqual(batches, []);
+  // The next comparison has the working copy.
+  await coordinator.refreshMode('s1', 'historical-compare');
+  assert.deepEqual(batches, [['a.py']]);
+  coordinator.setRefreshEnabled('s1', 'historical-compare', true);
+  assert.equal(batches.length, 1, 'nothing is left to refresh');
+});
+
+test('who waits for the data of a mode with a limit is told when a run hangs, instead of waiting for good', async () => {
+  const coordinator = new AnalysisRefreshCoordinator();
+  coordinator.registerHandler('s1', 'dependency-graph', () => new Promise(() => {}));
+  coordinator.setBackgroundRefresh('s1', 'dependency-graph', true);
+  coordinator.publishChanges('s1', { changedFiles: ['a.py'], addedFiles: [], removedFiles: [] });
+  const alive = setTimeout(() => {}, 5000);
+  await assert.rejects(coordinator.refreshMode('s1', 'dependency-graph', 20), /Timed out waiting for the dependency-graph data/);
+  clearTimeout(alive);
+  coordinator.registerHandler('s2', 'dependency-graph', async () => {});
+  coordinator.publishChanges('s2', { changedFiles: ['a.py'], addedFiles: [], removedFiles: [] });
+  await coordinator.refreshMode('s2', 'dependency-graph', 20);
+});
+
+test('who asks for new data with a limit is told also when the run that it starts hangs', async () => {
+  const coordinator = new AnalysisRefreshCoordinator();
+  coordinator.registerHandler('s1', 'dependency-graph', () => new Promise(() => {}));
+  await assert.rejects(Promise.race([
+    coordinator.forceRefreshModeAndWait('s1', 'dependency-graph', 20),
+    new Promise((resolve) => { setTimeout(resolve, 2000); }),
+  ]), /Timed out waiting for dependency-graph export data/);
+});
+
+test('the coordinator says which files a refresh of any mode may have misread since a moment', async (t) => {
+  const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'codexr-misread-')), 'a.ts');
+  t.after(() => fs.rmSync(path.dirname(file), { recursive: true, force: true }));
+  fs.writeFileSync(file, 'saved');
+  const known = await getFileStatSnapshot(file);
+  const coordinator = new AnalysisRefreshCoordinator();
+  let finish;
+  coordinator.registerHandler('s', 'dependency-graph', () => new Promise((resolve) => { finish = resolve; }));
+  coordinator.changeActiveMode('s', 'dependency-graph');
+  const misread = async (moment, name = file) => (await coordinator.filesReadSince('s', moment))(name, known);
+  const saved = () => coordinator.publishChanges('s', { changedFiles: [file], addedFiles: [], removedFiles: [] });
+  assert.equal(await misread(0), false);
+
+  saved();
+  const during = coordinator.now();
+  assert.deepEqual([await misread(during), await misread(during, 'b.ts')], [true, false], 'while it runs nobody knows');
+  finish();
+  await flush();
+  assert.equal(await misread(during), false, 'nobody touched it');
+
+  saved();
+  await flush();
+  fs.writeFileSync(file, 'something else');
+  finish();
+  await flush();
+  assert.equal(await misread(during), true);
+  assert.equal(await misread(coordinator.now()), false, 'a listing after that one has told of it');
+
+  void coordinator.forceRefreshMode('s', 'dependency-graph');
+  assert.equal(await misread(during, 'b.ts'), true, 'one that is forced reads every file');
+  finish();
 });

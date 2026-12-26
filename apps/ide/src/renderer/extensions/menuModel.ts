@@ -22,8 +22,20 @@ export interface MenuGroup {
     readonly actions: readonly MenuAction[];
 }
 
+const indexes = new WeakMap<readonly ContributedCommand[], Map<string, ContributedCommand>>();
+
+/** The commands by id, kept with their list: a tree asks for the menu of each of its rows. */
+function commandsById(commands: readonly ContributedCommand[]): Map<string, ContributedCommand> {
+    let index = indexes.get(commands);
+    if (!index) {
+        index = new Map(commands.map((command) => [command.command, command]));
+        indexes.set(commands, index);
+    }
+    return index;
+}
+
 export function menuGroups(menu: string, items: readonly ContributedMenuItem[], commands: readonly ContributedCommand[], lookup: ContextLookup, runnable: (extensionId: string) => boolean = () => true): MenuGroup[] {
-    const byId = new Map(commands.map((command) => [command.command, command]));
+    const byId = commandsById(commands);
     const groups = new Map<string, { order: number; index: number; action: MenuAction }[]>();
     items.forEach((item, index) => {
         if (item.menu !== menu || !runnable(item.extensionId) || !whenHolds(item.when, lookup)) {

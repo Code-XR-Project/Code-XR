@@ -26,6 +26,7 @@ on:
       - 'v[0-9]*'
       - ide
       - 'feature/**'
+      - 'audit/**'
     paths:
       - '.github/workflows/acceptance.yml'
       - 'acceptance/**'

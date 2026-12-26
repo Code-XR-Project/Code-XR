@@ -336,3 +336,36 @@ test('the Python contract reader refuses a contract that is fed from anywhere bu
         );
     }
 });
+
+test('the watcher and a full analysis skip the same folders', () => {
+    const { policy } = loadContracts();
+    const source = readSource('../../backend/src/utils/directory_scan_utils.py');
+    const literal = /^EXCLUDED_DIRECTORIES = \{\n([\s\S]*?)\n\}/m.exec(source);
+    assert.ok(literal, 'directory_scan_utils.py no longer writes EXCLUDED_DIRECTORIES out: teach this test its new shape.');
+    const python = uniqueSorted(Array.from(literal[1].matchAll(/'([^']+)'/g), (match) => match[1]));
+
+    // Python skips every hidden folder too, so only the other names can differ.
+    const sandbox = vm.createContext({ exports: {}, require: createRequire(POLICY_MODULE) });
+    vm.runInContext(fs.readFileSync(POLICY_MODULE, 'utf8'), sandbox);
+    const watcher = Array.from(vm.runInContext('DIRECTORY_IGNORES', sandbox), String);
+    const visible = (names) => uniqueSorted(names.filter((name) => !name.startsWith('.')));
+    assert.deepEqual(visible(watcher), visible(python));
+    assert.deepEqual([...python, '.anything'].filter((name) => !policy.shouldIgnoreDirectoryName(name)), []);
+    assert.equal(policy.shouldIgnoreDirectoryName('Company.lib'), false);
+});
+
+test('the skipped names are found without walking each name again and again', () => {
+    const { isDirectoryAnalysisFile, shouldIgnoreFileName } = require(POLICY_MODULE);
+    for (const name of ['.x.py', 'a.py~', 'a.tmp', 'a.b.log', '#a.py#', 'x.lock', '.DS_Store', 'my.DS_Store', 'Thumbs.db', 'a.so', 'a.lib']) {
+        assert.equal(shouldIgnoreFileName(name), true, name);
+    }
+    for (const name of ['a.py', 'tmp.py', 'a.tmp.py', 'a~b.py', '#a.py', 'myThumbs.db', 'lock']) {
+        assert.equal(shouldIgnoreFileName(name), false, name);
+    }
+
+    // Every listing of the folder, one per save and more, judges every name: the
+    // work has to grow with the length of the name, not with its square.
+    const started = performance.now();
+    assert.equal(isDirectoryAnalysisFile(`${'a'.repeat(30_000)}.go`), true);
+    assert.ok(performance.now() - started < 1_000, `took ${Math.round(performance.now() - started)} ms`);
+});

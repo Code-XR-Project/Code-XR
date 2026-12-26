@@ -22,6 +22,8 @@
   var DATA_ID = 'codexrDrillDownData';
   var TREE_ID = 'codexrDrillDownTree';
   var CHART_ID = 'codexrDrillDownChart';
+  // Looks for the list of the largest rows, one each 25 ms (10 s); a chart of every row after that.
+  var LIST_ATTEMPTS = 400;
   // Boats ids its buildings and districts after the tree uids; the hidden
   // classic chart has the same paths, so the drilled tree is namespaced.
   var UID_NAMESPACE = 'drill-down';
@@ -85,6 +87,8 @@
     // A pointer resting on a building: its preview opens after HOVER_OPEN_MS.
     hoverTimer: null,
     hoverElement: null,
+    // The chart's data changed under an open card: they are drawn again after CARD_REFRESH_MS.
+    refreshTimer: null,
     // The pointer left the previewed building: the preview goes after HOVER_CLOSE_MS.
     closeTimer: null,
     // Waiting for the scene's `loaded` to draw (breadcrumbBar sceneReady).
@@ -93,8 +97,9 @@
     notice: '',
     noticeAt: 0
   };
-  // preview: the hover card ({ key, target, el, ... }) or null; pinned: the clicked cards, oldest first.
-  var refs = { preview: null, pinned: [] };
+  // preview: the hover card ({ key, target, el, ... }) or null; pinned: the clicked cards, oldest first;
+  // placer: the shared label placer the cards go through (inspectorCard, #1140), made on first use.
+  var refs = { preview: null, pinned: [], placer: null };
 
   function doc() { return root.document || null; }
   function client() { return root.CodeXRCollaborationRuntime?.getClient?.(root) || null; }
@@ -107,12 +112,9 @@
   function entity(tag, attributes) { return common().createEntity(tag, attributes); }
   function setNodeVisible(node, visible) { common().setNodeVisible(node, visible); }
 
+  var TEXT = { position: '0 0 0.02', width: 3, color: COLORS.text, align: 'center', wrapCount: 40 };
   function text(value, position, width, color, align, wrapCount) {
-    return entity('a-text', {
-      value: value || '', position: position || '0 0 0.02', width: width || 3,
-      color: color || COLORS.text, align: align || 'center', baseline: 'center',
-      'wrap-count': wrapCount || 40
-    });
+    return common().createText(TEXT, value, position, width, color, align, wrapCount);
   }
 
   function setText(node, value, color) {
@@ -150,8 +152,7 @@
     var height = settings.height || 0.3;
     var el = entity('a-plane', {
       position: position, width: width, height: height,
-      material: 'color: ' + (color || COLORS.button) + '; opacity: 0.97; shader: flat',
-      class: RAYCAST_CLASS + ' codexr-drill-down-button', 'data-codexr-interactive': 'true'
+      material: 'color: ' + (color || COLORS.button) + '; opacity: 0.97; shader: flat'
     });
     // A-Frame text advances width / wrap-count per glyph: a fixed glyph size
     // (LABEL_GLYPH) keeps every label the same size whatever the plate width.
@@ -160,10 +161,9 @@
       Math.max(2, Math.round(labelWidth / (settings.glyph || LABEL_GLYPH))));
     el.appendChild(labelEl);
     var handle = { el: el, label: labelEl, enabled: true, color: color || COLORS.button };
-    el.addEventListener('click', function (event) {
-      event?.stopPropagation?.();
+    common().pressable(el, function (event) {
       if (handle.enabled) { onClick(event); }
-    });
+    }, 'codexr-drill-down-button');
     return handle;
   }
 

@@ -13,7 +13,9 @@
   // host computes the impact (scene-refactor-preview) and only "Send to
   // agent" sends it: through CodeXRHostBridge.proposeRefactor in the Code-XR
   // IDE's scene view, else as the room message `scene-refactor` from a page on
-  // this machine. A guest's page never offers the gesture. Nothing here edits
+  // this machine. A guest's page never offers the gesture, but everyone in the
+  // room sees what is carried and over which building (sharedTable.js); the
+  // card stays with who carried it. Nothing here edits
   // code: the agent does, through its own permission prompt.
   //
   // Proposals still waiting (scene-refactor-markers) leave a dashed frame on
@@ -43,9 +45,9 @@
     previewResult: 'scene-refactor-preview-result',
     propose: 'scene-refactor',
     added: 'scene-refactor-added',
-    refused: 'scene-refactor-refused',
-    markers: 'scene-refactor-markers'
+    refused: 'scene-refactor-refused'
   };
+  var REFACTOR_MARKERS_KIND = 'scene-refactor-markers';
   var REFACTOR_COLORS = { ghost: '#38bdf8', target: '#38bdf8', bar: '#facc15', marker: '#d6a74a', source: '#94a3b8', send: '#0f766e', cancel: '#475569' };
 
   // -- Pure parts ---------------------------------------------------------------
@@ -234,16 +236,6 @@
     };
   }
 
-  /** Where a proposal goes from this page: the IDE's bridge, the room (this machine only), or nowhere. */
-  function refactorSink() {
-    if (typeof root.CodeXRHostBridge?.proposeRefactor === 'function') { return 'bridge'; }
-    var connection = client();
-    var host = String(root.location?.hostname || '');
-    var local = host === 'localhost' || host === '[::1]' || host === '::1' || /^127(?:\.\d{1,3}){3}$/.test(host);
-    if (local && typeof connection?.sendMessage === 'function' && !connection.isOfflineExport?.()) { return 'room'; }
-    return null;
-  }
-
   // -- Scene glue ------------------------------------------------------------
 
   var refactorState = { markers: [], requestSeq: 0, bound: false };
@@ -291,8 +283,18 @@
     return v.refactor.visuals;
   }
 
+  /** A building's floors where they stand now: the accordion may have lifted them. */
+  function standingFloorRects(v, fileIndex) {
+    return v.city.getStandingFloorRects?.(fileIndex) || v.city.getFloorRects?.(fileIndex) || [];
+  }
+
+  /** The top of a building as it stands now, the opened accordion included. */
+  function standingTopY(v, fileIndex) {
+    return accordionTopY(v, fileIndex) ?? v.city.getBuildingTop(fileIndex).y;
+  }
+
   function floorRect(v, fileIndex, floorIndex) {
-    var rects = v.city.getFloorRects?.(fileIndex) || [];
+    var rects = standingFloorRects(v, fileIndex);
     for (var i = 0; i < rects.length; i += 1) { if (rects[i].floor === floorIndex) { return rects[i]; } }
     return null;
   }
@@ -342,8 +344,7 @@
     for (var i = 0; i < v.files.length; i += 1) {
       var base = v.city.getBuildingBase(i);
       var foot = v.city.getFootprint(i);
-      var top = v.city.getBuildingTop(i);
-      if (Math.abs(point.x - base.x) <= foot.w / 2 && Math.abs(point.z - base.z) <= foot.d / 2 && point.y >= base.y - 0.02 && point.y <= top.y + 0.12) { return i; }
+      if (Math.abs(point.x - base.x) <= foot.w / 2 && Math.abs(point.z - base.z) <= foot.d / 2 && point.y >= base.y - 0.02 && point.y <= standingTopY(v, i) + 0.12) { return i; }
     }
     return -1;
   }
@@ -352,7 +353,7 @@
   function floorNearLocal(v, point, reach) {
     var best = null;
     for (var i = 0; i < v.files.length; i += 1) {
-      var rects = v.city.getFloorRects?.(i) || [];
+      var rects = standingFloorRects(v, i);
       if (!rects.length) { continue; }
       var base = v.city.getBuildingBase(i);
       var foot = v.city.getFootprint(i);
@@ -393,14 +394,15 @@
 
   /**
    * The carried floor's ghost, the target frame and the insertion bar for where
-   * the pointer is now. `hitFile` is the building the ray hit, when it hit one:
+   * `carry` is now (this person's, or somebody else's of the room).
+   * `hitFile` is the building the ray hit, when it hit one:
    * it wins over the footprint test, which cannot tell two touching lots apart.
    */
-  function updateCarry(v, local, hitFile) {
+  function updateCarry(v, carry, local, hitFile) {
     var visuals = ensureRefactorVisuals(v);
-    var r = v.refactor;
-    if (!visuals || !r?.carry) { return; }
-    var carry = r.carry;
+    if (!visuals || !carry) { return; }
+    carry.at = local;
+    frameCarrySource(v, visuals, carry);
     var foot = v.city.getFootprint(carry.file);
     var height = carry.height;
     var ghostW = foot.w * REFACTOR.ghostScale;
@@ -413,12 +415,12 @@
     visuals.ghost.visible = !!local;
     if (target >= 0) {
       var base = v.city.getBuildingBase(target);
-      var top = v.city.getBuildingTop(target);
+      var topY = standingTopY(v, target);
       var tfoot = v.city.getFootprint(target);
-      var slot = refactorSlotAt(v.city.getFloorRects?.(target) || [], local.y);
+      var slot = refactorSlotAt(standingFloorRects(v, target), local.y);
       carry.slot = slot;
-      frameBuilding(v, visuals.target, target, base.y, top.y, 0.012);
-      var barY = slot.y === null ? top.y : slot.y;
+      frameBuilding(v, visuals.target, target, base.y, topY, 0.012);
+      var barY = slot.y === null ? topY : slot.y;
       visuals.bar.position.set(base.x, barY - REFACTOR.barHeight / 2, base.z);
       visuals.bar.scale.set(tfoot.w + 0.03, REFACTOR.barHeight, tfoot.d + 0.03);
       visuals.bar.visible = true;
@@ -446,24 +448,56 @@
     renderRefactorMarkers(v);
   }
 
-  function startCarry(v, pick, pointer) {
+  /** The outline of where the carried floor was taken from. */
+  function frameCarrySource(v, visuals, carry) {
+    var rect = floorRect(v, carry.file, carry.floor);
+    visuals.source.visible = !!rect;
+    if (rect) { frameBuilding(v, visuals.source, carry.file, rect.y0, rect.y1, 0.006); }
+  }
+
+  /** A carried floor. */
+  function createCarry(v, pick) {
     var rect = floorRect(v, pick.file, pick.floor);
-    var foot = v.city.getFootprint(pick.file);
-    v.refactor.carry = { file: pick.file, floor: pick.floor, pointer: pointer, height: rect ? Math.max(0.012, rect.y1 - rect.y0) : 0.03, target: -1, slot: null, local: null };
-    var visuals = ensureRefactorVisuals(v);
-    if (visuals && rect) {
-      frameBuilding(v, visuals.source, pick.file, rect.y0, rect.y1, 0.006);
-      visuals.source.scale.x = foot.w + 0.012;
-    }
+    return { file: pick.file, floor: pick.floor, height: rect ? Math.max(0.012, rect.y1 - rect.y0) : 0.03, target: -1, slot: null, at: null };
+  }
+
+  function startCarry(v, pick, pointer) {
+    v.refactor.seen = null;
+    v.refactor.carry = Object.assign(createCarry(v, pick), { pointer: pointer, local: null });
     v.refactor.carry.lookWas = pointer?.kind === 'mouse' ? pauseLookControls() : null;
     v.refactor.suppressClickUntil = now() + 400;
     setStatus('Carrying ' + (v.files[pick.file]?.floors?.[pick.floor]?.name || 'function') + '(): drop it on another building, or press Escape.');
-    updateCarry(v, null);
+    updateCarry(v, v.refactor.carry, null);
+    shareCarry(v);
+  }
+
+  /** Fresher data of the same session: what is carried is still the same function, or it is let go when it is gone. */
+  function keepCarriedFloor(v, filesBefore) {
+    var gesture = v.refactor?.gesture;
+    var held = v.refactor?.carry || gesture?.pick;
+    if (held) {
+      var name = filesBefore[held.file]?.floors?.[held.floor]?.name;
+      var floor = sameFloorIn(filesBefore[held.file], v.files[held.file], held.floor);
+      if (!refactorSourceOk(v.files, held.file, floor)) {
+        var carrying = gesture.state === 'carrying';
+        gesture.cancel();
+        if (carrying) { setStatus(name + '() is not there any more: nothing was sent.'); }
+      } else {
+        [v.refactor.carry, gesture.pick].forEach(function (one) { if (one) { one.floor = floor; } });
+      }
+    }
+    if (v.refactor?.carry) { updateCarry(v, v.refactor.carry, v.refactor.carry.at, v.refactor.carry.hit); }
+    var seen = v.refactor?.seen;
+    if (seen) {
+      seen.floor = sameFloorIn(filesBefore[seen.file], v.files[seen.file], seen.floor);
+      if (seen.floor < 0) { endSeenCarry(v); }
+    }
   }
 
   function endCarry(v) {
     resumeLookControls(v.refactor?.carry?.lookWas);
     if (v.refactor) {
+      if (v.refactor.carry) { shareCarryEnd(); }
       v.refactor.carry = null;
       v.refactor.suppressClickUntil = now() + 400;
     }
@@ -482,14 +516,12 @@
       width: 0.82, height: 0.22, position: x + ' 0 0.02',
       material: 'color: ' + color + '; opacity: 0.97; shader: flat',
       // Clickable (the raycaster class) only while the card shows: renderRefactorCard.
-      'data-codexr-interactive': 'true',
       'data-codexr-role': 'agent-flow refactor ' + label.toLowerCase()
     });
     el.appendChild(text(label, '0 0 0.01', 1.4, '#ffffff', 'center', 20));
-    el.addEventListener('click', function (event) {
-      event?.stopPropagation?.();
-      onPress();
-    });
+    common().pressable(el, onPress);
+    // No pointer reaches it until the card shows: renderRefactorCard.
+    el.setAttribute('class', '');
     card.buttons.appendChild(el);
     return el;
   }
@@ -546,8 +578,8 @@
     card.buttons.setAttribute('position', '0 ' + (bottom + 0.17).toFixed(3) + ' 0.01');
     var canSend = open.status !== 'sent' && open.status !== 'sending' && !model.blocked;
     setNodeVisible(card.send, canSend);
-    card.send.setAttribute('class', canSend ? RAYCAST_CLASS + ' codexr-agent-flow-button' : '');
-    card.cancel.setAttribute('class', RAYCAST_CLASS + ' codexr-agent-flow-button');
+    card.send.setAttribute('class', canSend ? RAYCAST_CLASS + ' ' + BUTTON_CLASS : '');
+    card.cancel.setAttribute('class', RAYCAST_CLASS + ' ' + BUTTON_CLASS);
     setText(card.cancel.children?.[0] || card.cancel.firstChild, open.status === 'sent' ? 'Close' : 'Cancel');
     var at = cardPosition(v, open.target);
     // Its bottom edge (buttons included) at the lift above the roof, not its centre: a tall card would sink into the building.
@@ -557,7 +589,7 @@
   }
 
   function openRefactorCard(v, proposal, targetIndex) {
-    var sink = refactorSink();
+    var sink = common()?.hostRoute?.('proposeRefactor');
     var requestId = 'r' + (refactorState.requestSeq += 1);
     v.refactor.open = { proposal: proposal, target: targetIndex, preview: null, status: 'pending', requestId: requestId };
     var connection = client();
@@ -581,7 +613,7 @@
   function sendRefactor(v) {
     var open = v.refactor?.open;
     if (!open || open.status === 'sent' || open.status === 'sending') { return; }
-    var sink = refactorSink();
+    var sink = common()?.hostRoute?.('proposeRefactor');
     var payload = JSON.parse(JSON.stringify(open.proposal));
     if (sink === 'bridge') {
       root.CodeXRHostBridge.proposeRefactor(payload);
@@ -648,8 +680,7 @@
       var target = fileIndexOfPath(v, marker.target);
       if (target < 0) { return; }
       var base = v.city.getBuildingBase(target);
-      var top = v.city.getBuildingTop(target);
-      frameBuilding(v, visuals.markers[i * 2], target, base.y, top.y, 0.02);
+      frameBuilding(v, visuals.markers[i * 2], target, base.y, standingTopY(v, target), 0.02);
       shown += 1;
       var source = fileIndexOfPath(v, marker.source);
       var floor = source >= 0 ? floorIndexOfName(v.files[source], marker.name) : -1;
@@ -667,7 +698,7 @@
   }
 
   function canPickFloor(v, pick) {
-    return !v.refactor?.open && refactorSink() !== null && refactorSourceOk(v.files, pick.file, pick.floor);
+    return !v.refactor?.open && !!common()?.hostRoute?.('proposeRefactor') && refactorSourceOk(v.files, pick.file, pick.floor);
   }
 
   function dropCarry(v, pick) {
@@ -765,6 +796,9 @@
 
   /** Per frame: the hold timer, a pending grip, the carried ghost following its pointer. */
   function tickRefactor(v) {
+    drawSeenCarry(v);
+    // The accordion moves the floors the markers are drawn round.
+    if (v.accordionMoving && refactorState.markers.length) { renderRefactorMarkers(v); }
     var r = v.refactor;
     var gesture = r?.gesture;
     if (!gesture) { return; }
@@ -789,7 +823,8 @@
       local = hit ? toLocal(v, hit.point) : rayOnTable(v, r.carry.pointer?.el, v.city.getBuildingBase(r.carry.file).y);
       hitFile = hit ? hit.file : -1;
     }
-    updateCarry(v, local, hitFile);
+    updateCarry(v, r.carry, local, hitFile);
+    tellCarry(v);
   }
 
   function faceRefactorCard(v, camera) {
@@ -835,9 +870,8 @@
     renderRefactorCard(view);
   }
 
-  function handleRefactorMarkers(message) {
-    var payload = message?.payload || message || {};
-    refactorState.markers = (Array.isArray(payload.items) ? payload.items : []).filter(function (item) {
+  function applyRefactorMarkers(entity) {
+    refactorState.markers = (Array.isArray(entity.items) ? entity.items : []).filter(function (item) {
       return item && typeof item.source === 'string' && typeof item.name === 'string' && typeof item.target === 'string';
     }).map(function (item) { return { source: item.source, name: item.name, target: item.target }; });
     if (view) { renderRefactorMarkers(view); }
@@ -847,7 +881,7 @@
     state.disposables.push(connection.onMessage?.(REFACTOR_MESSAGES.previewResult, handleRefactorPreviewResult));
     state.disposables.push(connection.onMessage?.(REFACTOR_MESSAGES.added, handleRefactorAdded));
     state.disposables.push(connection.onMessage?.(REFACTOR_MESSAGES.refused, handleRefactorRefused));
-    state.disposables.push(connection.onMessage?.(REFACTOR_MESSAGES.markers, handleRefactorMarkers));
+    connection.registerEntityRuntime?.({ entityKind: REFACTOR_MARKERS_KIND, entityId: 'main', applySharedState: applyRefactorMarkers });
   }
 
   /** For the harness and the acceptance scenarios: the gesture's state and what the scene shows. */
@@ -857,12 +891,13 @@
     return {
       gesture: r?.gesture?.state || 'idle',
       carrying: r?.carry ? { file: r.carry.file, floor: r.carry.floor, target: r.carry.target, slot: r.carry.slot, hit: r.carry.hit ?? -1 } : null,
+      seen: r?.seen ? { file: v.files[r.seen.file].path, over: v.files[r.seen.over]?.path || null } : null,
       ghost: !!visuals?.ghost?.visible,
       targetFrame: !!visuals?.target?.visible,
       bar: !!visuals?.bar?.visible,
       card: r?.open ? { proposal: JSON.parse(JSON.stringify(r.open.proposal)), status: r.open.status, preview: r.open.preview ? JSON.parse(JSON.stringify(r.open.preview)) : null, model: refactorCardModel(r.open.proposal, r.open.preview, r.open.status) } : null,
       markers: refactorState.markers.slice(),
       markersShown: r?.markersShown || 0,
-      sink: refactorSink()
+      sink: common()?.hostRoute?.('proposeRefactor') || null
     };
   }

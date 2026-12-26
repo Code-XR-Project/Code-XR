@@ -50,3 +50,8 @@ def emit_directory_progress(current: int, total: int, file_path: str) -> None:
     percentage = int((current / total) * 100) if total > 0 else 0
     file_name = os.path.basename(file_path)
     print(json.dumps({'progress': {'current': current, 'total': total, 'percentage': percentage, 'fileName': file_name, 'message': f'Analyzing {file_name}... ({current}/{total})'}}), file=sys.stderr)
+
+
+def emit_file_limit(kept: int, found: int) -> None:
+    """The folder has more files than one analysis takes: the host tells the person (executePython.ts)."""
+    print(json.dumps({'fileLimit': {'kept': kept, 'found': found}}), file=sys.stderr, flush=True)

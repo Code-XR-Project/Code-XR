@@ -1,4 +1,5 @@
 import type { SearchMatch, SearchQuery } from './api.ts';
+import { errorText } from './errorText.ts';
 
 /**
  * The text side of workspace search (#165), shared by the main process (which
@@ -29,7 +30,7 @@ export function compileQuery(query: SearchQuery): CompiledQuery | { readonly err
     try {
         return { regex: new RegExp(source, query.matchCase ? 'g' : 'gi') };
     } catch (error) {
-        return { error: `Invalid regular expression: ${error instanceof Error ? error.message : String(error)}` };
+        return { error: `Invalid regular expression: ${errorText(error)}` };
     }
 }
 

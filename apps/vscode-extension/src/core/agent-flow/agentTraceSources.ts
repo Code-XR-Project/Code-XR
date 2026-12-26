@@ -13,11 +13,16 @@
  * history and never sends it anywhere.
  */
 import * as fs from 'fs';
-import * as os from 'os';
 import * as path from 'path';
+import { isSameOrInside } from '../common/containment';
 import type { AgentTraceEvent, AgentTraceSourceKind, AgentTraceSourceSummary } from './agentFlowModels';
-import { ClaudeCodeTranscriptParser, encodeClaudeProjectDir } from './claudeCodeTranscript';
+import { ClaudeCodeTranscriptParser } from './claudeCodeTranscript';
+import { claudeCodeSessionRunning } from './claudeCodeSessionRegistry';
+import { ClaudeChatReader, CodexChatReader, type AgentChatMessage } from './chatMessages';
 import { CodexRolloutParser } from './codexRollout';
+import { JsonlTail, append, type LineReader } from './jsonlTail';
+import { claudeCodeTranscriptFile, claudeConfigDir, claudeProjectFolders, codexHomeDir, isChatOfRoot, newestCodexDays } from './sessionStores';
+import { CLAUDE_PEEK_BYTES, peekOwnTranscript, peekTranscript } from './transcriptPeek';
 
 /** A session that can be opened and followed. */
 export interface AgentTraceSource {
@@ -29,10 +34,14 @@ export interface AgentTraceSource {
     /** True while the session can still grow (a running chat, a transcript written recently). */
     isLive(): boolean;
     /**
-     * Starts delivering events: everything so far, then appended ones.
-     * Returns the stop function.
+     * Starts delivering events: everything so far (a very long session in
+     * several parts), then appended ones. `onReset` says that the session was
+     * written again: what was delivered no longer counts, and the new events
+     * follow. Returns the stop function.
      */
-    follow(onEvents: (events: AgentTraceEvent[]) => void): () => void;
+    follow(onEvents: (events: AgentTraceEvent[]) => void, onReset?: () => void): () => void;
+    /** The same for the conversation (#1224): its newest messages, then each new one. Absent where the host shows the chat itself. */
+    followMessages?(onMessages: (messages: AgentChatMessage[]) => void): () => void;
     /**
      * The agent's own id for this session, when it is known (an IDE chat
      * running Claude Code over ACP has the id of the transcript Claude Code
@@ -42,12 +51,20 @@ export interface AgentTraceSource {
     agentSessionId?(): string | null;
 }
 
-/** A transcript written in the last few minutes is treated as a running session. */
+/**
+ * Without a better signal, a transcript written in the last few minutes is
+ * treated as a running session. Claude Code sessions ask Claude Code's process
+ * registry first (claudeCodeSessionRegistry.ts): an ended chat is not live
+ * even if it was written a minute ago, and an idle one stays live.
+ */
 export const LIVE_WINDOW_MS = 3 * 60 * 1000;
 const POLL_MS = 900;
 const MAX_LIST = 25;
-/** Lines of a transcript read to find its cwd / first prompt when listing. */
-const PEEK_BYTES = 64 * 1024;
+const CLAUDE_CODE = 'claude-code:';
+/** Codex keeps the chats of every project together: how many are asked which one they are of. */
+const MAX_CODEX_CANDIDATES = 1000;
+/** How much of a transcript's end is read for the chat panel, which keeps only the newest messages. */
+const CHAT_TAIL_BYTES = 2 * 1024 * 1024;
 
 // ---- Live sources registered by a host ------------------------------------
 
@@ -61,12 +78,6 @@ function sameRoot(a: string, b: string): boolean {
         return process.platform === 'win32' || process.platform === 'darwin' ? resolved.toLowerCase() : resolved;
     };
     return norm(a) === norm(b);
-}
-
-/** True when `child` is `root` or inside it. */
-export function isWithinRoot(root: string, child: string): boolean {
-    const rel = path.relative(path.resolve(root), path.resolve(child));
-    return rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel));
 }
 
 /** Registers a live source for a root; returns the unregister function. */
@@ -136,7 +147,7 @@ export class PushAgentTraceSource implements AgentTraceSource {
 
     public push(events: AgentTraceEvent[]): void {
         if (events.length === 0) { return; }
-        this.events.push(...events);
+        append(this.events, events);
         this.updated = Date.now();
         for (const follower of this.followers) { follower(events); }
     }
@@ -150,13 +161,16 @@ export class PushAgentTraceSource implements AgentTraceSource {
 
 // ---- Transcript files -------------------------------------------------------
 
-export interface LineParser {
-    pushLine(line: string): AgentTraceEvent[];
-}
+export type LineParser = LineReader<AgentTraceEvent>;
+
+/** How long a sub-agent's transcript that just appeared waits for its `.meta.json`: without it, it would be shown apart from its call (#1266). */
+const META_WAIT_MS = 3000;
 
 /** Another transcript of the same session (a sub-agent's), followed with its own parser. */
 export interface Companion {
     file: string;
+    /** False while what says whose it is may still be about to be written. */
+    settled?: boolean;
     createParser: () => LineParser;
 }
 
@@ -165,7 +179,7 @@ export interface Companion {
  * `<session>/subagents/agent-<id>.jsonl`, with `agent-<id>.meta.json` naming
  * the Agent/Task call that spawned it (`toolUseId`) and its `description`.
  */
-export function claudeSubagentTranscripts(sessionFile: string): Companion[] {
+export function claudeSubagentTranscripts(sessionFile: string): Array<{ file: string; settled: boolean; createParser: () => ClaudeCodeTranscriptParser }> {
     const dir = path.join(sessionFile.replace(/\.jsonl$/, ''), 'subagents');
     let names: string[];
     try {
@@ -178,14 +192,16 @@ export function claudeSubagentTranscripts(sessionFile: string): Companion[] {
         const agentId = name.slice('agent-'.length, -'.jsonl'.length);
         let actor = `agent:${agentId}`;
         let label: string | undefined;
+        let settled = true;
         try {
             const meta = JSON.parse(fs.readFileSync(path.join(dir, `agent-${agentId}.meta.json`), 'utf8')) as Record<string, unknown>;
             if (typeof meta.toolUseId === 'string' && meta.toolUseId) { actor = meta.toolUseId; }
             if (typeof meta.description === 'string' && meta.description) { label = meta.description; }
         } catch {
-            // No meta yet: the side-chain lines still name the agent.
+            // No meta yet: the side-chain lines still name the agent. An old transcript never gets one.
+            settled = Date.now() - (fs.statSync(file, { throwIfNoEntry: false })?.mtimeMs ?? 0) > META_WAIT_MS;
         }
-        return { file, createParser: () => new ClaudeCodeTranscriptParser(label ? { actor, actorLabel: label } : { actor }) };
+        return { file, settled, createParser: () => new ClaudeCodeTranscriptParser(label ? { actor, actorLabel: label } : { actor }) };
     });
 }
 
@@ -194,11 +210,17 @@ export interface JsonlFileSourceOptions {
     kind: AgentTraceSourceKind;
     agent: string;
     file: string;
+    /** Empty, or the first command, while the chat has no prompt: `findTitle` is asked until it has one. */
     title: string;
+    findTitle?: () => string;
     createParser: () => LineParser;
+    /** Reads the conversation of the same file. */
+    createChatReader?: () => LineReader<AgentChatMessage>;
     pollMs?: number;
     /** Other transcripts of the session to follow too (Claude Code's sub-agents). */
     companions?: () => Companion[];
+    /** Whether the session is running, when the agent says so; null falls back to the transcript's age. */
+    liveness?: () => boolean | null;
 }
 
 /** Follows a JSONL file: reads it whole, then only what is appended. */
@@ -207,10 +229,13 @@ export class JsonlFileAgentTraceSource implements AgentTraceSource {
     public readonly kind: AgentTraceSourceKind;
     public readonly agent: string;
     private readonly file: string;
-    private readonly title: string;
+    private title: string;
+    private readonly findTitle: (() => string) | undefined;
     private readonly createParser: () => LineParser;
+    private readonly createChatReader: (() => LineReader<AgentChatMessage>) | undefined;
     private readonly pollMs: number;
     private readonly companions: (() => Companion[]) | undefined;
+    private readonly liveness: (() => boolean | null) | undefined;
 
     constructor(options: JsonlFileSourceOptions) {
         this.id = options.id;
@@ -218,117 +243,89 @@ export class JsonlFileAgentTraceSource implements AgentTraceSource {
         this.agent = options.agent;
         this.file = options.file;
         this.title = options.title;
+        this.findTitle = options.findTitle;
         this.createParser = options.createParser;
+        this.createChatReader = options.createChatReader;
         this.pollMs = options.pollMs ?? POLL_MS;
         this.companions = options.companions;
+        this.liveness = options.liveness;
     }
 
-    public label(): string { return this.title; }
+    /** A chat that only has a command yet (`/clear`) takes its name from the first prompt too. */
+    public label(): string {
+        if (!this.title || this.title.startsWith('/')) { this.title = this.findTitle?.() || this.title; }
+        return this.title || `${this.agent} session`;
+    }
 
     public updatedAt(): number {
         try { return fs.statSync(this.file).mtimeMs; } catch { return 0; }
     }
 
     public isLive(): boolean {
+        const known = this.liveness?.() ?? null;
+        if (known !== null) { return known; }
         return Date.now() - this.updatedAt() < LIVE_WINDOW_MS;
     }
 
-    public follow(onEvents: (events: AgentTraceEvent[]) => void): () => void {
-        const tails = new Map<string, JsonlTail>([[this.file, new JsonlTail(this.file, this.createParser())]]);
+    public follow(onEvents: (events: AgentTraceEvent[]) => void, onReset?: () => void): () => void {
+        const tails = new Map<string, JsonlTail<AgentTraceEvent>>();
+        /** Sub-agents not followed yet, and since when. */
+        const waiting = new Map<string, number>();
+        const followAll = () => {
+            if (!tails.has(this.file)) { tails.set(this.file, new JsonlTail(this.file, this.createParser())); }
+            // Sub-agents write transcripts of their own next to the session's: follow each as it appears.
+            for (const companion of this.companions?.() ?? []) {
+                if (tails.has(companion.file)) { continue; }
+                const since = waiting.get(companion.file) ?? Date.now();
+                waiting.set(companion.file, since);
+                if (companion.settled === false && Date.now() - since < META_WAIT_MS) { continue; }
+                tails.set(companion.file, new JsonlTail(companion.file, companion.createParser()));
+            }
+        };
         let stopped = false;
-        let reading = false;
         const readMore = () => {
+            if ([...tails.values()].some((tail) => tail.isRewritten())) {
+                tails.clear();
+                onReset?.();
+            }
+            followAll();
+            const events: AgentTraceEvent[] = [];
+            for (const tail of tails.values()) { append(events, tail.read()); }
+            if (events.length > 0) { onEvents(events); }
+            // The rest of a very long one, with a pause for what else this process does.
+            if (!stopped && [...tails.values()].some((tail) => tail.hasMore)) { setImmediate(next); }
+        };
+        let reading = false;
+        const next = () => {
             if (stopped || reading) { return; }
             reading = true;
-            try {
-                // Sub-agents write transcripts of their own next to the session's: follow each as it appears.
-                for (const companion of this.companions?.() ?? []) {
-                    if (!tails.has(companion.file)) { tails.set(companion.file, new JsonlTail(companion.file, companion.createParser())); }
-                }
-                const events: AgentTraceEvent[] = [];
-                for (const tail of tails.values()) { events.push(...tail.read()); }
-                if (events.length > 0) { onEvents(events); }
-            } finally {
-                reading = false;
-            }
+            try { readMore(); } finally { reading = false; }
+        };
+        next();
+        const timer = setInterval(next, this.pollMs);
+        timer.unref?.();
+        return () => { stopped = true; clearInterval(timer); };
+    }
+
+    public followMessages(onMessages: (messages: AgentChatMessage[]) => void): () => void {
+        const reader = this.createChatReader?.();
+        if (!reader) { return () => undefined; }
+        const tail = new JsonlTail(this.file, reader, CHAT_TAIL_BYTES);
+        const readMore = () => {
+            const messages = tail.read();
+            // All at once: the panel shows the newest ones (#1266).
+            while (tail.hasMore) { append(messages, tail.read()); }
+            if (messages.length > 0) { onMessages(messages); }
         };
         readMore();
         const timer = setInterval(readMore, this.pollMs);
         timer.unref?.();
-        return () => { stopped = true; clearInterval(timer); };
+        return () => clearInterval(timer);
     }
 }
 
-/** Reads a JSONL file whole, then only what is appended. */
-class JsonlTail {
-    private offset = 0;
-    private remainder = '';
-    private readonly file: string;
-    private readonly parser: LineParser;
-
-    constructor(file: string, parser: LineParser) {
-        this.file = file;
-        this.parser = parser;
-    }
-
-    public read(): AgentTraceEvent[] {
-        const events: AgentTraceEvent[] = [];
-        try {
-            const size = fs.statSync(this.file).size;
-            if (size < this.offset) { this.offset = 0; this.remainder = ''; } // truncated / rewritten
-            if (size === this.offset) { return events; }
-            const fd = fs.openSync(this.file, 'r');
-            try {
-                const buffer = Buffer.alloc(size - this.offset);
-                fs.readSync(fd, buffer, 0, buffer.length, this.offset);
-                this.offset = size;
-                const lines = (this.remainder + buffer.toString('utf8')).split('\n');
-                this.remainder = lines.pop() ?? '';
-                for (const line of lines) { events.push(...this.parser.pushLine(line)); }
-            } finally {
-                fs.closeSync(fd);
-            }
-        } catch {
-            // The file vanished or is locked for a moment: try again on the next tick.
-        }
-        return events;
-    }
-}
-
-
-function readHead(file: string): string {
-    try {
-        const fd = fs.openSync(file, 'r');
-        try {
-            const buffer = Buffer.alloc(PEEK_BYTES);
-            const read = fs.readSync(fd, buffer, 0, PEEK_BYTES, 0);
-            return buffer.subarray(0, read).toString('utf8');
-        } finally {
-            fs.closeSync(fd);
-        }
-    } catch {
-        return '';
-    }
-}
-
-function firstPrompt(events: AgentTraceEvent[]): string {
-    for (const event of events) {
-        if (event.type === 'turn-start' && event.prompt) { return event.prompt; }
-    }
-    return '';
-}
-
-function titleFrom(prompt: string, fallback: string): string {
-    if (!prompt) { return fallback; }
+function titleFrom(prompt: string): string {
     return prompt.length > 60 ? `${prompt.slice(0, 57)}...` : prompt;
-}
-
-/** Peeks a transcript: its cwd and first prompt. */
-function peek(file: string, createParser: () => ClaudeCodeTranscriptParser | CodexRolloutParser): { cwd: string | null; prompt: string } {
-    const parser = createParser();
-    const events: AgentTraceEvent[] = [];
-    for (const line of readHead(file).split('\n')) { events.push(...parser.pushLine(line)); }
-    return { cwd: parser.cwd, prompt: firstPrompt(events) };
 }
 
 function listJsonl(dir: string): string[] {
@@ -341,7 +338,7 @@ function listJsonl(dir: string): string[] {
     }
 }
 
-function newestFirst(files: string[], limit: number): string[] {
+function newestFirst(files: string[], limit = Number.POSITIVE_INFINITY): string[] {
     return files
         .map((file) => ({ file, mtime: (() => { try { return fs.statSync(file).mtimeMs; } catch { return 0; } })() }))
         .sort((a, b) => b.mtime - a.mtime)
@@ -357,69 +354,81 @@ export interface DiscoveryOptions {
     limit?: number;
 }
 
+/** The config folder a discovery reads: the one it is given, else this computer's. */
+function claudeDirOf(options: DiscoveryOptions): string {
+    return options.claudeConfigDir ?? claudeConfigDir({ home: options.home });
+}
+
+/** A Claude Code transcript of a root, as the listing found it. */
+export interface ClaudeCodeTranscriptFile {
+    file: string;
+    /** The file name without `.jsonl`: Claude Code's session id. */
+    sessionId: string;
+    /** The working directory the transcript records (null when none was read yet). */
+    cwd: string | null;
+    prompt: string;
+}
+
+/** Claude Code transcripts whose working directory is the root or a folder inside it, newest first. */
+export function claudeCodeTranscriptFiles(root: string, options: DiscoveryOptions = {}): ClaudeCodeTranscriptFile[] {
+    const dirs = claudeProjectFolders(claudeDirOf(options), root);
+    const limit = options.limit ?? MAX_LIST;
+    const found: ClaudeCodeTranscriptFile[] = [];
+    for (const file of newestFirst(dirs.flatMap(listJsonl))) {
+        if (found.length >= limit) { break; }
+        const own = ownClaudeCodeTranscript(root, file);
+        if (own) { found.push(own); }
+    }
+    return found;
+}
+
+/** The transcript, when it is of a chat of the root. The encoded name is lossy (`a-b` and `a/b` collide): the recorded cwd confirms, before the limit counts (#1265). */
+function ownClaudeCodeTranscript(root: string, file: string): ClaudeCodeTranscriptFile | null {
+    const accepts = (cwd: string | null) => !cwd || isChatOfRoot(root, cwd);
+    const peek = peekOwnTranscript(file, () => new ClaudeCodeTranscriptParser(), accepts, CLAUDE_PEEK_BYTES);
+    return peek && { file, sessionId: path.basename(file, '.jsonl'), ...peek };
+}
+
+/**
+ * Is a Claude Code transcript's session running? Claude Code's process
+ * registry when it keeps one, else a transcript written in the last minutes.
+ */
+export function claudeCodeTranscriptLive(file: string, options: DiscoveryOptions = {}, fresh = false): boolean {
+    const known = claudeCodeSessionRunning(claudeDirOf(options), path.basename(file, '.jsonl'), { fresh });
+    if (known !== null) { return known; }
+    try { return Date.now() - fs.statSync(file).mtimeMs < LIVE_WINDOW_MS; } catch { return false; }
+}
+
 /** Claude Code sessions whose working directory is the root or a folder inside it. */
 export function discoverClaudeCodeSessions(root: string, options: DiscoveryOptions = {}): AgentTraceSource[] {
-    const home = options.home ?? os.homedir();
-    const configDir = options.claudeConfigDir ?? process.env.CLAUDE_CONFIG_DIR ?? path.join(home, '.claude');
-    const projectsDir = path.join(configDir, 'projects');
-    const encodedRoot = encodeClaudeProjectDir(path.resolve(root));
-    let dirs: string[];
-    try {
-        dirs = fs.readdirSync(projectsDir)
-            .filter((name) => name === encodedRoot || name.startsWith(`${encodedRoot}-`))
-            .map((name) => path.join(projectsDir, name));
-    } catch {
-        return [];
-    }
-    const files = newestFirst(dirs.flatMap(listJsonl), options.limit ?? MAX_LIST);
-    const sources: AgentTraceSource[] = [];
-    for (const file of files) {
-        const { cwd, prompt } = peek(file, () => new ClaudeCodeTranscriptParser());
-        // The encoded name is lossy (`a-b` and `a/b` collide): confirm with the recorded cwd.
-        if (cwd && !isWithinRoot(root, cwd)) { continue; }
-        const id = `claude-code:${path.basename(file, '.jsonl')}`;
-        sources.push(new JsonlFileAgentTraceSource({
-            id, kind: 'claude-code', agent: 'Claude Code', file, title: titleFrom(prompt, 'Claude Code session'),
-            createParser: () => new ClaudeCodeTranscriptParser(), companions: () => claudeSubagentTranscripts(file),
-        }));
-    }
-    return sources;
+    const configDir = claudeDirOf(options);
+    return claudeCodeTranscriptFiles(root, options).map((transcript) => claudeCodeSource(transcript, configDir));
 }
 
-/** Numeric sub-folders of `dir` (YYYY, MM or DD), highest first; none when unreadable. */
-function sortedNumericDirs(dir: string): string[] {
-    try { return fs.readdirSync(dir).filter((name) => /^\d+$/.test(name)).sort().reverse().map((name) => path.join(dir, name)); } catch { return []; }
-}
-
-/** The newest day folders of a Codex sessions tree (YYYY/MM/DD), about 60 of them. */
-function newestCodexDays(sessionsDir: string): string[] {
-    const days: string[] = [];
-    for (const year of sortedNumericDirs(sessionsDir)) {
-        for (const month of sortedNumericDirs(year)) {
-            days.push(...sortedNumericDirs(month));
-            if (days.length >= 60) { break; }
-        }
-        if (days.length >= 60) { break; }
-    }
-    return days;
+function claudeCodeSource({ file, sessionId, prompt }: ClaudeCodeTranscriptFile, configDir: string): AgentTraceSource {
+    return new JsonlFileAgentTraceSource({
+        id: `${CLAUDE_CODE}${sessionId}`, kind: 'claude-code', agent: 'Claude Code', file, title: titleFrom(prompt),
+        findTitle: () => titleFrom(peekTranscript(file, () => new ClaudeCodeTranscriptParser(), CLAUDE_PEEK_BYTES).prompt),
+        createParser: () => new ClaudeCodeTranscriptParser(), createChatReader: () => new ClaudeChatReader(), companions: () => claudeSubagentTranscripts(file),
+        liveness: () => claudeCodeSessionRunning(configDir, sessionId),
+    });
 }
 
 /** Codex sessions recorded with the root (or a folder inside it) as their cwd. */
 export function discoverCodexSessions(root: string, options: DiscoveryOptions = {}): AgentTraceSource[] {
-    const home = options.home ?? os.homedir();
-    const codexHome = options.codexHome ?? process.env.CODEX_HOME ?? path.join(home, '.codex');
-    // Newest days first: YYYY/MM/DD folders.
-    const days = newestCodexDays(path.join(codexHome, 'sessions'));
-    const candidates = newestFirst(days.flatMap(listJsonl), 200);
+    // About two months: whole ones, newest first.
+    const days = newestCodexDays(options.codexHome ?? codexHomeDir({ home: options.home }), 60);
+    const candidates = newestFirst(days.flatMap(listJsonl), MAX_CODEX_CANDIDATES);
     const limit = options.limit ?? MAX_LIST;
     const sources: AgentTraceSource[] = [];
     for (const file of candidates) {
         if (sources.length >= limit) { break; }
-        const { cwd, prompt } = peek(file, () => new CodexRolloutParser());
-        if (!cwd || !isWithinRoot(root, cwd)) { continue; }
+        const peek = peekOwnTranscript(file, () => new CodexRolloutParser(), (cwd) => !!cwd && isChatOfRoot(root, cwd));
+        if (!peek) { continue; }
         const id = `codex:${path.basename(file, '.jsonl')}`;
         sources.push(new JsonlFileAgentTraceSource({
-            id, kind: 'codex', agent: 'Codex', file, title: titleFrom(prompt, 'Codex session'), createParser: () => new CodexRolloutParser(),
+            id, kind: 'codex', agent: 'Codex', file, title: titleFrom(peek.prompt), createParser: () => new CodexRolloutParser(),
+            createChatReader: () => new CodexChatReader(),
         }));
     }
     return sources;
@@ -436,12 +445,23 @@ export function coveredByLive(sourceId: string, agentSessionIds: readonly string
 
 /** Every source for a root: live ones first, then transcripts, newest first (a transcript a live chat already shows is left out). */
 export function listAgentTraceSources(root: string, options: DiscoveryOptions = {}): AgentTraceSource[] {
-    const live = [...liveSources.values()].filter((entry) => sameRoot(entry.root, root) || isWithinRoot(root, entry.root)).map((entry) => entry.source);
+    const live = [...liveSources.values()].filter((entry) => sameRoot(entry.root, root) || isSameOrInside(root, entry.root)).map((entry) => entry.source);
     const covered = [...live.map((source) => source.agentSessionId?.() ?? null).filter((id): id is string => !!id), ...hiddenAgentSessions];
     const files = [...discoverClaudeCodeSessions(root, options), ...discoverCodexSessions(root, options)]
         .filter((source) => !coveredByLive(source.id, covered))
         .sort((a, b) => b.updatedAt() - a.updatedAt());
     return [...live.sort((a, b) => b.updatedAt() - a.updatedAt()), ...files];
+}
+
+/** The sources of a root and, when it is not among the newest ones listed, the Claude Code chat `sourceId` too: an old one that was resumed. */
+export function agentTraceSourcesWith(root: string, sourceId: string, options: DiscoveryOptions = {}): AgentTraceSource[] {
+    const listed = listAgentTraceSources(root, options);
+    const sessionId = sourceId.startsWith(CLAUDE_CODE) ? sourceId.slice(CLAUDE_CODE.length) : null;
+    if (!sessionId || path.basename(sessionId) !== sessionId || hiddenAgentSessions.has(sessionId)) { return listed; }
+    if (listed.some((source) => source.id === sourceId || source.agentSessionId?.() === sessionId)) { return listed; }
+    const file = claudeCodeTranscriptFile(sessionId, claudeDirOf(options));
+    const own = file && ownClaudeCodeTranscript(root, file);
+    return own ? [...listed, claudeCodeSource(own, claudeDirOf(options))] : listed;
 }
 
 export function summarizeSource(source: AgentTraceSource): AgentTraceSourceSummary {

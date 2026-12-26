@@ -126,7 +126,7 @@ function createAnalyzer() {
                 { functionName: 'run', parameters: 1, ccn: 1 },
                 { functionName: '  Spaced  ', parameters: 0, ccn: 1 },
                 { name: 'NamedOnly', ccn: 1 },
-            ];
+            ].map((row) => ({ ...row, filePath: session.targetPath }));
         },
     };
     return analyzer;
@@ -191,6 +191,9 @@ function writeWorkingCopy(session, payload) {
  * Loads the services with the three seams replaced, and hands the test what it
  * needs. Every out/ module loaded here is evicted afterwards (withFakeVscode).
  */
+/** Where the services keep what Python reads (`workFolders.ts`: elsewhere on Windows). */
+const pythonWorkFolder = (...args) => require('../../out/core/analysis/launch/workFolders.js').pythonWorkFolder(...args);
+
 async function withServices(options, body) {
     const fake = createFakeVscode();
     const context = fakeExtensionContext();
@@ -332,6 +335,33 @@ test('availability is the Git service answer with each mode\'s own reason', asyn
     }
 });
 
+test('a repository that Git refuses, or a computer without Git, is not reported as a folder outside Git', async (t) => {
+    const names = ['GIT_TEST_ASSUME_DIFFERENT_OWNER', 'GIT_CONFIG_GLOBAL', 'GIT_CONFIG_NOSYSTEM', 'PATH'];
+    const before = names.map((name) => process.env[name]);
+    const restore = () => names.forEach((name, index) => {
+        if (before[index] === undefined) { delete process.env[name]; } else { process.env[name] = before[index]; }
+    });
+    t.after(restore);
+    const session = makeSession({ id: 'in' });
+    await withServices({ sessions: [session] }, async ({ HistoricalComparisonService, context }) => {
+        const service = new HistoricalComparisonService(context, session.id, session.staticRoot, createCatalog());
+        // Git's own switch to treat every repository as the one of another person.
+        process.env.GIT_TEST_ASSUME_DIFFERENT_OWNER = '1';
+        // Without the settings of the computer: the ones of GitHub trust every folder.
+        process.env.GIT_CONFIG_GLOBAL = path.join(os.tmpdir(), 'codexr-no-git-settings-here');
+        process.env.GIT_CONFIG_NOSYSTEM = '1';
+        const refused = await service.getAvailability();
+        restore();
+        process.env.PATH = path.join(os.tmpdir(), 'codexr-no-programs-here');
+        const missing = await service.getAvailability();
+        restore();
+        await service.dispose();
+        assert.equal(refused.enabled, false);
+        assert.match(refused.reason, /belongs to another user.*git config --global --add safe\.directory/);
+        assert.deepEqual(missing, { enabled: false, reason: 'Git was not found on this computer. Install it to see the history of the project.' });
+    });
+});
+
 // ------------------------------------------------------------------ historical comparison
 
 test('historical getReferences runs the Git listing through the catalogue and reports the last successful request', async () => {
@@ -388,7 +418,7 @@ test('historical compare (directory): decorated payloads, delta, artifacts and t
         assert.equal(call.targetName, 'app');
         assert.deepEqual(call.metadata, { comparisonSource: { ...left } });
         assert.ok(
-            posix(call.targetPath).startsWith(posix(path.join(context.storageUri.fsPath, 'historical-comparisons', 'sess-1', 'snapshots'))),
+            posix(call.targetPath).startsWith(posix(pythonWorkFolder(context.storageUri.fsPath, ['historical-comparisons', 'sess-1', 'snapshots']))),
             call.targetPath,
         );
         assert.deepEqual(materialized, [fixture.shas.c1]);
@@ -423,7 +453,10 @@ test('historical compare (directory): decorated payloads, delta, artifacts and t
         ]);
         const rightPayload = readJson(path.join(comparisonDirectory, 'revision-1-right.json'));
         assert.deepEqual(rightPayload.map((entry) => entry.comparisonKey), ['file:main.js', 'file:util/helper.js', 'file:feature.js']);
-        assert.deepEqual(readJson(path.join(comparisonDirectory, 'revision-1.json')), JSON.parse(JSON.stringify(result)));
+        // The file also names what changed, for the table of the LivePanel.
+        const { delta: { modifiedKeys, ...delta }, ...written } = readJson(path.join(comparisonDirectory, 'revision-1.json'));
+        assert.deepEqual({ ...written, delta }, JSON.parse(JSON.stringify(result)));
+        assert.deepEqual(modifiedKeys, ['file:util/helper.js']);
 
         assert.deepEqual(progress.map((entry) => entry.message), [
             'Resolving Git references...',
@@ -682,6 +715,34 @@ test('S6: cancelling a movie kills its analyses, discards it, frees the job and 
     });
 });
 
+test('the movie made in the background gives way to the one a person asks for, and is not announced', async () => {
+    const session = makeSession();
+    writeWorkingCopy(session, [{ filePath: 'main.js', totalLines: 1 }]);
+    await withServices({ sessions: [session] }, async ({ ProjectEvolutionService, context, analyzer }) => {
+        const evolution = new ProjectEvolutionService(context, session.id, session.staticRoot, createCatalog());
+        const refs = await evolution.getReferences();
+        const commitId = (sha) => refs.sources.find((s) => s.kind === 'gitRef' && s.commitSha === sha && s.refType === 'commit').id;
+
+        analyzer.respond = () => new Promise(() => {}); // still at work
+        const background = evolution.generate({ mode: 'auto' }, () => {}, { background: true });
+        const stopped = assert.rejects(background, /project-evolution-cancelled/);
+        await waitFor(() => analyzer.calls.length > 0);
+        assert.equal((await evolution.getReferences()).job, null, 'the panel waits for no movie that nobody will send');
+        await assert.rejects(evolution.generate({ mode: 'auto' }, () => {}, { background: true }), /project-evolution-busy/);
+
+        analyzer.respond = null;
+        const asked = evolution.reserveGeneration({ mode: 'manual', sourceIds: [commitId(fixture.shas.c1), commitId(fixture.shas.c2)] });
+        assert.ok(asked, 'a person is not refused');
+        assert.equal(evolution.reserveGeneration({ mode: 'auto' }), null, 'two people still are');
+        const movie = await evolution.runGeneration(asked, { mode: 'manual', sourceIds: [commitId(fixture.shas.c1), commitId(fixture.shas.c2)] }, () => {});
+        await stopped;
+        assert.deepEqual(movie.frames.map((frame) => frame.source.commitSha), [fixture.shas.c1, fixture.shas.c2]);
+        assert.deepEqual([evolution.isBusy(), evolution.getJobStatus().state], [false, 'done']);
+        assert.deepEqual(fs.readdirSync(path.join(session.staticRoot, 'evolution')), [`revision-${movie.revision}`]);
+        await evolution.dispose();
+    });
+});
+
 test('S6: Clear during a generation cancels it and waits, so no late movie lands after the clear', async () => {
     const session = makeSession();
     writeWorkingCopy(session, [{ filePath: 'main.js', totalLines: 1 }]);
@@ -773,6 +834,37 @@ test('historical refreshActiveComparison re-runs only a comparison with a live s
     });
 });
 
+test('a file saved while the first comparison is made reaches it', async () => {
+    const session = makeSession();
+    writeWorkingCopy(session, [{ filePath: 'main.js', totalLines: 1 }]);
+    await withServices({ sessions: [session] }, async ({ HistoricalComparisonService, context, analyzer, requireOut }) => {
+        const { analysisRefreshCoordinator } = requireOut('core/analysis/refresh/analysisRefreshCoordinator.js');
+        const { AnalysisFeatureHost } = requireOut('core/server/analysis/analysisFeatureHost.js');
+        const service = new HistoricalComparisonService(context, session.id, session.staticRoot, createCatalog());
+        const { bySha } = await sourcesBySha(service);
+        const config = {};
+        const host = new AnalysisFeatureHost(config, { getRoom: () => null, getRoomId: () => 'room' });
+        config.analysisSessionId = session.id;
+        analysisRefreshCoordinator.changeActiveMode(session.id, 'historical-compare');
+        host.historicalComparisonService = service;
+        let finish;
+        analyzer.respond = () => new Promise((resolve) => { finish = () => resolve([{ filePath: 'main.js', totalLines: 7 }]); });
+        // The working copy is the left side, as the pages propose: it is read before the revision is analysed.
+        const running = service.compare({ leftSourceId: 'working-copy', rightSourceId: bySha[fixture.shas.c1].id });
+        await waitFor(() => typeof finish === 'function');
+        writeWorkingCopy(session, [{ filePath: 'main.js', totalLines: 42 }]);
+        host.scheduleHistoricalComparisonRefresh();     // what the update event of the save does
+        finish();
+        const linesOf = (result) => readJson(path.join(session.staticRoot, result.left.url))[0].totalLines;
+        assert.equal(linesOf(await running), 1);
+        await waitFor(() => service.getComparisonStatus().revision === 2);
+        assert.equal(readJson(path.join(session.staticRoot, 'comparison', 'revision-2-left.json'))[0].totalLines, 42);
+        host.historicalComparisonService = null;
+        await service.dispose();
+        analysisRefreshCoordinator.disposeSession(session.id);
+    });
+});
+
 // ------------------------------------------------------------------ project evolution
 
 test('evolution generate (file): missing target cached and excluded per frame, plain function keys, artifacts and the frame bridge', async () => {
@@ -808,13 +900,14 @@ test('evolution generate (file): missing target cached and excluded per frame, p
 
         const directory = path.join(session.staticRoot, 'evolution', 'revision-1');
         assert.deepEqual(fs.readdirSync(directory).sort(), ['data1.json', 'data2.json', 'data3.json', 'manifest.json']);
+        // The analysed file, never the snapshot in the storage of this computer (#1489).
         assert.deepEqual(readJson(path.join(directory, 'data1.json')), [
-            { functionName: 'run', parameters: 1, ccn: 2, evolutionKey: 'function:run' },
-            { functionName: 'run', parameters: 1, ccn: 1, evolutionKey: 'function:run' },
-            { functionName: '  Spaced  ', parameters: 0, ccn: 1, evolutionKey: 'function:  spaced  ' },
-            { name: 'NamedOnly', ccn: 1, evolutionKey: 'function:namedonly' },
+            { functionName: 'run', parameters: 1, ccn: 2, filePath: fixture.feature, evolutionKey: 'function:run' },
+            { functionName: 'run', parameters: 1, ccn: 1, filePath: fixture.feature, evolutionKey: 'function:run' },
+            { functionName: '  Spaced  ', parameters: 0, ccn: 1, filePath: fixture.feature, evolutionKey: 'function:  spaced  ' },
+            { name: 'NamedOnly', ccn: 1, filePath: fixture.feature, evolutionKey: 'function:namedonly' },
         ]);
-        assert.deepEqual(readJson(path.join(directory, 'data3.json')), [{ functionName: 'Live', parameters: 0, evolutionKey: 'function:live' }]);
+        assert.deepEqual(readJson(path.join(directory, 'data3.json')), [{ functionName: 'Live', parameters: 0, filePath: fixture.feature, evolutionKey: 'function:live' }]);
         assert.deepEqual(readJson(path.join(directory, 'manifest.json')), JSON.parse(JSON.stringify(result)));
 
         assert.equal(progress[0].message, 'Resolving project timeline...');
@@ -839,12 +932,12 @@ test('evolution generate (file): missing target cached and excluded per frame, p
             `sess-file-evolution-${fixture.shas.c3.slice(0, 8)}`,
         ].sort());
         assert.ok(analyzer.calls.every((call) => 'projectEvolutionSource' in call.metadata));
-        assert.ok(analyzer.calls.every((call) => posix(call.targetPath).startsWith(posix(path.join(context.storageUri.fsPath, 'project-evolution', 'sess-file', 'snapshots')))));
+        assert.ok(analyzer.calls.every((call) => posix(call.targetPath).startsWith(posix(pythonWorkFolder(context.storageUri.fsPath, ['project-evolution', 'sess-file', 'snapshots'])))));
         assert.deepEqual([...materialized].sort(), [fixture.shas.c1, fixture.shas.c2, fixture.shas.c3].sort());
         // EVO-8: no VS Code notification per revision, and no snapshot is
         // left on disk once its revision is analyzed.
         assert.ok(analyzer.calls.every((call) => call.silent), 'revision analyses run silently');
-        const snapshotRoot = path.join(context.storageUri.fsPath, 'project-evolution', 'sess-file', 'snapshots');
+        const snapshotRoot = pythonWorkFolder(context.storageUri.fsPath, ['project-evolution', 'sess-file', 'snapshots']);
         assert.deepEqual(fs.existsSync(snapshotRoot) ? fs.readdirSync(snapshotRoot) : [], []);
 
         // EVO-5: a frame resolves to its own file; nothing is copied.
@@ -978,6 +1071,51 @@ test('evolution with fewer than two usable revisions fails with the insufficient
     });
 });
 
+// ------------------------------------------------------------------ Windows
+
+test('on Windows, Python reads a revision under a path short enough for it', async (t) => {
+    const platform = Object.getOwnPropertyDescriptor(process, 'platform');
+    t.after(() => Object.defineProperty(process, 'platform', platform));
+    const session = makeSession({ id: 'a'.repeat(32) });
+    writeWorkingCopy(session, [{ filePath: path.join(fixture.app, 'main.js'), fileName: 'main.js', totalLines: 1 }]);
+    await withServices({ sessions: [session] }, async ({ HistoricalComparisonService, ProjectEvolutionService, context, analyzer }) => {
+        Object.defineProperty(process, 'platform', { ...platform, value: 'win32' });
+        const temporary = fs.realpathSync.native(os.tmpdir());
+        for (const Service of [HistoricalComparisonService, ProjectEvolutionService]) {
+            const service = new Service(context, session.id, session.staticRoot, createCatalog());
+            if (Service === HistoricalComparisonService) {
+                const left = (await service.getReferences()).sources.find((source) => source.commitSha === fixture.shas.c1);
+                await service.compare({ leftSourceId: left.id, rightSourceId: 'working-copy' });
+            } else {
+                await service.generate({ mode: 'auto' });
+            }
+            assert.ok(analyzer.calls.length > 0);
+            for (const { targetPath } of analyzer.calls.splice(0)) {
+                assert.ok(targetPath.startsWith(temporary + path.sep), targetPath);
+                // C:\Users\<name>\AppData\Local\Temp takes about 40 of the 259: 170 are left for the file.
+                const copy = targetPath.slice(temporary.length, -path.sep.length - 'app'.length);
+                assert.ok(copy.length < 50, `${copy.length} characters: ${copy}`);
+            }
+            await service.dispose();
+        }
+    });
+});
+
+test('the work folders of a window that was killed go at the next start, those of a running one stay', async (t) => {
+    const { pythonWorkFolder: folderOf, sweepPythonWorkFolders } = require('../../out/core/analysis/launch/workFolders.js');
+    const gone = require('node:child_process').spawnSync(process.execPath, ['-e', '']).pid;
+    const own = folderOf(path.join(os.tmpdir(), 'storage'), ['historical-comparisons', 'x', 'snapshots'], 'win32');
+    const left = path.join(path.dirname(own), `${gone}-0123456789`);
+    t.after(() => fs.rmSync(own, { recursive: true, force: true }));
+    for (const folder of [own, left]) {
+        fs.mkdirSync(path.join(folder, 'c1'), { recursive: true });
+    }
+    await sweepPythonWorkFolders();
+    assert.deepEqual([fs.existsSync(own), fs.existsSync(left)], [true, false]);
+    // Elsewhere they stay in the storage of the workspace.
+    assert.equal(folderOf('/s', ['a', 'b'], 'linux'), path.join('/s', 'a', 'b'));
+});
+
 // ------------------------------------------------------------------ dispose
 
 test('dispose disposes an owned catalogue only, and removes the private snapshots', async () => {
@@ -993,10 +1131,12 @@ test('dispose disposes an owned catalogue only, and removes the private snapshot
             const shared = createCatalog();
             const withShared = new Service(context, session.id, session.staticRoot, shared);
             const snapshots = path.join(context.storageUri.fsPath, folder, session.id, 'snapshots');
-            fs.mkdirSync(snapshots, { recursive: true });
+            const read = pythonWorkFolder(context.storageUri.fsPath, [folder, session.id, 'snapshots']);
+            fs.mkdirSync(path.dirname(snapshots), { recursive: true });
+            fs.mkdirSync(read, { recursive: true });
             await withShared.dispose();
             assert.equal(shared.disposed, 0, 'an injected catalogue belongs to the host');
-            assert.equal(fs.existsSync(snapshots), false);
+            assert.equal(fs.existsSync(read), false);
             if (folder === 'historical-comparisons') {
                 // HIST-8: the emptied session folder goes with it.
                 assert.equal(fs.existsSync(path.dirname(snapshots)), false);
@@ -1240,6 +1380,7 @@ test('evolution bridge start: request normalization, view, progress, shared resu
             ['update', 'project-evolution', 9, 'project-evolution'],
         ]);
         assert.deepEqual(coordinatorCalls.slice(0, 1), [['setRefreshEnabled', 'sess-1', 'project-evolution', false]]);
+        assert.deepEqual(coordinatorCalls.find(([call]) => call === 'refreshMode'), ['refreshMode', 'sess-1', 'single'], 'the last frame is the working copy: its data is brought up to date first');
         assert.deepEqual(messageContext.log, [
             ['broadcast', { type: 'project-evolution-progress', payload: { state: 'analyzing', message: 'frame' } }],
             ['upsert', { entityKind: 'project-evolution', entityId: 'main', mode: 'project-evolution', result: { revision: 3 } }],

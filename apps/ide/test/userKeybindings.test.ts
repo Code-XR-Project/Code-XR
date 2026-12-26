@@ -54,6 +54,7 @@ describe('keybinding validation (#18, part 3)', () => {
             { command: '-view.toggleZenMode' },
         ]);
         assert.equal(errors.length, 4);
+        assert.deepEqual(parseKeybindingsFile('[\n  { "key": "F2", "command": "file.save" }, // mine\n]'), { entries: [{ key: 'F2', command: 'file.save' }], errors: [] }, 'a comment after the last comma (IDE-B2)');
         assert.deepEqual(parseKeybindingsFile(null), { entries: [], errors: [] });
         assert.match(parseKeybindingsFile('{ nope').errors[0] ?? '', /not valid JSON/);
         assert.match(cleanUserKeybindings({}).errors[0] ?? '', /array/);
@@ -224,5 +225,10 @@ describe('KeybindingsService (#18, part 3)', () => {
         assert.deepEqual((await service.snapshot()).entries, [{ key: 'F2', command: 'file.save' }]);
         await storage.write('[{ "key": "Nope+X", "command": "file.save" }]');
         assert.equal((await service.snapshot()).errors.length, 1);
+        // A file that is not JSON shows no rules: a change from the editor would lose the ones it holds.
+        const broken = '[{ "key": "F2" "command": "file.save" }]';
+        await storage.write(broken);
+        await assert.rejects(service.update([{ key: 'F3', command: 'file.saveAll' }]), /not valid JSON/);
+        assert.equal(await storage.read(), broken);
     });
 });

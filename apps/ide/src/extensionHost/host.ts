@@ -17,6 +17,7 @@ import { Disposable, EventEmitter, Uri } from './types.ts';
 import { TreeViews } from './treeViews.ts';
 import { Webviews } from './webviews.ts';
 import { fromWire, toWire } from './wire.ts';
+import { errorText } from '../shared/errorText.ts';
 
 /**
  * The extension host (#259, ADR 0002): runs the extensions' code in its own
@@ -103,7 +104,6 @@ export class ExtensionHost {
     readonly treeViews: TreeViews;
     readonly webviews: Webviews;
     private readonly reported = new Set<string>();
-    private readonly firedEvents = new Set<string>();
     private moduleHooked = false;
     private sequence = 0;
     trusted = false;
@@ -290,21 +290,19 @@ export class ExtensionHost {
         this.rpc.notify(MAIN_METHODS.activation, event);
     }
 
-    /** Activates every extension listening for `event`; resolves when they have all settled. */
-    async activateByEvent(event: string): Promise<void> {
-        this.firedEvents.add(event);
+    /**
+     * Activates every extension listening for `event`; resolves when they have
+     * all settled. `started` waits also for the ones that are activating now:
+     * only for what the workbench asks, or an extension could wait for itself.
+     */
+    async activateByEvent(event: string, started = false): Promise<void> {
         const waiting: Promise<void>[] = [];
         for (const record of this.records.values()) {
-            if (record.state === 'inactive' && activationMatches(record.description.activationEvents, event)) {
+            if ((record.state === 'inactive' || (started && record.state === 'activating')) && activationMatches(record.description.activationEvents, event)) {
                 waiting.push(this.activate(record.description.id));
             }
         }
         await Promise.all(waiting);
-    }
-
-    /** Whether an event fired already (`*`, `onStartupFinished`, `workspaceContains:`): late activations replay them. */
-    hasFired(event: string): boolean {
-        return this.firedEvents.has(event);
     }
 
     activate(id: ExtensionId, chain: readonly ExtensionId[] = []): Promise<void> {
@@ -345,7 +343,7 @@ export class ExtensionHost {
             this.setState(record, 'active');
             this.log({ level: 'info', extensionId: description.id, message: `Activated in ${Date.now() - started} ms.` });
         } catch (error) {
-            const message = error instanceof Error ? error.message : String(error);
+            const message = errorText(error);
             this.setState(record, 'failed', message);
             this.log({ level: 'error', extensionId: description.id, message: `Failed to activate: ${error instanceof Error && error.stack ? error.stack : message}` });
         }
@@ -535,7 +533,7 @@ export class ExtensionHost {
     /** The workbench runs an extension's command (the palette, a status bar item, a key). */
     async executeFromWorkbench(id: string, args: readonly unknown[]): Promise<unknown> {
         if (!this.commands.has(id)) {
-            await this.activateByEvent(`onCommand:${id}`);
+            await this.activateByEvent(`onCommand:${id}`, true);
         }
         const command = this.commands.get(id);
         if (!command) {

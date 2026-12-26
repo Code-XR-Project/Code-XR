@@ -8,6 +8,10 @@ import {
     GitRevisionExportRequest,
 } from './gitExportOptions';
 import { GitTimelineBlobAnalyzer } from './gitTimelineBlobAnalyzer';
+import { withRepositorySizes } from '../history/workingCopySizes';
+import { isRecord } from '../common/jsonRecord';
+import { GIT_EXPORT_STORAGE_FOLDER } from '../analysis/launch/storageFolders';
+import { pythonWorkFolder } from '../analysis/launch/workFolders';
 import { VenvManager } from '../python-env/venvManager';
 import { resolveBackendScriptPath } from '../host/backendScriptPath';
 import { hostPathsFromContext, privateStorageRoot, type CoreContext } from '../host/hostPaths';
@@ -42,12 +46,8 @@ export async function inspectGitRevisionExport(
     session: ExportableSession,
 ): Promise<GitExportPreflight> {
     const storageRoot = privateStorageRoot(hostPathsFromContext(context));
-    const inspectionRoot = path.join(
-        storageRoot,
-        'export-git',
-        session.id,
-        `preflight-${randomUUID()}`,
-    );
+    const sessionRoot = path.join(storageRoot, GIT_EXPORT_STORAGE_FOLDER, session.id);
+    const inspectionRoot = path.join(sessionRoot, `preflight-${randomUUID()}`);
     const gitService = new GitRepositoryService(session.targetPath, inspectionRoot);
     try {
         // countTimelineCommits resolves (and validates) the repository root itself.
@@ -55,7 +55,13 @@ export async function inspectGitRevisionExport(
         return { commitCount };
     } finally {
         await gitService.dispose();
+        await removeIfEmpty(sessionRoot);
     }
+}
+
+/** The session's export folder goes with its last temporary folder; one still in use by another export stays. */
+async function removeIfEmpty(folder: string): Promise<void> {
+    await fs.promises.rmdir(folder).catch(() => undefined);
 }
 
 export async function exportGitRevisionData(
@@ -66,7 +72,9 @@ export async function exportGitRevisionData(
     ui: { progress: HostProgress; token: HostCancellation },
 ): Promise<GitExportOutcome> {
     const storageRoot = privateStorageRoot(hostPathsFromContext(context));
-    const snapshotRoot = path.join(storageRoot, 'export-git', session.id, 'snapshots');
+    const sessionRoot = path.join(storageRoot, GIT_EXPORT_STORAGE_FOLDER, session.id);
+    // Its own folder: two exports of one analysis can run at once.
+    const snapshotRoot = pythonWorkFolder(sessionRoot, [`snapshots-${randomUUID()}`]);
     const gitService = new GitRepositoryService(session.targetPath, snapshotRoot);
     const pythonExecutable = new VenvManager(context).getPythonExecutablePath();
     if (!pythonExecutable) {
@@ -84,14 +92,16 @@ export async function exportGitRevisionData(
 
     const readWorkingCopyPayload = async (): Promise<unknown> => {
         try {
-            const raw = await fs.promises.readFile(path.join(destinationPath, 'data.json'), 'utf8');
-            return JSON.parse(raw);
+            const raw: unknown = JSON.parse(await fs.promises.readFile(path.join(destinationPath, 'data.json'), 'utf8'));
+            return Array.isArray(raw)
+                ? await withRepositorySizes(gitService, raw.filter(isRecord), session.targetPath, session.targetType || 'directory')
+                : raw;
         } catch {
             return undefined;
         }
     };
 
-    return runGitRevisionExport(
+    const outcome = await runGitRevisionExport(
         {
             gitService,
             prepareRevisionStore: async (sources) => {
@@ -122,4 +132,6 @@ export async function exportGitRevisionData(
             progress: ui.progress,
         },
     );
+    await removeIfEmpty(sessionRoot);
+    return outcome;
 }

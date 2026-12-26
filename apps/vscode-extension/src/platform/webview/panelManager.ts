@@ -73,67 +73,6 @@ export class PanelManager {
     }
 
     /**
-     * Remove and dispose all panels
-     * @returns number of panels that were disposed
-     */
-    public removeAllPanels(): number {
-        logger.debug(() => `Disposing all ${this.panels.size} panels`);
-        
-        let disposedCount = 0;
-        const panelEntries = Array.from(this.panels.entries());
-        
-        for (const [serverId, panel] of panelEntries) {
-            try {
-                logger.debug(() => `Disposing panel for server ${serverId}`);
-                panel.dispose();
-                this.panels.delete(serverId);
-                disposedCount++;
-            } catch (error) {
-                logger.warn(`Error disposing panel for server ${serverId}:`, error);
-                // Still remove from map even if disposal failed
-                this.panels.delete(serverId);
-            }
-        }
-        
-        logger.debug(() => `Disposed ${disposedCount}/${panelEntries.length} panels`);
-        return disposedCount;
-    }
-
-    /**
-     * Get panel for a server (if exists)
-     * @param serverId - Server ID
-     * @returns WebviewPanel or undefined
-     */
-    public getPanel(serverId: string): vscode.WebviewPanel | undefined {
-        return this.panels.get(serverId);
-    }
-
-    /**
-     * Check if a server has an associated panel
-     * @param serverId - Server ID
-     * @returns true if panel exists
-     */
-    public hasPanel(serverId: string): boolean {
-        return this.panels.has(serverId);
-    }
-
-    /**
-     * Get number of currently managed panels
-     * @returns number of active panels
-     */
-    public getPanelCount(): number {
-        return this.panels.size;
-    }
-
-    /**
-     * Get all server IDs that have panels
-     * @returns array of server IDs
-     */
-    public getServerIdsWithPanels(): string[] {
-        return Array.from(this.panels.keys());
-    }
-
-    /**
      * Remove panels for multiple servers
      * @param serverIds - Array of server IDs
      * @returns number of panels that were disposed
@@ -151,17 +90,6 @@ export class PanelManager {
         
         logger.debug(() => `Disposed ${disposedCount}/${serverIds.length} requested panels`);
         return disposedCount;
-    }
-
-    /**
-     * Get debug information about current panels
-     * @returns debug information
-     */
-    public getDebugInfo(): { serverCount: number; serverIds: string[] } {
-        return {
-            serverCount: this.panels.size,
-            serverIds: Array.from(this.panels.keys())
-        };
     }
 }
 

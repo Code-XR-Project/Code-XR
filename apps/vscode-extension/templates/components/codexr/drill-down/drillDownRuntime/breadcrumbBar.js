@@ -4,7 +4,6 @@
   // the loading card over the table while the server analyses a target.
 
   var CRUMB_GAP = 0.16;
-  var CRUMB_SEPARATOR = 0.12;
 
   /** Where the crumbs start, in bar coordinates. */
   function crumbsStartX() {

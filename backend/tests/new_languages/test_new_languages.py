@@ -25,17 +25,16 @@ import unittest
 from pathlib import Path
 
 BACKEND_ROOT = Path(__file__).resolve().parents[2]
-for extra in ('src', 'src/utils', 'src/tools', 'src/XR', 'src/livePanels'):
+for extra in ('src', 'src/utils', 'src/tools'):
     path = str(BACKEND_ROOT / extra)
     if path not in sys.path:
         sys.path.insert(0, path)
 
 from code_metrics import LANGUAGES, analyze_source, language_for_extension  # noqa: E402
 from code_metrics_analyzer import analyze_file  # noqa: E402
-from livePanel_file_analysis_coordinator import analyze_file_comprehensive  # noqa: E402
+from main import run_code_analysis  # noqa: E402
 from metric_language_contract import get_metric_language  # noqa: E402
 from xr_field_schema import get_xr_schema  # noqa: E402
-from xr_file_analysis_coordinator import analyze_file_for_xr  # noqa: E402
 
 MANUAL_TEST = BACKEND_ROOT / 'manual_test'
 
@@ -112,8 +111,8 @@ class EveryFieldIsFilledTests(unittest.TestCase):
         for fixture, (language, has_classes, expected) in EXPECTED.items():
             with self.subTest(fixture=fixture):
                 path = str(MANUAL_TEST / fixture)
-                xr_rows = _quiet(analyze_file_for_xr, path)
-                self.assertEqual(xr_rows, _quiet(analyze_file_comprehensive, path))
+                xr_rows = _quiet(run_code_analysis, 'xr', 'file', path)
+                self.assertEqual(xr_rows, _quiet(run_code_analysis, 'livePanel', 'file', path))
                 self.assertEqual(len(xr_rows), len(analyze_file(path)['functions']))
                 for row in xr_rows:
                     self.assertEqual(row['language'], language)
@@ -185,6 +184,10 @@ class RustRulesTests(unittest.TestCase):
 
 
 class ShellRulesTests(unittest.TestCase):
+    def test_an_escaped_apostrophe_in_a_dollar_string(self):
+        functions, _ = analyze_source("a() {\n  echo $'it\\'s {' $'\\'' \"$'\"\n}\nb() {\n  echo $$'c' && d\n}\n", LANGUAGES['Shell'])
+        self.assertEqual([(f.name, f.start_line, f.end_line, f.complexity) for f in functions], [('a', 1, 3, 1), ('b', 4, 6, 2)])
+
     def test_keywords_count_only_at_the_start_of_a_command(self):
         source = 'f() {\n  echo if for while done\n  if true; then echo fi; fi\n}\n'
         self.assertEqual(functions('Shell', source)['f']['cyclomatic_complexity'], 2)
@@ -198,8 +201,27 @@ class ShellRulesTests(unittest.TestCase):
         source = 'function a {\n  :\n}\nfunction b() {\n  :\n}\nc() (\n  :\n)\n'
         self.assertEqual(sorted(functions('Shell', source)), ['a', 'b', 'c'])
 
+    def test_names_with_a_namespace(self):
+        # What the Google style guide asks of a library, and what Kubernetes does.
+        source = ('kube::log::status() {\n  if a; then echo "$1"; fi\n}\nfunction kube::log::usage {\n  kube::log::status x\n}\n'
+                  'function a.b() {\n  :\n}\npy3.8() {\n  :\n}\nlist=()\nmore+=()\nx::y ()\n{\n  z\n}\n')
+        found = {name: (r['start_line'], r['end_line'], r['cyclomatic_complexity']) for name, r in functions('Shell', source).items()}
+        self.assertEqual(found, {'kube::log::status': (1, 3, 2), 'kube::log::usage': (4, 6, 1), 'a.b': (7, 9, 1),
+                                 'py3.8': (10, 12, 1), 'x::y': (15, 18, 1)})
+
+    def test_what_opens_a_here_document(self):
+        source = ('mask() {\n  echo $((1 << bits))\n}\n# writes <<EOF\none() {\n  :\n}\n'
+                  'two() {\n  cat <<\\EOF\nit\'s } data\nEOF\n}\nthree() {\n  cat <<\'THE END\'\nit\'s } data\nTHE END\n}\n'
+                  'four() {\n  cat <<-EOF\n\tit\'s } data\n\tEOF\n}\n')
+        found = {name: (r['start_line'], r['end_line']) for name, r in functions('Shell', source).items()}
+        self.assertEqual(found, {'mask': (1, 3), 'one': (5, 7), 'two': (8, 12), 'three': (13, 17), 'four': (18, 22)})
+
 
 class PowerShellRulesTests(unittest.TestCase):
+    def test_a_parameter_called_filter_declares_nothing(self):
+        functions, _ = analyze_source('Get-ChildItem -Filter name | ForEach-Object {\n  $_\n}\nfilter Up {\n  $_\n}\n', LANGUAGES['PowerShell'])
+        self.assertEqual([(f.name, f.start_line, f.end_line) for f in functions], [('Up', 4, 6)])
+
     def test_keywords_are_case_insensitive_and_names_keep_their_case(self):
         source = 'Function Get-Thing {\n    Param($A, $B)\n    IF ($A -AND $B) { 1 } ElseIf ($A) { 2 }\n}\n'
         record = functions('PowerShell', source)['Get-Thing']
@@ -211,6 +233,10 @@ class PowerShellRulesTests(unittest.TestCase):
 
 
 class RTests(unittest.TestCase):
+    def test_a_body_on_the_line_after_the_parameters(self):
+        functions, _ = analyze_source('f <- function(a, b)\n  if (a) b else 1\ng <- function(a)\n{\n  a\n}\nx <- 1\n', LANGUAGES['R'])
+        self.assertEqual([(f.name, f.start_line, f.end_line, f.complexity) for f in functions], [('f', 1, 2, 2), ('g', 3, 6, 1)])
+
     def test_assignment_arrows_name_functions_and_anonymous_ones_are_separate(self):
         source = 'f <- function(x) {\n  lapply(x, function(v) v + 1)\n}\ng <<- \\(y) y\n'
         self.assertEqual(sorted(functions('R', source)), ['(anonymous)', 'f', 'g'])
@@ -218,6 +244,11 @@ class RTests(unittest.TestCase):
     def test_vectorised_operators_are_not_decisions(self):
         source = 'f <- function(x) {\n  x[x > 1 & x < 5 | x == 0]\n}\n'
         self.assertEqual(functions('R', source)['f']['cyclomatic_complexity'], 1)
+
+    def test_a_switch_still_being_written_does_not_cost_the_file(self):
+        source = 'g <- function(a) a\nf <- function(x) switch(x, a = 1, b ='
+        self.assertEqual({name: item['cyclomatic_complexity'] for name, item in functions('R', source).items()},
+                         {'g': 1, 'f': 2})
 
 
 class DartRulesTests(unittest.TestCase):

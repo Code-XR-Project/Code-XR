@@ -1,6 +1,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
+const path = require('node:path');
 
 const { collectSurface, diffSurface, unauthorizedRemovals, snapshotPath } = require('./featureSurface.cjs');
 const { AUTHORIZED_REMOVALS } = require('./authorizedRemovals.cjs');
@@ -75,4 +76,28 @@ test('the diff reports both directions (canary)', () => {
     assert.deepEqual(report, { a: { missing: ['x'], added: ['z'] } });
     assert.deepEqual(unauthorizedRemovals(report, { a: ['x'] }), {});
     assert.deepEqual(unauthorizedRemovals(report, {}), { a: ['x'] });
+});
+
+/** Named by the old context-menu handlers of two sections, which no menu calls. */
+const NEVER_REACHED = new Set([
+    'codeXR.visualizationSettings.reset', 'codeXR.visualizationSettings.export', 'codeXR.visualizationSettings.import',
+    'codeXR.visualizeData.resetChartType', 'codeXR.visualizeData.resetJsonFile', 'codeXR.visualizeData.resetDimensions',
+]);
+
+test('every command of Code-XR that a row, a link or the code itself runs is registered', async () => {
+    const registered = new Set((await loadSurface()).registeredCommands);
+    const src = path.resolve(__dirname, '..', '..', 'src');
+    const missing = [];
+    let named = 0;
+    for (const file of fs.readdirSync(src, { recursive: true }).filter((name) => name.endsWith('.ts'))) {
+        const code = fs.readFileSync(path.join(src, file), 'utf8');
+        for (const [, id] of code.matchAll(/(?:\bcommand:\s*|\bexecuteCommand(?:<[^(]*>)?\(\s*|["'`(]command:)["'`]?(code-?xr\.[\w.-]+)/gi)) {
+            named += 1;
+            if (!registered.has(id) && !NEVER_REACHED.has(id)) {
+                missing.push(`${file}: ${id}`);
+            }
+        }
+    }
+    assert.ok(named > 80, `only ${named} commands found: the search no longer matches the code`);
+    assert.deepEqual(missing, []);
 });

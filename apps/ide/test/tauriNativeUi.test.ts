@@ -1,6 +1,6 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { aboutPanel, menuNodes, type MenuTemplateItem } from '../src/sidecar/menuModel.ts';
+import { menuNodes, type MenuTemplateItem } from '../src/sidecar/menuModel.ts';
 import { menuTemplate } from '../src/main/menuTemplate.ts';
 import { menuToggles } from '../src/shared/settings.ts';
 import fs from 'node:fs';
@@ -134,16 +134,10 @@ describe('The application menu on Tauri (#487)', () => {
         await new Promise((resolve) => setImmediate(resolve));
         const set = sent.find((message) => message.method === 'host.menu.set');
         assert.ok(set, 'host.menu.set sent');
-        const about = set.params['about'] as { name: string };
-        assert.equal(about.name, 'Code-XR IDE');
+        const about = set.params['about'] as { name: string; version: string };
+        assert.deepEqual(about, { name: 'Code-XR IDE', version: tauriHost.app.getVersion() });
         tauriHost.handleMenuClick({ id: 'js:1', window: 'main' });
         assert.deepEqual(clicked && { checked: (clicked as { checked?: boolean }).checked }, { checked: true });
-    });
-
-    it('takes the about panel options', () => {
-        assert.deepEqual(aboutPanel({ applicationName: 'X', copyright: '(c) A', authors: ['A', 3] }, 'Code-XR IDE', '1.0.0'), {
-            name: 'X', version: '1.0.0', copyright: '(c) A', credits: null, authors: ['A'], website: null,
-        });
     });
 });
 
@@ -186,6 +180,19 @@ describe('Webview permissions on Tauri (#487)', () => {
         const plain = new tauriHost.WebContentsView();
         plain.webContents.didLoad('http://127.0.0.1:3000/');
         assert.equal(await tauriHost.handlePermissionRequest({ webview: plain.webContents.label, kind: 'display-capture', url: 'http://127.0.0.1:3000/' }), false);
+    });
+});
+
+describe('A page that loads again', () => {
+    it('is heard when it starts, also at the same address: the language servers of the old page stop', () => {
+        const contents = new tauriHost.WebContentsView().webContents;
+        const heard: string[] = [];
+        contents.on('did-start-loading', () => heard.push('starts'));
+        contents.on('did-finish-load', () => heard.push('done'));
+        for (const event of ['loading', 'loaded', 'loading', 'loaded']) {
+            tauriHost.handleWindowEvent({ window: contents.label, event, url: 'codexr://app/index.html' });
+        }
+        assert.deepEqual(heard, ['starts', 'done', 'starts', 'done']);
     });
 });
 
