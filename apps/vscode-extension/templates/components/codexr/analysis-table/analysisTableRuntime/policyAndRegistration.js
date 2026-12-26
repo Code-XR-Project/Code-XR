@@ -430,6 +430,7 @@
     installBabiaTreeBuilderCompat: installBabiaTreeBuilderCompat,
     guardBabiaLegendRemoval: guardBabiaLegendRemoval,
     buildFilteredBounds: buildFilteredBounds,
+    buildContentBounds: buildContentBounds,
     notifyContainmentOfAxisResize: notifyContainmentOfAxisResize,
     getTableTopY: getTableTopY,
     resolveChartFitMode: resolveChartFitMode,
