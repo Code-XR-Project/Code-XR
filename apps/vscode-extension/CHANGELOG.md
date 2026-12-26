@@ -674,6 +674,10 @@
 - **Dependency graph**: Code-XR links a partial class of C# to the file with its name, and not to the first of its files.
 - **Dependency graph**: Code-XR no longer links a method of what a call returns, as in `list().size()`, to a function of the project with the same name.
 - **Dependency graph**: a source file that Code-XR may not read no longer delays each save by two seconds.
+- **Dependency graph**: in a Rails project, Code-XR no longer links every `Rails.env` to a file that only opens `module Rails` to put a class in it.
+- **Dependency graph**: a JavaScript module that imports nothing no longer calls the files called like `document`, `Error` or `import`, which made cycles that are not there.
+- **Dependency graph**: Code-XR no longer links `string.format` of Lua, nor a method of a value in Lua and Perl, to a file with that name.
+- **Dependency graph**: a Swift type declared inside of another is no longer linked to a type of another file with the same name.
 - **XR scene**: Code-XR no longer leaves an error in the console of the browser when the logo goes before its entry ends.
 - **LivePanel of a file**: Code-XR names each function in the dependency tables, which repeated the path of the file in every row.
 - **JavaScript**: a pattern that begins with a blank or an equals sign no longer joins half of a minified file into one function of enormous complexity.
