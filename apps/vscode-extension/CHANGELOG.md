@@ -678,6 +678,15 @@
 - **Dependency graph**: a JavaScript module that imports nothing no longer calls the files called like `document`, `Error` or `import`, which made cycles that are not there.
 - **Dependency graph**: Code-XR no longer links `string.format` of Lua, nor a method of a value in Lua and Perl, to a file with that name.
 - **Dependency graph**: a Swift type declared inside of another is no longer linked to a type of another file with the same name.
+- **Dependency graph**: Code-XR no longer links a use of `Rectangle` or `Type` in C# to a file that only has a type with that name inside of a class. It made `SDL2.cs` the first of Fan-In in MonoGame.
+- **Dependency graph**: the methods that a header of C++ defines in a class no longer take the calls to every method with the same name in Code-XR.
+- **Dependency graph**: in a Rails project, Code-XR no longer links the uses of `I18n`, `BigDecimal` or a class of a gem to the file that adds a method to it, nor `Rails` to a class such as `Dotenv::Rails`.
+- **Dependency graph**: Code-XR draws a Rails project of thousands of files in seconds again (Spree: 6 instead of 35).
+- **Dependency graph**: a file of Lua is linked to the module that it requires, and not to another one with the name of the variable (`core` and `commands/core.lua` in Lite XL).
+- **Dependency graph**: Code-XR no longer links `$.extend`, `.css()` and other names of jQuery and of the page to scripts called like them.
+- **Dependency graph**: a variable called `editor` in Dart, `import java.{util}` in Scala and the `List` of SwiftUI are no longer linked to files of the project with that name in Code-XR.
+- **Dependency graph**: two modules of Go with the same name in one folder no longer change their links from one analysis of Code-XR to the next.
+- **Dependency graph**: a file that another program holds for a moment while you save no longer stays in Code-XR with 0 lines and no links.
 - **XR scene**: Code-XR no longer leaves an error in the console of the browser when the logo goes before its entry ends.
 - **LivePanel of a file**: Code-XR names each function in the dependency tables, which repeated the path of the file in every row.
 - **JavaScript**: a pattern that begins with a blank or an equals sign no longer joins half of a minified file into one function of enormous complexity.
