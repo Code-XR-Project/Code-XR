@@ -307,6 +307,17 @@ A review of the metrics of round 22 on 74,940 files of 41 repositories, Halstead
 
 The time of the analysis before round 19 and now (processor, best of three): redis 10.1 → 10.7 s, git 12.2 → 12.0 s. Memory stays between 81 and 127 MB.
 
+## Round 23, changes of files
+
+A driver that plays random series of saves, renames, moves, checkouts, stashes and rebases, with pauses from 0 to 3 s, and compares every surface with a clean analysis at the end. And the way in which Windows and macOS tell the changes, replayed on Linux.
+
+- **A save and, at once, a checkout there and back or a `git stash` and `pop`** left the scene and the graph with the numbers of the other version until the next save. Round 22 had fixed only the files that were away.
+- Before the fixes 3 of 36 series ended wrong. With them, none of 247 in the core (94 on the final code), 60 in VS Code and 30 of the DOM visualization.
+- With a folder in the network whose clock runs ahead, one save measured a file without end. It came in round 22 and was never published.
+- Switching to a branch without 1,000 of 10,000 files stopped VS Code for 2 s. Now for 0.1 s.
+- `codexr` no longer ends when a file takes the place of an opened folder, and a rename of only capitals does not show each warning twice on Windows and macOS.
+- A file that a program writes without a pause is measured without a pause, about 500 times a minute with the delay in real time. It was so before, and it stops with the writing. With a delay it is measured once at the end.
+
 ## Numbers of round 1
 
 4 shared cores, Linux. Repositories: Django (3,037 source files), Kubernetes (18,487), TypeScript (70,138 files on disk).
