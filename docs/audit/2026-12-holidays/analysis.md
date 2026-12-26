@@ -222,6 +222,47 @@ A review of round 17, VS Code with several windows and Reload Window with the ta
 - An open page loads again only when its address serves another analysis, never after a cut. In a headset too, by test.
 - A guest over the internet whose host opens another analysis stays on the old scene, "reconnecting", and needs the new link. There is no loop.
 
+## Round 19
+
+The commands and settings that no round had used, in a real VS Code, and the main path from start to end on six projects not used before.
+
+| Issue | Area | Fixes |
+|---|---|---|
+| #1502 | C++ headers, Project Evolution, menus, export | 4 |
+
+- **A `.h` of C++ was measured as C**, where operators are not functions: yaml-cpp 2,118 → 2,351 functions in its headers, and one of them 5 → 31. C headers (redis, OpenSSL, Linux) do not change.
+- **Project Evolution opened soon after an analysis waited for good**, because the movie that is made in the background held its place. That one now gives way.
+- "Analyze File" was missing from the menus of Rust, Dart, Shell, PowerShell and R.
+
+Files and lines are exact in the six. So are the comparison, the movie, three saves and the export:
+
+| Project | Files / lines | Functions, ours / judge |
+|---|---|---|
+| Slim (PHP) | 125 / 17,071 | 684 / lizard 675 |
+| rich (Python) | 212 / 51,670 | 1,824 / 1,824 |
+| commons-csv (Java) | 65 / 23,093 | 1,228 / 1,228 |
+| CsvHelper (C#) | 204 / 60,504 | 3,154 / lizard 2,914 |
+| bulletproof-react (TypeScript) | 435 / 23,164 | 1,293 / compiler 1,300 |
+| yaml-cpp (C++) | 308 / 131,340 | 8,759 / lizard 8,571 |
+
+In the files compared by hand, three of Slim and CsvHelper, ours were right.
+
+## Round 20
+
+22 ordinary projects in ten languages against the parser of each language, this time also in the files that the parser reads with errors. The earlier rounds left those out, and they are the ones full of macros.
+
+| Issue | Area | Fixes |
+|---|---|---|
+| #1504 | C and Shell | 6 |
+| #1503 | Agent Flow, guide | 2 |
+
+- **C functions with a macro or an attribute around their name were missing**: `cJSON.c` 40 → 117, APR 2,625 → 4,006. So were those that return a `struct` or an enum (225 of 12,846 in Git), an error of round 2 that is not in 1.2.1.
+- **A loop made with a macro** (`list_for_each_entry(...) {`) counted as a function and took the complexity of the real one: 226 invented functions in Git.
+- **Shell functions with a `:` or a `.` in the name** were missing: 197 of 885 in Kubernetes.
+- **A file that a sub-agent creates** showed as edited in Agent Flow.
+- After the fixes: Git has 10 functions missing and 12 invented of 12,179, and Shell none of 1,041. Go, Rust, Ruby, Kotlin, Swift, JavaScript, Vue, Lua and Objective-C had no systematic loss.
+- Team ghosts, team replay and the newcomer tour belong to the paused features, and were not tried.
+
 ## Numbers of round 1
 
 4 shared cores, Linux. Repositories: Django (3,037 source files), Kubernetes (18,487), TypeScript (70,138 files on disk).
@@ -282,6 +323,12 @@ To repeat a measurement: `python backend/src/main.py --mode xr --type directory 
 - A chart type picked while a comparison is still opening changes the hidden normal chart.
 - BabiaXR writes errors of `removeChild` and of a `NaN` radius to the console, without a visible effect.
 - Generated files that a `.gitignore` leaves out are analysed.
+- C++: a function with a macro between its parameters and its body is not counted.
+- C: definitions in the K&R style and functions that return a pointer to a function are not found (52 of 8,049 in OpenSSL). Go: types declared in a group. Kotlin: a name declared for several platforms links to one of them.
+- Reset All Visualizations with one of them open leaves its server running, and its page says "File Not Found" when it is loaded again.
+- Without a Python environment, what is saved meanwhile shows after the next save.
+- "Files by Language" also counts the files that are not supported.
+- For a file outside every scene, the message says that no folder scene is running, also when another folder has one.
 - A folder of more than 5,000 files cannot be compared by revision. The message says it.
 - A file that changes and goes back to the same content within half a second can keep its old row until the next change (seen by reading).
 
@@ -307,6 +354,8 @@ To repeat a measurement: `python backend/src/main.py --mode xr --type directory 
 18. **Bars, cylinders, maps, bubbles and pies draw one element per name, the largest file.** A project with one folder per page, each with its `script.js`, shows a single bar, and nothing says why. The city shows them all. Adding the folder to repeated names would solve it. It is a rule since 1.2.0, held by two tests.
 19. In a VS Code that runs in the browser (code-server), a scene does not open with HTTPS, and with HTTP it has no live updates, because the pages do not know the prefix of its proxy. The desktop VS Code with a remote folder looks right, by reading only.
 20. The lens of the risk, the project briefing and the MCP server read the data of the classic view, which rests while the scene shows another one. Only the MCP server says so. Keeping it always fresh costs a measurement per save.
+21. A sub-agent of Claude Code does not record the real lines of a change. When it writes an existing file again, Agent Flow counts all its text as added. "Unknown" would be more honest than a number.
+22. In Lua, every `local x = {}` counts as a class since 1.0 (277 in Penlight).
 
 ## Not verified
 

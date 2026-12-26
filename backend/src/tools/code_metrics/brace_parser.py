@@ -93,6 +93,10 @@ TRAILER_STARTS = frozenset({
     'const', 'noexcept', 'override', 'final', 'throws', '->', ':', 'where', 'volatile', '&', '&&', 'mutable',
     'constexpr', 'try', 'throw', 'requires', 'return', 'runs', 'system', 'mtc', 'async', 'sync',
 })
+_C_FAMILY = frozenset({'C', 'C++', 'Objective-C'})
+_C_STORAGE = frozenset({'static', 'extern', 'inline', '__inline', '__inline__', 'virtual', 'constexpr', 'friend'})
+_C_TYPE_CALLS = frozenset({'decltype', 'typeof', 'alignas'})
+_C_ATTRIBUTES = frozenset({'__attribute__', '__attribute', '__declspec', 'alignas'})
 DECLARATION_BLOCKERS = frozenset({'=', '.', 'return', 'new', ',', '->', '?', ':', '!', '+', '-', '==',
                                   'throw', 'await', 'yield', 'else', 'case', '(', '&&', '||', '?.'})
 NEWLINE_TERMINATED = frozenset({'Go', 'Kotlin', 'Scala', 'Swift', 'PowerShell', 'R'})
@@ -915,27 +919,28 @@ class BraceParser:
             if lang.name == 'Rust' and word == 'impl':
                 return ('scope', self._rust_impl_name(items[pos + 1:]))
             name = ''
-            name_pos = None
             for later_pos in range(pos + 1, len(items)):
                 later = items[later_pos]
                 if isinstance(later, Group):
+                    if self.text(later) == '()' and self._is_macro(items, later_pos - 1, _C_ATTRIBUTES):
+                        continue               # `class __declspec(dllexport) Status {`
                     break
                 if self.t[later].kind == 'id':
                     if name and self.text(later) in ('final', 'sealed', 'abstract'):
                         break
                     name = self.source(later)
-                    name_pos = later_pos
                     if lang.name not in ('C', 'C++', 'Objective-C') or self.text(item + 1) == ':':
                         break                  # else `class API_EXPORT Status {`: the last word names it
                 elif name:
                     break
-            if lang.name in ('C', 'C++', 'Objective-C') and name_pos is not None:
-                # `struct Pair helper(int a) {` is a function returning a struct
-                for later_pos in range(name_pos + 1, len(items)):
-                    if isinstance(items[later_pos], Group) and self.text(items[later_pos]) == '()':
-                        prev = items[later_pos - 1]
-                        if not isinstance(prev, Group) and self.t[prev].kind == 'id' and later_pos - 1 != name_pos:
-                            return None
+            if lang.name in _C_FAMILY and name:
+                for later_pos in range(pos + 1, len(items)):       # `struct Pair *A::f() {`, `struct V operator+() {`
+                    if self.text(items[later_pos]) in (':', '='):
+                        break                  # the base classes
+                    if self.text(items[later_pos]) == 'operator' or self.text(items[later_pos]) == '()' \
+                            and self.t[self._first(items[later_pos]) - 1].kind == 'id' \
+                            and not self._is_macro(items, later_pos - 1, _C_ATTRIBUTES):
+                        return None
             if lang.name == 'C#' and word == 'namespace':
                 return ('scope', '#ns:' + name)    # Lizard qualifies C# members by class only
             return ('scope', name)
@@ -1392,6 +1397,10 @@ class BraceParser:
         if self.lang.name == 'Objective-C' and any(
                 self.text(i) == '^' for i in items if not isinstance(i, Group)) and self.current_function():
             return None                        # `^BOOL(id x) {`: a block, part of the method
+        if self.lang.name in _C_FAMILY and self.text(items[0]) == 'typedef':
+            return None                        # `typedef NS_ENUM(NSInteger, Status) {`
+        if self.lang.name in _C_FAMILY and len(items) == 2 and self.block.kind != 'scope' and self.current_function():
+            return None                        # `list_for_each_entry(p, head, list) {`: a loop, not a function
         for pos, item in enumerate(items):
             if not isinstance(item, Group) or self.text(item) != '()' or pos == 0:
                 continue
@@ -1423,7 +1432,7 @@ class BraceParser:
             before = items[:start]
             if before:
                 prev = before[-1]
-                if isinstance(prev, Group) and self.text(prev) == '()' and not (
+                if isinstance(prev, Group) and self.text(prev) == '()' and not self._is_macro(before, -2) and not (
                         self.lang.name == 'C#' and all(not isinstance(i, Group) and self.text(i) in _CSHARP_MODIFIERS
                                                        for i in before[:-1])
                         or self.lang.name == 'C++' and self.text(before[0]) in ('requires', 'explicit')
@@ -1432,14 +1441,25 @@ class BraceParser:
                     continue                   # C#: `(int Min, int Max) Range(` returns a tuple
                 nullable = self.lang.name in ('Dart', 'C#') and self.text(prev) == '?'     # `int? f(`
                 if not isinstance(prev, Group) and not nullable:
-                    if self.text(prev) in DECLARATION_BLOCKERS:
-                        continue
+                    if self.text(prev) in DECLARATION_BLOCKERS and not (
+                            self.text(prev) == '&&' and self.lang.name == 'C++' and self.block.kind in ('root', 'scope')):
+                        continue               # else `T&& take() {`
                     if self.t[prev].kind != 'id' and self.text(prev) not in ('*', '&', '>', '>>', '**', '&&', ']',
                                                                                '^'):
                         continue
             if any(not isinstance(b, Group) and self.text(b) in ('=', 'return') for b in before):
                 continue
             trailer = items[pos + 1:]
+            if self.lang.name in _C_FAMILY and trailer:
+                if start == k and self._is_macro(items, k) and (
+                            self.text(trailer[0]) not in TRAILER_STARTS or self.text(trailer[0]) in ('const', '&')) \
+                        and any(self.text(i) == '()' for i in trailer) and all(
+                            isinstance(b, Group) or self.text(b) in _C_STORAGE or self._is_macro([b], 0) for b in before):
+                    continue                   # `API(int) f() {`: what comes later is the name
+                skip = 0                       # `int f() EXCLUDES(mu) {`
+                while self._is_macro(trailer, skip):
+                    skip += 2 if skip + 1 < len(trailer) and self.text(trailer[skip + 1]) == '()' else 1
+                trailer = trailer[skip:]
             if trailer and (isinstance(trailer[0], Group) or self.text(trailer[0]) not in TRAILER_STARTS):
                 continue
             named = items[k:k + 1] if self.lang.name == 'C#' and '~' not in self.text(items[k - 1]) else items[start:k + 1]
@@ -1457,6 +1477,16 @@ class BraceParser:
                 keep = [self.t[trailer[0]]]        # `f() const` is part of the signature
             return self._make(name, name_index, item, name_index, keep)
         return None
+
+    def _is_macro(self, items: list, pos: int, attributes: frozenset | None = None) -> bool:
+        """Whether a word of a C declaration, out of any function, is a macro or an attribute and not a name."""
+        if self.lang.name not in _C_FAMILY or not -len(items) <= pos < len(items) or isinstance(items[pos], Group) \
+                or self.t[items[pos]].kind != 'id' or self.current_function() is not None and self.block.kind != 'scope':
+            return False
+        word = self.text(items[pos])
+        if word == word.upper() and len(word) > 1:
+            return True
+        return word in attributes if attributes else word.startswith('__') or word in _C_TYPE_CALLS
 
     def _without_generics(self, items: list) -> list:
         kept, angle = [], 0
@@ -1481,7 +1511,7 @@ class BraceParser:
                 for between in items[k + 1:pos]:
                     if isinstance(between, Group):
                         parts.extend(t.text for t in self.t[between.open:between.close + 1])
-                    elif self.t[between].kind == 'op':
+                    elif self.t[between].kind == 'op' or self.text(between) in ('new', 'delete'):
                         parts.append(self.text(between))
                     else:
                         return None

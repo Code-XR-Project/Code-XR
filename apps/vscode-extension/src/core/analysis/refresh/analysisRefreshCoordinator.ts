@@ -271,7 +271,8 @@ export class AnalysisRefreshCoordinator {
         }
         const requiredSourceRevision = state.sourceRevision;
         const baselineModeRevision = state.modeRevision[mode];
-        await this.runIfNeeded(sessionId, mode, true);
+        // Not awaited: a run that hangs is what the limit is for.
+        const run = this.runIfNeeded(sessionId, mode, true);
 
         return new Promise<AnalysisViewState>((resolve, reject) => {
             let settled = false;
@@ -308,7 +309,7 @@ export class AnalysisRefreshCoordinator {
                 finish(new Error(`Timed out waiting for ${mode} export data.`));
             }, Math.max(1, timeoutMs));
             state.exportWaiters.add(check);
-            check();
+            run.then(check, finish);
         });
     }
 

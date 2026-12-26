@@ -639,6 +639,14 @@
 - With two VS Code windows on Code-XR, auto-analysis switched on again in one of them also reaches the analyses that are open in the other.
 - The dependency graph file of Code-XR is always whole for a program that reads it while you save.
 - Two selections made at almost the same time in a Code-XR scene leave the last one for the AI agents, not a broken file.
+- **The headers of a C++ project** (`.h`) are measured as C++: Code-XR left out their operators, so a header full of them showed 5 functions of 31.
+- **Project Evolution** no longer waits for good, nor refuses to generate, while Code-XR makes its own movie in the background just after an analysis opens.
+- **Analyze File** is in the menus of Rust, Dart, Shell, PowerShell and R files, which Code-XR already measured.
+- **Exporting an analysis** that has to be measured first also stops waiting when Code-XR reaches its time limit.
+- **C, C++ and Objective-C**: Code-XR now finds the functions with a macro or an attribute around their name and the C functions that return a struct or an enum, and no longer counts as functions the loops made with a macro (`list_for_each_entry`) nor the enums of Objective-C (`NS_ENUM`). The number of functions of a project in these languages can change: cJSON showed 40 of 117 in its main file.
+- **Shell scripts**: Code-XR measures functions with a namespace in their name (`kube::log::status`), and a shift such as `$((1 << bits))` no longer hides the rest of the file.
+- **Agent Flow** counts a file that a sub-agent writes from nothing as created, not as edited.
+- The guide of a Code-XR scene says 28 languages, and no longer promises that a comparison includes unsaved edits.
 
 #### Removed
 

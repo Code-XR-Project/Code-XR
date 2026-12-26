@@ -192,7 +192,8 @@ export class AnalysisFeatureHost {
      * #610: a project-evolution movie is made once in the background, a while
      * after the analysis opens, when the folder has none yet: agents read its
      * frames (evolution/revision-N) without the person ever opening Project
-     * evolution. It yields to the person: skipped while a movie is being made.
+     * evolution. It yields to the person: skipped while a movie is being made,
+     * and cancelled when somebody generates one.
      */
     private scheduleEvolutionSeed(staticRoot: string): void {
         if (!this.projectEvolutionService) {
@@ -211,7 +212,7 @@ export class AnalysisFeatureHost {
         try {
             if ((await service.getAvailability()).enabled) {
                 await analysisRefreshCoordinator.refreshMode(this.config.analysisSessionId ?? '', 'single');
-                await service.generate({ mode: 'auto' }, () => undefined);
+                await service.generate({ mode: 'auto' }, () => undefined, { background: true });
             }
         } catch (error) {
             logger.debug(() => `[Code-XR][Evolution] background movie skipped: ${error instanceof Error ? error.message : String(error)}`);

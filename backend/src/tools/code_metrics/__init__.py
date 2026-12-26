@@ -30,10 +30,34 @@ PARSERS = {
     'shell': parse_shell,
 }
 
+_CPP_SIGNS = frozenset({'namespace', 'using', 'class', 'operator', 'template', 'public', 'protected', 'private'})
+_AFTER_A_NAME = frozenset({',', ';', ':', '?', '.', '->', '=', '(', ')', '[', ']', '{', '}'})
+_STARTS_A_DECLARATION = frozenset({';', '{', '}', ':', '>'})
+
 
 def language_for_extension(extension: str) -> Language | None:
     name = EXTENSION_LANGUAGE.get(extension.lower())
     return LANGUAGES.get(name) if name else None
+
+
+def _written_in_cpp(tokens: list) -> bool:
+    """Whether a source read as C is C++: a `.h` can be either. C has these words too, as names."""
+    for i in range(len(tokens) - 1):
+        word = tokens[i].text
+        if word not in _CPP_SIGNS or tokens[i].kind != 'id':
+            continue
+        following = tokens[i + 1]
+        before = tokens[i - 1].text if i else ';'
+        if word in ('namespace', 'using', 'class'):
+            if before != 'struct' and (following.kind == 'id' or word == 'namespace' and following.text == '{'):
+                return True
+        elif word == 'operator':
+            if following.kind == 'op' and following.text not in _AFTER_A_NAME \
+                    and (before in ('&', '*', '>') or i and tokens[i - 1].kind == 'id' and before != 'return'):
+                return True
+        elif before in _STARTS_A_DECLARATION and following.text == ('<' if word == 'template' else ':'):
+            return True
+    return False
 
 
 def analyze_source(text: str, language: Language, fixed_form: bool = False) -> tuple[list[Function], int]:
@@ -43,6 +67,8 @@ def analyze_source(text: str, language: Language, fixed_form: bool = False) -> t
         from dataclasses import replace
         config = replace(config, fixed_form_comments=True)
     tokens = Lexer(config).tokenize(text)
+    if language.name == 'C' and _written_in_cpp(tokens):
+        language = LANGUAGES['C++']           # the same lexer, so the tokens stand
     code_lines: set[int] = set()
     for token in tokens:
         code_lines.update(range(token.line, token.end_line + 1))

@@ -30,6 +30,7 @@ _LOOPS = frozenset({'for', 'while', 'until', 'select'})
 _DECISIONS = frozenset({'if', 'elif'}) | _LOOPS
 _CLOSES = {'fi': 'if', 'done': 'loop', 'esac': 'case'}
 _BRACKETS = frozenset({'func', 'brace', 'param', 'subst', 'paren'})
+_NAME_MARKS = frozenset({':', '::', '.', '+', '@', '/', '%', ',', '-'})     # `kube::log::status`, `npm.install`
 _POSITIONAL = re.compile(r'\$\{?([1-9][0-9]*)')
 
 
@@ -157,10 +158,11 @@ class ShellParser:
         text = self.text(index)
         owner = self.current()
         if text == 'function' and self.t[index + 1:index + 2] and self.t[index + 1].kind == 'id':
-            self._start_function(index + 1, index)
+            self._start_function(index + 1, self._name_end(index + 1), index)
             return
-        if self.text(index + 1) == '(' and self.text(index + 2) == ')' and text not in _DECISIONS:
-            self._start_function(index, index)
+        end = self._name_end(index)
+        if self.text(end) == '(' and self.text(end + 1) == ')' and text not in _DECISIONS:
+            self._start_function(index, end, index)
             return
         if text in _DECISIONS and owner is not None:
             owner.complexity += 1
@@ -186,11 +188,21 @@ class ShellParser:
                 if kind in _BRACKETS:
                     return
 
-    def _start_function(self, name_index: int, start_index: int) -> None:
-        name = self.t[name_index].text
+    def _name_end(self, index: int) -> int:
+        """The first token after the word that starts at `index`: a name goes on until a space or a bracket."""
+        end = index + 1
+        while end < len(self.t):
+            token, before = self.t[end], self.t[end - 1]
+            if token.line != before.line or token.col != before.col + len(before.text) \
+                    or token.kind not in ('id', 'num') and token.text not in _NAME_MARKS:
+                break
+            end += 1
+        return end
+
+    def _start_function(self, name_index: int, end: int, start_index: int) -> None:
+        name = ''.join(token.text for token in self.t[name_index:end])
         func = Function(name, self.t[start_index].line)
         func.long_name = name
-        end = name_index + 1
         if self.text(end) == '(' and self.text(end + 1) == ')':
             end += 2
         for j in range(start_index, end):
