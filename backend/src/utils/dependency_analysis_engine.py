@@ -314,7 +314,8 @@ def _imported_types(text: str, language: str) -> dict[str, str]:
     found: dict[str, str] = {}
     for start, group in _PHP_USE.findall(text) if language == "PHP" else ():
         for whole, name, alias in _PHP_USE_NAME.findall(_PHP_COMMENT.sub("", group or start)):
-            found[alias or name] = "\\" + (start.strip().lstrip("\\") if group else "") + whole
+            # A class says `use Loggable;` after `use App\\Loggable;`: the first one has the whole name.
+            found.setdefault(alias or name, "\\" + (start.strip().lstrip("\\") if group else "") + whole)
     return found
 
 
@@ -396,6 +397,7 @@ def _iter_raw_targets(text: str, language: str = "") -> Iterator[tuple[str, str,
             yield _TAKEN_NAMES, f"{match.group(1)}\t", "exact", match.start(1)
         for value, offset in _iter_php_group_uses(text) if language == "PHP" else ():
             yield "import", value, "exact", offset
+    named = _imported_types(text, language) if language == "PHP" else {}
     own_types: set[str] | None = None
     is_commented = _comment_finder(text, _GODOT_COMMENTED if language == "GDScript" else _COMMENTED)
     for kind, pattern in imports + ([] if reads_bases(language) else INHERITANCE_PATTERNS):
@@ -414,7 +416,10 @@ def _iter_raw_targets(text: str, language: str = "") -> Iterator[tuple[str, str,
                 value = f"./{value}"     # the file beside this one, and not one of the load path
             for part in re.split(r"\s*,\s*", value):
                 normalized = re.split(r"[<({\[]" if is_base else "<", part.strip().strip("\"'"), maxsplit=1)[0]
-                if normalized and not (language == "PHP" and normalized.endswith("\\")):     # of `use A\{B, C}`
+                if language == "PHP" and (normalized.endswith("\\")     # of `use A\{B, C}`
+                                          or kind == "import" and named.get(normalized, f"\\{normalized}") != f"\\{normalized}"):
+                    continue     # the trait of a class, imported above
+                if normalized:
                     confidence = "exact" if kind in {"import", "include", "require"} else "probable"
                     yield kind, normalized, confidence, match.start()
     if reads_bases(language):

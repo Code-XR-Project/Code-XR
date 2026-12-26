@@ -99,6 +99,10 @@ class NamedFiles:
         shared = self.shared(reference, importer)
         if shared:
             return [shared], True
+        if get_metric_language(importer) == "PHP" and re.fullmatch(r"\w+", reference):
+            # `use Exception;` is PHP's own, not the Exception.php of some folder; and a class says `use Loggable;`.
+            paths = self._php_type(reference, importer) or self._php_type(f"\\{reference}", importer)
+            return ([self._node_by_path[_nearest(paths, importer)]] if paths else []), True
         node, certain = self.find(reference, importer)
         return [node] if node else [], certain
 
