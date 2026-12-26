@@ -358,6 +358,34 @@ A person's first week in a real VS Code, with listmonk (Go and Vue, 255 files) a
 - Functions against another parser: Go 1,179 of 1,179, Python 5,932 of 5,932, TypeScript 6,314 of 6,324. Lines are equal in every file.
 - Kubernetes at the limit of 5,000 files: a save is seen in 2.0 to 2.2 s, as before round 25.
 
+## Rounds 27 and 28
+
+Round 27 judged the dependency graph of ordinary projects against a judge of its own for each language. Round 28 walked what no round had walked in the extension.
+
+| Issue | Area | Fixes |
+|---|---|---|
+| #1516 | Dependency graph | 3 |
+| #1517 | Opened folders, lenses and warnings | 3 |
+
+- **Inheritance was missing in several languages**: only the first base on the first line was read, and its file was looked for by name.
+
+| Language | True | Found before | Found now |
+|---|---|---|---|
+| C# | 747 | 690 | 746 |
+| Kotlin | 807 | 282 | 804 |
+| Swift | 72 | 25 | 72 |
+| PHP | 796 | 764 | 796 |
+| Dart | 230 | 18 | 230 |
+| Scala | 118 | 28 | 113 |
+| Java | 77 | 77 | 77 |
+
+- **Calls went to any file with the name of the method**, so there were false centres and false cycles. Calls whose file never names the target: ktor 1,563 to 37, redis 635 to 3, BookStack 521 to 3, Mastodon 518 to 187. Files in cycles: redis 211 to 8, SFML 130 to 2.
+- Imports were right: about 78,000 links in 8 languages, 7 of them different (another choice of index file).
+- **A folder opened from the scene added style sheets and `.jsx` files**: `src/Web` of CleanArchitecture had 61 files and 3,113 lines, and its own analysis has 42 and 1,538.
+- The analysis of a second folder no longer takes away the lenses and the warnings of the first one.
+- Right in a real VS Code: paths with accents and spaces, submodules, a workspace opened by a symbolic link, two workspace folders, no git, no Python and then installed, a broken environment, ports in use, keyboard only, a panel of 340 px, the upgrade from 1.2.1.
+- 2,772 functions of four repositories against tree-sitter: none missing, none invented.
+
 ## Numbers of round 1
 
 4 shared cores, Linux. Repositories: Django (3,037 source files), Kubernetes (18,487), TypeScript (70,138 files on disk).
@@ -428,7 +456,12 @@ To repeat a measurement: `python backend/src/main.py --mode xr --type directory 
 - The search of the LivePanel also looks at numbers that are not on screen.
 - Over 5,000 files, only the notification at the start says that some are left out: not the scene, its guests or the exports. Saving one of them brings it in.
 - The page for the headset tells to press the VR button also for a LivePanel, which has none.
-- Python inheritance never appears in the dependency graph.
+- Inheritance of Python, Ruby, Solidity, Rust and Go never appears in the dependency graph. It would be new.
+- A base class nested in a type of another file (`Filter.Listener`) gives no arrow, nor do the anonymous objects of Kotlin.
+- The own types of TypeScript (`Omit`, `Record`) appear as external packages.
+- When the Python environment breaks with VS Code open, the message gives no next step. Verify in the side bar repairs it.
+- "Analyze File" without an open folder says its message twice.
+- Hotspots and "Measure Again" use the scene of the first folder without saying which one it is.
 - All the third-party packages of Go that live in GitHub are one node, "github". A test keeps it so.
 - The time in the header of the LivePanel of a file is the date of the file, and it does not say so.
 - "Files by Language" also counts the files that are not supported.
@@ -460,6 +493,7 @@ To repeat a measurement: `python backend/src/main.py --mode xr --type directory 
 20. The lens of the risk, the project briefing and the MCP server read the data of the classic view, which rests while the scene shows another one. Only the MCP server says so. Keeping it always fresh costs a measurement per save.
 21. Claude Code now records the exact change of the files that a Bash command writes (`bashEditDiff`). Agent Flow does not use it: it would give those lines, but it is new behaviour.
 22. In Lua, every `local x = {}` counts as a class since 1.0 (277 in Penlight).
+23. Who comes from 1.2.1 keeps `remoteAccess.enabled: true`. It was the default of 1.2.1 and not a choice, so each analysis still offers the Internet link that #1226 turned off for new people.
 
 ## Not verified
 
