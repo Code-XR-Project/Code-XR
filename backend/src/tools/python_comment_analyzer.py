@@ -18,6 +18,8 @@ from vue_script import find_vue_script
 
 
 def analyze_comments(file_path):
+    from code_metrics import forget_tokens
+
     try:
         content = read_source_text(file_path)
     except Exception as e:
@@ -44,6 +46,7 @@ def analyze_comments(file_path):
     else:
         print(json.dumps({"debug": f"Extension '{ext}' not supported"}), file=sys.stderr)
 
+    forget_tokens()                        # the comments are what is asked for last
     return {
         "file": file_path,
         "commentLines": len(comment_lines)
@@ -63,17 +66,12 @@ LEXER_COMMENT_EXTENSIONS = ('.rs', '.dart', '.sh', '.bash', '.ps1', '.psm1', '.r
 
 
 def analyze_lexer_comments(content, ext):
-    from dataclasses import replace
-
-    from code_metrics import FIXED_FORM_EXTENSIONS, language_for_extension
-    from code_metrics.lexer import Lexer
+    from code_metrics import FIXED_FORM_EXTENSIONS, language_for_extension, read_tokens
 
     language = language_for_extension(ext)
     if language is None:
         return set()
-    lexer = Lexer(replace(language.lexer, fixed_form_comments=ext in FIXED_FORM_EXTENSIONS))
-    lexer.tokenize(content)
-    return set(lexer.comment_lines)
+    return set(read_tokens(content, language, ext in FIXED_FORM_EXTENSIONS)[1])
 
 
 _BETWEEN_STATEMENTS = (tokenize.COMMENT, tokenize.NL, tokenize.INDENT, tokenize.DEDENT)
@@ -126,8 +124,7 @@ _LINE_COMMENT = re.compile(r'//')
 def without_openers_in_strings(content, ext):
     """The text without the `/*` that a template, a pattern, another string or a name (`*/*` of Scala) has and does not close.
     One of them made a comment of everything up to the end of the next one."""
-    from code_metrics import language_for_extension
-    from code_metrics.lexer import Lexer
+    from code_metrics import language_for_extension, read_tokens
 
     language = language_for_extension('.js' if ext == '.jsx' else ext)
     if language is None or '/*' not in content or not (
@@ -135,7 +132,7 @@ def without_openers_in_strings(content, ext):
         return content
     starts = [0, *(newline.end() for newline in re.finditer('\n', content))]
     pieces, done = [], 0
-    for token in Lexer(language.lexer).tokenize(content):
+    for token in read_tokens(content, language)[0]:
         if token.kind not in ('str', 'id') or '/*' not in token.text:
             continue
         opener = token.text.find('/*')

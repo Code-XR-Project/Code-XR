@@ -8,6 +8,8 @@ the backend is ``code_metrics_analyzer.analyze_file``.
 
 from __future__ import annotations
 
+from dataclasses import replace
+
 from code_metrics.brace_parser import parse_brace
 from code_metrics.cognitive import ConditionalOperators, cognitive_complexity
 from code_metrics.halstead import halstead, maintainability_index
@@ -60,13 +62,32 @@ def _written_in_cpp(tokens: list) -> bool:
     return False
 
 
+_last_read: list = []                      # one (key, result) of `read_tokens`
+
+
+def read_tokens(text: str, language: Language, fixed_form: bool = False) -> tuple[list, set[int]]:
+    """The tokens of a source text and its comment lines. The last text is kept, because the functions and the
+    comments of a file are asked for one after the other and reading it is most of the work."""
+    key = (language.name, fixed_form, text)
+    if not _last_read or _last_read[0] != key:
+        _last_read.clear()                     # before the next one, or two files are in memory
+        config = language.lexer
+        if fixed_form and not config.fixed_form_comments:
+            config = replace(config, fixed_form_comments=True)
+        lexer = Lexer(config)
+        tokens = lexer.tokenize(text)
+        _last_read[:] = key, (tokens, lexer.comment_lines)
+    return _last_read[1]
+
+
+def forget_tokens() -> None:
+    """The file is done: its tokens can be many times larger than its text."""
+    _last_read.clear()
+
+
 def analyze_source(text: str, language: Language, fixed_form: bool = False) -> tuple[list[Function], int]:
     """Return (functions, file NLOC) for one source text."""
-    config = language.lexer
-    if fixed_form and not config.fixed_form_comments:
-        from dataclasses import replace
-        config = replace(config, fixed_form_comments=True)
-    tokens = Lexer(config).tokenize(text)
+    tokens, _ = read_tokens(text, language, fixed_form)
     if language.name == 'C' and _written_in_cpp(tokens):
         language = LANGUAGES['C++']           # the same lexer, so the tokens stand
     code_lines: set[int] = set()
@@ -81,4 +102,4 @@ def analyze_source(text: str, language: Language, fixed_form: bool = False) -> t
     return functions, len(code_lines)
 
 
-__all__ = ['analyze_source', 'language_for_extension', 'maintainability_index', 'FIXED_FORM_EXTENSIONS', 'LANGUAGES']
+__all__ = ['analyze_source', 'language_for_extension', 'maintainability_index', 'read_tokens', 'forget_tokens', 'FIXED_FORM_EXTENSIONS', 'LANGUAGES']

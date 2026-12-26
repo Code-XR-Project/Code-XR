@@ -4,6 +4,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 for extra in ('src', 'src/utils', 'src/tools'):
     path = str(Path(__file__).resolve().parents[2] / extra)
@@ -63,6 +64,19 @@ class CommentLinesTest(unittest.TestCase):
         source = '<?php\n# one\n#[Attribute]\nclass A { # two\n}\n$a = "# no"; $b = \'// no\';\n$c = <<<SQL\n  -- https://a.b # no\n  /* no\nSQL;\n' \
                  '/* three\n # four */\n$d = 1; // five\n?>\n<a href=https://a.b>#</a>\n'
         self.assertEqual(self.count('.php', source), 5)
+
+    def test_the_functions_and_the_comments_of_a_file_read_it_once(self):
+        from code_metrics.lexer import Lexer
+        from code_metrics_analyzer import analyze_file
+        with tempfile.TemporaryDirectory() as folder:
+            for name, source in (('a.rb', 'def f # one\nend\n'), ('a.php', '<?php\nfunction f() {} # one\n'),
+                                 ('a.f', 'C     one\n      SUBROUTINE F()\n      END\n'), ('a.ts', 'function f() {} // a/*\n')):
+                target = Path(folder) / name
+                target.write_text(source, encoding='utf-8')
+                with mock.patch.object(Lexer, 'tokenize', autospec=True, side_effect=Lexer.tokenize) as tokenize:
+                    self.assertEqual(len(analyze_file(str(target))['functions']), 1)
+                    self.assertEqual(analyze_comments(str(target))['commentLines'], 1)
+                self.assertEqual(tokenize.call_count, 1, name)
 
     def test_ruby_interpolation_is_no_comment(self):
         source = '# one\na = /\\A#{b}\\z/ # two\nsql = <<~SQL\n  SELECT #{c}\nSQL\nd = %w(#a b)\n=begin\nthree\n=end\ne = "#{f}"\n'
