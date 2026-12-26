@@ -240,12 +240,15 @@ def _node_id(kind: str, value: str) -> str:
     return f"{kind}:{digest}"
 
 
+_NOT_UTF8 = "invalid UTF-8 replaced"
+
+
 def _read_text(file_path: str) -> tuple[str, str | None]:
     try:
         return read_source_text(file_path, "strict"), None
     except UnicodeDecodeError:
         try:
-            return read_source_text(file_path, "replace"), "invalid UTF-8 replaced"
+            return read_source_text(file_path, "replace"), _NOT_UTF8
         except OSError as error:
             return "", str(error)
     except OSError as error:
@@ -1275,6 +1278,20 @@ def _wait_for_texts(texts: ProjectTexts) -> None:
         time.sleep(0.1)
 
 
+# An antivirus of Windows holds a file that was just written for less than this.
+LOCKED_SECONDS = 0.5
+
+
+def _wait_for_locks(file_paths: list[str]) -> None:
+    """Waits a moment for the files that are there and cannot be read. Not for one of another user, which never can."""
+    waiting = [file_path for file_path in file_paths if os.access(file_path, os.R_OK)]
+    until = time.monotonic() + LOCKED_SECONDS
+    while waiting and time.monotonic() < until:
+        waiting = [file_path for file_path in waiting if _read_text(file_path)[1] not in (None, _NOT_UTF8)]
+        if waiting:
+            time.sleep(0.05)
+
+
 TargetTuple = Tuple[str, str, str]
 
 
@@ -1479,6 +1496,7 @@ def analyze_dependencies(
         file_nodes[node_id] = _file_node(node_id, relative, language, total_lines)
         relative_by_node[node_id] = relative
 
+    locked: list[tuple[str, str, str]] = []
     for relative, file_path, language in files:
         cached = cached_by_file[relative]
         if cached is None:
@@ -1486,9 +1504,20 @@ def analyze_dependencies(
             if warning and not os.path.exists(file_path):
                 missing.add(relative)
                 cached = _cached_targets(cached_files.get(relative), language) or cached
-            elif warning:
+            elif warning == _NOT_UTF8:
                 warnings.append(f"{relative}: {warning}")
+            elif warning:
+                locked.append((relative, file_path, language))
         add_file(relative, language, cached)
+    # One that the last run could not read either is not waited for in each save.
+    _wait_for_locks([file_path for relative, file_path, _language in locked if relative not in cache.get("unread", [])])
+    for relative, file_path, language in locked:
+        *extracted, warning = _extract_file_targets((file_path, language))
+        if warning:
+            warnings.append(f"{relative}: {warning}")
+        if warning and warning != _NOT_UTF8:
+            missing.add(relative)     # the next run reads it
+        add_file(relative, language, extracted)
 
     for is_last in (False, True):
         texts = ProjectTexts(root, {relative: str(entry["hash"]) for relative, entry in next_cached_files.items()})
@@ -1501,8 +1530,8 @@ def analyze_dependencies(
         _wait_for_texts(texts)
         for relative in sorted(texts.others):
             file_path, language = files_by_relative[relative], get_metric_language(relative)
-            *extracted, _warning = _extract_file_targets((file_path, language))
-            if os.path.exists(file_path):
+            *extracted, warning = _extract_file_targets((file_path, language))
+            if warning in (None, _NOT_UTF8):
                 add_file(relative, language, extracted)
             else:
                 missing.add(relative)
