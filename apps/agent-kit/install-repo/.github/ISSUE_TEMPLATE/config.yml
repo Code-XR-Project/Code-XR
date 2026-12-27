@@ -1,0 +1,9 @@
+# Problems are followed in one place, the Code-XR repository.
+blank_issues_enabled: false
+contact_links:
+  - name: Something fails in /code-xr
+    url: "https://github.com/Code-XR-Project/Code-XR/issues/new?title=%5B%2Fcode-xr%5D%20&body=%2A%2AWhat%20happened%2C%20and%20what%20you%20expected%2A%2A%0A%0A%0A%2A%2AThe%20message%20you%20saw%2C%20if%20any%2A%2A%0A%0A%0A%2A%2AYour%20system%2A%2A%0A-%20Windows%2C%20macOS%20or%20Linux%2C%20and%20its%20version%3A%0A-%20Code-XR%20version%20%28%60claude%20plugin%20list%60%29%3A%0A-%20%60claude%20--version%60%3A%0A-%20%60node%20--version%60%3A%0A-%20%60python%20--version%60%3A%0A%0A%2A%2ALog%2A%2A%20%28optional%3A%20%60~%2F.codexr%2Fprojects%2F%3Cyour%20project%3E%2Fcodexr.log%60.%20It%20names%20your%20files%20and%20folders%3A%20remove%20what%20you%20do%20not%20want%20to%20share.%29%0A%0A"
+    about: Opens the report in the Code-XR repository, with the questions already written.
+  - name: An idea for Code-XR
+    url: https://github.com/Code-XR-Project/Code-XR/issues/new
+    about: Tell us what you would like to see or do.
