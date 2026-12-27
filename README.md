@@ -6,12 +6,20 @@ This repository is an **npm-workspaces monorepo**. It holds the published VS Cod
 
 > Looking for the extension itself, its features and how to install it? Read **[apps/vscode-extension/README.md](apps/vscode-extension/README.md)**. That file is also the Marketplace page.
 
+> Looking for `/code-xr`, the same scene from a Claude Code chat, without VS Code? It is a separate product with its own version (0.1.0, beta) and installs from **[Code-XR-Project/code-xr-agents](https://github.com/Code-XR-Project/code-xr-agents)**, which is private for now:
+>
+> ```bash
+> claude plugin marketplace add Code-XR-Project/code-xr-agents
+> claude plugin install code-xr@code-xr
+> ```
+
 ## Layout
 
 | Path | What lives there | Status |
 |---|---|---|
 | [`apps/vscode-extension/`](apps/vscode-extension/) | The VS Code extension (`aMonteSl.code-xr`): TypeScript sources, XR scene templates and browser runtimes, examples, resources, user docs, tests and packaging scripts. | Active, published |
 | [`apps/ide/`](apps/ide/) | The standalone Code-XR IDE (Tauri 2 + a Node sidecar + Monaco): Rust core, workbench layout, dev/build/smoke scripts, installers. See [`apps/ide/README.md`](apps/ide/README.md). | In development (epic #11) |
+| [`apps/agent-kit/`](apps/agent-kit/) | Code-XR for AI agents: the `/code-xr` plugin for Claude Code and the `codexr` command. This is its source; people install it from [`code-xr-agents`](https://github.com/Code-XR-Project/code-xr-agents). | Beta (0.1.0) |
 | [`backend/`](backend/) | The Python analysis backend (its own code-metrics analyzer, dependency engine, XR/LivePanel/DOM data producers) and its unit tests. Shipped inside the extension at `dist/code_analysis/python`. | Active |
 | [`packages/`](packages/) | Code shared between the apps. Empty today: see [`packages/README.md`](packages/README.md) for what moves here and when. | Planned |
 | [`docs/`](docs/) | Repository-level documentation (monorepo layout, cross-platform notes). Extension user docs stay in `apps/vscode-extension/docs/`, next to the README that links them. | Active |

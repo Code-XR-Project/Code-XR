@@ -4,6 +4,8 @@
 
 This is version 0.1.0, a **beta**. Expect rough edges, and tell us about them in the [Code-XR issues](https://github.com/Code-XR-Project/Code-XR/issues).
 
+Do you work in VS Code? The same analyses, and more ways to see them, are in the [Code-XR extension](https://marketplace.visualstudio.com/items?itemName=aMonteSl.code-xr). The two do not need each other and have their own versions.
+
 This repository only holds the plugin ready to install. The source code is in [Code-XR-Project/Code-XR](https://github.com/Code-XR-Project/Code-XR), folder `apps/agent-kit`.
 
 ## What you need
