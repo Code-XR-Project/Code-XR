@@ -45,9 +45,9 @@ This is version 0.1.0, a **beta**: expect rough edges, and [tell us about them](
 
 <img src="media/turn-summary.webp" width="100%" alt="A card over the city: 9 files, 3 created and 6 edited, 22 functions added, tests passed. Below it, a ship calls one of three planets.">
 
-**The same scene on your phone,** or in a headset, with the link or the QR code.
+**The same scene in a VR headset,** or on your phone, with the link or the QR code.
 
-<img src="media/two-screens.webp" width="100%" alt="The same city in the browser of a computer and on the screen of a phone.">
+<img src="media/headset.webp" width="100%" alt="The same city in the browser of a computer and inside a VR headset.">
 
 ## Use
 
