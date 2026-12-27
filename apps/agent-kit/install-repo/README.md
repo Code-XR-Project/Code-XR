@@ -89,7 +89,7 @@ Still stuck? [Report it](https://github.com/Code-XR-Project/Code-XR/issues/new?t
 
 ## The research behind it
 
-Code-XR comes from **"Real-Time XR Visualizations of Code Metrics in the IDE"**, by David Moreno-Lumbreras, Gregorio Robles and Adrián Montes Linares, presented at IEEE VISSOFT 2025 ([paper](https://doi.org/10.1109/VISSOFT67405.2025.00034), [award](https://conf.researchr.org/info/icsme-2025/icsme-2025-awards)). If Code-XR helps your research, please cite it.
+Code-XR is the artifact behind **"Real-Time XR Visualizations of Code Metrics in the IDE"**, by David Moreno-Lumbreras, Gregorio Robles and Adrián Montes Linares, a paper presented at IEEE VISSOFT 2025 ([paper](https://doi.org/10.1109/VISSOFT67405.2025.00034), [award](https://conf.researchr.org/info/icsme-2025/icsme-2025-awards)). If Code-XR helps your research, please cite it.
 
 ## More of Code-XR
 
