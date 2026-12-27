@@ -1,5 +1,7 @@
 # Code-XR for AI agents
 
+![The command /code-xr typed in Claude Code opens a 3D city of the repository. Claude reads a file and its building lights up, writes a new file and a building goes up, edits another one, and runs the tests from a control tower.](media/code-xr-demo.webp)
+
 **See your code as a city while your AI agent works on it.** Type `/code-xr` in a Claude Code chat: Code-XR measures the repository, opens it in your browser as a 3D scene, and shows live which files Claude reads, edits and searches. A VR headset or another device can join.
 
 This is version 0.1.0, a **beta**. Expect rough edges, and tell us about them in the [Code-XR issues](https://github.com/Code-XR-Project/Code-XR/issues).
