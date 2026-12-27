@@ -25,13 +25,25 @@ This is version 0.1.0, a **beta**: expect rough edges, and [tell us about them](
 
 ## What you see
 
-**Where the complexity is.** Each building is a file. Here the tall red ones hold the most complex functions. You choose what height, size and colour mean.
+**Your project as a city, with Claude at work in it.** Each building is a file, each floor a function, and each ship is Claude or one of its sub-agents. The strip at the front is the whole chat, step by step.
 
-<img src="media/city-complexity.webp" width="100%" alt="A city of a few hundred buildings, one for each file, seen from above. The tallest ones are red and the lowest ones blue.">
+<img src="media/agent-flow.webp" width="100%" alt="A city on a table. A new green building grows under a ship at the right, two more ships hover behind the city and another waits at the control tower. In front, a timeline of coloured steps.">
 
-**What Claude is doing.** It edits a file, and the function it touches lights up as a floor of the building.
+**The function it is changing.** It edits a file, and the function it touches lights up as a floor of the building.
 
 <img src="media/claude-edits.webp" width="100%" alt="A small ship marked Claude Code over a building, with one floor lit in orange. A label says stageInstallRepo.cjs, Edit, plus 2 minus 15 lines.">
+
+**A test that fails.** Commands run at the control tower, which turns red when one goes wrong.
+
+<img src="media/failed-test.webp" width="100%" alt="The control tower and its ship in red. The label and the timeline show the test command that failed.">
+
+**A call with Claude and its sub-agents.** Each one shows what it is doing. Type or talk to Claude from the scene, and read its answer beside it.
+
+<img src="media/video-call.webp" width="100%" alt="A screen with four robots, one for Claude Code and one for each of three sub-agents, next to a chat with a question and the answer of Claude.">
+
+**What the turn left behind.** Files, functions, lines and tests, when Claude finishes. The planets are its MCP servers.
+
+<img src="media/turn-summary.webp" width="100%" alt="A card over the city: 9 files, 3 created and 6 edited, 22 functions added, tests passed. Below it, a ship calls one of three planets.">
 
 **The same scene on your phone,** or in a headset, with the link or the QR code.
 

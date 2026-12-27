@@ -41,7 +41,7 @@ test('the staged repository is a marketplace with the plugin, its pages and its 
         assert.ok(fs.existsSync(path.join(out, page)) && fs.existsSync(path.join(plugin, page)), page);
     }
     assert.match(fs.readFileSync(path.join(out, 'README.md'), 'utf8'), /claude plugin install code-xr@code-xr/);
-    for (const [root, count] of [[out, 4], [plugin, 0]]) {
+    for (const [root, count] of [[out, 7], [plugin, 0]]) {
         const pictures = [...fs.readFileSync(path.join(root, 'README.md'), 'utf8').matchAll(/!\[.*?\]\((.*?)\)|<img src="(.*?)"/g)];
         assert.equal(pictures.length, count, root);
         pictures.map(([, clip, shot]) => clip ?? shot).forEach((file) => assert.ok(fs.existsSync(path.join(root, file)), file));
