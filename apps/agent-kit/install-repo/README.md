@@ -2,23 +2,13 @@
 
 ![The command /code-xr typed in Claude Code opens a 3D city of the repository. Claude reads a file and its building lights up, writes a new file and a building goes up, edits another one, and runs the tests from a control tower.](media/code-xr-demo.webp)
 
-**See your code as a city while your AI agent works on it.** Type `/code-xr` in a Claude Code chat: Code-XR measures the repository, opens it in your browser as a 3D scene, and shows live which files Claude reads, edits and searches. A VR headset or another device can join.
+**See your code as a city while your AI agent works on it.** Type `/code-xr` in a Claude Code chat: Code-XR measures the repository, opens it in your browser as a 3D scene, and shows live which files Claude reads, edits and searches.
 
-This is version 0.1.0, a **beta**. Expect rough edges, and tell us about them in the [Code-XR issues](https://github.com/Code-XR-Project/Code-XR/issues).
+It is a new way to enjoy [Code-XR](https://github.com/Code-XR-Project/Code-XR), the tool that won the **Distinguished Artifact Award at IEEE VISSOFT 2025**.
 
-Do you work in VS Code? The same analyses, and more ways to see them, are in the [Code-XR extension](https://marketplace.visualstudio.com/items?itemName=aMonteSl.code-xr). The two do not need each other and have their own versions.
-
-This repository only holds the plugin ready to install. The source code is in [Code-XR-Project/Code-XR](https://github.com/Code-XR-Project/Code-XR), folder `apps/agent-kit`.
-
-## What you need
-
-| | |
-|---|---|
-| [Claude Code](https://code.claude.com/docs/en/setup) | 2.1.355 or later for everything; older ones have fewer functions |
-| [Node.js](https://nodejs.org/) | 20 or later, as `node` on your PATH. Claude Code can run without it, Code-XR cannot |
-| [Python](https://www.python.org/downloads/) | 3.10 or later |
-| [Git](https://git-scm.com/) | The chat must work in a Git repository |
-| Internet | The scene loads its 3D libraries from public servers |
+- **No headset needed.** Any browser will do. With a headset, you walk through the same city in VR.
+- **Your code stays with you.** The analysis runs on your computer, with no account and no telemetry. You decide [who else opens the scene](#who-can-open-the-scene).
+- **No tokens spent.** Claude Code answers the `/code-xr` commands without asking the model.
 
 ## Install
 
@@ -27,9 +17,25 @@ claude plugin marketplace add Code-XR-Project/code-xr-agents
 claude plugin install code-xr@code-xr
 ```
 
-While this repository is private, Git on your computer needs access to it. If the first command says that the authentication failed, sign in once with `gh auth login` and `gh auth setup-git`.
-
 Restart Claude Code, open a chat in a Git repository and type `/code-xr`. The first time it asks before it creates its Python environment.
+
+You need Node.js 20 and Python 3.10, or later ([details](#what-you-need)). Something fails? See [If something goes wrong](#if-something-goes-wrong).
+
+This is version 0.1.0, a **beta**: expect rough edges, and [tell us about them](https://github.com/Code-XR-Project/Code-XR/issues/new?title=%5B%2Fcode-xr%5D%20&body=%2A%2AWhat%20happened%2C%20and%20what%20you%20expected%2A%2A%0A%0A%0A%2A%2AThe%20message%20you%20saw%2C%20if%20any%2A%2A%0A%0A%0A%2A%2AYour%20system%2A%2A%0A-%20Windows%2C%20macOS%20or%20Linux%2C%20and%20its%20version%3A%0A-%20Code-XR%20version%20%28%60claude%20plugin%20list%60%29%3A%0A-%20%60claude%20--version%60%3A%0A-%20%60node%20--version%60%3A%0A-%20%60python%20--version%60%3A%0A%0A%2A%2ALog%2A%2A%20%28optional%3A%20%60~%2F.codexr%2Fprojects%2F%3Cyour%20project%3E%2Fcodexr.log%60.%20It%20names%20your%20files%20and%20folders%3A%20remove%20what%20you%20do%20not%20want%20to%20share.%29%0A%0A).
+
+## What you see
+
+**Where the complexity is.** Each building is a file. Here the tall red ones hold the most complex functions. You choose what height, size and colour mean.
+
+<img src="media/city-complexity.webp" width="100%" alt="A city of a few hundred buildings, one for each file, seen from above. The tallest ones are red and the lowest ones blue.">
+
+**What Claude is doing.** It edits a file, and the function it touches lights up as a floor of the building.
+
+<img src="media/claude-edits.webp" width="100%" alt="A small ship marked Claude Code over a building, with one floor lit in orange. A label says stageInstallRepo.cjs, Edit, plus 2 minus 15 lines.">
+
+**The same scene on your phone,** or in a headset, with the link or the QR code.
+
+<img src="media/two-screens.webp" width="100%" alt="The same city in the browser of a computer and on the screen of a phone.">
 
 ## Use
 
@@ -46,8 +52,6 @@ Restart Claude Code, open a chat in a Git repository and type `/code-xr`. The fi
 | `/code-xr stop` | Stops the scene |
 | `/code-xr clean-chats` | Deletes this repository's old Claude Code chats, after asking |
 
-The commands are answered without a model turn, so they cost no tokens.
-
 ## Who can open the scene
 
 - **Your local network, by default.** `/code-xr` also gives a link and a QR code for a headset, a phone or another computer. Whoever has that link sees the files' names and measurements, the Git history and **the chat in Agent Flow**. `/code-xr share off` keeps the scene on this computer, now and later.
@@ -56,6 +60,41 @@ The commands are answered without a model turn, so they cost no tokens.
 The link of the local network uses a certificate made on your computer, so the browser warns once. On macOS, and on Windows for ARM, install [cloudflared](https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/downloads/) yourself to share on the internet.
 
 What Code-XR reads, stores and downloads is in [PRIVACY.md](PRIVACY.md).
+
+## What you need
+
+| | |
+|---|---|
+| [Claude Code](https://code.claude.com/docs/en/setup) | 2.1.355 or later for everything; older ones have fewer functions |
+| [Node.js](https://nodejs.org/) | 20 or later, as `node` on your PATH. Claude Code can run without it, Code-XR cannot |
+| [Python](https://www.python.org/downloads/) | 3.10 or later |
+| [Git](https://git-scm.com/) | The chat must work in a Git repository |
+| Internet | The scene loads its 3D libraries from public servers |
+
+## If something goes wrong
+
+| What you see | What to do |
+|---|---|
+| `/code-xr` is not in the list of commands | Restart Claude Code. `claude plugin list` must show `code-xr@code-xr` enabled |
+| "The Code-XR server of this plugin is not connected" | Install Node.js 20 or later. Check `node --version` in the terminal where you start Claude Code, then restart it |
+| "Python not found" or "The Python of this computer is too old" | Install Python 3.10 or later and type `/code-xr` again |
+| The browser does not open | Open the address that `/code-xr` prints, usually `http://127.0.0.1:3000` |
+| The address ends in 3001 or another number | Port 3000 was busy, so it took the next free one. Choose another with `/code-xr config` |
+| The browser warns about the certificate, on another device | Your computer made it, so no authority signed it. Choose *Advanced*, then *Proceed* |
+| A phone or a headset does not load the link | Use the same network, allow Node.js on private networks if the firewall asks, and try the other addresses that `/code-xr share` shows. Guest networks and VPNs often block it |
+| "Authentication failed" when you install | While this repository is private, Git needs access to it. Sign in once with `gh auth login` and `gh auth setup-git` |
+
+Still stuck? [Report it](https://github.com/Code-XR-Project/Code-XR/issues/new?title=%5B%2Fcode-xr%5D%20&body=%2A%2AWhat%20happened%2C%20and%20what%20you%20expected%2A%2A%0A%0A%0A%2A%2AThe%20message%20you%20saw%2C%20if%20any%2A%2A%0A%0A%0A%2A%2AYour%20system%2A%2A%0A-%20Windows%2C%20macOS%20or%20Linux%2C%20and%20its%20version%3A%0A-%20Code-XR%20version%20%28%60claude%20plugin%20list%60%29%3A%0A-%20%60claude%20--version%60%3A%0A-%20%60node%20--version%60%3A%0A-%20%60python%20--version%60%3A%0A%0A%2A%2ALog%2A%2A%20%28optional%3A%20%60~%2F.codexr%2Fprojects%2F%3Cyour%20project%3E%2Fcodexr.log%60.%20It%20names%20your%20files%20and%20folders%3A%20remove%20what%20you%20do%20not%20want%20to%20share.%29%0A%0A): the form asks for what we need to help you.
+
+## The research behind it
+
+Code-XR is the artifact behind **"Real-Time XR Visualizations of Code Metrics in the IDE"**, by [Adrián Montes Linares](https://adrianmonteslinares.com/), David Moreno-Lumbreras and Gregorio Robles, a paper presented at IEEE VISSOFT 2025 ([paper](https://doi.org/10.1109/VISSOFT67405.2025.00034), [award](https://conf.researchr.org/info/icsme-2025/icsme-2025-awards)). If Code-XR helps your research, please cite it.
+
+## More of Code-XR
+
+- [The VS Code extension](https://marketplace.visualstudio.com/items?itemName=aMonteSl.code-xr): the same analyses, and more ways to see them, inside your editor. The two do not need each other and have their own versions.
+- [The website](https://code-xr.adrianmonteslinares.com/), with videos and a tutorial.
+- [The source code](https://github.com/Code-XR-Project/Code-XR), folder `apps/agent-kit`. This repository only holds the plugin ready to install.
 
 ## Update and remove
 
