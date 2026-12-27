@@ -25,18 +25,17 @@ This is version 0.1.0, a **beta**: expect rough edges, and [tell us about them](
 
 ## What you see
 
-<table>
-<tr>
-<td width="41%"><img src="media/city-complexity.webp" alt="A city of a few hundred buildings, one for each file. The tallest ones are red and the lowest ones blue."></td>
-<td width="39%"><img src="media/claude-edits.webp" alt="A small ship marked Claude Code over a building, with one floor lit in orange. A label says stageInstallRepo.cjs, Edit, plus 2 minus 15 lines."></td>
-<td width="20%"><img src="media/phone.webp" alt="The same scene on the screen of a phone."></td>
-</tr>
-<tr>
-<td><b>Where the complexity is.</b> Each building is a file. Here the tall red ones hold the most complex functions; you choose what height, size and colour mean.</td>
-<td><b>What Claude is doing.</b> It edits a file, and the function it touches lights up as a floor of the building.</td>
-<td><b>From your phone too,</b> or from a headset, with the link or the QR code.</td>
-</tr>
-</table>
+**Where the complexity is.** Each building is a file. Here the tall red ones hold the most complex functions. You choose what height, size and colour mean.
+
+<img src="media/city-complexity.webp" width="100%" alt="A city of a few hundred buildings, one for each file, seen from above. The tallest ones are red and the lowest ones blue.">
+
+**What Claude is doing.** It edits a file, and the function it touches lights up as a floor of the building.
+
+<img src="media/claude-edits.webp" width="100%" alt="A small ship marked Claude Code over a building, with one floor lit in orange. A label says stageInstallRepo.cjs, Edit, plus 2 minus 15 lines.">
+
+**The same scene on your phone,** or in a headset, with the link or the QR code.
+
+<img src="media/two-screens.webp" width="100%" alt="The same city in the browser of a computer and on the screen of a phone.">
 
 ## Use
 
