@@ -150,7 +150,9 @@ function main() {
     copyTree(path.join(kitRoot, 'plugin'), plugin);
     stageBundle(plugin);
     for (const page of ['README.md', 'PRIVACY.md']) {
-        fs.copyFileSync(path.join(kitRoot, 'install-repo', page), path.join(plugin, page));
+        // The clip stays in the repository: the installed plugin does not carry 3 MB of it.
+        const text = fs.readFileSync(path.join(kitRoot, 'install-repo', page), 'utf8');
+        fs.writeFileSync(path.join(plugin, page), text.replace(/^!\[.*\]\(media\/.*\)\n\n/gm, ''));
     }
 
     const manifest = JSON.parse(fs.readFileSync(path.join(plugin, '.claude-plugin', 'plugin.json'), 'utf8'));
