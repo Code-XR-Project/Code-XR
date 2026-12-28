@@ -8,8 +8,8 @@
 
   var FLOOR_DARK = '#0b1220';
   // The second tone of a floor pair: the same hue, darker, so adjacent floors read apart
-  // from afar; up close the ledge between them does it (cityFacades.js).
-  var FLOOR_TWO_TONE = 0.16;
+  // (cityFacades.js darkens the glass of the same floors, or the windows would hide it).
+  var FLOOR_TWO_TONE = 0.3;
 
   /** A dataset file's floors, validated; [] when the file has none. */
   function normalizeFloors(raw) {
