@@ -127,8 +127,3 @@
       sign: value < 0 ? -1 : (value > 0 ? 1 : 0)
     };
   }
-
-  function districtTone(depth) {
-    var index = Math.max(0, Math.min(DISTRICT_TONES.length - 1, (Number(depth) || 1) - 1));
-    return DISTRICT_TONES[index];
-  }

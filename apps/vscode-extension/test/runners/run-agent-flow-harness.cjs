@@ -10,6 +10,7 @@
  *   node test/runners/run-agent-flow-harness.cjs --mcp      only the MCP planets section
  *   node test/runners/run-agent-flow-harness.cjs --director only the Director camera section
  *   node test/runners/run-agent-flow-harness.cjs --pointing only the "Claude points at a building" section (#1141)
+ *   node test/runners/run-agent-flow-harness.cjs --districts only the districts and their legend (#1545)
  *   node test/runners/run-agent-flow-harness.cjs --forecast only the Code Forecast weather section
  *   node test/runners/run-agent-flow-harness.cjs --turn-summary only the turn summary card section
  *   node test/runners/run-agent-flow-harness.cjs --share    only the record and share section
@@ -2451,6 +2452,90 @@ async function runShareScenario(browser, port) {
 }
 
 /** #1141: the chat's agent points at a file (docs/agent-flow/pointing.md). */
+/** #1545: the ground answers to a real mouse, a click keeps its card, and a building in front of it wins. */
+async function runDistrictsScenario(browser, port) {
+    const page = await browser.newPage({ viewport: { width: 1280, height: 720 }, deviceScaleFactor: 2 });
+    const errors = [];
+    page.on('pageerror', (error) => errors.push(error.message));
+    page.on('console', (message) => { if (message.type() === 'error') { errors.push(message.text()); } });
+    await routeFonts(page);
+    await page.goto(`http://127.0.0.1:${port}/test/manual/agent-flow-harness.html?bust=${Date.now()}`, { waitUntil: 'domcontentloaded' });
+    await waitFor(page, () => window.CodeXRAgentFlowRuntime?.getState?.().active === true && window.CodeXRAgentFlowRuntime.getState().sources > 0);
+    await page.evaluate(() => { window.CodeXRAgentFlowHarness.hideControls(); window.CodeXRAgentFlowHarness.openSample(); });
+    await waitFor(page, () => window.CodeXRAgentFlowRuntime.getState().steps > 0);
+    await page.evaluate(() => {
+        window.CodeXRAgentFlowRuntime.pause();
+        window.CodeXRAgentFlowRuntime.__testing.settleView();
+        window.CodeXRAgentFlowHarness.lookAt({ x: 0.4, y: 2.3, z: -15.6 }, { x: 0.4, y: 0.95, z: -17.7 });
+    });
+    await sleep(500);
+    await shot(page, '80-districts');
+    // Where a point of the city falls on the screen: the front strip of a district, or a roof.
+    const screenOf = (target) => page.evaluate((wanted) => {
+        const view = window.CodeXRAgentFlowRuntime.__testing.getView();
+        const mesh = view.city.state.plates;
+        const plate = view.city.state.ground.find((entry) => entry.station === wanted.station);
+        const point = plate
+            ? new window.THREE.Vector3(plate.x + plate.w * 0.2, plate.y1, plate.z + plate.d / 2 - 0.02)
+            : new window.THREE.Vector3(view.files[wanted.file].x, view.city.state.baseY[wanted.file] + view.heights[wanted.file], view.files[wanted.file].z);
+        mesh.updateWorldMatrix(true, false);
+        const camera = document.querySelector('a-scene').camera;
+        point.applyMatrix4(mesh.matrixWorld).project(camera);
+        const box = document.querySelector('canvas.a-canvas').getBoundingClientRect();
+        return { x: box.left + (point.x + 1) / 2 * box.width, y: box.top + (1 - point.y) / 2 * box.height };
+    }, target);
+    const state = () => page.evaluate(() => {
+        const view = window.CodeXRAgentFlowRuntime.__testing.getView();
+        const lit = (role) => !!view.districtGlows?.[role]?.visible;
+        return { pin: view.pin?.station || null, hover: view.hoverStation || null, hoverFile: view.hoverFile, lit: { hover: lit('hover'), pinned: lit('pinned') } };
+    });
+    const until = async (check, what) => {
+        for (let i = 0; i < 60; i += 1) { if (check(await state())) { return; } await sleep(100); }
+        assert.fail(`${what}: ${JSON.stringify(await state())}`);
+    };
+    const station = 'district:templates/components/codexr';
+    const ground = await screenOf({ station });
+    await page.mouse.move(ground.x - 4, ground.y);
+    await page.mouse.move(ground.x, ground.y);
+    await until((s) => s.hover === station && s.lit.hover, 'resting on the ground shows its district');
+    await shot(page, '81-district-hover');
+
+    await page.mouse.click(ground.x, ground.y);
+    await until((s) => s.pin === station && s.lit.pinned, 'a click keeps it');
+    await page.mouse.move(640, 30);
+    await until((s) => s.hover === null && !s.lit.hover, 'the pointer leaves');
+    assert.equal((await state()).pin, station, 'the card stays when the pointer leaves');
+    await shot(page, '82-district-pinned');
+
+    // Looking round starts and ends on the ground: that is no click on it.
+    const other = await screenOf({ station: 'district:templates/components' });
+    await page.mouse.move(other.x, other.y);
+    await until((s) => s.hover === 'district:templates/components', 'another district under the pointer');
+    await page.mouse.down();
+    await page.mouse.move(other.x + 40, other.y, { steps: 4 });
+    await page.mouse.move(other.x, other.y, { steps: 4 });
+    await page.mouse.up();
+    await sleep(400);
+    assert.equal((await state()).pin, station, 'a drag pins nothing');
+
+    await page.mouse.move(ground.x, ground.y);
+    await sleep(600);
+    await page.mouse.click(ground.x, ground.y);
+    await until((s) => s.pin === null && !s.lit.pinned, 'a second click lets it go');
+
+    // A building stands on the ground and wins over it.
+    const file = await page.evaluate(() => window.CodeXRAgentFlowRuntime.__testing.getView().files.findIndex((entry) => entry.path.endsWith('common/codexrCommonRuntime.js') || entry.path.startsWith('templates/components/common/')));
+    const roof = await screenOf({ file });
+    await page.mouse.move(roof.x, roof.y);
+    await until((s) => s.hoverFile >= 0 && s.hover === null, 'a building in front of the ground');
+    // A folder this city does not have, pinned by the room, is no pin.
+    assert.equal(await page.evaluate(() => { const t = window.CodeXRAgentFlowRuntime.__testing; return t.togglePin(t.getView(), -1, -1, 'district:not/there'); }), null);
+
+    assert.deepEqual(errors.filter((line) => !/favicon|404/.test(line)), []);
+    await page.close();
+    console.log('[agent-flow-harness] districts: passed');
+}
+
 async function runPointingScenario(browser, port) {
     const page = await browser.newPage({ viewport: { width: 1280, height: 720 }, deviceScaleFactor: 2 });
     const errors = [];
@@ -2627,11 +2712,12 @@ async function main() {
         try {
             // --mcp runs only the MCP planets section (#601); --director only the Director camera (#620);
             // --forecast only the Code Forecast weather (#633).
-            const only = ['--mcp', '--director', '--forecast', '--turn-summary', '--share', '--pointing', '--live'].find((flag) => process.argv.includes(flag));
+            const only = ['--mcp', '--director', '--forecast', '--turn-summary', '--share', '--pointing', '--live', '--districts'].find((flag) => process.argv.includes(flag));
             if (!only) { await runScenario(browser, port); }
             if (!only || only === '--mcp') { await runMcpScenario(browser, port); }
             if (!only || only === '--director') { await runDirectorScenario(browser, port); }
             if (!only || only === '--pointing') { await runPointingScenario(browser, port); }
+            if (!only || only === '--districts') { await runDistrictsScenario(browser, port); }
             if (!only || only === '--live') { await runLiveScenario(browser, port); }
             if (!only || only === '--forecast') { await runForecastScenario(browser, port); }
             if (!only || only === '--turn-summary') { await runTurnSummaryScenario(browser, port); }

@@ -587,6 +587,7 @@
     "components/codexr/agent-chat/codexrAgentChatRuntime.js",
     "components/codexr/agent-flow/agentFlowRuntime/agentEffects.js",
     "components/codexr/agent-flow/agentFlowRuntime/airfield.js",
+    "components/codexr/agent-flow/agentFlowRuntime/cityDistricts.js",
     "components/codexr/agent-flow/agentFlowRuntime/cityFacades.js",
     "components/codexr/agent-flow/agentFlowRuntime/cityFloors.js",
     "components/codexr/agent-flow/agentFlowRuntime/cityGhosts.js",

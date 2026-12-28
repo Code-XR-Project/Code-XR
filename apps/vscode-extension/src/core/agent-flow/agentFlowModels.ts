@@ -390,6 +390,8 @@ export interface AgentFlowDataset {
     actors: AgentFlowActor[];
     files: AgentFlowFile[];
     districts: AgentFlowDistrict[];
+    /** The rise of one folder level (metres); absent in older replays, which tell it by their districts. */
+    plateHeight?: number;
     turns: AgentFlowTurn[];
     steps: AgentFlowStep[];
     transitions: AgentFlowTransition[];

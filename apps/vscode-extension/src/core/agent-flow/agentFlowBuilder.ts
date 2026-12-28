@@ -19,7 +19,7 @@ import {
     type AgentFlowSessionInfo,
     type AgentTraceEvent,
 } from './agentFlowModels';
-import { type CityLayout, type LayoutRect, layoutCity, PLATE_HEIGHT } from './agentFlowLayout';
+import { type CityLayout, type LayoutRect, layoutCity } from './agentFlowLayout';
 import { isWindowsRoot, relativeToRoot } from './agentFlowPaths';
 import { foldTraceEvents, type MutableStep } from './agentFlowSteps';
 import { settleStanding } from './agentFlowStanding';
@@ -259,7 +259,7 @@ function datasetDistricts(layout: CityLayout): AgentFlowDataset['districts'] {
     return layout.districts.map((district) => ({
         path: district.path, depth: district.depth,
         x: round(district.x), z: round(district.z), w: round(district.w), d: round(district.d),
-        y: round(district.y ?? (district.depth - 1) * PLATE_HEIGHT),
+        y: round(district.y ?? 0),
     }));
 }
 
@@ -336,6 +336,7 @@ export function buildAgentFlowDataset(input: AgentFlowBuildInput): AgentFlowBuil
         actors,
         files,
         districts: datasetDistricts(layout),
+        plateHeight: round(layout.plateHeight),
         turns,
         steps: steps.map(({ paths: _paths, createdPaths: _created, deletedPaths: _deleted, tree: _tree, movedPaths: _moved, lineTouches: _lines, hitPaths: _hits, mcpRef: _mcp, ...step }) => {
             const floors = stepFloors.get(step.seq);

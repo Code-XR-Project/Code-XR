@@ -338,7 +338,7 @@ test('site marks: blind writes, deletions by step and plate height', () => {
     assert.equal(api.stateAt(removal, 0, removalLine).files[1].deleted, false);
     assert.equal(api.stateAt(removal, 1, removalLine).files[1].deleted, true);
     assert.equal(api.stepVerb(removalLine.steps[1]), 'Delete');
-    assert.ok(Math.abs(api.plateHeightOf(dataset.districts) - 0.014) < 1e-9, 'the babia layout plate height is read from the districts');
+    assert.ok(Math.abs(api.plateHeightOf(dataset.districts) - sample.plateHeight) < 1e-9, 'the babia layout plate height is read from the districts');
     assert.equal(api.plateHeightOf([], undefined), 0.006, 'older datasets keep the thin terraces');
 });
 
@@ -359,7 +359,7 @@ test('files outside the analysis are detected from the district chain', () => {
     assert.deepEqual(outside.sort(), ['CHANGELOG.md', 'test/analysis/dependencyGraphFanTooltip.test.cjs', 'test/analysis/dependencyGraphTooltip.test.cjs']);
 });
 
-test('colour encodings: verb hues, turn ramp, delta caps, district tones', () => {
+test('colour encodings: verb hues, turn ramp, delta caps', () => {
     assert.equal(api.kindColor('read'), '#22d3ee');
     assert.equal(api.kindColor('search'), '#a78bfa');
     assert.equal(api.kindColor('write'), '#fb923c');
@@ -376,7 +376,6 @@ test('colour encodings: verb hues, turn ramp, delta caps, district tones', () =>
     assert.equal(big.color, api.COLORS.deltaUp);
     assert.equal(shrink.color, api.COLORS.deltaDown);
     assert.equal(shrink.sign, -1);
-    assert.notEqual(api.districtTone(1), api.districtTone(3));
 });
 
 test('playback: play advances one step per interval, waits for the hop, stops at the end', () => {

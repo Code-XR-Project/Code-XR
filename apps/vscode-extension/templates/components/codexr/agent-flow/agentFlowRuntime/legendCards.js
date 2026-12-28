@@ -273,7 +273,7 @@
     legend.width = width * LEGEND.scale;
   }
 
-  /** A legend on a building or on a station of the airfield ('hangar', 'tower'). */
+  /** A legend on a building or on a station: the airfield's ('hangar', 'tower'), a planet or a district. */
   function legendShown(legend) {
     return !!legend && !legend.away && (legend.file >= 0 || !!legend.station);
   }
@@ -291,6 +291,7 @@
     if (!legend) { return; }
     legend.station = station || null;
     legend.away = false;
+    markDistrict(v, role, legend.station);
     if (!legend.station && (fileIndex < 0 || !v.files[fileIndex])) {
       legend.file = -1;
       legend.floorIndex = -1;

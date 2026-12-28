@@ -24,6 +24,8 @@ Same chrome as every other Code-XR card (`CodeXRCommonRuntime.createTooltip`): d
 
 A leader line with a marker drops from the card's bottom edge to the pointed floor's middle, or to the roof. Both are read as they stand now: while the floor accordion has the building out, the line ends on the lifted floor (or the opened stack's top) and follows it while the stack opens and folds (#1137, [accordion.md](accordion.md)).
 
+The ground has a card too, the one of its folder: [districts.md](districts.md).
+
 ## Interaction
 
 - Hover: unchanged (pointer poll every 90 ms over the instanced buildings and floors).

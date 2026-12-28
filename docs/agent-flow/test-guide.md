@@ -543,3 +543,19 @@ titled, and the picker's Delete: [sessions.md](sessions.md).
    that prompt.
 3. On an ended Claude Code chat press **Delete**, then **Yes**. Expected: the
    row disappears and the status says "Chat deleted.".
+
+## Districts per folder (#1545)
+
+Design: [districts.md](districts.md).
+
+1. Open Agent Flow and look at the ground: parent folders are at the base and
+   each subfolder stands one step above, with its name along the front edge.
+   A folder and its subfolders have related colours.
+2. Rest the pointer on the ground of a district. Expected: its boundary lights
+   up and its card opens with the name, the path, the level and the counts.
+3. Click: the card stays when the pointer leaves. Click the same ground again:
+   it closes. Drag to look round: nothing is pinned.
+4. Point at a building: its own card opens, not the one of the district.
+5. Step back in the timeline with a district pinned: reads and writes go down.
+6. With two browsers in the room, a card pinned in one shows in the other.
+7. In a headset, do 2 and 3 with the controller's ray.
