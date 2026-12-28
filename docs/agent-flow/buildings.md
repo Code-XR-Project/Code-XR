@@ -10,6 +10,7 @@ The level of finish was set by [Your GitHub as a city](https://notsag.art/code-c
 |---|---|
 | Height, base area | As before: code lines and size of the file |
 | Colour of the walls and of the parapet | As before: what the agent did to the file |
+| **Two tones** | One function each: the wall and the glass of every other function are darker. A tall function has several rows of windows, so a row of windows is not a function |
 | Ledges | One closes each function floor (see [floors.md](floors.md)) |
 | **Lit windows** | A few: nobody has been here. About half: the agent read or wrote it. Almost all: the agent is here now. When the session knows the function, only that floor lights up |
 | Window style, plan (square, round, cut corners), steps, things on the roof, light tint | Nothing. They come from the file's path, so a file always looks the same. Most files of a folder share the window style, so a district reads as a neighbourhood |

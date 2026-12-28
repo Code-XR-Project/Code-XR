@@ -6,6 +6,7 @@
 
 - **Detailed buildings in Agent Flow** (#1542): facades with windows, round, cut-corner and stepped towers, and roofs with parapets, water tanks, solar panels or helipads.
   - Lit windows tell where the agent has been, and almost the whole floor lights up where it is now.
+  - Each function is still one band of the building, light and dark in turn.
   - Up close there are rooms behind the glass. Height, area and colours mean the same as before.
   - A file always gets the same building.
 - **Choose what opens when an analysis starts** (#1217): Analysis Settings > First View, or the setting `codeXR.analysis.firstView`.

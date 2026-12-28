@@ -200,7 +200,7 @@
     var hidden = height <= 0.0005 || !!c.demolitions[index] || (c.fade && c.fade[index] < FADE_OPAQUE);
     var total = floorWeightTotal(c, start, count);
     var offsets = c.floorOffsets[index] || [];
-    var layout = { y: c.baseY[index], w: file.w * FOOTPRINT_FILL, d: file.d * FOOTPRINT_FILL, rects: [], look: c.looks[index], count: count, scale: 1, ground: 1 };
+    var layout = { y: c.baseY[index], w: file.w * FOOTPRINT_FILL, d: file.d * FOOTPRINT_FILL, rects: [], look: c.looks[index], count: count, scale: 1, rank: 0 };
     for (var f = 0; f < count; f += 1) {
       var weight = Math.max(0, c.floorWeights[start + f]);
       var floorHeight = !hidden && total > FLOOR_TOTAL_EPS ? height * weight / total : 0;
@@ -222,9 +222,9 @@
     c.matrix.setPosition(file.x, layout.y + lift, file.z);
     onFloor(c, slot, function (mesh, facades, at) {
       mesh.setMatrixAt(at, c.matrix);
-      writeFacade(facades, at, layout.look, floor, layout.ground, c.floorLights[slot]);
+      writeFacade(facades, at, layout.look, floor, floorEdges(layout.rank), c.floorLights[slot]);
     });
-    layout.ground = 0;
+    layout.rank += 1;
     if (weight >= 0.999) { layout.rects.push({ floor: floor, y0: layout.y, y1: layout.y + floorHeight, scale: layout.scale }); }
     layout.y += floorHeight;
   }

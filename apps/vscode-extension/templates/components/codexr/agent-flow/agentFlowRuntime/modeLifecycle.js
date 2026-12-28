@@ -334,6 +334,8 @@
     __testing: {
       buildingLook: buildingLook,
       floorPlanScale: floorPlanScale,
+    floorEdges: floorEdges,
+    twoTone: twoTone,
       floorLight: floorLight,
       rooftopPlan: rooftopPlan,
       facadeGeometry: facadeGeometry,

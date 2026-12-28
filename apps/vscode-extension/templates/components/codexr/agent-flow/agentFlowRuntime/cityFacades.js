@@ -10,7 +10,7 @@
   // with cut corners); on the CPU it stays the box, which is what the
   // raycaster picks: the whole footprint answers to the pointer.
   //
-  // Per instance, `codexrFacade` = (seed + floor, style + 8 * plan, 1 ground + 2 top, light).
+  // Per instance, `codexrFacade` = (seed + floor, style + 8 * plan, 1 ground + 2 top + 4 dark floor, light).
   // `light` is the share of windows lit: it tells where the agent has been.
 
   var FACADE_STRIPS = 4;
@@ -65,6 +65,14 @@
     var share = count > 1 ? index / count : 0;
     return (FACADE_PROFILES[look?.profile] || []).reduce(function (scale, step) { return share >= step[0] ? step[1] : scale; }, 1);
   }
+
+  /**
+   * What the shader has to know about the floor `rank` places above the
+   * street: 1 for street level, 4 for the dark one of each pair. Its glass is
+   * darker too, or the windows would hide the two tones: a tall function has
+   * several rows of windows, so a row is not a function and a tone is.
+   */
+  function floorEdges(rank) { return (rank === 0 ? 1 : 0) + 4 * (rank % 2); }
 
   /** The share of lit windows for a floor (or a whole building) with those touches. */
   function facadeLight(touches, now) {
@@ -271,6 +279,7 @@
     '  float style = floor(vCxLook.y + 0.5);',
     '  float edges = floor(vCxLook.z + 0.5);',
     '  float ground = mod(edges, 2.0);',
+    '  float tone = edges > 3.5 ? 0.6 : 1.15;',
     // A little warmth or cold per building; the state colour stays in charge.
     '  wall *= mix(vec3(1.10, 1.0, 0.90), vec3(0.92, 1.0, 1.10), seed) * (1.05 + 0.4 * fract(seed * 17.0));',
     '  if (vCxFace.x > 1.5) { wall *= 0.45; return; }',
@@ -344,7 +353,7 @@
     '  vec3 ray = normalize(vCxRay);',
     '  float skim = pow(1.0 - clamp(ray.z, 0.0, 1.0), 3.0);',
     '  vec3 pale = mix(vec3(0.035, 0.055, 0.085), vec3(0.30, 0.42, 0.56), clamp(0.10 + 0.6 * skim - 0.30 * ray.y + 0.22 * (dice - 0.5) * each, 0.0, 1.0));',
-    '  vec3 paneColor = mix(pale, state * 0.75, tint) * (1.0 - shade);',
+    '  vec3 paneColor = mix(pale, state * 0.75, tint) * (1.0 - shade) * tone;',
     '  vec3 lamp = mix(vec3(0.95, 0.70, 0.38), vec3(0.78, 0.84, 0.92), step(0.7, fract(dice * 11.0)) * each) * 0.62;',
     '  float open = glass * (1.0 - 0.8 * bars);',
     '  if (near > 0.01 && open > 0.01 && codexrDetail > 0.5) {',
