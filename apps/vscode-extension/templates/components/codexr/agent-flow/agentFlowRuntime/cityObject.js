@@ -23,6 +23,8 @@
     c.plateHeight = plateHeightOf(c.districts, data.plateHeight);
     buildPlates(c);
     buildBuildings(c);
+    attachPlates(c);
+    buildStreetNames(c);
     buildFloors(c, null);
     el.object3D.add(group);
     el.codexrCity = c;
@@ -199,6 +201,7 @@
       Object.keys(c.rubble || {}).forEach(function (key) { clearRubble(c, Number(key)); });
       c.group.parent?.remove(c.group);
       c.buildingsEl?.parentNode?.removeChild?.(c.buildingsEl);
+      c.streetNamesEl?.parentNode?.removeChild?.(c.streetNamesEl);
       disposeTracked(c);
       if (c.el) { c.el.codexrCity = null; }
     }

@@ -78,8 +78,6 @@
     muted: '#94a3b8',
     panel: '#0f172a'
   };
-  // District plates: slate tones that darken one step per folder level.
-  var DISTRICT_TONES = ['#2c3b52', '#283649', '#243142', '#202c3b', '#1c2734', '#18222d'];
   // Workers: the main agent is emerald (ACCENT); subagents cycle these.
   var ACTOR_PALETTE = ['#38bdf8', '#f472b6', '#facc15', '#a78bfa', '#fb923c'];
   // Live construction effects at once (scaffolds, cones, beacons, signs).

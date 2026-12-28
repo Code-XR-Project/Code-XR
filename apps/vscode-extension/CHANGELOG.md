@@ -4,6 +4,11 @@
 
 #### Added
 
+- **Folders as districts in Agent Flow** (#1545): parent folders are the ground of the city, and each subfolder is a terrace one step above.
+  - Each branch of the folder tree has its own colours, a bright kerb and a street between neighbours.
+  - The name of each folder is written along its front edge.
+  - Point at the ground to see which folder it is: path, level, files, lines, reads and writes at that moment of the session.
+  - Click to keep the card and the lit boundary. Everybody in the room sees it.
 - **Detailed buildings in Agent Flow** (#1542): facades with windows, round, cut-corner and stepped towers, and roofs with parapets, water tanks, solar panels or helipads.
   - Lit windows tell where the agent has been, and almost the whole floor lights up where it is now.
   - Each function is still one band of the building, light and dark in turn.

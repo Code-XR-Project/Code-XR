@@ -10,6 +10,7 @@
     "cityFacades.js",
     "cityRooftops.js",
     "cityScene.js",
+    "cityDistricts.js",
     "citySite.js",
     "cityGhosts.js",
     "cityObject.js",

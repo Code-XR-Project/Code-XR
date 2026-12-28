@@ -66,6 +66,7 @@
 
   /** The top a legend stands on: the roof as it stands now (the opened accordion's top), or the station's anchor. */
   function legendRoof(v, legend, target) {
+    if (isDistrictStation(legend.station)) { return districtRoof(v, legend.station) || target; }
     if (legend.station || !target) { return target; }
     return { x: target.x, y: leaderEndY(v, legend.file, -1), z: target.z };
   }
@@ -238,7 +239,7 @@
 
   /**
    * Hover (showTooltip keeps its name: the harness drives it). `station`
-   * ('hangar' or 'tower') points an airfield station instead of a building.
+   * points something else than a building: 'hangar', 'tower', a planet, a district.
    */
   function showTooltip(v, fileIndex, floorIndex, station) {
     var floor = Number.isInteger(floorIndex) ? floorIndex : -1;
@@ -268,6 +269,8 @@
 
   /** The one legend kept open: { file, floor, station }, or null for none. */
   function setPin(v, pin) {
+    // A folder the room pinned that this page's city does not have.
+    if (isDistrictStation(pin?.station) && !districtPlate(v, pin.station)) { pin = null; }
     if (!pin && !v.pin) { return null; }
     v.pin = pin;
     if (pin) {
@@ -340,13 +343,17 @@
     return nodes;
   }
 
-  /** The building (and floor), or the airfield station, under a pointer intersection: { file, floor, station }. */
+  /** The building (and floor), or the station (airfield, planet, district), under a pointer intersection: { file, floor, station }. */
   function pickFromIntersection(intersection) {
     var station = intersection?.object?.userData?.station || null;
     // A turn ring: no building, the turn it stands for (#1127).
     if (intersection?.object?.name === 'agentFlowTurnRings') {
       var ringTurn = intersection.object.userData?.turns?.[intersection.instanceId];
       return { file: -1, floor: -1, station: null, turn: Number.isInteger(ringTurn) ? ringTurn : -1 };
+    }
+    // The ground: the district under the pointer (none on the base or between two of them).
+    if (intersection?.object?.name === 'agentFlowPlates') {
+      return { file: -1, floor: -1, station: intersection.object.userData?.stations?.[intersection.instanceId] || null };
     }
     if (station) { return { file: -1, floor: -1, station: station }; }
     return { file: fileFromIntersection(intersection), floor: floorFromIntersection(intersection)?.floor ?? -1, station: null };
@@ -369,11 +376,13 @@
         return;
       }
       if (pick.file < 0 && !pick.station) { return; }
+      if (isDistrictStation(pick.station) && v.draggedGround?.()) { return; }
       event.stopPropagation?.();
       togglePinByPerson(v, pick.file, pick.floor, pick.station);
     };
     v.buildingsEl.addEventListener('click', handler);
-    v.unbindLegendClicks = function () { v.buildingsEl?.removeEventListener?.('click', handler); };
+    bindGroundDrag(v);
+    v.unbindLegendClicks = function () { v.unbindGroundDrag(); v.buildingsEl?.removeEventListener?.('click', handler); };
   }
 
   /**
@@ -421,5 +430,5 @@
       hoveredFloor = pick.floor;
       hoveredStation = pick.station;
     });
-    showTooltip(v, hovered, hoveredFloor, hoveredStation);
+    showTooltip(v, hovered, hoveredFloor, restedStation(v, hoveredStation, timeMs));
   }

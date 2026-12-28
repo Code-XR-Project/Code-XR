@@ -5,9 +5,9 @@
   // ("quarters"), files are buildings standing on their deepest plate.
   //
   // One InstancedMesh for every building (per-instance colour and height),
-  // one for the plates, one for roof tints. The buildings live on a child
-  // entity that alone carries the raycaster class (hover tooltips); plates,
-  // roofs, scaffolds and foundations are decoration.
+  // one for the plates (cityDistricts.js), one for roof tints. Buildings and
+  // plates live on a child entity that alone carries the raycaster class
+  // (hover legends); roofs, scaffolds and foundations are decoration.
   //
   // Everything else on the table (workers, effects, overlays) goes through the
   // API a city returns (createCity) and the component exposes:
@@ -74,10 +74,12 @@
     return depth;
   }
 
-  function outsideStripRect(files, outside) {
+  function outsideStripRect(files, outside, districts) {
     var box = null;
+    // Older datasets count the files of the root folder as outside too: those stand in the city, not on the strip.
+    var cityEnd = (districts || []).reduce(function (max, district) { return Math.max(max, district.x + district.w / 2); }, -Infinity);
     files.forEach(function (file, index) {
-      if (!outside[index]) { return; }
+      if (!outside[index] || file.x < cityEnd) { return; }
       var x0 = file.x - file.w / 2;
       var x1 = file.x + file.w / 2;
       var z0 = file.z - file.d / 2;
@@ -101,37 +103,6 @@
     var ratios = districts.filter(function (district) { return Number.isFinite(district.y) && district.depth > 1 && district.y > 0; })
       .map(function (district) { return district.y / (district.depth - 1); }).sort(function (a, b) { return a - b; });
     return ratios.length ? ratios[Math.floor(ratios.length / 2)] : PLATE_STEP;
-  }
-
-  function buildPlates(c) {
-    var T = three();
-    var districts = c.districts.slice().sort(function (a, b) { return a.depth - b.depth; });
-    var strip = outsideStripRect(c.files, c.outside);
-    var step = c.plateHeight;
-    var plates = [{ x: 0, z: 0, w: CITY.width + 0.06, d: CITY.depth + 0.06, y0: -step, y1: 0, color: '#172131' }];
-    districts.forEach(function (district) {
-      // Explicit y: the plate spans [y, y + plateHeight]; else the top of a
-      // depth-d terrace is at d * PLATE_STEP.
-      var y0 = Number.isFinite(district.y) ? district.y : (district.depth - 1) * step;
-      plates.push({ x: district.x, z: district.z, w: district.w, d: district.d, y0: y0, y1: y0 + step, color: districtTone(district.depth) });
-    });
-    if (strip) {
-      plates.push({ x: strip.x, z: strip.z, w: strip.w, d: strip.d, y0: 0, y1: step, color: '#2f2a3d' });
-    }
-    var geometry = track(c, new T.BoxGeometry(1, 1, 1));
-    geometry.translate(0, 0.5, 0);
-    var material = track(c, new T.MeshStandardMaterial({ color: '#ffffff', roughness: 0.92, metalness: 0.02, flatShading: true }));
-    var mesh = new T.InstancedMesh(geometry, material, plates.length);
-    plates.forEach(function (plate, index) {
-      c.matrix.makeScale(Math.max(0.001, plate.w), Math.max(0.0005, plate.y1 - plate.y0), Math.max(0.001, plate.d));
-      c.matrix.setPosition(plate.x, plate.y0, plate.z);
-      mesh.setMatrixAt(index, c.matrix);
-      mesh.setColorAt(index, c.color.set(plate.color));
-    });
-    mesh.name = 'agentFlowPlates';
-    c.group.add(mesh);
-    c.plates = mesh;
-    c.strip = strip;
   }
 
   function buildBuildings(c) {

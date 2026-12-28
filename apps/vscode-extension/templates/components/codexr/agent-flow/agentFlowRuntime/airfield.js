@@ -357,6 +357,7 @@
 
   function stationAnchor(v, station) {
     if (isPlanetStation(station)) { return planetAnchor(v, station); }
+    if (isDistrictStation(station)) { return districtAnchor(v, station); }
     if (station === 'hangar') {
       var shape = hangarShape(v);
       return { x: shape.x, y: shape.height, z: shape.z };
@@ -375,6 +376,7 @@
 
   function stationCardModel(v, station, pinned) {
     if (isPlanetStation(station)) { return planetCardModel(v, station, pinned); }
+    if (isDistrictStation(station)) { return districtCardModel(v, station, pinned); }
     var workers = v.workerInfo || workersAt(v.timeline, v.cityState?.stepIndex ?? -1);
     var subs = workers.filter(function (info) { return v.timeline.actors[info.actor]?.kind !== 'main'; });
     if (station === 'hangar') {

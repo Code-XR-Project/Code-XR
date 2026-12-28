@@ -560,7 +560,7 @@ test('the city is a boats plan: nested quarters rise one plate per level and hol
         const home = layout.districts.filter((d) => file.path.startsWith(`${d.path}/`)).sort((a, b) => b.depth - a.depth)[0];
         if (!home) { continue; }
         assert.ok(inside(home, rect), `${file.path} stands on its quarter`);
-        assert.ok(Math.abs(rect.y - (home.y + 0.014)) < 1e-9, `${file.path} stands on top of its quarter's plate`);
+        assert.ok(Math.abs(rect.y - (home.y + layout.plateHeight)) < 1e-9, `${file.path} stands on top of its quarter's plate`);
     }
     for (const district of layout.districts) {
         const parent = layout.districts.filter((d) => district.path.startsWith(`${d.path}/`)).sort((a, b) => b.depth - a.depth)[0];

@@ -29,6 +29,8 @@ export interface CityLayout {
     districts: Array<LayoutRect & { path: string; depth: number }>;
     /** The strip reserved for files outside the base layout, when any were placed. */
     extraStrip: LayoutRect | null;
+    /** The rise of one folder level (metres). */
+    plateHeight: number;
     /** The files of the city itself (not of the strip), in their order: a rebuild keeps this choice. */
     basePaths: string[];
 }
@@ -46,8 +48,21 @@ const FILE_GAP = 0.012;
 const EXTRA_STRIP_RATIO = 0.16;
 /** Files the strip has room for before its cells shrink; then it doubles, so arrivals move it only at 24, 48, 96... */
 const STRIP_FIRST_CAPACITY = 24;
-/** The rise of each folder level's plate (babia's zone elevation), metres. */
-export const PLATE_HEIGHT = 0.014;
+/** The rise of each folder level's terrace (babia's zone elevation), metres: tall enough to read as a step. */
+const LEVEL_RISE = 0.032;
+/** What all the levels of a deep project may rise together, so the city stays under the eye line. */
+const MAX_TOTAL_RISE = 0.17;
+/**
+ * The ground a district leaves round its content, metres (#1545): the front
+ * strip carries the folder's name and is wider the higher the folder is in the
+ * tree; the street is the parent's ground seen between two siblings.
+ */
+const FRONT_STRIP = [0.09, 0.062, 0.046];
+const SIDE_STRIP = 0.014;
+const STREET = 0.016;
+/** With many districts the ground shrinks with their mean side, and never takes more than this from the buildings' scale. */
+const STRIP_PER_SIDE = 3.2;
+const MIN_BUILDING_SCALE = 0.7;
 /** How far the city may be stretched on one axis to fill the table (babia fits x and z separately). */
 const MAX_STRETCH = 1.6;
 
@@ -100,7 +115,7 @@ function buildTree(inputs: LayoutInput[]): DirNode {
  * everything placed so far (right side top to bottom, bottom side right to
  * left, left side bottom to top, top side left to right), each side pushing
  * the city's limits out for the next lap. Folders ("quarters") are laid out
- * the same way, recursively, and travel as one block with a border around it.
+ * the same way, recursively, and travel as one block with its ground around it.
  * Coordinates here are babia's: x to the right, y up the plan (z = -y).
  */
 interface BoatsBox {
@@ -182,35 +197,45 @@ interface BoatsNode {
     children: Array<{ x: number; y: number; node: BoatsNode | null; file: LayoutInput | null; side: number; dir: DirNode | null }>;
 }
 
-interface BoatsUnits {
-    border: number;
+/** The ground round a district, in babia units (x and y are scaled apart). */
+interface Ground {
+    sideX: number;
+    back: number;
+    front: number;
+    streetX: number;
+    streetY: number;
 }
+
+type GroundOf = (depth: number) => Ground;
+
+const NO_GROUND: Ground = { sideX: 0, back: 0, front: 0, streetX: 0, streetY: 0 };
 
 /** Largest first, so the spiral starts from the heaviest block; ties by name, so the plan is deterministic. */
 function byWeight(a: { weight: number; key: string }, b: { weight: number; key: string }): number {
     return b.weight - a.weight || (a.key < b.key ? -1 : a.key > b.key ? 1 : 0);
 }
 
-function layoutBoats(node: DirNode, units: BoatsUnits): BoatsNode {
+function layoutBoats(node: DirNode, groundOf: GroundOf): BoatsNode {
     const entries: Array<{ weight: number; key: string; dir: DirNode | null; file: LayoutInput | null }> = [
         ...[...node.dirs.values()].map((dir) => ({ weight: dir.weight, key: dir.path, dir, file: null })),
         ...node.files.map((file) => ({ weight: file.weight, key: file.path, dir: null, file })),
     ].sort(byWeight);
     const laid = entries.map((entry) => {
         if (entry.dir) {
-            const child = layoutBoats(entry.dir, units);
+            const child = layoutBoats(entry.dir, groundOf);
             return { entry, box: { w: child.w, d: child.d }, child, side: 0 };
         }
         const side = Math.sqrt(Math.max(1, entry.weight));
         return { entry, box: { w: side, d: side }, child: null, side };
     });
     const result = spiral(laid.map((item) => item.box));
-    const border = node.depth > 0 ? units.border : 0;
+    const ground = node.depth > 0 ? groundOf(node.depth) : NO_GROUND;
     const cx = (result.left + result.right) / 2;
-    const cy = (result.down + result.up) / 2;
+    // The front (the viewer's side, down in babia's plan) is wider than the back.
+    const cy = (result.down + result.up) / 2 + (ground.back - ground.front) / 2;
     return {
-        w: result.right - result.left + border * 2,
-        d: result.up - result.down + border * 2,
+        w: result.right - result.left + (ground.sideX + ground.streetX) * 2,
+        d: result.up - result.down + ground.back + ground.front + ground.streetY * 2,
         children: laid.map((item, index) => ({
             x: result.placed[index].x - cx,
             y: result.placed[index].y - cy,
@@ -242,29 +267,84 @@ function fitScale(cityRect: LayoutRect, plan: BoatsNode): { sx: number; sz: numb
     return { sx, sz };
 }
 
-/** The analysed files as the boats city inside `cityRect`, written into `files` and `districts`. */
+function countDistricts(node: DirNode): number {
+    let count = 0;
+    for (const child of node.dirs.values()) { count += 1 + countDistricts(child); }
+    return count;
+}
+
+function deepestLevel(node: DirNode): number {
+    let depth = node.depth;
+    for (const child of node.dirs.values()) { depth = Math.max(depth, deepestLevel(child)); }
+    return depth;
+}
+
+/** One level's rise for a project `levels` folders deep. */
+function plateHeightFor(levels: number): number {
+    return Math.min(LEVEL_RISE, MAX_TOTAL_RISE / Math.max(1, levels));
+}
+
+/** The metres of ground a district at `depth` gets, `size` of the full measure, at a given scale. */
+function groundAt(size: number, sx: number, sz: number): GroundOf {
+    return (depth) => ({
+        sideX: SIDE_STRIP * size / sx,
+        back: SIDE_STRIP * size / sz,
+        front: FRONT_STRIP[Math.min(depth, FRONT_STRIP.length) - 1] * size / sz,
+        streetX: STREET * size / sx,
+        streetY: STREET * size / sz,
+    });
+}
+
+/**
+ * The plan with its districts' ground measured in metres. The ground changes
+ * the scale it is measured with, so a few passes settle it; when it would
+ * take too much from the buildings, it is tried smaller.
+ */
+function planWithGround(tree: DirNode, cityRect: LayoutRect): { plan: BoatsNode; sx: number; sz: number; ground: GroundOf } {
+    const bare = layoutBoats(tree, () => NO_GROUND);
+    const full = fitScale(cityRect, bare);
+    const meanSide = Math.sqrt((cityRect.w * cityRect.d) / Math.max(1, countDistricts(tree)));
+    let size = Math.min(1, meanSide * STRIP_PER_SIDE);
+    for (; size > 0.02; size *= 0.7) {
+        let { sx, sz } = full;
+        let ground = groundAt(size, sx, sz);
+        let plan = bare;
+        for (let pass = 0; pass < 5; pass += 1) {
+            ground = groundAt(size, sx, sz);
+            plan = layoutBoats(tree, ground);
+            ({ sx, sz } = fitScale(cityRect, plan));
+        }
+        if (Math.sqrt(sx * sz) >= Math.sqrt(full.sx * full.sz) * MIN_BUILDING_SCALE) { return { plan, sx, sz, ground }; }
+    }
+    return { plan: bare, ...full, ground: () => NO_GROUND };
+}
+
+/** The analysed files as the boats city inside `cityRect`, written into `files` and `districts`; returns the rise of a level. */
 function layoutBaseCity(
     base: LayoutInput[],
     cityRect: LayoutRect,
     box: { width: number; depth: number },
     files: CityLayout['files'],
     districts: CityLayout['districts'],
-): void {
+): number {
     const tree = buildTree(base);
     const maxSide = Math.sqrt(Math.max(1, ...base.map((file) => file.weight)));
-    const units: BoatsUnits = { border: Math.max(1.5, maxSide * 0.06) };
-    const plan = layoutBoats(tree, units);
-    const { sx, sz } = fitScale(cityRect, plan);
+    const { plan, sx, sz, ground } = planWithGround(tree, cityRect);
+    const plateHeight = plateHeightFor(deepestLevel(tree));
     // babia units -> table metres, centred in the city rect (corner coordinates).
     const originX = cityRect.x + cityRect.w / 2;
     const originZ = cityRect.z + cityRect.d / 2;
-    const gap = units.border * 0.35;
+    const gap = Math.max(1.5, maxSide * 0.06) * 0.35;
     const place = (laid: BoatsNode, dir: DirNode, cx: number, cy: number): void => {
         if (dir.depth > 0) {
+            // The block includes the street round it: the terrace stands inside.
+            const { streetX, streetY } = ground(dir.depth);
+            const w = laid.w - streetX * 2;
+            const d = laid.d - streetY * 2;
             districts.push({
                 path: dir.path, depth: dir.depth,
-                ...centred({ x: originX + (cx - laid.w / 2) * sx, z: originZ - (cy + laid.d / 2) * sz, w: laid.w * sx, d: laid.d * sz }, box),
-                y: (dir.depth - 1) * PLATE_HEIGHT,
+                ...centred({ x: originX + (cx - w / 2) * sx, z: originZ - (cy + d / 2) * sz, w: w * sx, d: d * sz }, box),
+                y: (dir.depth - 1) * plateHeight,
             });
         }
         for (const child of laid.children) {
@@ -276,12 +356,13 @@ function layoutBaseCity(
                 const side = Math.max(child.side - gap, child.side * 0.55);
                 files.set(child.file.path, {
                     ...centred({ x: originX + (x - side / 2) * sx, z: originZ - (y + side / 2) * sz, w: side * sx, d: side * sz }, box),
-                    y: dir.depth * PLATE_HEIGHT,
+                    y: dir.depth * plateHeight,
                 });
             }
         }
     };
     place(plan, tree, 0, 0);
+    return plateHeight;
 }
 
 /** The city's share of the table: all of it, or what the reserved strip leaves (none when only the strip is drawn). */
@@ -303,6 +384,7 @@ function layoutExtraStrip(
     stripRect: LayoutRect,
     box: { width: number; depth: number },
     files: CityLayout['files'],
+    plateHeight: number,
 ): LayoutRect {
     // A plain grid, in arrival order, with cells sized for a capacity and not
     // for the count: a new file does not move the old ones while there is room.
@@ -314,7 +396,11 @@ function layoutExtraStrip(
     extra.forEach((file, index) => {
         const column = Math.floor(index / perColumn);
         const row = index % perColumn;
-        files.set(file.path, centred(inset({ x: inner.x + column * cell, z: inner.z + row * cell, w: cell, d: cell }, FILE_GAP * 2), box));
+        files.set(file.path, {
+            ...centred(inset({ x: inner.x + column * cell, z: inner.z + row * cell, w: cell, d: cell }, FILE_GAP * 2), box),
+            // On the strip's own plate, one level up.
+            y: plateHeight,
+        });
     });
     return centred(stripRect, box);
 }
@@ -331,12 +417,13 @@ export function layoutCity(base: LayoutInput[], extra: LayoutInput[] = [], box =
     const hasExtra = extra.length > 0 || reserveStrip;
     const { cityW, cityRect } = cityArea(hasExtra, base.length > 0, box);
 
+    let plateHeight = LEVEL_RISE;
     if (base.length > 0 && cityRect.w > 0) {
-        layoutBaseCity(base, cityRect, box, files, districts);
+        plateHeight = layoutBaseCity(base, cityRect, box, files, districts);
     }
     let extraStrip: LayoutRect | null = null;
     if (hasExtra && (extra.length > 0 || base.length > 0)) {
-        extraStrip = layoutExtraStrip(extra, stripArea(base.length > 0, cityW, box), box, files);
+        extraStrip = layoutExtraStrip(extra, stripArea(base.length > 0, cityW, box), box, files, plateHeight);
     }
-    return { files, districts, extraStrip, basePaths: base.map((file) => file.path) };
+    return { files, districts, extraStrip, plateHeight, basePaths: base.map((file) => file.path) };
 }
