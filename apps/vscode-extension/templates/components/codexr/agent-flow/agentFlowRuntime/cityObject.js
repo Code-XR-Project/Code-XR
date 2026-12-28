@@ -44,6 +44,12 @@
       var file = c.files[index];
       return file ? { w: file.w * FOOTPRINT_FILL, d: file.d * FOOTPRINT_FILL } : { w: 0, d: 0 };
     },
+    /** The plan at roof level: smaller than the footprint on a tower that steps in. */
+    getTopFootprint: function (c, index) {
+      var foot = cityApi.getFootprint(c, index);
+      var scale = topScaleOf(c, index);
+      return { w: foot.w * scale, d: foot.d * scale };
+    },
     getHeight: function (c, index) { return c.heights[index] || 0; },
     setBuildingHeight: function (c, index, height, animate, durationMs) {
       if (!c.files[index]) { return false; }
@@ -99,9 +105,17 @@
     setRoofTint: function (c, index, hex) {
       if (!c.files[index] || c.tints[index] === (hex || null)) { return; }
       c.tints[index] = hex || null;
-      if (hex) { c.roofs.setColorAt(index, c.color.set(hex)); }
+      c.roofs.setColorAt(index, c.color.set(hex || COLORS.parapet));
       writeRoofMatrix(c, index);
     },
+    /** The share of a building's windows that are lit (facadeLight). */
+    setBuildingLight: function (c, index, light) {
+      setFacadeLight(c.facades, index, light);
+      setFacadeLight(c.ghostFacades, index, light);
+    },
+    /** Rooms and brick only while the scene has frames to spare. */
+    setFacadeDetail: function (c, on) { c.facadeDetail.value = on ? 1 : 0; },
+    setRooftopsVisible: setRooftopsVisible,
     addScaffold: addScaffold,
     removeScaffold: removeScaffold,
     hasScaffold: function (c, index) { return !!c.scaffolds[index]; },
@@ -286,10 +300,15 @@
     var context = { focus: focus, unread: unread, involved: involved };
     cityState.files.forEach(function (fileState, index) {
       var paint = buildingPaint(v, fileState, index, context);
+      // The heat view speaks in colours only: lights would water them down.
+      paint.light = state.toggles.heat ? 0 : facadeLight(fileState.touches, !!focus[index]);
       paints[index] = paint;
       if (v.city.setBuildingColor(index, paint.hex)) { dirty = true; }
       v.city.setRoofTint(index, state.toggles.heat ? null : roofTintFor(fileState));
+      v.city.setBuildingLight(index, paint.light);
     });
+    // The heat view stacks its delta caps on the roofs.
+    v.city.setRooftopsVisible(!state.toggles.heat);
     if (dirty) { v.city.flush(); }
     applyFloors(v, cityState, paints, !!animate);
   }

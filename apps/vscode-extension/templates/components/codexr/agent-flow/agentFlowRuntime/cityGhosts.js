@@ -4,8 +4,8 @@
   // A building that hides the one an agent works on fades out: its instance
   // leaves the opaque mesh (zero matrix) for the ghost mesh, drawn after every
   // opaque object without writing depth, so whatever stands behind it stays
-  // visible. Each ghost carries its own alpha (an instanced attribute patched
-  // into the material), so buildings fade in and out independently. A light
+  // visible. Each ghost carries its own alpha (an instanced attribute of the
+  // facade material, cityFacades.js), so buildings fade in and out independently. A light
   // outline keeps the faded block legible as a building rather than a smudge.
 
   var FADE_OPAQUE = 0.999;
@@ -26,28 +26,18 @@
     return style.tint ? mixHex(hex, style.tint, style.tintMix) : hex;
   }
 
-  function patchInstanceAlpha(material) {
-    material.onBeforeCompile = function (shader) {
-      shader.vertexShader = 'attribute float codexrAlpha;\nvarying float vCodexrAlpha;\n'
-        + shader.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n  vCodexrAlpha = codexrAlpha;');
-      shader.fragmentShader = 'varying float vCodexrAlpha;\n'
-        + shader.fragmentShader.replace('#include <color_fragment>', '#include <color_fragment>\n  diffuseColor.a *= vCodexrAlpha;');
-    };
-    material.customProgramCacheKey = function () { return 'codexr-instance-alpha'; };
-    return material;
-  }
-
   function buildGhostLayer(c, count) {
     var T = three();
-    var geometry = track(c, new T.BoxGeometry(1, 1, 1));
-    geometry.translate(0, 0.5, 0);
+    var geometry = track(c, facadeGeometry(T, FACADE_STRIPS));
+    c.ghostFacades = facadeAttribute(T, geometry, count);
+    c.looks.forEach(function (look, index) { writeFacade(c.ghostFacades, index, look, 0, 3, FACADE_LIGHT.rest); });
     c.ghostAlpha = new T.InstancedBufferAttribute(new Float32Array(count).fill(1), 1);
     c.ghostAlpha.setUsage?.(T.DynamicDrawUsage);
     geometry.setAttribute('codexrAlpha', c.ghostAlpha);
-    var material = track(c, patchInstanceAlpha(new T.MeshStandardMaterial({
+    var material = track(c, patchFacadeMaterial(new T.MeshStandardMaterial({
       color: '#ffffff', roughness: 0.35, metalness: 0.05, flatShading: true,
       transparent: true, depthWrite: false, side: T.DoubleSide, forceSinglePass: true
-    })));
+    }), c.facadeDetail, 'alpha'));
     var ghosts = new T.InstancedMesh(geometry, material, count);
     ghosts.name = 'agentFlowGhostBuildings';
     ghosts.instanceMatrix.setUsage?.(T.DynamicDrawUsage);

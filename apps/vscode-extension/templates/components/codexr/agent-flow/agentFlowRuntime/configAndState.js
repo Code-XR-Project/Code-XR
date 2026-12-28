@@ -67,6 +67,7 @@
     mcp: '#e879f9',
     base: '#526177',
     baseDark: '#3b4759',
+    parapet: '#75839a',
     outside: '#5f5b7a',
     deltaUp: '#f87171',
     deltaDown: '#60a5fa',
@@ -108,6 +109,8 @@
     sourcesRequested: false,
     toggles: { trail: true, heat: false, blast: false, rings: false, seeThrough: true, forecast: true },
     motion: true,
+    // Rooms and brick on the facades; off while the frame rate is at its lowest (cityFacades.js).
+    facadeDetail: true,
     status: '',
     statusError: false,
     disposables: [],

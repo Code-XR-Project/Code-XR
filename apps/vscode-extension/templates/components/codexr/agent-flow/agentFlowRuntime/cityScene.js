@@ -24,6 +24,8 @@
   var FOOTPRINT_FILL = 0.86;
   var CITY_COMPONENT = 'codexr-city';
   var HAZARD_CAP = 80;
+  // The rim round a roof: how far out, how tall, and how much of it stands above the roof.
+  var PARAPET = { pad: 0.003, height: 0.0056, rise: 0.0026 };
 
   var NO_KEYS = [];
 
@@ -135,9 +137,12 @@
   function buildBuildings(c) {
     var T = three();
     var count = Math.max(1, c.files.length);
-    var geometry = track(c, new T.BoxGeometry(1, 1, 1));
-    geometry.translate(0, 0.5, 0);
-    var material = track(c, new T.MeshStandardMaterial({ color: '#ffffff', roughness: 0.58, metalness: 0.06, flatShading: true }));
+    c.looks = c.files.map(buildingLook);
+    c.facadeDetail = { value: state.facadeDetail === false ? 0 : 1 };
+    var geometry = track(c, facadeGeometry(T, FACADE_STRIPS));
+    c.facades = facadeAttribute(T, geometry, count);
+    c.looks.forEach(function (look, index) { writeFacade(c.facades, index, look, 0, 3, FACADE_LIGHT.rest); });
+    var material = track(c, patchFacadeMaterial(new T.MeshStandardMaterial({ color: '#ffffff', roughness: 0.72, metalness: 0.04, flatShading: true }), c.facadeDetail));
     var mesh = new T.InstancedMesh(geometry, material, count);
     mesh.name = 'agentFlowBuildings';
     mesh.instanceMatrix.setUsage?.(T.DynamicDrawUsage);
@@ -156,14 +161,19 @@
     for (var b = 0; b < count; b += 1) { mesh.setMatrixAt(b, c.zero); }
     if (!c.files.length) { mesh.count = 0; }
     c.buildings = mesh;
-    // Roof tints: a thin cap per building, hidden (zero scale) until tinted.
-    var roofs = new T.InstancedMesh(track(c, new T.BoxGeometry(1, 1, 1)), track(c, new T.MeshBasicMaterial({ color: '#ffffff' })), count);
+    // The parapet: a thin rim round each roof, in the colour of what happened to
+    // the file (setRoofTint) or plain concrete while nothing did.
+    var roofGeometry = track(c, facadeGeometry(T, FACADE_STRIPS, true));
+    c.roofFacades = facadeAttribute(T, roofGeometry, count);
+    c.looks.forEach(function (look, index) { writeFacade(c.roofFacades, index, look, 0, 0, 0); });
+    var roofs = new T.InstancedMesh(roofGeometry, track(c, patchPlanMaterial(new T.MeshBasicMaterial({ color: '#ffffff', side: T.DoubleSide }))), count);
     roofs.name = 'agentFlowRoofs';
     roofs.instanceMatrix.setUsage?.(T.DynamicDrawUsage);
-    for (var i = 0; i < count; i += 1) { roofs.setMatrixAt(i, c.zero); roofs.setColorAt(i, c.color.set('#ffffff')); }
+    for (var i = 0; i < count; i += 1) { roofs.setMatrixAt(i, c.zero); roofs.setColorAt(i, c.color.set(COLORS.parapet)); }
     c.group.add(roofs);
     c.roofs = roofs;
     buildGhostLayer(c, count);
+    buildRooftops(c);
     var el = entity('a-entity', {
       id: 'codexrAgentFlowBuildings',
       class: RAYCAST_CLASS,
@@ -205,21 +215,27 @@
       c.ghosts.setMatrixAt(index, c.zero);
     }
     c.ghostsDirty = true;
-    writeRoofMatrix(c, index);
     writeFloors(c, index);
+    writeRoofMatrix(c, index);
   }
+
+  /** The plan scale at the top of a building: its highest standing floor's, or 1. */
+  function topScaleOf(c, index) { return c.topScales?.[index] || 1; }
 
   function writeRoofMatrix(c, index) {
     var file = c.files[index];
-    var tint = c.tints[index];
     var height = c.heights[index];
-    if (!tint || height <= 0.0005 || c.hiddenRoofs?.[index] || c.fade[index] < FADE_OPAQUE) {
+    var shown = height > 0.0005 && !c.hiddenRoofs?.[index] && !c.demolitions[index] && c.fade[index] >= FADE_OPAQUE;
+    if (!shown) {
       c.roofs.setMatrixAt(index, c.zero);
     } else {
-      c.matrix.makeScale(file.w * FOOTPRINT_FILL + 0.004, 0.006, file.d * FOOTPRINT_FILL + 0.004);
-      c.matrix.setPosition(file.x, c.baseY[index] + height - 0.004, file.z);
+      var k = topScaleOf(c, index);
+      var top = c.baseY[index] + height;
+      c.matrix.makeScale(file.w * FOOTPRINT_FILL * k + PARAPET.pad, PARAPET.height, file.d * FOOTPRINT_FILL * k + PARAPET.pad);
+      c.matrix.setPosition(file.x, top + PARAPET.rise - PARAPET.height, file.z);
       c.roofs.setMatrixAt(index, c.matrix);
     }
+    writeRooftop(c, index, shown);
     c.roofsDirty = true;
   }
 
@@ -238,6 +254,7 @@
     c.roofs.instanceMatrix.needsUpdate = true;
     if (c.roofs.instanceColor) { c.roofs.instanceColor.needsUpdate = true; }
     c.roofs.boundingSphere = null;
+    flushRooftops(c);
   }
 
   function easeOutCubic(t) { return 1 - Math.pow(1 - t, 3); }

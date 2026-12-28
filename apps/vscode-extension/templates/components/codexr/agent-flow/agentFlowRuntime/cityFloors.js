@@ -107,9 +107,10 @@
         if (known && !kept) { c.floorFresh[slot] = true; }
       });
     });
-    var geometry = track(c, new T.BoxGeometry(1, 1, 1));
-    geometry.translate(0, 0.5, 0);
-    var material = track(c, new T.MeshStandardMaterial({ color: '#ffffff', roughness: 0.58, metalness: 0.06, flatShading: true }));
+    var geometry = track(c, facadeGeometry(T, 1));
+    c.floorFacades = facadeAttribute(T, geometry, total);
+    c.floorLights = new Float32Array(Math.max(1, total)).fill(FACADE_LIGHT.rest);
+    var material = track(c, patchFacadeMaterial(new T.MeshStandardMaterial({ color: '#ffffff', roughness: 0.72, metalness: 0.04, flatShading: true }), c.facadeDetail, 'square'));
     var mesh = new T.InstancedMesh(geometry, material, Math.max(1, total));
     mesh.name = 'agentFlowFloors';
     mesh.instanceMatrix.setUsage?.(T.DynamicDrawUsage);
@@ -121,8 +122,42 @@
     }
     if (!total) { mesh.count = 0; }
     c.floors = mesh;
+    buildCurvedFloors(c, total);
     var attach = function () { c.buildingsEl.setObject3D('floors', mesh); };
     if (c.buildingsEl.hasLoaded || typeof c.buildingsEl.setObject3D === 'function') { attach(); } else { c.buildingsEl.addEventListener('loaded', attach, { once: true }); }
+  }
+
+  /**
+   * The floors of the round and cut-corner towers, drawn with the finer
+   * geometry they need. A city has thousands of floors and few of them are
+   * curved: the rest stay 12 triangles each. Every floor keeps its slot in the
+   * main mesh, which the raycaster tests and which folds the curved ones away.
+   */
+  function buildCurvedFloors(c, total) {
+    var T = three();
+    c.curvedSlots = new Int32Array(Math.max(1, total)).fill(-1);
+    var count = 0;
+    for (var slot = 0; slot < total; slot += 1) {
+      if (c.looks[c.floorOwner[slot]].plan !== 'square') { c.curvedSlots[slot] = count; count += 1; }
+    }
+    c.curvedFloors = null;
+    if (!count) { return; }
+    var geometry = track(c, facadeGeometry(T, FACADE_STRIPS));
+    c.curvedFacades = facadeAttribute(T, geometry, count);
+    var material = track(c, patchFacadeMaterial(new T.MeshStandardMaterial({ color: '#ffffff', roughness: 0.72, metalness: 0.04, flatShading: true }), c.facadeDetail));
+    var mesh = new T.InstancedMesh(geometry, material, count);
+    mesh.name = 'agentFlowCurvedFloors';
+    mesh.instanceMatrix.setUsage?.(T.DynamicDrawUsage);
+    mesh.raycast = function () {};
+    for (var i = 0; i < count; i += 1) { mesh.setMatrixAt(i, c.zero); mesh.setColorAt(i, c.color.set(COLORS.base)); }
+    c.group.add(mesh);
+    c.curvedFloors = mesh;
+  }
+
+  /** Runs `write(mesh, facades, slot)` on a floor's instance and on its curved twin, if it has one. */
+  function onFloor(c, slot, write) {
+    write(c.floors, c.floorFacades, slot);
+    if (c.curvedFloors && c.curvedSlots[slot] >= 0) { write(c.curvedFloors, c.curvedFacades, c.curvedSlots[slot]); }
   }
 
   /** Swaps in a refreshed dataset's floors (same layout), keeping what already stood. */
@@ -139,8 +174,10 @@
       c.buildingsEl.removeObject3D?.('floors');
       c.floors.dispose?.();
       releaseObject(c, c.floors);
+      if (c.curvedFloors) { c.group.remove(c.curvedFloors); releaseObject(c, c.curvedFloors); }
     }
     c.files = files;
+    refreshLooks(c);
     buildFloors(c, previous);
     c.files.forEach(function (file, index) { writeBuildingMatrix(c, index); });
     markFloorsDirty(c);
@@ -163,25 +200,32 @@
     var hidden = height <= 0.0005 || !!c.demolitions[index] || (c.fade && c.fade[index] < FADE_OPAQUE);
     var total = floorWeightTotal(c, start, count);
     var offsets = c.floorOffsets[index] || [];
-    var layout = { y: c.baseY[index], w: file.w * FOOTPRINT_FILL, d: file.d * FOOTPRINT_FILL, rects: [] };
+    var layout = { y: c.baseY[index], w: file.w * FOOTPRINT_FILL, d: file.d * FOOTPRINT_FILL, rects: [], look: c.looks[index], count: count, scale: 1, ground: 1 };
     for (var f = 0; f < count; f += 1) {
       var weight = Math.max(0, c.floorWeights[start + f]);
       var floorHeight = !hidden && total > FLOOR_TOTAL_EPS ? height * weight / total : 0;
       writeFloor(c, file, start + f, f, floorHeight, Number(offsets[f]) || 0, weight, layout);
     }
     c.floorRects[index] = layout.rects;
+    c.topScales = c.topScales || {};
+    c.topScales[index] = layout.scale;
     c.floorsDirty = true;
   }
 
   function writeFloor(c, file, slot, floor, floorHeight, lift, weight, layout) {
     if (floorHeight <= 0.00005) {
-      c.floors.setMatrixAt(slot, c.zero);
+      onFloor(c, slot, function (mesh, facades, at) { mesh.setMatrixAt(at, c.zero); });
       return;
     }
-    c.matrix.makeScale(layout.w, floorHeight, layout.d);
+    layout.scale = floorPlanScale(layout.look, floor, layout.count);
+    c.matrix.makeScale(layout.w * layout.scale, floorHeight, layout.d * layout.scale);
     c.matrix.setPosition(file.x, layout.y + lift, file.z);
-    c.floors.setMatrixAt(slot, c.matrix);
-    if (weight >= 0.999) { layout.rects.push({ floor: floor, y0: layout.y, y1: layout.y + floorHeight }); }
+    onFloor(c, slot, function (mesh, facades, at) {
+      mesh.setMatrixAt(at, c.matrix);
+      writeFacade(facades, at, layout.look, floor, layout.ground, c.floorLights[slot]);
+    });
+    layout.ground = 0;
+    if (weight >= 0.999) { layout.rects.push({ floor: floor, y0: layout.y, y1: layout.y + floorHeight, scale: layout.scale }); }
     layout.y += floorHeight;
   }
 
@@ -201,6 +245,11 @@
     c.floors.boundingSphere = null;
     c.floors.boundingBox = null;
     if (c.floorColorsDirty && c.floors.instanceColor) { c.floors.instanceColor.needsUpdate = true; }
+    if (c.curvedFloors) {
+      c.curvedFloors.instanceMatrix.needsUpdate = true;
+      c.curvedFloors.boundingSphere = null;
+      if (c.floorColorsDirty) { c.curvedFloors.instanceColor.needsUpdate = true; }
+    }
     c.floorColorsDirty = false;
     c.floorsDirty = false;
   }
@@ -231,9 +280,17 @@
     var slot = c.floorStart[index] + floor;
     if (c.floorColorKeys[slot] === hex) { return false; }
     c.floorColorKeys[slot] = hex;
-    c.floors.setColorAt(slot, c.color.set(hex));
+    onFloor(c, slot, function (mesh, facades, at) { mesh.setColorAt(at, c.color.set(hex)); });
     c.floorColorsDirty = true;
     return true;
+  }
+
+  /** The share of a floor's windows that are lit: where the agent has been, and where it is now. */
+  function setFloorLight(c, index, floor, light) {
+    if (!hasFloors(c, index)) { return; }
+    var slot = c.floorStart[index] + floor;
+    c.floorLights[slot] = light;
+    onFloor(c, slot, function (mesh, facades, at) { setFacadeLight(facades, at, light); });
   }
 
   /** The lit floors get a crisp outline so "exactly that floor" reads from across the room. */
@@ -273,7 +330,7 @@
       if (!rect || !file) { outline.visible = false; return; }
       var lift = Number(c.floorOffsets[target.file]?.[target.floor]) || 0;
       outline.visible = true;
-      outline.scale.set(file.w * FOOTPRINT_FILL + FLOOR_OUTLINE_PAD, Math.max(0.002, rect.y1 - rect.y0), file.d * FOOTPRINT_FILL + FLOOR_OUTLINE_PAD);
+      outline.scale.set(file.w * FOOTPRINT_FILL * rect.scale + FLOOR_OUTLINE_PAD, Math.max(0.002, rect.y1 - rect.y0), file.d * FOOTPRINT_FILL * rect.scale + FLOOR_OUTLINE_PAD);
       outline.position.set(file.x, rect.y0 + lift, file.z);
     });
   }
@@ -345,6 +402,7 @@
     },
     setFloorStanding: setFloorStanding,
     setFloorColor: setFloorColor,
+    setFloorLight: setFloorLight,
     setLitFloors: setLitFloors,
     rebuildFloors: rebuildFloors,
     /** True once for a floor that arrived with a live refresh (it is built in front of the viewer). */
@@ -379,6 +437,7 @@
       var paint = colors[index];
       floorViewsAt(file, cityState.files[index], current, paint.hex, v.outside[index], paint.override).forEach(function (view) {
         v.city.setFloorColor(index, view.floor, view.color);
+        v.city.setFloorLight(index, view.floor, state.toggles.heat ? 0 : floorLight(cityState.files[index], view.floor, view.lit, paint.light));
         // A deleted building has no floor left to outline (it crumbles, #594).
         if (view.lit && !cityState.files[index]?.deleted) { lit.push({ file: index, floor: view.floor, color: view.born ? '#f0fdf4' : '#f8fafc' }); }
       });
