@@ -14,8 +14,6 @@
   // `light` is the share of windows lit: it tells where the agent has been.
 
   var FACADE_STRIPS = 4;
-  // Every other function is a dark floor, its glass included: a row of windows is not a function, a tone is.
-  var FACADE_DARK_FLOOR = 4;
   var FACADE_CUT = 0.3;
   var FACADE_STYLES = { masonry: 0, ribbon: 1, curtain: 2, piers: 3, grid: 4 };
   var FACADE_PLANS = { square: 0, round: 1, cut: 2 };
@@ -67,6 +65,14 @@
     var share = count > 1 ? index / count : 0;
     return (FACADE_PROFILES[look?.profile] || []).reduce(function (scale, step) { return share >= step[0] ? step[1] : scale; }, 1);
   }
+
+  /**
+   * What the shader has to know about the floor `rank` places above the
+   * street: 1 for street level, 4 for the dark one of each pair. Its glass is
+   * darker too, or the windows would hide the two tones: a tall function has
+   * several rows of windows, so a row is not a function and a tone is.
+   */
+  function floorEdges(rank) { return (rank === 0 ? 1 : 0) + 4 * (rank % 2); }
 
   /** The share of lit windows for a floor (or a whole building) with those touches. */
   function facadeLight(touches, now) {

@@ -17,7 +17,7 @@ const sandbox = { console, Date, Math, JSON, setTimeout() { return 1; }, clearTi
 sandbox.window = sandbox;
 installCommonRuntime(sandbox);
 vm.runInNewContext(readAssembledRuntime('agent-flow', 'agentFlowRuntime.js'), sandbox, { filename: 'agentFlowRuntime.js' });
-const { buildingLook, floorPlanScale, floorLight, rooftopPlan, facadeGeometry, FACADE_LIGHT } = sandbox.CodeXRAgentFlowRuntime.__testing;
+const { buildingLook, floorPlanScale, floorLight, floorEdges, twoTone, rooftopPlan, facadeGeometry, FACADE_LIGHT } = sandbox.CodeXRAgentFlowRuntime.__testing;
 
 const towers = sample.files.map((file) => ({ file, look: buildingLook(file) }));
 
@@ -80,6 +80,15 @@ test('the geometry the pointer tests is the whole box, facing outwards', () => {
     }
     assert.equal(facadeGeometry(T, 1).index.length, 12 * 3, 'a square floor costs what the plain box did');
     assert.equal(facadeGeometry(T, 4, true).index.length, 4 * 4 * 6, 'the parapet is only walls');
+});
+
+test('two functions in a row never share a tone, on the wall nor on the glass', () => {
+    assert.deepEqual([0, 1, 2, 3, 4].map(floorEdges), [1, 4, 0, 4, 0], 'street level once, then dark and light in turn');
+    const brightness = (hex) => [1, 3, 5].reduce((sum, at) => sum + parseInt(hex.slice(at, at + 2), 16), 0);
+    for (const hex of ['#334155', '#2b6777', '#7c4a24']) {
+        assert.equal(twoTone(hex, 0), hex);
+        assert.ok(brightness(twoTone(hex, 1)) < 0.85 * brightness(hex), `${hex}: the dark floor reads apart`);
+    }
 });
 
 test('lights: where the agent is, where it has been, and the rest', () => {
