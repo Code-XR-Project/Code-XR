@@ -293,13 +293,14 @@
       if (!v.city.hasFloors(index)) { return; }
       floors[index] = v.city.floorInstances(index).map(function (slot) {
         // A floor not standing shows no colour.
-        return [round4(c.floorWeights[slot]), c.floorTargets[slot], c.floorWeights[slot] > 0 ? c.floorColorKeys[slot] : ''];
+        return [round4(c.floorWeights[slot]), c.floorTargets[slot], c.floorWeights[slot] > 0 ? c.floorColorKeys[slot] : '', c.floorWeights[slot] > 0 ? round4(c.floorLights[slot]) : 0];
       });
     });
     return {
       step: v.cityState?.stepIndex,
       heights: Array.prototype.map.call(c.heights, round4),
       colors: c.colorKeys.slice(),
+      lights: c.looks.map(function (look, index) { return round4(c.facades.array[index * 4 + 3]); }),
       demolished: Object.keys(c.demolitions).sort(),
       fade: Array.prototype.map.call(c.fade, round4),
       floors: floors,

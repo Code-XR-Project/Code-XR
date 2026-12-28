@@ -129,7 +129,8 @@
         var file = v.files[index];
         if (!(fileState.touches.writes > 0) || !file.delta || fileState.deleted || v.heights[index] <= 0.0005) { return; }
         var style = deltaCapStyle(file.delta.codeLines, caps.maxAbs);
-        v.matrix.makeScale(file.w * FOOTPRINT_FILL + 0.012, style.thickness, file.d * FOOTPRINT_FILL + 0.012);
+        var top = v.city.getTopFootprint(index);
+        v.matrix.makeScale(top.w + 0.012, style.thickness, top.d + 0.012);
         v.matrix.setPosition(file.x, v.baseY[index] + v.heights[index] + style.thickness / 2, file.z);
         caps.mesh.setMatrixAt(used, v.matrix);
         caps.mesh.setColorAt(used, v.color.set(style.color));

@@ -26,6 +26,8 @@ Dataset (additive, schema 1): `files[i].floors = [{ name, lineStart, lineEnd, bo
 
 `floorModel.js` (pure: normalization, floor state per step, colours) and `cityFloors.js` (one InstancedMesh `agentFlowFloors` for every floor; a building with floors hides its own block). Hooks for other parts: `city.getFloorRects(i)`, `city.setFloorOffsets(i, offsets)`, `city.floorInstances(i)`, `city.hasFloors(i)`.
 
+The facades, the shapes and the lights are in [buildings.md](buildings.md).
+
 ## Limits
 
 - Line data depends on the agent source: Claude Code transcripts and IDE chats with tool locations. Codex steps light the whole building.

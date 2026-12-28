@@ -90,6 +90,8 @@
     // and a hop costs one transform per frame.
     state.unsubscribeBudget = budget.subscribe(function (snapshot) {
       var motion = !(snapshot && snapshot.quality === 'static' && prefersReducedMotion());
+      state.facadeDetail = !(snapshot && snapshot.quality === 'static');
+      view?.city?.setFacadeDetail?.(state.facadeDetail);
       if (motion === state.motion) { return; }
       state.motion = motion;
       if (!motion && view?.cityState) {
@@ -330,6 +332,12 @@
     },
     hideTurnSummary: function () { if (view) { hideTurnSummaryByPerson(view); } },
     __testing: {
+      buildingLook: buildingLook,
+      floorPlanScale: floorPlanScale,
+      floorLight: floorLight,
+      rooftopPlan: rooftopPlan,
+      facadeGeometry: facadeGeometry,
+      FACADE_LIGHT: FACADE_LIGHT,
       turnSummaryModel: turnSummaryModel,
       turnSummaryTrigger: turnSummaryTrigger,
       turnSummaryPanelLines: turnSummaryPanelLines,
