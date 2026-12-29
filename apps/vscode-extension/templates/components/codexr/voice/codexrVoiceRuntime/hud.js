@@ -97,14 +97,14 @@
       boxNote: 'Enter sends it to {agent}, Esc closes.',
       boxNoteUnsupported: 'Voice is not available in this browser: what you type here goes to {agent}.',
       agentChoose: 'Choose a chat ({count})',
-      agentChooseHint: 'Choose the chat to talk to under the shared screen',
+      agentChooseHint: 'Choose the chat to talk to above the shared screen',
       sent: 'Sent to {agent}',
       answer: 'Answer from {agent}',
       working: '{agent} is working',
       answerMore: 'The whole answer is in the chat.',
       answerCodeOnly: 'The answer is code or commands: see it in the chat.',
       hearBlocked: 'The AI agent is talking: click anywhere to hear it',
-      noVoice: 'The answer is only shown: Code-XR\'s voice is not downloaded. Press "Get voice" under the shared screen to download it.',
+      noVoice: 'The answer is only shown: Code-XR\'s voice is not downloaded. Press "Get voice" above the shared screen to download it.',
       noSynth: 'The answer is only shown: this browser cannot play sound.',
       speakFailed: 'Code-XR\'s voice could not read the answer ({code}).',
       speakFailedDetail: 'Code-XR\'s voice could not read the answer: {detail}',
@@ -142,14 +142,14 @@
       boxNote: 'Intro lo envía a {agent}, Esc cierra.',
       boxNoteUnsupported: 'La voz no está disponible en este navegador: lo que escribas aquí va a {agent}.',
       agentChoose: 'Elige un chat ({count})',
-      agentChooseHint: 'Elige con qué chat hablar debajo de la pantalla compartida',
+      agentChooseHint: 'Elige con qué chat hablar encima de la pantalla compartida',
       sent: 'Enviado a {agent}',
       answer: 'Respuesta de {agent}',
       working: '{agent} está trabajando',
       answerMore: 'La respuesta completa está en el chat.',
       answerCodeOnly: 'La respuesta es código u órdenes: mírala en el chat.',
       hearBlocked: 'El agente de IA está hablando: haz clic en cualquier sitio para oírlo',
-      noVoice: 'La respuesta solo se muestra: la voz de Code-XR no está descargada. Pulsa "Get voice" debajo de la pantalla compartida para descargarla.',
+      noVoice: 'La respuesta solo se muestra: la voz de Code-XR no está descargada. Pulsa "Get voice" encima de la pantalla compartida para descargarla.',
       noSynth: 'La respuesta solo se muestra: este navegador no puede reproducir sonido.',
       speakFailed: 'La voz de Code-XR no ha podido leer la respuesta ({code}).',
       speakFailedDetail: 'La voz de Code-XR no ha podido leer la respuesta: {detail}',
@@ -454,7 +454,7 @@
       /** #1159: the chat the words go to (null: none open, the HUD hides) and how many are open. */
       setAgent: function (next, count) {
         agent = next && next.label ? next : null;
-        // #1164: chats there but none chosen: the microphone asks the person to pick one (under the shared screen).
+        // #1164: chats there but none chosen: the microphone asks the person to pick one (above the shared screen).
         agentCount = agent ? Math.max(1, Number(count) || 1) : Math.max(0, Number(count) || 0);
         if (!agent) { api.closeCommandBox(); }
         renderMic();

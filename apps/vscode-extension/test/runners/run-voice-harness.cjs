@@ -226,7 +226,7 @@ const ANSWER = [
     'See https://example.com/docs and run `npm test` to check it.',
 ].join('\n');
 
-/** The buttons under the shared screen (#1196), without a screen: the harness has none; the real ones are in virtualScreenRuntime.test.cjs and collaboration-e2e/agent-voice.cjs. */
+/** The buttons above the shared screen (#1196), without a screen: the harness has none; the real ones are in virtualScreenRuntime.test.cjs and collaboration-e2e/agent-voice.cjs. */
 function installFakeScreen() {
     window.CodeXRVirtualScreenRuntime = { setSoundSource(controls) { window.__buttons = controls; }, refreshSound() {} };
 }
@@ -381,7 +381,7 @@ async function runTwoChatsScenario(browser, server) {
     await holdMicrophone(page);
     await page.mouse.up();
     assert.equal(await page.evaluate(() => window.__micCalls), 0, 'the microphone stays closed while no chat is chosen');
-    assert.match(await page.textContent('[data-codexr-voice="caption"]'), /debajo de la pantalla compartida/);
+    assert.match(await page.textContent('[data-codexr-voice="caption"]'), /encima de la pantalla compartida/);
     await shot(page, '05a-choose-chat');
     await onScreen(page, 'nextChat');
     assert.equal(await onScreen(page, 'chat'), IDE_CHAT.label, 'a click picks the first');
