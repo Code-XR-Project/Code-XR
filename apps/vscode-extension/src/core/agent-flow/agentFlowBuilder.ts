@@ -27,7 +27,7 @@ import { buildLifecycle, type LifecycleResult } from './agentFlowLifecycle';
 import { buildFloors } from './agentFlowFloors';
 import { replayTree } from './agentFlowTree';
 import { attachTurnSummaries } from './agentFlowTurnSummary';
-import { applyMetricDeltas, computeBlastRadius, foldTouches, round, sessionMetrics, TOUCHING_KINDS } from './agentFlowMetrics';
+import { applyMetricDeltas, computeBlastRadius, fileDependencies, foldTouches, round, sessionMetrics, TOUCHING_KINDS } from './agentFlowMetrics';
 
 export { relativeToRoot } from './agentFlowPaths';
 
@@ -316,6 +316,7 @@ export function buildAgentFlowDataset(input: AgentFlowBuildInput): AgentFlowBuil
         steps, turns, files, indexByPath, baseByPath, currentByPath, turnDeltas, baseMeasuredAt: input.baseMeasuredAt ?? -Infinity,
     });
     const { blastRadius, unreadDependents } = computeBlastRadius(files, indexByPath, input.dependencyEdges);
+    const dependencies = fileDependencies(indexByPath, input.dependencyEdges);
 
     // ---- 7. Lifecycle: which files exist at every step ----------------------
     const lifecycle = buildLifecycle(steps.map((step) => ({
@@ -352,6 +353,7 @@ export function buildAgentFlowDataset(input: AgentFlowBuildInput): AgentFlowBuil
             steps, turns, files, touches, unreadDependents, totalDelta, sessionStartedAt: input.session.startedAt,
         }),
         blastRadius,
+        ...(dependencies ? { dependencies } : {}),
         mcpServers,
         warnings,
     };

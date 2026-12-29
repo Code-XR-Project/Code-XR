@@ -182,6 +182,10 @@
       }).map(function (entry) {
         return { file: Number(entry.file), dependents: (entry.dependents || []).map(Number).filter(validFile) };
       }),
+      // Every dependency, [user, used] (#1548); null when the project has no dependency graph.
+      dependencies: Array.isArray(raw.dependencies) ? raw.dependencies.filter(function (pair) {
+        return Array.isArray(pair) && validFile(pair[0]) && validFile(pair[1]) && pair[0] !== pair[1];
+      }) : null,
       mcpServers: normalizeMcpServers(raw.mcpServers, steps),
       // Code Forecast joined by the server (#633): checked by forecastWeather.js's normalizeForecast.
       forecast: raw.forecast && typeof raw.forecast === 'object' ? raw.forecast : null,

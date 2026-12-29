@@ -380,6 +380,7 @@ export class DependencyGraphBridge {
                 removedFiles: batch.removedFiles,
                 forceFullScan: batch.forceRefresh || !this.dependencyGraphService.hasGeneratedDataset(),
             }, progress.tell);
+            this.host.agentFlow.service?.dependenciesChanged();
             const currentEntity = this.room.getRoom()?.getServerEntity(
                 this.room.getRoomId(),
                 'dependency-graph',

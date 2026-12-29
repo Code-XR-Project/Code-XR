@@ -118,7 +118,7 @@ function namedFiles(dataset: AgentFlowDataset): Set<number> {
 export function guestDataset(dataset: AgentFlowDataset): AgentFlowDataset {
     const named = namedFiles(dataset);
     return {
-        ...pick(dataset, ['schemaVersion', 'revision', 'generatedAt', 'rootName', 'districts', 'plateHeight', 'transitions', 'metrics', 'blastRadius']),
+        ...pick(dataset, ['schemaVersion', 'revision', 'generatedAt', 'rootName', 'districts', 'plateHeight', 'transitions', 'metrics', 'blastRadius', 'dependencies']),
         session: {
             ...pick(dataset.session, ['source', 'agent', 'startedAt', 'updatedAt', 'live']),
             id: `guest-${createHash('sha256').update(dataset.session.id).digest('hex').slice(0, 12)}`,
