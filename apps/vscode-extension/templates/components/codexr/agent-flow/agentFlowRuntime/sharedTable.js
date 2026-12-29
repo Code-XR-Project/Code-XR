@@ -231,6 +231,7 @@
 
   function applySharedToggles(entry) {
     var items = entry.items || {};
+    if (items.sceneView) { setSceneView(String(items.sceneView)); }
     Object.keys(items).forEach(function (key) {
       if (Object.prototype.hasOwnProperty.call(state.toggles, key) && state.toggles[key] !== !!items[key]) { setToggle(key, !!items[key]); }
     });
@@ -335,7 +336,7 @@
     shared.toggles = connection.createSharedInteraction({
       facet: 'agent-flow:view',
       context: function () { return 'view'; },
-      items: function () { return Object.assign({}, state.toggles); },
+      items: function () { return Object.assign({ sceneView: state.sceneView }, state.toggles); },
       apply: applySharedToggles,
       describe: function () { return 'changed the view'; }
     });

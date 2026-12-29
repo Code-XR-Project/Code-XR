@@ -72,7 +72,7 @@ Each table (classic, drill-down, evolution, comparison) keeps its own mapping. A
 | Timeline, Prev turn, Back, Play, Next, Next turn, speed, Real time, Follow live | Everyone | shared, `agent-flow:playback` | `agent-flow/agentFlowRuntime/sharedTable.js`, `tableTimeline.js`, `controllerPanel.js` |
 | Click on a building, a floor, a station: its legend stays open | Everyone | shared, `agent-flow:pin` | `sharedTable.js` |
 | Turn card opened or closed by hand | Everyone | shared, inside `agent-flow:playback` (a card belongs to its step) | `sharedTable.js`, `turnSummary.js` |
-| View switches (trail, heat, blast radius, rings, see-through) | Everyone | shared, `agent-flow:view` | `sharedTable.js` |
+| View of the table (city...) and its switches (trail, heat, blast radius, rings, see-through) | Everyone | shared, `agent-flow:view` | `sharedTable.js`, `sceneViews.js` |
 | Open a chat, Close, Delete | Host; everyone sees the result | server, this computer only | `datasetAndProtocol.js`, `src/core/server/analysis/agentFlowBridge.ts` |
 | Page of the list of chats, Refresh | Me. A guest only ever gets the open chat | no | `controllerPanel.js`, `agentFlowBridge.ts` |
 | Director camera (button, C key) | Me | no | `directorCamera.js` |
