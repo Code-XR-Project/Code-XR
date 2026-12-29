@@ -74,7 +74,7 @@ Each table (classic, drill-down, evolution, comparison) keeps its own mapping. A
 | Turn card opened or closed by hand | Everyone | shared, inside `agent-flow:playback` (a card belongs to its step) | `sharedTable.js`, `turnSummary.js` |
 | Metro map: a click on a station (the playhead), on a turn (its card) | Everyone | shared, `agent-flow:playback` and the turn card | `metroView.js` |
 | Metro map: pointing at a station | Only you | private | `metroView.js` |
-| View of the table (city, metro map) and its switches (trail, heat, blast radius, rings, see-through) | Everyone | shared, `agent-flow:view` | `sharedTable.js`, `sceneViews.js` |
+| View of the table (city, metro map) and its switches (trail, wake, heat, blast radius, rings, see-through) | Everyone | shared, `agent-flow:view` | `sharedTable.js`, `sceneViews.js` |
 | Open a chat, Close, Delete | Host; everyone sees the result | server, this computer only | `datasetAndProtocol.js`, `src/core/server/analysis/agentFlowBridge.ts` |
 | Page of the list of chats, Refresh | Me. A guest only ever gets the open chat | no | `controllerPanel.js`, `agentFlowBridge.ts` |
 | Director camera (button, C key) | Me | no | `directorCamera.js` |

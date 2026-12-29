@@ -4,6 +4,11 @@
 
 #### Added
 
+- **Wake in Agent Flow** (#1547): a new switch draws the turns in the air over the city, where height is time.
+  - The UFO stays over the roofs. What it did rises behind it and fades: the older, the higher.
+  - The turn being played and the two before it, so a long session does not become a web.
+  - A bead at every stop, in the colour of what was done there. Each sub-agent has its own line.
+  - The step label, the turn card and the MCP planets make room for it.
 - **Metro map in Agent Flow** (#1550): View > Metro map changes the city for the steps of each turn, drawn as a line with stations.
   - Each sub-agent is a branch that leaves the line and comes back to it.
   - When the tests fail, the line turns red and goes round until they pass.
@@ -317,6 +322,7 @@
 
 #### Fixed
 
+- **Download of cloudflared** (#1555): when it stops half way, the message says so, never an error about streams.
 - **The dependency graph of Code-XR joins each file with the ones it really imports**:
   - Python, JavaScript and TypeScript imports follow the rules of the language: packages, relative imports, `tsconfig.json` paths and workspaces. In Django, 3,539 of 9,053 imports were missing and 2,748 went to an unrelated file.
   - A C or C++ `#include` reaches the header it names, and an import never a file of another language.

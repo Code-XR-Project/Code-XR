@@ -62,6 +62,7 @@
     if (!v) { return; }
     v.rootEl.sceneEl?.removeEventListener?.('enter-vr', v.onEnterVrWarmup);
     destroySceneView(v);
+    dropWake(v);
     destroyForecastWeather(v);
     closeAccordionNow(v);
     clearEffects(v);
@@ -159,6 +160,7 @@
     }
     keepCarriedFloor(view, filesBefore);
     refreshSceneView(view);
+    syncWake(view);
     return kept;
   }
 
@@ -169,6 +171,7 @@
     updateBlastRadius(v, cityState);
     updateAgentPath(v, cityState);
     syncTrailVisibility(v);
+    syncWake(v);
     updateForecastWeather(v, cityState);
   }
 
@@ -245,6 +248,7 @@
     updatePillarIdle(v, cityState.stepIndex);
     updateTimelineLectern(v, cityState);
     renderSceneView(v, cityState, animate, options);
+    moveWake(v, cityState.stepIndex, animate ? hopDuration(cityState.stepIndex) : 0);
     renderPanel();
     // In an immersive session the tick compiles instead: only an XR frame has
     // the headset's (multiview) render target bound.
@@ -266,7 +270,7 @@
     if (!v) { return 0; }
     var frames = 0;
     var moving = function () {
-      return (v.workers || []).some(function (worker) { return !!worker?.hop; }) || v.city.isAnimating() || v.city.isFloorAnimating()
+      return (v.workers || []).some(function (worker) { return !!worker?.hop; }) || v.city.isAnimating() || v.city.isFloorAnimating() || wakeMoving(v)
         || Object.keys(v.city.state.fadeTargets).length > 0 || v.city.rubbleIndexes().length > 0;
     };
     // A few frames at least: the see-through pass runs on its own interval.
@@ -319,7 +323,8 @@
         return { present: !!worker.present, docked: !!worker.docked, shown: !!worker.group.visible, skin: worker.skin.kind || 'idle', monitoring: !!(worker.monitoring && worker.group.visible), rest: placed ? [round4(worker.rest.x), round4(worker.rest.z)] : null };
       }),
       airfield: airfieldSnapshot(v),
-      mcpSky: mcpSkySnapshot(v)
+      mcpSky: mcpSkySnapshot(v),
+      wake: wakeSnapshot(v)
     };
   }
 
@@ -400,6 +405,7 @@
     guardTick(v, 'seeThrough', tickSeeThrough, now, camera);
     guardTick(v, 'refactor', tickRefactor);
     guardTick(v, 'workers', tickWorkers, flightDt, now, camera);
+    guardTick(v, 'wake', tickWake, flightDt, camera);
     guardTick(v, 'airfield', tickAirfield, dt, now);
     guardTick(v, 'mcpSky', tickMcpSky, dt, now, camera);
     guardTick(v, 'forecast', tickForecastWeather, dt, now);

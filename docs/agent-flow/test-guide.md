@@ -82,6 +82,7 @@ the session metrics.
    Real time on is twice as fast as the session ran.
 4. **Toggles**:
    - Trail: the path of the probe.
+   - Wake: the turns in the air (see below).
    - Heat: buildings coloured by how often the agent touched them.
    - Blast radius: for each edited file, the files that import it; the
      dependents the agent never read get pulsing amber tape and the rest of
@@ -559,3 +560,18 @@ Design: [districts.md](districts.md).
 5. Step back in the timeline with a district pinned: reads and writes go down.
 6. With two browsers in the room, a card pinned in one shows in the other.
 7. In a headset, do 2 and 3 with the controller's ray.
+
+## Turns in the air: the wake (#1547)
+
+Design: [wake.md](wake.md).
+
+1. Open a session with four turns or more, go to the third and press
+   **Wake**. Expected: a line with coloured beads behind the UFO, and the two
+   turns before it above, fainter, each with its name at the left.
+2. Press **Play**. The line follows the UFO and what is done rises. When a
+   turn ends, its line goes up and the oldest one fades out.
+3. Step back and jump along the timeline: each step always looks the same.
+4. The step label is above the turns and the card of a turn is at the right.
+5. View > Metro map: the wake is gone. Back to City: it is there again.
+6. With two browsers in the room, the switch in one changes the other.
+7. In a headset, look at the turns standing up and walk round the table.

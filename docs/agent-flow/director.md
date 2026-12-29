@@ -63,7 +63,7 @@ A small badge with a clapperboard icon at the top centre of the screen names the
 
 While the Director runs, a compact bar under the badge (top centre) offers
 the controller's controls: Prev turn, Back, Play/Pause, Next, Next turn, Real
-time, the speed presets, the view toggles (Trail, Heat, Blast radius, Turn
+time, the speed presets, the view toggles (Trail, Wake, Heat, Blast radius, Turn
 rings, See-through, Forecast) and `Exit Director (C)`. Each button calls
 exactly what the in-scene panel's button calls and reflects its state
 (`aria-pressed`). The bar is DOM outside the scene element, so pressing it is

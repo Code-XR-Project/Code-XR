@@ -128,9 +128,14 @@
   }
 
   /** UFOs glide at their altitude: a flight path with only a slight rise in the middle. */
-  function hopControl(from, to) {
-    var distance = Math.hypot(to.x - from.x, to.z - from.z);
-    return { x: (from.x + to.x) / 2, y: Math.max(from.y, to.y) + 0.015 + distance * 0.025, z: (from.z + to.z) / 2 };
+  function hopControl(from, to) { return flightControl(from, to, Math.max(from.y, to.y)); }
+
+  /** With the wake on (turnWake.js) a flight also bends to its right, so there and back are two lines. */
+  function flightControl(from, to, y) {
+    var dx = to.x - from.x;
+    var dz = to.z - from.z;
+    var bend = state.toggles.wake ? 0.13 : 0;
+    return { x: (from.x + to.x) / 2 - dz * bend, y: y + 0.015 + Math.hypot(dx, dz) * 0.025, z: (from.z + to.z) / 2 + dx * bend };
   }
 
   function samplesOf(from, to, upTo) {
@@ -200,12 +205,12 @@
   }
 
   /**
-   * The comet tail hides while the whole-session path arcs or the blast radius
-   * are drawn: it would repaint the same moves on top of them.
+   * The comet tail hides while the whole-session path arcs, the blast radius or
+   * the wake are drawn: it would repaint the same moves on top of them.
    */
   function syncTrailVisibility(v) {
     if (!v.trail) { return; }
-    v.trail.mesh.visible = state.toggles.trail && v.trail.points > 1 && !v.pathLines && !state.toggles.blast;
+    v.trail.mesh.visible = state.toggles.trail && v.trail.points > 1 && !v.pathLines && !state.toggles.blast && !state.toggles.wake;
   }
 
   function pushTrailHop(v, from, to, color) {

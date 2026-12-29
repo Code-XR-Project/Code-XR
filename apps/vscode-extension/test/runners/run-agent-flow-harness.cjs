@@ -12,6 +12,7 @@
  *   node test/runners/run-agent-flow-harness.cjs --pointing only the "Claude points at a building" section (#1141)
  *   node test/runners/run-agent-flow-harness.cjs --districts only the districts and their legend (#1545)
  *   node test/runners/run-agent-flow-harness.cjs --metro    only the View row and the metro map (#1549, #1550)
+ *   node test/runners/run-agent-flow-harness.cjs --wake     only the turns in the air over the city (#1547)
  *   node test/runners/run-agent-flow-harness.cjs --forecast only the Code Forecast weather section
  *   node test/runners/run-agent-flow-harness.cjs --turn-summary only the turn summary card section
  *   node test/runners/run-agent-flow-harness.cjs --share    only the record and share section
@@ -2739,6 +2740,108 @@ async function runMetroScenario(browser, port) {
     console.log('[agent-flow-harness] metro map: OK');
 }
 
+/** The wake (#1547): played and sought alike, room for the cards and the planets, gone with the switch and in the metro map. */
+async function runWakeScenario(browser, port) {
+    const page = await browser.newPage({ viewport: { width: 1280, height: 720 }, deviceScaleFactor: 2 });
+    const errors = [];
+    page.on('pageerror', (error) => errors.push(error.message));
+    page.on('console', (message) => { if (message.type() === 'error') { errors.push(message.text()); } });
+    await routeFonts(page);
+    await page.goto(`http://127.0.0.1:${port}/test/manual/agent-flow-harness.html?dataset=mcp-dataset.json&bust=${Date.now()}`, { waitUntil: 'domcontentloaded' });
+    await waitFor(page, () => window.CodeXRAgentFlowRuntime?.getState?.().active === true && window.CodeXRAgentFlowRuntime.getState().sources > 0);
+    await page.evaluate(() => { window.CodeXRAgentFlowHarness.hideControls(); window.CodeXRAgentFlowHarness.openSample(); });
+    await waitFor(page, () => window.CodeXRAgentFlowRuntime.getState().steps > 0);
+    /** Runs `act` in the page, lets everything settle and tells what is in the air. */
+    const after = (act, arg) => page.evaluate(([body, value]) => {
+        const runtime = window.CodeXRAgentFlowRuntime;
+        const T = runtime.__testing;
+        new Function('runtime', 'arg', body)(runtime, value);
+        T.settleView();
+        const v = T.getView();
+        const top = T.ufoAltitude(v) + T.WAKE.turnHeight + T.WAKE.turnGap * T.WAKE.past;
+        return {
+            wake: T.wakeSnapshot(), snapshot: JSON.stringify(T.sceneSnapshot()), top,
+            groups: v.group.children.filter((child) => child.name.startsWith('agentFlowWake-')).length,
+            labels: document.querySelectorAll('[data-codexr-role="agent-flow wake-label"]').length,
+            tracked: v.disposables.length, trail: v.trail.mesh.visible,
+            step: v.label.anchor?.y, planets: T.mcpSkySnapshot().planets.map((planet) => planet.at[1]),
+            ufo: v.workers[0].group.position.toArray(), last: v.timeline.count - 1, turns: v.timeline.turns.length,
+        };
+    }, [act, arg]);
+
+    const off = await after("runtime.pause(); runtime.setRealTime(false); runtime.seek(20);");
+    assert.equal(off.wake, null, 'off until somebody asks for it');
+    const on = await after("runtime.setToggle('wake', true);");
+    assert.ok(on.wake.length > 0 && on.groups === on.wake.length && on.labels === on.wake.length, 'the turns are in the air, each with its name');
+    assert.equal(on.trail, false, 'the wake takes the place of the comet tail');
+    assert.ok(on.step > on.top && Math.min(...on.planets) > on.top, `the step label and the planets are above it: ${JSON.stringify([on.top, on.step, on.planets])}`);
+    // It bobs a little where it hovers.
+    assert.ok(Math.abs(on.ufo[1] - off.ufo[1]) < 0.02, 'the UFO keeps its lane');
+
+    // Every turn change, played one step at a time, leaves what a seek to the same step shows.
+    let most = 0;
+    await after('runtime.seek(18);');
+    for (let index = 19; index <= on.last; index += 1) {
+        const played = await after('runtime.stepForward();');
+        const sought = await after('runtime.seek(arg);', index);
+        assert.deepEqual(played.wake, sought.wake, `step ${index}: played and sought alike`);
+        assert.ok(sought.wake.length <= 3 && sought.groups === sought.wake.length, 'three turns at most');
+        const heights = sought.wake.map((layer) => layer.y);
+        assert.deepEqual(heights, [...heights].sort((a, b) => b - a), 'the older, the higher');
+        most = Math.max(most, sought.wake.length);
+    }
+    assert.equal(most, Math.min(3, on.turns), 'two past turns stay in sight');
+
+    // Half way of a flight, on the page's own clock: the line ends at the UFO.
+    await after('runtime.seek(18);');
+    const gap = await page.evaluate(() => {
+        const runtime = window.CodeXRAgentFlowRuntime;
+        const T = runtime.__testing;
+        const v = T.getView();
+        const next = v.timeline.steps.findIndex((step, i) => i > 18 && step.actor === 0 && step.target.type === 'file' && v.timeline.steps[i - 1].turn === step.turn
+            && v.timeline.steps[step.actorPrev]?.target.type === 'file' && v.timeline.steps[step.actorPrev].target.primary !== step.target.primary && step.actorPrev === i - 1);
+        runtime.seek(next - 1);
+        T.settleView();
+        runtime.stepForward();
+        let best = null;
+        for (let frame = 0; frame < 60 && v.wake.hop; frame += 1) {
+            document.querySelector('#codexrAgentFlowRoot').components['codexr-agent-flow'].tick((v.clockAt || 0) - (v.clockOffset || 0) + 16, 16);
+            const layer = v.wake.layers.find((entry) => entry.order === Math.round(v.wake.turn));
+            const { mesh } = layer.lines;
+            const end = mesh.geometry.drawRange.count;
+            if (!v.workers[0].hop || v.workers[0].hop.eased < 0.4 || v.workers[0].hop.eased > 0.6) { continue; }
+            const at = mesh.geometry.index.array[end - 1];
+            const p = mesh.geometry.attributes.position;
+            const ufo = v.workers[0].group.position;
+            const { from, to } = v.workers[0].hop;
+            // The tube ends at the last whole piece of the flight: an eighth of it at most.
+            const piece = Math.hypot(to.x - from.x, to.y - from.y, to.z - from.z) / T.WAKE.samples;
+            best = Math.max(best ?? 0, Math.hypot(p.getX(at) - ufo.x, p.getY(at) + layer.group.position.y - ufo.y, p.getZ(at) - ufo.z) - 2 * piece);
+        }
+        return best;
+    });
+    assert.ok(gap !== null && gap < 0.05, `the line follows the UFO (${gap} m behind)`);
+
+    await after('runtime.seek(arg);', on.last);
+    await page.evaluate(() => window.CodeXRAgentFlowHarness.camera('overview'));
+    await sleep(300);
+    await shot(page, '95-wake');
+    const metro = await after("runtime.setSceneView('metro');");
+    assert.equal(metro.wake, null, 'only over the city');
+    assert.equal(metro.labels, 0);
+    const back = await after("runtime.setSceneView('city');");
+    assert.equal(back.wake.length, most, 'and back with it');
+    // On and off again: nothing is left behind.
+    const first = await after("runtime.setToggle('wake', false);");
+    for (let i = 0; i < 3; i += 1) { await after("runtime.setToggle('wake', true);"); await after("runtime.setToggle('wake', false);"); }
+    const end = await after('');
+    assert.deepEqual([end.wake, end.groups, end.labels, end.tracked], [null, 0, 0, first.tracked]);
+    assert.ok(Math.min(...end.planets) < end.top, 'the planets come back down');
+    assert.deepEqual(errors, [], 'no errors in the page');
+    await page.close();
+    console.log('[agent-flow-harness] wake: OK');
+}
+
 async function launchChromium(chromium) {
     try {
         return await launchHarnessChromium(chromium);
@@ -2789,13 +2892,14 @@ async function main() {
         try {
             // --mcp runs only the MCP planets section (#601); --director only the Director camera (#620);
             // --forecast only the Code Forecast weather (#633).
-            const only = ['--mcp', '--director', '--forecast', '--turn-summary', '--share', '--pointing', '--live', '--districts', '--metro'].find((flag) => process.argv.includes(flag));
+            const only = ['--mcp', '--director', '--forecast', '--turn-summary', '--share', '--pointing', '--live', '--districts', '--metro', '--wake'].find((flag) => process.argv.includes(flag));
             if (!only) { await runScenario(browser, port); }
             if (!only || only === '--mcp') { await runMcpScenario(browser, port); }
             if (!only || only === '--director') { await runDirectorScenario(browser, port); }
             if (!only || only === '--pointing') { await runPointingScenario(browser, port); }
             if (!only || only === '--districts') { await runDistrictsScenario(browser, port); }
             if (!only || only === '--metro') { await runMetroScenario(browser, port); }
+            if (!only || only === '--wake') { await runWakeScenario(browser, port); }
             if (!only || only === '--live') { await runLiveScenario(browser, port); }
             if (!only || only === '--forecast') { await runForecastScenario(browser, port); }
             if (!only || only === '--turn-summary') { await runTurnSummaryScenario(browser, port); }

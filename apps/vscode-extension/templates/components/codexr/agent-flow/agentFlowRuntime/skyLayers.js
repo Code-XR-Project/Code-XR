@@ -16,6 +16,10 @@
   //   clouds     skyline + SKY.cloudLift: Code Forecast's weather (forecastWeather.js),
   //              flat puffs between the UFO lane and the legends (#633)
 
+  //   wake       the UFO lane + up to 0.98 (turnWake.js, a switch): the turns that
+  //              rise behind the UFOs. With it on, the step label and the
+  //              planets go above it (wakeTop)
+
   var SKY = { ufoLift: 0.12, cloudLift: 0.21, legendLift: 0.3, planetLift: 0.72 };
 
   function skylineY(v) {
@@ -34,4 +38,4 @@
 
   function legendAltitude(v) { return skylineY(v) + SKY.legendLift; }
 
-  function planetAltitude(v) { return skylineY(v) + SKY.planetLift; }
+  function planetAltitude(v) { return state.toggles.wake ? wakeTop(v) + 0.12 : skylineY(v) + SKY.planetLift; }

@@ -22,12 +22,11 @@
   var HUD_IDLE = '#334155';
   var HUD_ACTIVE = '#047857';
   var HUD_DISABLED = '#1e293b';
-  var ALL_HUD_TOGGLES = [['trail', 'Trail'], ['heat', 'Heat'], ['blast', 'Blast radius'], ['rings', 'Turn rings'], ['seeThrough', 'See-through'], ['forecast', 'Forecast']];
+  var ALL_HUD_TOGGLES = [['trail', 'Trail'], ['wake', 'Wake'], ['heat', 'Heat'], ['blast', 'Blast radius'], ['rings', 'Turn rings'], ['seeThrough', 'See-through'], ['forecast', 'Forecast']];
 
-  /** The HUD's switches; #1113: no Forecast switch while Code Forecast is paused. */
+  /** The switches, for the bar and the panel; Forecast (#633) is Code Forecast's weather. */
   function hudToggles() {
-    var paused = root.CodeXRAnalysisModeRuntime?.isModePaused?.('forecast') === true;
-    return ALL_HUD_TOGGLES.filter(function (def) { return def[0] !== 'forecast' || !paused; });
+    return ALL_HUD_TOGGLES.filter(function (def) { return def[0] !== 'forecast' || !forecastPaused(); });
   }
 
   var directorHud = {
