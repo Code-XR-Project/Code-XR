@@ -76,10 +76,13 @@ test('the scene hides paused analyses, refuses entering them and drops Agent Flo
     assert.match(transitions, /if \(isModePaused\(mode\)\)/);
     const api = read('templates/components/codexr/analysis-mode/analysisModeRuntime/snapshotsAndLifecycles.js');
     assert.match(api, /isModePaused: isModePaused/);
-    const panel = read('templates/components/codexr/agent-flow/agentFlowRuntime/controllerPanel.js');
-    assert.match(panel, /def\[0\] !== 'forecast' \|\| !forecastPaused\(\)/);
+    // One list of switches for the panel and the Director's bar, without Forecast while it is paused.
     const hud = read('templates/components/codexr/agent-flow/agentFlowRuntime/directorControls.js');
+    assert.match(hud, /def\[0\] !== 'forecast' \|\| !forecastPaused\(\)/);
     assert.doesNotMatch(hud, /\bHUD_TOGGLES\.map\(/);
+    const panel = read('templates/components/codexr/agent-flow/agentFlowRuntime/controllerPanel.js');
+    assert.match(panel, /= hudToggles\(\);/);
+    assert.doesNotMatch(panel, /'forecast', 'Forecast'/);
 });
 
 test('the paused commands are hidden from the Command Palette and still registered', () => {
