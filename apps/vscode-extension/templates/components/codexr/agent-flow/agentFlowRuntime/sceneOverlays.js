@@ -288,9 +288,9 @@
   /** The agent's path as faint arcs, brighter for moves it made more often. */
   function updateAgentPath(v, cityState) {
     var atEnd = cityState.stepIndex >= v.timeline.count - 1;
-    // Blast radius owns the sky while it is on: two families of arcs at once
-    // read as noise.
-    var show = state.toggles.trail && !state.toggles.blast && atEnd && v.timeline.count > 0 && !state.playback?.getState().playing;
+    // Blast radius (or the wake) owns the sky while it is on: two families of
+    // arcs at once read as noise.
+    var show = state.toggles.trail && !state.toggles.blast && !state.toggles.wake && atEnd && v.timeline.count > 0 && !state.playback?.getState().playing;
     if (!show) {
       replaceArcLines(v, 'pathLines', []);
       return;

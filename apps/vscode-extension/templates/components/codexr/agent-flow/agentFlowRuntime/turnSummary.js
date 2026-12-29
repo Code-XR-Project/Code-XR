@@ -347,7 +347,9 @@
   function summaryHome(v) {
     var home = shownSceneView(v).cardHome;
     if (home) { return home(v); }
-    return { x: 0, y: skylineY(v) + 0.04, z: -CITY.depth / 2 - 0.05 };
+    // The wake's lines cross that air: with it on, the card stands at their right.
+    var x = wakeShown(v) ? CITY.width / 2 + SUMMARY.width / 2 + 0.2 : 0;
+    return { x: x, y: skylineY(v) + 0.04, z: -CITY.depth / 2 - 0.05 };
   }
 
   /**

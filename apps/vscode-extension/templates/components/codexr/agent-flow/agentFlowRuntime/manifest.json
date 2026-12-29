@@ -26,6 +26,7 @@
     "mcpSky.js",
     "forecastWeather.js",
     "sceneOverlays.js",
+    "turnWake.js",
     "legendCards.js",
     "legendLayout.js",
     "seeThrough.js",

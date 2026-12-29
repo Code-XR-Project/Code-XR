@@ -4,6 +4,11 @@
 
 #### Added
 
+- **Wake in Agent Flow** (#1547): a new switch draws the turns in the air over the city, where height is time.
+  - The UFO stays over the roofs. What it did rises behind it and fades: the older, the higher.
+  - The turn being played and the two before it, so a long session does not become a web.
+  - A bead at every stop, in the colour of what was done there. Each sub-agent has its own line.
+  - The step label, the turn card and the MCP planets make room for it.
 - **Metro map in Agent Flow** (#1550): View > Metro map changes the city for the steps of each turn, drawn as a line with stations.
   - Each sub-agent is a branch that leaves the line and comes back to it.
   - When the tests fail, the line turns red and goes round until they pass.

@@ -105,7 +105,7 @@
     // #1139: the Claude Code chat whose row asks "Delete this chat? Yes / No".
     confirmDeleteId: null,
     sourcesRequested: false,
-    toggles: { trail: true, heat: false, blast: false, rings: false, seeThrough: true, forecast: true },
+    toggles: { trail: true, wake: false, heat: false, blast: false, rings: false, seeThrough: true, forecast: true },
     // What the table shows (sceneViews.js): the city, or another view of the same session.
     sceneView: 'city',
     motion: true,

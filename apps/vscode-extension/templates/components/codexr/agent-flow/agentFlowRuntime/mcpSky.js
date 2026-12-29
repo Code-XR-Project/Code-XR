@@ -246,7 +246,10 @@
       forgetLabel(v, 'planet-plate:idle');
       sky.idle.label?.parentNode?.removeChild?.(sky.idle.label);
     }
+    // The boxes the pointer hits go with their planets: they stayed behind at every rebuild.
+    var hits = v.buildingsEl?.getObject3D?.('planets');
     v.buildingsEl?.removeObject3D?.('planets');
+    releaseObject(v, hits);
     v.group?.remove(sky.group);
     releaseObject(v, sky.group);
     v.mcpSky = null;

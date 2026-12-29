@@ -635,6 +635,7 @@
     "components/codexr/agent-flow/agentFlowRuntime/textBatch.js",
     "components/codexr/agent-flow/agentFlowRuntime/timelineModel.js",
     "components/codexr/agent-flow/agentFlowRuntime/turnSummary.js",
+    "components/codexr/agent-flow/agentFlowRuntime/turnWake.js",
     "components/codexr/agent-flow/agentFlowRuntime/viewController.js",
     "components/codexr/agent-flow/agentFlowRuntime/webmDuration.js",
     "components/codexr/agent-flow/agentFlowRuntime/workerProps.js",

@@ -144,12 +144,10 @@
   }
 
   function buildToggles(panel) {
-    // Forecast (#633): Code Forecast's weather over the city, when the server has a forecast.
-    // #1113: while Code Forecast is paused the switch is not offered at all.
-    var defs = [['trail', 'Trail'], ['heat', 'Heat'], ['blast', 'Blast radius'], ['rings', 'Turn rings'], ['seeThrough', 'See-through'], ['forecast', 'Forecast']]
-      .filter(function (def) { return def[0] !== 'forecast' || !forecastPaused(); });
+    var defs = hudToggles();
+    var step = Math.min(0.96, 4.8 / (defs.length - 1));
     refs.toggleButtons = defs.map(function (def, order) {
-      var button = panelButton(def[1], -2.4 + order * 0.96, PANEL.togglesY, 0.92, function () { setToggleByPerson(def[0], !state.toggles[def[0]]); });
+      var button = panelButton(def[1], -2.4 + order * step, PANEL.togglesY, step - 0.04, function () { setToggleByPerson(def[0], !state.toggles[def[0]]); });
       button.key = def[0];
       panel.appendChild(button.el);
       return button;
@@ -378,6 +376,8 @@
   function setToggle(key, enabled) {
     if (!Object.prototype.hasOwnProperty.call(state.toggles, key)) { return; }
     state.toggles[key] = !!enabled;
+    // The planets make room for the wake, or come back down.
+    if (key === 'wake' && view) { refreshMcpSky(view); }
     refreshStatic();
     renderPanel();
   }
