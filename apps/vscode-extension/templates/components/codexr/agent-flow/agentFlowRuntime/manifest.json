@@ -51,6 +51,8 @@
     "sharedTable.js",
     "hostPreferences.js",
     "sceneViews.js",
+    "metroMap.js",
+    "metroView.js",
     "modeLifecycle.js"
   ]
 }

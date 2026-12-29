@@ -13,7 +13,7 @@ An interaction is **shared** when somebody does it on purpose and it changes wha
 | Menus and pickers (which chat, which commits), the page of a list | | x |
 | **Agent Flow**: timeline, Prev turn, Back, Play, Next, Next turn, speed, Real time, Follow live | x | |
 | **Agent Flow**: a legend clicked open on a building, a floor or a station | x | |
-| **Agent Flow**: a turn card opened by hand, the view of the table, the view switches (trail, see-through...) | x | |
+| **Agent Flow**: a turn card opened by hand, the view of the table, a station or a turn of the metro map, the view switches (trail, see-through...) | x | |
 | **Agent Flow**: a replay file opened on this screen, a building the chat or the editor points at | | x |
 | **Agent Flow**: a function carried with the hands, and over which building | x | |
 | **Agent Flow**: the card to send that move to the AI | | x |

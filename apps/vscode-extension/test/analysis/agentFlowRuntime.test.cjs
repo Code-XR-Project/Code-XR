@@ -814,11 +814,12 @@ test('edge cases: a session with no steps, and a 900-file city stays cheap to se
     assert.equal(line.turns.length, 15);
 });
 
-test('only buildings, the timeline strip and panel buttons carry the raycaster class', () => {
+test('only buildings, the metro map, the timeline strip and panel buttons carry the raycaster class', () => {
     const classes = runtimeSource.match(/class: RAYCAST_CLASS[^,\n]*/g) || [];
     assert.deepEqual(classes, [
         'class: RAYCAST_CLASS',
         "class: RAYCAST_CLASS + ' codexr-agent-flow-timeline'",
+        'class: RAYCAST_CLASS',
     ]);
     assert.match(runtimeSource, /var BUTTON_CLASS = 'codexr-agent-flow-button'/, 'buttons get it from common.pressable');
     assert.match(runtimeSource, /raycastClass: ''/, 'the hover tooltip never swallows the pointer');

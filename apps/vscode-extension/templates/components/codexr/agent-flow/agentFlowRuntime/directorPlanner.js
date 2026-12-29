@@ -38,7 +38,9 @@
     demolition: { back: 1.25, up: 0.75, aim: 0, splay: 0.45 },
     hangar: { back: 1.6, up: 0.85, aim: 0.05, splay: 0.25 },
     tower: { back: 1.5, up: 0.65, aim: 0.02, splay: 0.25 },
-    planet: { back: 0, up: 0, aim: 0, splay: 0 }
+    planet: { back: 0, up: 0, aim: 0, splay: 0 },
+    // Another view of the table (sceneViews.js), seen whole from the front.
+    view: { back: 3.7, up: 0.4, aim: 0.08, splay: 0 }
   };
 
   function directorFileName(files, index) {
