@@ -11,6 +11,7 @@
  *   node test/runners/run-agent-flow-harness.cjs --director only the Director camera section
  *   node test/runners/run-agent-flow-harness.cjs --pointing only the "Claude points at a building" section (#1141)
  *   node test/runners/run-agent-flow-harness.cjs --districts only the districts and their legend (#1545)
+ *   node test/runners/run-agent-flow-harness.cjs --metro    only the View row and the metro map (#1549, #1550)
  *   node test/runners/run-agent-flow-harness.cjs --forecast only the Code Forecast weather section
  *   node test/runners/run-agent-flow-harness.cjs --turn-summary only the turn summary card section
  *   node test/runners/run-agent-flow-harness.cjs --share    only the record and share section
@@ -2662,6 +2663,82 @@ async function runLiveScenario(browser, port) {
     console.log('[agent-flow-harness] live scene section passed');
 }
 
+/** The View row and the metro map (#1549, #1550): the city away and back, the pointer, a step played, the way back to a file. */
+async function runMetroScenario(browser, port) {
+    const page = await browser.newPage({ viewport: { width: 1280, height: 720 }, deviceScaleFactor: 2 });
+    const errors = [];
+    page.on('pageerror', (error) => errors.push(error.message));
+    page.on('console', (message) => { if (message.type() === 'error') { errors.push(message.text()); } });
+    await routeFonts(page);
+    await page.goto(`http://127.0.0.1:${port}/test/manual/agent-flow-harness.html?bust=${Date.now()}`, { waitUntil: 'domcontentloaded' });
+    await waitFor(page, () => window.CodeXRAgentFlowRuntime?.getState?.().active === true && window.CodeXRAgentFlowRuntime.getState().sources > 0);
+    await page.evaluate(() => { window.CodeXRAgentFlowHarness.hideControls(); window.CodeXRAgentFlowHarness.openSample(); });
+    await waitFor(page, () => window.CodeXRAgentFlowRuntime.getState().steps > 0);
+    const state = () => page.evaluate(() => {
+        const runtime = window.CodeXRAgentFlowRuntime;
+        const view = runtime.__testing.getView();
+        const shown = (object) => { for (let node = object; node; node = node.parent) { if (!node.visible) { return false; } } return true; };
+        return {
+            view: runtime.getState().sceneView, step: runtime.getState().stepIndex, metro: runtime.__testing.metroSnapshot(view),
+            city: shown(view.city.state.buildings), workers: shown(view.group), label: shown(view.label.el.object3D),
+            target: view.buildingsEl.classList.contains('babiaxraycasterclass'), pin: view.pin?.file ?? null,
+        };
+    });
+    const until = async (check, what) => {
+        for (let i = 0; i < 60; i += 1) { if (check(await state())) { return; } await sleep(100); }
+        assert.fail(`${what}: ${JSON.stringify(await state())}`);
+    };
+    await page.evaluate(() => {
+        window.CodeXRAgentFlowRuntime.pause();
+        window.CodeXRAgentFlowRuntime.seek(9);
+        window.CodeXRAgentFlowRuntime.setSceneView('metro');
+        window.CodeXRAgentFlowHarness.lookAt({ x: 0, y: 2.2, z: -14.4 }, { x: 0, y: 2, z: -18 });
+    });
+    await until((s) => s.metro?.turn === 0 && !s.city && !s.workers && !s.label && !s.target, 'the city makes way for the map');
+    assert.equal((await state()).metro.trains.length, 2, 'the main agent and the sub-agent still out');
+    await shot(page, '90-metro-branches');
+
+    await page.evaluate(() => window.CodeXRAgentFlowRuntime.seek(22));
+    await until((s) => s.metro.turn === 1 && s.metro.at === 'Edit', 'the turn of the playhead is the one in the middle');
+    await sleep(300);
+    await shot(page, '91-metro-detour');
+    // A step played: the train goes along the line, the road behind it lights up.
+    const before = await state();
+    await page.evaluate(() => window.CodeXRAgentFlowRuntime.stepForward());
+    await until((s) => s.metro.at === 'Tests pass' && !s.metro.trains[0].moving && s.metro.trains[0].x > before.metro.trains[0].x, 'the train arrives');
+    assert.ok((await state()).metro.drawn.every((line) => line.slices === line.of), 'the whole turn has been travelled');
+
+    const screenOf = (order) => page.evaluate((at) => {
+        const view = window.CodeXRAgentFlowRuntime.__testing.getView();
+        const stop = view.metro.stops.filter((entry) => entry.band.current)[at];
+        const point = new window.THREE.Vector3(stop.x, stop.y, 0);
+        view.metro.board.object3D.localToWorld(point).project(document.querySelector('a-scene').camera);
+        const box = document.querySelector('canvas.a-canvas').getBoundingClientRect();
+        return { x: box.left + (point.x + 1) / 2 * box.width, y: box.top + (1 - point.y) / 2 * box.height };
+    }, order);
+    const second = await screenOf(1);
+    await page.mouse.move(second.x - 3, second.y);
+    await page.mouse.move(second.x, second.y);
+    await until((s) => s.metro.card === 'Edit', 'pointing at a station shows its card');
+    await shot(page, '92-metro-card');
+    await page.mouse.click(second.x, second.y);
+    await until((s) => s.step === 15, 'a click takes the playhead there');
+    await page.mouse.move(640, 5);
+
+    // Somebody points at a file: only the city can show it.
+    await page.evaluate(() => window.CodeXRAgentFlowRuntime.pointAt({ path: window.CodeXRAgentFlowRuntime.__testing.getView().files.find((file) => file.path.endsWith('tooltipsAndSelection.js')).path, by: 'Claude' }));
+    await until((s) => s.view === 'city' && s.city && s.workers && s.label && s.target && s.pin !== null && !s.metro, 'the city is back, as it was');
+    await page.evaluate(() => window.CodeXRAgentFlowHarness.camera('overview'));
+    await sleep(500);
+    await shot(page, '93-city-again');
+    await page.evaluate(() => { window.CodeXRAgentFlowRuntime.setSceneView('metro'); window.CodeXRAgentFlowHarness.camera('panel'); });
+    await sleep(700);
+    await shot(page, '94-view-row');
+    assert.deepEqual(errors, [], 'no errors in the page');
+    await page.close();
+    console.log('[agent-flow-harness] metro map: OK');
+}
+
 async function launchChromium(chromium) {
     try {
         return await launchHarnessChromium(chromium);
@@ -2712,12 +2789,13 @@ async function main() {
         try {
             // --mcp runs only the MCP planets section (#601); --director only the Director camera (#620);
             // --forecast only the Code Forecast weather (#633).
-            const only = ['--mcp', '--director', '--forecast', '--turn-summary', '--share', '--pointing', '--live', '--districts'].find((flag) => process.argv.includes(flag));
+            const only = ['--mcp', '--director', '--forecast', '--turn-summary', '--share', '--pointing', '--live', '--districts', '--metro'].find((flag) => process.argv.includes(flag));
             if (!only) { await runScenario(browser, port); }
             if (!only || only === '--mcp') { await runMcpScenario(browser, port); }
             if (!only || only === '--director') { await runDirectorScenario(browser, port); }
             if (!only || only === '--pointing') { await runPointingScenario(browser, port); }
             if (!only || only === '--districts') { await runDistrictsScenario(browser, port); }
+            if (!only || only === '--metro') { await runMetroScenario(browser, port); }
             if (!only || only === '--live') { await runLiveScenario(browser, port); }
             if (!only || only === '--forecast') { await runForecastScenario(browser, port); }
             if (!only || only === '--turn-summary') { await runTurnSummaryScenario(browser, port); }

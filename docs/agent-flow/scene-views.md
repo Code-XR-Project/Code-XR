@@ -23,15 +23,19 @@ registerSceneView({
   render: function (v, cityState, animate, options) {},          // the playhead moved
   refresh: function (v) {},                                      // fresher data on the same city plan
   tick: function (v, dt, now, camera) {},                        // every frame
-  destroy: function (v) {}                                       // the scene goes away while it is shown
+  destroy: function (v) {},                                      // the scene goes away while it is shown
+  files: false,              // it does not show the files: whoever has to show one goes back to the city
+  cardHome: function (v) { return { x: 1.45, y: 0.12, z: 0.85 }; }, // where the turn card goes; then it opens only by hand
+  shot: function (v) { return { x: 0, y: 1.25, z: 0, label: 'Metro map' }; } // what the Director frames
 });
 ```
 
-Only `id` and `label` are needed. What to know:
+Only `id` and `label` are needed. The metro map ([metro-map.md](metro-map.md), `metroView.js`) is the example to read. What to know:
 
 - `v` is the scene of the open session (`v.dataset`, `v.timeline`, `v.files`, `v.root`...). A session that changes its plan builds a new `v`: `destroy` on the old one, `enter` on the new one.
 - `enter` can come before the first step is drawn, when `v.cityState` is not there yet. `render` follows at once.
 - `render` is called as the flight to the new step starts, not when it lands.
+- With `files: false`, pointing at a building from the chat or "Show in scene" puts the city back on the table for everybody first.
 - The selector hides nothing. A view hides what it does not use in `enter` and brings it back in `leave`. Rays hit hidden entities too, so what is hidden must also stop being a target (`babiaxraycasterclass`).
 - `state.sceneView` is the view somebody chose, and `v.sceneView` the one on the table. They differ while the chosen one is not available.
 - What a person does with a click in a view is seen by everybody; what they only point at is private.

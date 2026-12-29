@@ -24,6 +24,9 @@
    *   tick(v, dt, now, camera)         every frame
    *   destroy(v)                       the scene is torn down while it is shown
    *   toggles                          the view switches that change something in it (all, when missing)
+   *   files: false                     it has no files to point at: pointing at one goes back to the city
+   *   cardHome(v)                      where a turn's card opened by hand stands; with it, none opens by itself
+   *   shot(v)                          { x, y, z, label } the one place the Director looks at
    * A view hides and shows by itself what it does not use of the city.
    */
   function registerSceneView(definition) {
@@ -84,6 +87,11 @@
   function toggleApplies(v, key) {
     var toggles = shownSceneView(v).toggles;
     return !toggles || toggles.indexOf(key) >= 0;
+  }
+
+  /** Somebody points at a file (the chat, the editor, a turn's card): a view without files makes way for the city. */
+  function showFilesOnTable() {
+    if (view && shownSceneView(view).files === false) { setSceneViewByPerson(CITY_VIEW); }
   }
 
   // -- The panel's View row ------------------------------------------------------

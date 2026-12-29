@@ -78,6 +78,7 @@
       at: now(), epoch: Date.now(), view: null, files: null, file: -1, floor: -1, applied: false
     };
     if (!view?.cityState) { return { shown: false, reason: 'pending' }; }
+    showFilesOnTable();
     return applyPointer(view);
   }
 
