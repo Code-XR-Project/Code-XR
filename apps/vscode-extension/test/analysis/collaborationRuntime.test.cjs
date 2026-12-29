@@ -612,6 +612,7 @@ test('a dropped room connection reconnects with a growing back-off, reset once i
 });
 
 function createSelfViewHarness() {
+    const problems = [];
     const sockets = [];
     function FakeWebSocket(url) {
         this.url = url;
@@ -630,9 +631,9 @@ function createSelfViewHarness() {
     const look = { pitchObject: { rotation: { x: 0 } }, yawObject: { rotation: { y: 0 } } };
     const head = { object3D: {}, components: { 'look-controls': look } };
     let immersive = false;
-    const scene = { is: (state) => immersive && state === 'vr-mode' };
     const frames = [];
-    const element = () => ({ style: {}, children: [], appendChild(child) { return child; }, setAttribute() {} });
+    const element = () => ({ style: {}, children: [], appendChild(child) { return child; }, setAttribute() {}, getAttribute() { return null; }, addEventListener() {}, querySelector() { return null; }, object3D: { position: vector() } });
+    const scene = { ...element(), is: (state) => immersive && state === 'vr-mode' };
     const fakeWindow = {
         document: {
             body: element(),
@@ -657,11 +658,11 @@ function createSelfViewHarness() {
         // A minute never passes here: that is the watchdog of the connection (#1375).
         setTimeout(callback, ms) { if (ms < 60_000) { frames.push(callback); } return frames.length; },
         clearTimeout() {},
-        console: { log() {}, warn() {}, error() {} },
+        console: { log() {}, warn() {}, error(...words) { problems.push(words.map(String).join(' ')); } },
     };
     const client = collaborationRuntime.createClient(fakeWindow);
     return {
-        rig, look, window: fakeWindow,
+        problems, rig, look, window: fakeWindow,
         setImmersive(value) { immersive = value; },
         async connect() {
             client.connect({ presenceEnabled: true, cursorPresenceEnabled: false });
@@ -717,6 +718,25 @@ test('#1208 who joins stands at a free place beside the others, once; the person
     assert.equal(await join(false, [0]), 1.6);
     assert.equal(await join(false, [0, 1.6]), -1.6);
     assert.equal(await join(false, [0, 1.6, -1.6]), 3.2);
+});
+
+test('#1557 two guests who join at the same moment do not end at the same place', async () => {
+    const join = async (peerId, walks) => {
+        const view = createSelfViewHarness();
+        const socket = await view.connect();
+        view.receive(socket, { type: 'room-joined', peerId, roomId: 'r', payload: { localView: false } });
+        view.receive(socket, { type: 'room-snapshot', payload: { participants: [], entities: [], presence: [{ peerId: 'host', body: { position: { x: 0, y: 0, z: 0 } } }] } });
+        const place = view.rig.object3D.position;
+        assert.equal(place.x, 1.6, 'neither has seen the other yet');
+        if (walks) { place.x = 1.8; }
+        const other = peerId === 'a' ? 'b' : 'a';
+        view.receive(socket, { type: 'presence-joined', peerId: other, payload: { peerId: other, body: { position: { x: 1.6, y: 0, z: 0 } } } });
+        assert.deepEqual(view.problems, []);
+        return place.x;
+    };
+    assert.equal(await join('a'), 1.6, 'the first id stays');
+    assert.equal(await join('b'), -1.6, 'the other gives way');
+    assert.equal(await join('b', true), 1.8, 'who has walked is moved by nobody');
 });
 
 test('an unchanged pose is not sent again every frame (lastSeenAt is not part of the comparison)', async () => {

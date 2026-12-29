@@ -59,21 +59,66 @@
     // move anybody. The person of this computer stays where the scene opens.
     const PLACES = [1.6, -1.6, 3.2, -3.2, 4.8, -4.8];
     const PLACE_ROOM = 1.2;
+    /** Agent Flow opens nearer the table: somebody at either place, in line with this one, has it taken. */
+    const PLACE_DEPTH = 3;
+    /** How long a guest who has not walked yet still gives way (#1557). */
+    const PLACE_SETTLE_MS = 15000;
+
+    /** Where the scene opens, and what the rig says of who stands there (codexr-immersive-rig). */
+    function arrivalRig() {
+      const rig = getBodyEntity();
+      return rig?.object3D?.position && rig !== getHeadEntity() && !isImmersiveView() ? rig : null;
+    }
+
+    function inPlace(other, place) {
+      return Math.abs(other.x - place.x) < PLACE_ROOM && Math.abs(other.z - place.z) < PLACE_DEPTH;
+    }
+
+    function takeFreePlace(rig, others) {
+      const at = rig.object3D.position;
+      const taken = others.map(function (other) { return other.body.position; });
+      const free = PLACES.find(function (x) {
+        return !taken.some(function (other) { return inPlace(other, { x: shared.arrivalX + x, z: at.z }); });
+      });
+      const x = shared.arrivalX + (free ?? PLACES[others.length % PLACES.length]);
+      if (!rig.components?.['codexr-immersive-rig']?.placeArrival?.({ x: x })) {
+        at.x = x;
+      }
+      shared.placedX = x;
+    }
+
+    function withPlace(presenceStates) {
+      return (Array.isArray(presenceStates) ? presenceStates : [])
+        .filter(function (other) { return other?.peerId !== shared.peerId && other?.body?.position; });
+    }
 
     function standAside(presenceStates) {
-      const rig = getBodyEntity();
-      const start = rig?.object3D?.position;
-      if (shared.stoodAside || shared.localView || !start || rig === getHeadEntity() || isImmersiveView()) {
+      const rig = arrivalRig();
+      if (shared.stoodAside || shared.localView || !rig) {
         return;
       }
       shared.stoodAside = true;
-      const others = (Array.isArray(presenceStates) ? presenceStates : [])
-        .filter(function (other) { return other?.peerId !== shared.peerId && other?.body?.position; })
-        .map(function (other) { return other.body.position; });
-      const free = PLACES.find(function (x) {
-        return others.every(function (other) { return Math.hypot(other.x - start.x - x, other.z - start.z) >= PLACE_ROOM; });
-      });
-      start.x += free ?? PLACES[others.length % PLACES.length];
+      shared.arrivalX = rig.object3D.position.x;
+      shared.placeUntil = Date.now() + PLACE_SETTLE_MS;
+      takeFreePlace(rig, withPlace(presenceStates));
+    }
+
+    /**
+     * #1557: guests who join at the same moment choose before they see each
+     * other, and choose the same place. The one with the later id gives way,
+     * while the scene has just opened and that person has not walked.
+     */
+    function giveWay(other) {
+      const at = other?.body?.position;
+      if (!at || !(Date.now() < shared.placeUntil) || String(other.peerId) > String(shared.peerId)) {
+        return;
+      }
+      const rig = arrivalRig();
+      const own = rig?.object3D.position;
+      const settled = rig?.components?.['codexr-immersive-rig']?.atArrival?.() ?? own?.x === shared.placedX;
+      if (own && settled && inPlace(at, own)) {
+        takeFreePlace(rig, withPlace([...shared.remotePresence.values()]));
+      }
     }
 
     // The laser the others see is the one this person sees: the world ray of
