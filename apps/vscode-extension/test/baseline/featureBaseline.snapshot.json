@@ -623,6 +623,7 @@
     "components/codexr/agent-flow/agentFlowRuntime/replayShare.js",
     "components/codexr/agent-flow/agentFlowRuntime/replayShareMenu.js",
     "components/codexr/agent-flow/agentFlowRuntime/sceneOverlays.js",
+    "components/codexr/agent-flow/agentFlowRuntime/sceneViews.js",
     "components/codexr/agent-flow/agentFlowRuntime/seeThrough.js",
     "components/codexr/agent-flow/agentFlowRuntime/shaderWarmup.js",
     "components/codexr/agent-flow/agentFlowRuntime/sharedTable.js",
