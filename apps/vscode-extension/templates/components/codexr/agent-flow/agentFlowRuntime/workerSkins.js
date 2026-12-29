@@ -306,15 +306,17 @@
   /** (Re)builds a worker's props when its current action changes. */
   function syncWorkerProps(v, worker, info) {
     var step = info.active ? info.step : null;
-    var key = step ? step.index + ':' + step.status + ':' + (state.motion ? 1 : 0) + ':' + (info.controlling ? 'c' : '') : 'idle';
+    var key = step ? step.index + ':' + step.status + ':' + (state.motion ? 1 : 0) + ':' + (info.controlling ? 'c' : '') + (placesOf(v) ? 's' : '') : 'idle';
     if (worker.propKey === key) { return; }
     clearWorkerProps(v, worker);
     worker.propKey = key;
     setWorkerSkin(v, worker, step, info.controlling);
     if (!step || !worker.group.visible) { return; }
-    if (step.kind === 'read') { buildReadProps(v, worker, step); }
-    if (step.kind === 'search') { buildSearchProps(v, worker, step); }
-    if (step.kind === 'write') { buildWriteProps(v, worker, step); }
+    if (placesOf(v)) { buildStarProps(v, worker, step); } else {
+      if (step.kind === 'read') { buildReadProps(v, worker, step); }
+      if (step.kind === 'search') { buildSearchProps(v, worker, step); }
+      if (step.kind === 'write') { buildWriteProps(v, worker, step); }
+    }
     if (step.kind === 'think') { buildBadgeProp(v, worker, 'bubble', false); }
     if (step.kind === 'wait') { buildBadgeProp(v, worker, step.failed ? 'rejected' : 'wait', step.status === 'running' || !step.failed); }
   }

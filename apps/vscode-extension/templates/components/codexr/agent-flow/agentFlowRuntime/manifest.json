@@ -51,6 +51,10 @@
     "sharedTable.js",
     "hostPreferences.js",
     "sceneViews.js",
+    "dependencyModel.js",
+    "dependencyStars.js",
+    "dependencyAgents.js",
+    "dependencyView.js",
     "modeLifecycle.js"
   ]
 }

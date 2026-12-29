@@ -19,6 +19,8 @@
   var SKY = { ufoLift: 0.12, cloudLift: 0.21, legendLift: 0.3, planetLift: 0.72 };
 
   function skylineY(v) {
+    // The stars of the dependencies view are the highest thing on the table then (dependencyView.js).
+    if (placesOf(v)) { return placesOf(v).top; }
     var top = 0;
     var files = v?.files || [];
     for (var i = 0; i < files.length; i += 1) {

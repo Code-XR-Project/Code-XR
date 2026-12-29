@@ -158,7 +158,7 @@
   /** Per frame (throttled): fades the buildings that hide the focus, restores the rest. */
   function tickSeeThrough(v, timeMs, camera) {
     var st = v.seeThrough || (v.seeThrough = { at: -Infinity, eye: null, key: '', faded: {} });
-    var enabled = !!state.toggles.seeThrough;
+    var enabled = !!state.toggles.seeThrough && !placesOf(v);
     // The focus only changes with the playhead, the crew or a legend: it was
     // rebuilt (arrays and a joined key) on every frame (#475).
     var pinFile = v.pin ? v.pin.file : -1;

@@ -277,6 +277,7 @@
       var c = v.city?.state;
       var file = c?.files?.[subject.index];
       if (!file) { return false; }
+      if (placesOf(v)) { Object.assign(out, v.city.getBuildingTop(subject.index)); return true; }
       out.x = file.x; out.z = file.z;
       out.y = (c.baseY[subject.index] || 0) + Math.max(c.heights[subject.index] || 0, c.heightAnims[subject.index]?.to || 0, CITY.minHeight);
       // Its floors pulled out above the city (floorAccordion.js): frame the middle of the stack.

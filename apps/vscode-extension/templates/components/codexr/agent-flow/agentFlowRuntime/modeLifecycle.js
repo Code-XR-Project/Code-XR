@@ -337,6 +337,13 @@
     hideTurnSummary: function () { if (view) { hideTurnSummaryByPerson(view); } },
     __testing: {
       buildingLook: buildingLook,
+      dependencyGraph: dependencyGraph,
+      dependencyReach: dependencyReach,
+      dependencyRoles: dependencyRoles,
+      unreadUsers: unreadUsers,
+      starPlaces: starPlaces,
+      starRadiusAt: starRadiusAt,
+      STAR: STAR,
       floorPlanScale: floorPlanScale,
     floorEdges: floorEdges,
     twoTone: twoTone,
