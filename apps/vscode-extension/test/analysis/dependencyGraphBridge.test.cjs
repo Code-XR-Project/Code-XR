@@ -63,6 +63,7 @@ function createHost(service) {
         analysisMode: 'XR',
         dependencyGraphService: service,
         calls: [],
+        agentFlow: { service: { dependenciesChanged() { host.calls.push(['agent-flow']); } } },
         setDependencyRefreshHandler(handler) {
             host.refreshHandler = handler;
         },

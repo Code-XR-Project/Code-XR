@@ -31,7 +31,7 @@ The UFO is the city's, with its skins, trail, beam and name. It hovers a constan
 | Change, create | A ring runs up the star, and light goes along the dependencies to the files that use it |
 | Search | A sight closes on every file found |
 | Delete | The star goes out and its links with it; the lot stays, darker |
-| Run a command | As in the city, at the test tower. After a failed run, the changed files get a red ring |
+| Run a command | As in the city, at the test tower. While a run that failed is the step, the files changed in that turn have a red ring |
 | Functions | Beads round the star being worked on. The ones the step touches are lit |
 
 ## Looking
