@@ -143,6 +143,7 @@
       speed: playback.speed,
       realTime: playback.realTime,
       followLive: playback.followLive,
+      sceneView: state.sceneView,
       toggles: Object.assign({}, state.toggles)
     };
   }
@@ -156,6 +157,7 @@
         if (Object.prototype.hasOwnProperty.call(saved.toggles, key)) { state.toggles[key] = !!saved.toggles[key]; }
       });
     }
+    setSceneView(saved.sceneView);
     state.playback?.setSpeed(saved.speed || 1);
     state.playback?.setRealTime(saved.realTime !== false);
     state.playback?.setFollowLive(saved.followLive !== false);
@@ -206,6 +208,7 @@
       speed: playback.speed,
       realTime: playback.realTime,
       followLive: playback.followLive,
+      sceneView: view ? shownSceneView(view).id : state.sceneView,
       toggles: Object.assign({}, state.toggles),
       motion: state.motion,
       actors: view ? view.timeline.actors.length : 0,
@@ -314,6 +317,7 @@
     setRealTime: playbackCall('setRealTime'),
     setFollowLive: playbackCall('setFollowLive'),
     setToggle: setToggleByPerson,
+    setSceneView: setSceneViewByPerson,
     setDirector: function (enabled) { return setDirector(enabled, 'user'); },
     toggleDirector: toggleDirector,
     getState: debugSnapshot,
@@ -362,6 +366,14 @@
       playbackByPerson: playbackByPerson,
       togglePinByPerson: togglePinByPerson,
       setToggleByPerson: setToggleByPerson,
+      sceneViews: sceneViews,
+      syncSceneView: syncSceneView,
+      renderSceneView: renderSceneView,
+      refreshSceneView: refreshSceneView,
+      toggleApplies: toggleApplies,
+      registerSceneView: registerSceneView,
+      setSceneView: setSceneView,
+      setSceneViewByPerson: setSceneViewByPerson,
       sharedPinOf: sharedPinOf,
       floorHere: floorHere,
       POINTER: POINTER,

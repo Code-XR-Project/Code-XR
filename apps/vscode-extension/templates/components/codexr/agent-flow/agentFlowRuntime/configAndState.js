@@ -106,6 +106,8 @@
     confirmDeleteId: null,
     sourcesRequested: false,
     toggles: { trail: true, heat: false, blast: false, rings: false, seeThrough: true, forecast: true },
+    // What the table shows (sceneViews.js): the city, or another view of the same session.
+    sceneView: 'city',
     motion: true,
     // Rooms and brick on the facades; off while the frame rate is at its lowest (cityFacades.js).
     facadeDetail: true,

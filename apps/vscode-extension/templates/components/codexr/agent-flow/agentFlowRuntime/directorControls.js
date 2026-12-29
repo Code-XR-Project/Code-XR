@@ -138,7 +138,7 @@
     var playback = state.playback?.getState() || { playing: false, speed: 1, realTime: true, count: 0 };
     var forecastReady = view?.forecastWeather?.forecast?.status === 'ready';
     var enabled = !!view && playback.count > 0;
-    var signature = [enabled, playback.playing, playback.speed, playback.realTime, forecastReady]
+    var signature = [enabled, playback.playing, playback.speed, playback.realTime, forecastReady, view?.sceneView]
       .concat(hudToggles().map(function (def) { return !!state.toggles[def[0]]; })).join('|');
     directorHud.bar.style.display = 'flex';
     if (signature === directorHud.signature) { return; }
@@ -154,8 +154,9 @@
     });
     b.toggles.forEach(function (button) {
       var key = button.dataset.toggle;
-      var on = !!state.toggles[key] && (key !== 'forecast' || forecastReady);
-      paintHudButton(button, on ? HUD_ACTIVE : (key === 'forecast' && !forecastReady ? HUD_DISABLED : HUD_IDLE), on);
+      var works = toggleApplies(view, key) && (key !== 'forecast' || forecastReady);
+      var on = works && !!state.toggles[key];
+      paintHudButton(button, !works ? HUD_DISABLED : on ? HUD_ACTIVE : HUD_IDLE, on);
     });
   }
 

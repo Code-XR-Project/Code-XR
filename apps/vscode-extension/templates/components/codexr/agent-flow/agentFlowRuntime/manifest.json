@@ -50,6 +50,7 @@
     "highlightBoxes.js",
     "sharedTable.js",
     "hostPreferences.js",
+    "sceneViews.js",
     "modeLifecycle.js"
   ]
 }

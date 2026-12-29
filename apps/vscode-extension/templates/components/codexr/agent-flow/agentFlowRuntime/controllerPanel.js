@@ -5,9 +5,9 @@
   // renderPanel() only rewrites labels and colours.
 
   var PANEL = {
-    // 1.0 taller than before #1127 for the turn block; the content rides
-    // CONTENT_LIFT up so the top keeps its margin and the block fits below.
-    height: 8.6,
+    // The content rides CONTENT_LIFT up so the top keeps its margin and the
+    // turn block (#1127) fits below.
+    height: 9.1,
     left: -2.85,
     sectionY: 3.18,
     rowsTopY: 2.72,
@@ -17,16 +17,17 @@
     forecastY: 0.29,
     transportY: 0.02,
     speedY: -0.48,
-    togglesY: -0.98,
-    agentsY: -1.48,
-    metricsTopY: -1.98,
+    viewY: -0.98,
+    togglesY: -1.48,
+    agentsY: -1.98,
+    metricsTopY: -2.48,
     metricsGap: 0.3,
-    summaryY: -3.62,
-    summaryHeadY: -3.94,
-    summaryTestsY: -4.22,
-    statusY: -4.6
+    summaryY: -4.12,
+    summaryHeadY: -4.44,
+    summaryTestsY: -4.72,
+    statusY: -5.1
   };
-  var CONTENT_LIFT = 0.5;
+  var CONTENT_LIFT = 0.75;
   var BUTTON_IDLE = '#334155';
   var BUTTON_ACTIVE = '#047857';
   var BUTTON_DISABLED = '#1e293b';
@@ -233,6 +234,7 @@
     refs.panelForecast = text('', PANEL.left + ' ' + PANEL.forecastY + ' 0.02', 5.7, '#cbd5e1', 'left', 68);
     panel.appendChild(refs.panelForecast);
     buildTransport(panel);
+    buildSceneViewRow(panel);
     buildToggles(panel);
     buildAgentChips(panel);
     buildMetricCells(panel);
@@ -309,8 +311,9 @@
     var forecastReady = view?.forecastWeather?.forecast?.status === 'ready';
     refs.toggleButtons.forEach(function (button) {
       // Without a forecast the switch has nothing to show: drawn disabled, it still remembers the choice.
-      var idle = button.key === 'forecast' && !forecastReady ? BUTTON_DISABLED : BUTTON_IDLE;
-      paintButton(button, state.toggles[button.key] && (button.key !== 'forecast' || forecastReady) ? BUTTON_ACTIVE : idle);
+      // So is one that changes nothing in the view on the table.
+      var works = toggleApplies(view, button.key) && (button.key !== 'forecast' || forecastReady);
+      paintButton(button, !works ? BUTTON_DISABLED : state.toggles[button.key] ? BUTTON_ACTIVE : BUTTON_IDLE);
     });
     paintButton(refs.directorButton, director.enabled ? BUTTON_ACTIVE : BUTTON_IDLE);
   }
@@ -346,6 +349,7 @@
     if (!refs.panel) { return; }
     renderSources();
     renderTransport();
+    renderSceneViewRow();
     renderAgentChips();
     var metrics = state.dataset ? metricsModel(state.dataset) : [];
     refs.metricCells.forEach(function (cell, index) {
