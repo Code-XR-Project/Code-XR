@@ -52,6 +52,7 @@
     // next tick compiles them, inside an XR frame (multiview target bound).
     v.onEnterVrWarmup = function () { v.needsShaderWarmup = true; };
     rootEl.sceneEl?.addEventListener?.('enter-vr', v.onEnterVrWarmup);
+    syncSceneView(v, false);
     return v;
   }
 
@@ -60,6 +61,7 @@
   function destroyView(v) {
     if (!v) { return; }
     v.rootEl.sceneEl?.removeEventListener?.('enter-vr', v.onEnterVrWarmup);
+    destroySceneView(v);
     destroyForecastWeather(v);
     closeAccordionNow(v);
     clearEffects(v);
@@ -156,6 +158,7 @@
       keepPinOnFloor(view, filesBefore);
     }
     keepCarriedFloor(view, filesBefore);
+    refreshSceneView(view);
     return kept;
   }
 
@@ -241,6 +244,7 @@
     syncTurnSummary(v, cityState.stepIndex, options?.reason);
     updatePillarIdle(v, cityState.stepIndex);
     updateTimelineLectern(v, cityState);
+    renderSceneView(v, cityState, animate, options);
     renderPanel();
     // In an immersive session the tick compiles instead: only an XR frame has
     // the headset's (multiview) render target bound.
@@ -400,6 +404,7 @@
     guardTick(v, 'mcpSky', tickMcpSky, dt, now, camera);
     guardTick(v, 'forecast', tickForecastWeather, dt, now);
     guardTick(v, 'effects', tickEffects, dt);
+    guardTick(v, 'sceneView', tickSceneView, dt, now, camera);
     guardTick(v, 'pillar', tickPillar, dt);
     guardTick(v, 'tower', tickTower, dt);
     if (v.label?.el?.object3D?.visible) {
