@@ -10,6 +10,15 @@
   - After a change, the files that use it and that the agent has not opened are lit in amber.
   - Point at a star, or click it, to see what it uses, who uses it and how many files a change there can reach.
   - The turns, the timeline and the speed are the same ones, and everybody in the room sees the same view.
+- **Metro map in Agent Flow** (#1550): View > Metro map changes the city for the steps of each turn, drawn as a line with stations.
+  - Each sub-agent is a branch that leaves the line and comes back to it.
+  - When the tests fail, the line turns red and goes round until they pass.
+  - Each agent travels its line as the session plays. What is still to come stays dim.
+  - The turn being played is in the middle, with the one before and the one after in small.
+  - Point at a station to see its step, click it to go there. Click a turn to open its card.
+- **Choose how Agent Flow shows the session** (#1549): the View row of the panel.
+  - Changing the view does not move the playback. Everybody in the room sees the same one.
+  - The switches that change nothing in a view are greyed out.
 - **Folders as districts in Agent Flow** (#1545): parent folders are the ground of the city, and each subfolder is a terrace one step above.
   - Each branch of the folder tree has its own colours, a bright kerb and a street between neighbours.
   - The name of each folder is written along its front edge.

@@ -266,6 +266,7 @@
   function resolveDirectorSubject(v, shotValue) {
     var out = director.subject;
     var subject = shotValue?.subject;
+    if (subject?.type === 'view') { out.x = shotValue.at.x; out.y = shotValue.at.y; out.z = shotValue.at.z; return true; }
     if (!subject || subject.type === 'city') { out.x = 0; out.y = skylineY(v) * 0.5; out.z = 0.1; return true; }
     if (subject.type === 'worker') {
       var worker = v.workers?.[subject.index];
@@ -310,6 +311,13 @@
     return false;
   }
 
+  /** A view with one place to look at: the Director stays there. */
+  function directorViewShot(id, at) {
+    var key = 'view:' + id;
+    if (director.shot?.key === key) { return { shot: director.shot, changed: false }; }
+    return { shot: { key: key, kind: 'view', subject: { type: 'view', index: -1 }, at: at, priority: 0, reason: 'view', label: at.label }, changed: true };
+  }
+
   /** One frame of the director (from tickView). */
   function tickDirector(v, dt, time) {
     if (!director.enabled) {
@@ -333,7 +341,8 @@
       // The opening wide shot stays: the playhead the session opened on is not news.
       if (!first) { director.planner.observe(clock, directorShotForStep(v.timeline, index, v.files, v.dataset?.mcpServers, forecastStorms(v.forecastWeather?.forecast))); }
     }
-    var decision = director.planner.update(clock);
+    var own = shownSceneView(v).shot?.(v);
+    var decision = own ? directorViewShot(v.sceneView, own) : director.planner.update(clock);
     director.shot = decision.shot;
     var reduced = directorReducedMotion();
     if (!resolveDirectorSubject(v, decision.shot)) { resolveDirectorSubject(v, null); }

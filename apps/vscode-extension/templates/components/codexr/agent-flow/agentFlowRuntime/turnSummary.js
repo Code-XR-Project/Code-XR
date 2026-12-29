@@ -345,6 +345,8 @@
    * or a label covers it.
    */
   function summaryHome(v) {
+    var home = shownSceneView(v).cardHome;
+    if (home) { return home(v); }
     return { x: 0, y: skylineY(v) + 0.04, z: -CITY.depth / 2 - 0.05 };
   }
 
@@ -354,7 +356,7 @@
    * next step or its X). Returns the model shown, or null.
    */
   function showTurnSummary(v, turnIndex, how) {
-    if (!v?.rootEl) { return null; }
+    if (!v?.rootEl || (how === 'auto' && shownSceneView(v).cardHome)) { return null; }
     var model = turnSummaryModel(v.dataset, v.timeline, turnIndex);
     if (!model) { return null; }
     v.turnSummary = v.turnSummary || { card: null, turn: -1 };
@@ -450,6 +452,7 @@
    */
   function focusSummaryFile(v, fileIndex) {
     if (!v?.files?.[fileIndex]) { return null; }
+    showFilesOnTable();
     if (!(v.pin && !v.pin.station && v.pin.file === fileIndex)) { togglePinByPerson(v, fileIndex, -1); }
     var box = highlightBoxOf(v, fileIndex);
     var flyTo = root.CodeXRCommonRuntime?.flyCameraTo;
