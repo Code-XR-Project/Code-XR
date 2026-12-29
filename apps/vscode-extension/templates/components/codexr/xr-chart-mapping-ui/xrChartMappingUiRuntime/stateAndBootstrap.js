@@ -207,6 +207,7 @@
     registerPanelView: registerPanelView,
     registerMappingCompanion: registerMappingCompanion,
     showPanelView: showPanelView,
+    setPanelDock: setPanelDock,
     setPanelViewTitle: setPanelViewTitle,
     setPanelViewHeight: setPanelViewHeight,
     // Lets a view keep its header button meaningful — the analysis selector

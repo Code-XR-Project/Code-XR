@@ -27,7 +27,7 @@
     // scales the content slot with the screen width (contentDesignWidth).
     width: 5.6,
     height: 3.5,
-    tabWidth: 0.88,
+    tabWidth: 0.7,
     tabHeight: 0.32,
     // Preferred bullet pitch; long sections compress it so the last line always
     // clears the footer hint (see renderGuideSection).
@@ -45,6 +45,9 @@
     view: 'lines',
     pageIndex: 0,
     screen: null,
+    folded: false,
+    // Somebody of the room turned a page: it stays there.
+    turned: false,
     contentRoot: null,
     tabButtons: [],
     shared: null
@@ -197,12 +200,14 @@
 
   /** The person turned the guide to this page: everyone's screen shows it. */
   function shareGuidePage() {
+    guideState.turned = true;
     guideState.shared?.share({ section: guideState.sectionIndex, view: guideState.view, page: guideState.pageIndex });
   }
 
   function applySharedGuidePage(entry) {
     if (!guideState.contentRoot) { return false; }
     var wanted = entry.value || {};
+    guideState.turned = true;
     setGuideSection(wanted.section);
     setGuideView(wanted.view);
     setGuidePage(wanted.page);
@@ -233,7 +238,7 @@
 
     // One tab per section, laid out in a centred row under the title.
     var tabsY = SCREEN.height / 2 - 0.66;
-    var pitch = SCREEN.tabWidth + 0.06;
+    var pitch = SCREEN.tabWidth + 0.05;
     var startX = -((GUIDE_SECTIONS.length - 1) / 2) * pitch;
     guideState.tabButtons = GUIDE_SECTIONS.map(function (section, index) {
       var tab = guideEntity('a-plane', {
@@ -261,9 +266,9 @@
 
   // Default placement: stacked directly above the 'default' broadcast screen —
   // same X/Z, Y raised by half the default's height, a clearance band for its
-  // header buttons, and half the guide's own height. Derived from the shared
+  // header and the buttons over it (seen from below, the screens lean apart), and half the guide's own height. Derived from the shared
   // screen config so the guide follows if the default screen is re-anchored.
-  var GUIDE_STACK_CLEARANCE = 0.65;
+  var GUIDE_STACK_CLEARANCE = 1.25;
 
   function guideStackAnchor(parent) {
     var sharedRaw = null;
@@ -319,6 +324,7 @@
       videoElementId: 'codexrVirtualScreenVideo-guide'
     });
     guideState.screen = screen;
+    if (guideState.folded) { screen.restAs?.('minimized'); }
     registerWithManager(0);
     return screen;
   }
@@ -360,6 +366,14 @@
     setPage: setGuidePage,
     guideHtmlString: guideHtmlString,
     renderGuideHtml: renderGuideHtml,
+    /** An analysis that needs the wall keeps the guide folded until somebody opens it, at its own section (#1560). */
+    setResting: function (folded, sectionId) {
+      guideState.folded = !!folded;
+      if (!guideState.turned) {
+        setGuideSection(Math.max(0, GUIDE_SECTIONS.findIndex(function (section) { return section.id === sectionId; })));
+      }
+      guideState.screen?.restAs?.(folded ? 'minimized' : 'expanded');
+    },
     getScreen: function () { return guideState.screen; },
     getState: function () {
       return {

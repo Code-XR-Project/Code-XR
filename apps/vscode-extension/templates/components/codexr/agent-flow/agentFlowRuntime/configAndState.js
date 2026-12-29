@@ -20,6 +20,12 @@
   // 1.5 cm above it, so the city stands ON the table instead of floating.
   var ROOT_ID = 'codexrAgentFlowRoot';
   var ROOT_POSITION = { x: 0, y: 0.935, z: -18 };
+  // Where the scene opens in Agent Flow (#1556): from the room's own start, 7 m
+  // from the table, neither the timeline nor the panel can be read.
+  var ARRIVAL_Z = -13.1;
+  // The panel for the settings, beside the table instead of at its corner:
+  // metres from that corner outwards, up and towards the table's middle.
+  var PANEL_DOCK = { out: 0.8, up: 0.36, back: 2.05, scale: 1.3 };
   // The city box (AGENT_FLOW_TABLE in agentFlowModels.ts) and the visible table.
   // maxHeight keeps the skyline under a standing viewer's eye line (the table
   // top is 0.935 m up), so the UFO lane above it is at eye height.
@@ -27,7 +33,7 @@
   // The timeline is a lectern along the front edge (the side facing the
   // viewer, +z), tilted toward the user: flat on the table it would be read at
   // a grazing angle from where people stand.
-  var TIMELINE = { width: 4.4, height: 0.5, x: 0, y: 0.13, z: 1.66, tilt: -58 };
+  var TIMELINE = { width: 4.4, height: 0.5, x: 0, y: 0.165, z: 1.66, tilt: -58 };
   // Front-left corner: commands are about the whole project, not one file.
   var CONSOLE_PILLAR = { x: -2.78, z: 1.2, height: 0.36, radius: 0.07 };
   // The sub-agents' hangar, beside the tower (the tower doubles as the control

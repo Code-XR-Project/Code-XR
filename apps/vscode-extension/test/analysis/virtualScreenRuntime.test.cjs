@@ -1352,3 +1352,40 @@ test('#1424 a shared screen that is removed says nothing more to the room, which
     screen.destroy();
     assert.deepEqual(said, []);
 });
+
+test('#1560 a screen that starts folded stays as somebody of the room left it', () => {
+    const modes = [];
+    const told = [];
+    const look = (screen) => modes.push(screen.getState().presentationMode);
+    const room = (presentationMode, presentationChosen) => ({ entityKind: 'screen', entityId: 'guide', presentationMode, presentationChosen });
+    const run = (steps) => {
+        modes.length = 0;
+        screenChromeTranscript({ screenId: 'guide' }, [['steps', (screen) => {
+            screen.setManagerCallbacks({ onStateChange: (state) => told.push(state.presentationChosen) });
+            steps.forEach((step) => { step(screen); look(screen); });
+        }]]);
+        return [...modes];
+    };
+    // Untouched: it follows the analysis, tells nobody, and a guest whose room has it open by default does not open it.
+    assert.deepEqual(run([(s) => s.restAs('minimized'), (s) => s.applySharedScreenState(room('expanded', false)), (s) => s.restAs('expanded')]), ['minimized', 'minimized', 'expanded']);
+    assert.deepEqual(told, []);
+    // Opened by the person: the room is told, and the analysis does not fold it again.
+    assert.deepEqual(run([(s) => s.restAs('minimized'), (s) => s.expand(), (s) => s.restAs('minimized')]), ['minimized', 'expanded', 'expanded']);
+    assert.deepEqual(told, [true]);
+    // Folded by the analysis it leaves no bar behind; folded by a person it does.
+    const frames = screenChromeTranscript({ screenId: 'guide' }, [
+        ['rest', (screen) => screen.restAs('minimized')], ['open', (screen) => screen.expand()], ['fold', (screen) => screen.minimize()],
+    ]).join('\n').split('## ').slice(2).map((part) => part.match(/Frame\S* visible=(\w+)/)?.[1]);
+    assert.deepEqual(frames, ['false', 'true', 'true']);
+    // Opened by another person, before or after this page starts.
+    assert.deepEqual(run([(s) => s.restAs('minimized'), (s) => s.applySharedScreenState(room('expanded', true))]), ['minimized', 'expanded']);
+    assert.deepEqual(run([(s) => s.applySharedScreenState(room('expanded', true)), (s) => s.restAs('minimized')]), ['expanded', 'expanded']);
+});
+
+test('#1559 the call buttons are above the screen, clear of its header, at any size and folded', () => {
+    const transcript = JSON.stringify(screenChromeTranscript({ screenId: 'default' }, [
+        ['call', (screen) => { screen.setSoundSource({ present: () => true, muted: () => false, setMuted() {}, missing: () => false, language: () => 'ES', chat: () => 'Claude Code' }); screen.refreshSound(); screen.minimize(); }],
+    ]));
+    const heights = [...transcript.matchAll(/codexrScreenSound\S* position=\S+ (\S+) /g)].map((match) => Number(match[1]));
+    assert.ok(heights.length > 0 && heights.every((y) => y > 0.4), heights.join());
+});

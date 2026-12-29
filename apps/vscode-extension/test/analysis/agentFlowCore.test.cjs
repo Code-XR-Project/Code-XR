@@ -14,6 +14,7 @@ const path = require('path');
 
 const projectRoot = path.resolve(__dirname, '..', '..');
 const out = (...parts) => require(path.join(projectRoot, 'out', 'core', 'agent-flow', ...parts));
+const { guestEntity } = out('agentFlowGuestView.js');
 
 const { classifyShellCommand, searchHitsFromOutput, searchHitsFromText } = out('shellCommandClassifier.js');
 const { parseApplyPatch } = out('applyPatch.js');
@@ -779,6 +780,35 @@ test('a save while the scene shows Agent Flow is measured before its dataset is 
         disposables.forEach((dispose) => dispose());
         service.dispose();
         analysisRefreshCoordinator.disposeSession('af-save');
+    }
+});
+
+test('#1130 the room learns that the agent waits, and that it goes on, without a new step', async () => {
+    const root = tmpDir('codexr-af-wait-');
+    const source = new PushAgentTraceSource('ide-chat:wait', 'ide-acp', 'Claude Code', 'Chat');
+    let waiting = null;
+    source.waiting = () => waiting;
+    const unregister = registerLiveAgentTraceSource(root, source);
+    const service = new AgentFlowService({ root, staticRoot: root, discovery: { home: root }, throttleMs: 1, liveCheckMs: 10 });
+    const until = async (value) => {
+        for (let i = 0; i < 100 && service.getEntity().waiting !== value; i += 1) { await new Promise((resolve) => setTimeout(resolve, 10)); }
+        assert.equal(service.getEntity().waiting, value);
+    };
+    try {
+        source.push([{ type: 'turn-start', at: 1, prompt: 'hi' }]);
+        service.open('ide-chat:wait');
+        for (let i = 0; i < 100 && service.getEntity().status !== 'ready'; i += 1) { await new Promise((resolve) => setTimeout(resolve, 10)); }
+        await until(null);
+        const { revision } = service.getEntity();
+        waiting = 'permission';
+        await until('permission');
+        assert.equal(guestEntity(service.getEntity()).waiting, 'permission', 'a guest sees the same edge');
+        waiting = null;
+        await until(null);
+        assert.equal(service.getEntity().revision, revision);
+    } finally {
+        service.dispose();
+        unregister();
     }
 });
 

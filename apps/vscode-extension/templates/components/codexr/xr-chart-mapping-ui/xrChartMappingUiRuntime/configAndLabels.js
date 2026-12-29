@@ -88,6 +88,7 @@
     invalidOptionsByDimension: {},
     adaptiveLoopActive: false,
     activeCornerId: null,
+    panelDock: null,
     lastCornerSwitchAt: 0,
     lastConfigSnapshot: null,
     pendingValidationTimers: [],

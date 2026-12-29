@@ -455,7 +455,7 @@
   }
 
   /**
-   * #1196: the buttons of the voice are under the shared screen (virtualScreenRuntime, setSoundSource), in reach of a
+   * #1196: the buttons of the voice are above the shared screen (virtualScreenRuntime, setSoundSource), in reach of a
    * headset too; the page keeps only the microphone. Language and chat are of whoever can talk to it, so a guest has the sound alone.
    */
   var SCREEN_CONTROLS = {

@@ -107,6 +107,7 @@ Each table (classic, drill-down, evolution, comparison) keeps its own mapping. A
 | Follow me | all | Everyone; it follows who pressed it | screen, `followPeerId` | `followAndTransform.js`, `releaseScreensOf` in `src/core/server/collaboration/roomSharedState.ts` |
 | Share a screen, stop | all | Everyone | screen and the broadcast socket | `signalingAndRemote.js` |
 | Legend and header of a screen, audio unlock, stop watching | all | Me | no | `visibilityAndLayout.js` |
+| Fold and open the Virtual screens panel (#1560) | all | Me | no | `virtual-screen/codexrMultiScreenManagerRuntime.js` |
 | Guide: section, Guide or Data, page | all | Everyone | shared, `guide:page` | `guide-screen/guideScreenRuntime/guideScreen.js` |
 
 ## People

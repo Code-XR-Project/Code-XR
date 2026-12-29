@@ -24,6 +24,8 @@
     rowHeight: 0.34,
     rowPitch: 0.4,
     bottomPadding: 0.2,
+    // Folded (#1560): two lines, how many screens there are and the guide.
+    foldedTopY: -0.12,
   };
 
   // Text widths on the wall panel (A-Frame `width` at the default wrap-count
@@ -89,6 +91,9 @@
         // Content signature of the last rendered panel: refreshPanel is a
         // 350 ms poll, so rebuilding only on change avoids per-tick DOM churn.
         this.panelSignature = null;
+        // Folded, and whether this person did it: only an untouched panel follows the analysis (#1560).
+        this.panelFolded = false;
+        this.panelFoldChosen = false;
 
         this.collaborationClient = root.CodeXRCollaborationRuntime?.getClient?.(root) || null;
 
@@ -276,14 +281,95 @@
 
         addButton.addEventListener('click', () => this.addScreen());
 
+        const foldButton = this.makeButton('Hide', '#334155', `1.6 ${PANEL_LAYOUT.titleY} 0.03`, 0.6, () => this.foldPanel(true));
+
         controlsRoot.appendChild(this.panelPlane);
-        controlsRoot.appendChild(title);
-        controlsRoot.appendChild(titleRule);
-        controlsRoot.appendChild(addButton);
-        controlsRoot.appendChild(activeTitle);
+        // Everything but the rows, in one place to take away while it is folded.
+        this.panelHead = document.createElement('a-entity');
+        [title, titleRule, addButton, activeTitle, foldButton].forEach((part) => this.panelHead.appendChild(part));
+        this.panelButtons = [addButton, foldButton];
+        controlsRoot.appendChild(this.panelHead);
         controlsRoot.appendChild(this.panelEntriesRoot);
         this.controlsRoot = controlsRoot;
         this.el.appendChild(controlsRoot);
+      },
+
+      /** The person folds or opens their own panel: it only lists screens, so it is not the room's. */
+      foldPanel: function (folded) {
+        this.panelFoldChosen = true;
+        this.setPanelFolded(folded);
+      },
+
+      /** What the analysis on the table prefers (#1560), until the person says otherwise. */
+      restFolded: function (folded) {
+        if (!this.panelFoldChosen) { this.setPanelFolded(folded); }
+      },
+
+      setPanelFolded: function (folded) {
+        this.panelFolded = !!folded;
+        if (!this.panelHead) { return; }
+        this.panelHead.setAttribute('visible', String(!this.panelFolded));
+        // A hidden button would still take the ray.
+        this.panelButtons.forEach((button) => button.setAttribute('class', this.panelFolded ? '' : 'babiaxraycasterclass'));
+        this.panelEntriesRoot.setAttribute('position', `0 ${this.panelFolded ? PANEL_LAYOUT.foldedTopY : PANEL_LAYOUT.rowsTopY} 0.03`);
+        this.refreshPanel(true);
+      },
+
+      foldedRow: function (label, action, onClick, index) {
+        const row = this.panelRow(index, '#38BDF8');
+        const name = document.createElement('a-text');
+        name.setAttribute('value', label);
+        name.setAttribute('align', 'left');
+        name.setAttribute('color', '#F8FAFC');
+        name.setAttribute('width', String(PANEL_TEXT.name));
+        name.setAttribute('position', `${-PANEL_LAYOUT.rowWidth / 2 + 0.18} 0 0.02`);
+        row.appendChild(name);
+        row.appendChild(this.makeButton(action, '#2563eb', '1.6 0 0.02', 0.6, onClick));
+        return row;
+      },
+
+      renderFolded: function () {
+        const rows = [this.foldedRow(`Virtual screens (${this.activeScreens.size})`, 'Show', () => this.foldPanel(false), 0)];
+        const guide = this.activeScreens.get('guide')?.runtime;
+        if (guide) {
+          const minimized = guide.getState?.().presentationMode === 'minimized';
+          rows.push(this.foldedRow('Guide', minimized ? 'Show' : 'Hide', () => {
+            if (minimized) { guide.expand?.(); } else { guide.minimize?.(); }
+            this.refreshPanel();
+          }, 1));
+        }
+        rows.forEach((row) => this.panelEntriesRoot.appendChild(row));
+        this.fitPanel(PANEL_LAYOUT.foldedTopY, rows.length);
+      },
+
+      /** Fits the backing plane to the rows, from its top edge down to the floor. */
+      fitPanel: function (rowsTopY, rows) {
+        const height = -rowsTopY + (rows * PANEL_LAYOUT.rowPitch) + (this.panelFolded ? 0.06 : PANEL_LAYOUT.bottomPadding);
+        this.panelPlane?.setAttribute('height', String(height));
+        this.panelPlane?.setAttribute('position', `0 ${-height / 2} -0.01`);
+        this.controlsRoot?.setAttribute('position', `-8.3 ${height + 0.1} -21`);
+      },
+
+      /** An empty row: its background and an accent on its left. */
+      panelRow: function (index, accent) {
+        const row = document.createElement('a-entity');
+        row.setAttribute('position', `0 ${-(PANEL_LAYOUT.rowHeight / 2) - (index * PANEL_LAYOUT.rowPitch)} 0`);
+
+        const bg = document.createElement('a-plane');
+        bg.setAttribute('width', String(PANEL_LAYOUT.rowWidth));
+        bg.setAttribute('height', String(PANEL_LAYOUT.rowHeight));
+        bg.setAttribute('color', '#1e293b');
+        bg.setAttribute('material', 'opacity: 0.85; transparent: true; shader: flat;');
+
+        const chip = document.createElement('a-plane');
+        chip.setAttribute('width', '0.07');
+        chip.setAttribute('height', String(PANEL_LAYOUT.rowHeight));
+        chip.setAttribute('position', `${-PANEL_LAYOUT.rowWidth / 2 + 0.035} 0 0.01`);
+        chip.setAttribute('material', `color: ${accent}; opacity: 0.95; shader: flat;`);
+
+        row.appendChild(bg);
+        row.appendChild(chip);
+        return row;
       },
 
       makeButton: function (label, color, position, width, onClick) {
@@ -454,6 +540,10 @@
         }
         this.panelSignature = signature;
         this.clearChildren(this.panelEntriesRoot);
+        if (this.panelFolded) {
+          this.renderFolded();
+          return;
+        }
 
         const entries = Array.from(this.activeScreens.values())
           .sort((a, b) => a.vscreenIndex - b.vscreenIndex)
@@ -463,21 +553,8 @@
         entries.forEach((entry, index) => {
           const state = entry.runtime?.getState?.() || {};
           const kind = this.getRowKind(entry, state);
-          const row = document.createElement('a-entity');
-          row.setAttribute('position', `0 ${-(PANEL_LAYOUT.rowHeight / 2) - (index * PANEL_LAYOUT.rowPitch)} 0`);
-
-          const bg = document.createElement('a-plane');
-          bg.setAttribute('width', String(PANEL_LAYOUT.rowWidth));
-          bg.setAttribute('height', String(PANEL_LAYOUT.rowHeight));
-          bg.setAttribute('color', '#1e293b');
-          bg.setAttribute('material', 'opacity: 0.85; transparent: true; shader: flat;');
-
-          // Accent chip: the screen kind at a glance.
-          const chip = document.createElement('a-plane');
-          chip.setAttribute('width', '0.07');
-          chip.setAttribute('height', String(PANEL_LAYOUT.rowHeight));
-          chip.setAttribute('position', `${-half + 0.035} 0 0.01`);
-          chip.setAttribute('material', `color: ${kind.color}; opacity: 0.95; shader: flat;`);
+          // The accent tells the kind of screen at a glance.
+          const row = this.panelRow(index, kind.color);
 
           const name = document.createElement('a-text');
           name.setAttribute('value', fitPanelName(entry.displayName));
@@ -507,8 +584,6 @@
             this.refreshPanel();
           });
 
-          row.appendChild(bg);
-          row.appendChild(chip);
           row.appendChild(name);
           row.appendChild(status);
           row.appendChild(bringBtn);
@@ -528,13 +603,7 @@
           this.panelEntriesRoot.appendChild(row);
         });
 
-        // Fit the backing plane to the content, from its top edge down to the floor.
-        const height = -PANEL_LAYOUT.rowsTopY
-          + (entries.length * PANEL_LAYOUT.rowPitch)
-          + PANEL_LAYOUT.bottomPadding;
-        this.panelPlane?.setAttribute('height', String(height));
-        this.panelPlane?.setAttribute('position', `0 ${-height / 2} -0.01`);
-        this.controlsRoot?.setAttribute('position', `-8.3 ${height + 0.1} -21`);
+        this.fitPanel(PANEL_LAYOUT.rowsTopY, entries.length);
       },
 
       getSceneSelector: function () {

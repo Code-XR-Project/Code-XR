@@ -42,6 +42,10 @@
       cursorOverlayRoot: null,
       localView: false,
       stoodAside: false,
+      // #1557: where the scene opens, the place beside it this page took, and until when it still gives way.
+      arrivalX: 0,
+      placedX: 0,
+      placeUntil: 0,
       selfViewBaselinePending: true,
       selfViewSignature: '',
       pendingSelfView: null,

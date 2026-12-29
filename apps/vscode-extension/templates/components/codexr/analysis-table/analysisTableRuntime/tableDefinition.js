@@ -94,7 +94,7 @@
       this.trimEl.setAttribute('position', '0 -0.085 0');
       this.trimEl.setAttribute(
         'material',
-        theme.trim
+        this.edgeAlert ? 'color: ' + this.edgeAlert + '; metalness: 0; roughness: 1; emissive: ' + this.edgeAlert + '; emissiveIntensity: 0.6' : theme.trim
       );
 
       this.baseEl.setAttribute('radius', this.data.baseRadius);
@@ -155,6 +155,15 @@
         textEl.setAttribute('position', warningPositions[edge] || warningPositions.front);
         textEl.setAttribute('rotation', warningRotations[edge] || warningRotations.front);
       });
+    },
+
+    /** The edge in another colour while the analysis warns of something (#1130); null: the mode's own. */
+    setEdgeAlert: function (color) {
+      if ((this.edgeAlert || null) === (color || null)) {
+        return;
+      }
+      this.edgeAlert = color || null;
+      this.refreshGeometry();
     },
 
     setContainmentWarning: function (diagnostic) {

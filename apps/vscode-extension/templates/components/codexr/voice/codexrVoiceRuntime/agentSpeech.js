@@ -10,7 +10,7 @@
   // person's consent) and sends the audio back over the room (`voice-tts`,
   // core/voice/voiceOutputProtocol.ts); it is played here with Web Audio, one
   // sentence after another, and nothing else is ever played. On by default,
-  // because the person spoke; the button under the shared screen turns it off
+  // because the person spoke; the button above the shared screen turns it off
   // (localStorage `codexr:voice:read-aloud`). A test or an embedder may set
   // window.CodeXRVoiceOutputHost = { status(), download(onStatus), speak({ text, lang }) }.
   //

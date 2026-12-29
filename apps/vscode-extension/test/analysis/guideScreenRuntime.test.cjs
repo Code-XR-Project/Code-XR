@@ -222,7 +222,7 @@ test('the guide screen stacks above the default screen by derived anchor', () =>
     // screen config (parent mergeConfig) so re-anchoring the default moves the
     // guide with it. The tooling config script can still override.
     assert.match(source, /function guideStackAnchor/);
-    assert.match(source, /GUIDE_STACK_CLEARANCE = 0\.65/);
+    assert.match(source, /GUIDE_STACK_CLEARANCE = 1\.25/);
     assert.match(source, /parent\.mergeConfig\?\./);
     assert.match(source, /defaultHalfHeight \+ GUIDE_STACK_CLEARANCE \+ \(SCREEN\.height \/ 2\)/);
     assert.match(source, /parseGuideVector\(config\.position, anchor\.position\)/);
@@ -240,4 +240,21 @@ test('the guide reserves its well-known id at script load', () => {
     // Module scope: the reservation executes when the script loads, before the
     // scene (and any snapshot replay) can reach the manager.
     assert.ok(reserveAt < createAt, 'reservation must be at module scope, before screen creation');
+});
+
+test('#1560 every tab of the guide fits in one row of the screen', () => {
+    const source = readAssembledRuntime('guide-screen', 'guideScreenRuntime.js');
+    const number = (pattern) => Number(source.match(pattern)[1]);
+    const total = loadRuntime().__testing.GUIDE_SECTIONS.length;
+    const pitch = number(/tabWidth: ([\d.]+)/) + number(/SCREEN\.tabWidth \+ ([\d.]+)/);
+    assert.ok(total * pitch < number(/width: ([\d.]+),/), `${total} tabs of ${pitch}`);
+});
+
+test('#1560 an analysis folds the guide at its own section, and gives it back at the first one', () => {
+    const runtime = loadRuntime();
+    const shown = () => runtime.__testing.GUIDE_SECTIONS[runtime.getState().sectionIndex].id;
+    runtime.setResting(true, 'agent-flow');
+    assert.equal(shown(), 'agent-flow');
+    runtime.setResting(false, 'overview');
+    assert.equal(shown(), 'overview');
 });

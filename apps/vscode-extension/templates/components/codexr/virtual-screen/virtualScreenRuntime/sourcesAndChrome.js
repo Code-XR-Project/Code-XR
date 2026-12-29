@@ -244,7 +244,7 @@
       }
     }
 
-    // ---- Under the screen: its sound (#1191), and the voice's language and chat (#1196) ----
+    // ---- Above the screen: its sound (#1191), and the voice's language and chat (#1196) ----
     // One button mutes what sounds in this screen: what somebody else shares,
     // and on the main one the voice of the AI (codexrVoiceRuntime registers it
     // with setSoundSource). It sends nothing to the room.
@@ -276,7 +276,7 @@
       return api;
     }
 
-    /** The row under the screen: each button with its text, or '' while it has nothing to do here. */
+    /** The row above the screen: each button with its text, or '' while it has nothing to do here. */
     function getSoundRow() {
       const source = refs.soundSource;
       const labels = refs.config.labels;
@@ -293,7 +293,7 @@
       if (!refs.soundButton) {
         return;
       }
-      // Hanging from the bottom left corner: it covers nothing in any state of the screen, folded away too.
+      // From the left edge, over the header: it covers nothing in any state of the screen, folded away too.
       const minimized = isMinimized();
       const height = minimized ? refs.config.minimizedHeight : state.screenWidth / refs.config.aspectRatio;
       let left = -(minimized ? refs.config.minimizedWidth : state.screenWidth) / 2;
@@ -304,7 +304,7 @@
         setButtonStyle(button, label ? 0.9 : 0.0, muted ? '#DC2626' : '#0F172A', '#F8FAFC');
         if (label) {
           const width = Number(button.getAttribute('width'));
-          button.setAttribute('position', `${left + width / 2} ${-(height / 2 + 0.38)} 0.05`);
+          button.setAttribute('position', `${left + width / 2} ${height / 2 + SOUND_ROW.lift} 0.05`);
           left += width + SOUND_ROW.gap;
         }
       });

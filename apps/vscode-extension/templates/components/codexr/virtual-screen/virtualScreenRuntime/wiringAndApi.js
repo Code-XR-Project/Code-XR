@@ -239,6 +239,7 @@
       switchSource,
       joinBroadcast,
       minimize,
+      restAs,
       expand,
       toggleLookAtCamera,
       toggleFollow,

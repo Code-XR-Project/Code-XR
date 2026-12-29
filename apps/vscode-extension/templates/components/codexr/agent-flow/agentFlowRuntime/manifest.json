@@ -33,6 +33,8 @@
     "floorAccordion.js",
     "handsRefactor.js",
     "tableTimeline.js",
+    "lecternControls.js",
+    "tableAlert.js",
     "turnSummary.js",
     "textBatch.js",
     "shaderWarmup.js",

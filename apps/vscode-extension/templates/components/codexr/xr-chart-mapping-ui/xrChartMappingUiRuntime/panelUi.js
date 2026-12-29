@@ -506,6 +506,7 @@
     refs.panel.appendChild(refs.toggle);
     scene.appendChild(refs.panel);
     state.activeCornerId = null;
+    applyPanelDockScale();
     syncToggleLabel(config);
     setVisible(config, state.visible);
     updateStatusText();

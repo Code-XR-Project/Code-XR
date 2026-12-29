@@ -108,7 +108,7 @@
       var previous = current();
       state.agents = cleanAgents(list);
       if (!state.chosenId) {
-        // Nothing chosen yet: the opener, or the one chat there is. Several and no opener: the person picks (the button under the shared screen).
+        // Nothing chosen yet: the opener, or the one chat there is. Several and no opener: the person picks (the button above the shared screen).
         var first = find(state.ownerId) || (state.agents.length === 1 ? state.agents[0] : null);
         if (first) { state.chosenId = first.id; }
       }
@@ -218,7 +218,7 @@
         if (state.agents.some(function (agent) { return agent.id === id; })) { state.chosenId = id; handlers.onAgents?.(state.agents.slice(), current()); }
         return current();
       },
-      /** The next chat in the list (the chat button under the shared screen). */
+      /** The next chat in the list (the chat button above the shared screen). */
       next: function () {
         if (!current() && state.agents.length) {
           state.chosenId = state.agents[0].id;

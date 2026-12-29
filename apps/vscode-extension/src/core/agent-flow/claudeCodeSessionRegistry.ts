@@ -16,6 +16,7 @@
  */
 import * as fs from 'fs';
 import * as path from 'path';
+import type { AgentWaiting } from './agentFlowModels';
 
 /** How long one read of the registry is reused (the pickers ask once per row). */
 const CACHE_MS = 1000;
@@ -24,8 +25,8 @@ interface RegistrySnapshot {
     readAt: number;
     /** False when the folder does not exist: this Claude Code keeps no registry. */
     present: boolean;
-    /** Session ids of running processes. */
-    running: Set<string>;
+    /** The running processes, by session id: what each one waits for, null while it does not. */
+    running: Map<string, AgentWaiting | null>;
 }
 
 const cache = new Map<string, RegistrySnapshot>();
@@ -61,12 +62,19 @@ function readRecords(configDir: string): { filePid: number; record: Record<strin
     });
 }
 
+/** `waiting` is a prompt open on the person's screen; newer versions say which in `waitingFor`. A menu the person opened is not the agent asking. */
+function waitingOf({ status, waitingFor }: Record<string, unknown>): AgentWaiting | null {
+    if (status !== 'waiting' || waitingFor === 'dialog open') { return null; }
+    if (waitingFor === 'input needed') { return 'answer'; }
+    return waitingFor === 'permission prompt' || waitingFor === 'sandbox request' ? 'permission' : 'person';
+}
+
 function readRegistry(configDir: string, isAlive: (pid: number) => boolean): RegistrySnapshot {
     const records = readRecords(configDir);
-    const running = new Set<string>();
+    const running = new Map<string, AgentWaiting | null>();
     for (const { filePid, record } of records ?? []) {
         const pid = typeof record['pid'] === 'number' ? record['pid'] : filePid;
-        if (typeof record['sessionId'] === 'string' && record['sessionId'] && isAlive(pid)) { running.add(record['sessionId']); }
+        if (typeof record['sessionId'] === 'string' && record['sessionId'] && isAlive(pid)) { running.set(record['sessionId'], waitingOf(record)); }
     }
     return { readAt: Date.now(), present: records !== null, running };
 }
@@ -100,12 +108,21 @@ export interface RegistryOptions {
  * the registry says so, `null` when there is no registry to ask.
  */
 export function claudeCodeSessionRunning(configDir: string, sessionId: string, options: RegistryOptions = {}): boolean | null {
+    const snapshot = registryOf(configDir, options);
+    return snapshot.present ? snapshot.running.has(sessionId) : null;
+}
+
+/** What a running Claude Code session waits for from the person (#1130); null while it works, is over or does not say. */
+export function claudeCodeSessionWaiting(configDir: string, sessionId: string, options: RegistryOptions = {}): AgentWaiting | null {
+    return registryOf(configDir, options).running.get(sessionId) ?? null;
+}
+
+function registryOf(configDir: string, options: RegistryOptions): RegistrySnapshot {
     const key = path.resolve(configDir);
     let snapshot = options.fresh || options.isAlive ? undefined : cache.get(key);
     if (!snapshot || Date.now() - snapshot.readAt > CACHE_MS) {
         snapshot = readRegistry(key, options.isAlive ?? isProcessAlive);
         if (!options.isAlive) { cache.set(key, snapshot); }
     }
-    if (!snapshot.present) { return null; }
-    return snapshot.running.has(sessionId);
+    return snapshot;
 }

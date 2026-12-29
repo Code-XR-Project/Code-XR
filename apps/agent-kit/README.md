@@ -381,7 +381,7 @@ After `share chat on` the words of the chat are seen too, with the conversation 
 **What a guest hears** (#1191). When the person talks to Claude from the scene, what Code-XR's
 voice reads (Claude's messages while it works and its answers, prose only) sounds for everybody in
 the scene. Guests get the sound, never the text, and each mutes it for themselves with **Mute sound**
-under the shared screen. The question before sharing says so. `readAloud off`
+above the shared screen. The question before sharing says so. `readAloud off`
 reads nothing to anybody.
 
 **Talking to each other** (#367). Everybody arrives with the microphone muted; whoever opens it is

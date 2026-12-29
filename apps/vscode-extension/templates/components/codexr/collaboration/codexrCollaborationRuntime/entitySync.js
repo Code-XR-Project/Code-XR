@@ -87,6 +87,7 @@
         case 'presence-updated':
           if (message.payload?.peerId && message.payload.peerId !== shared.peerId) {
             applyPresenceState(message.payload);
+            giveWay(message.payload);
           }
           return;
         case 'presence-left':

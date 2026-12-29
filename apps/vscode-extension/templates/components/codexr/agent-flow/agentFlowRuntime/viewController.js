@@ -44,6 +44,8 @@
     bindRefactorInput(v);
     renderRefactorMarkers(v);
     buildTimelineLectern(v);
+    buildLecternControls(v);
+    buildTableAlert(v);
     buildTimelineGraphics(v);
     // Compiled after the first renderAt, once the workers of the opened step exist (#474).
     v.needsShaderWarmup = true;
@@ -62,6 +64,7 @@
     if (!v) { return; }
     v.rootEl.sceneEl?.removeEventListener?.('enter-vr', v.onEnterVrWarmup);
     destroySceneView(v);
+    clearTableAlert(v);
     dropWake(v);
     destroyForecastWeather(v);
     closeAccordionNow(v);

@@ -4,6 +4,12 @@
 
 #### Added
 
+- **The table warns in Agent Flow** (#1130): its edge turns amber and a sign says why, without blinking or sound.
+  - Claude Code waits for your permission or your answer, also when it runs in a terminal.
+  - The step on the table is a failed test.
+- **Playback buttons in front of the timeline** (#1558): turn, step, play, live and view, without turning to the panel.
+  - The panel stands beside the table and is bigger.
+- **Agent Flow in the guide** (#1560): what each thing on the table is.
 - **Wake in Agent Flow** (#1547): a new switch draws the turns in the air over the city, where height is time.
   - The UFO stays over the roofs. What it did rises behind it and fades: the older, the higher.
   - The turn being played and the two before it, so a long session does not become a web.
@@ -111,7 +117,7 @@
   - One setting each, on by default: `codeXR.agentData.*` in VS Code, Settings > AI Data in the IDE, `/config` in Claude Code. Off, the AI is not offered it, and the scene keeps your clicks to itself.
   - Only clicks made on your own computer count, never a guest's.
 - **Everybody hears the AI agent** (#1191): what Code-XR's voice reads of your AI chat (its messages while it works and its answer) sounds for everybody in the scene: headsets and computers on your network, and guests from other networks.
-  - Each person mutes it only for themselves with "Mute sound" under the shared screen, which also works in a headset. It becomes "Unmute sound" while muted.
+  - Each person mutes it only for themselves with "Mute sound" above the shared screen, which also works in a headset. It becomes "Unmute sound" while muted.
   - The language and the AI chat are beside it (#1196). The page keeps only the microphone.
   - "Mute sound" also mutes the sound of a screen somebody else shares.
   - Muting it on your computer does not silence it for the others. The read aloud setting set to off reads nothing to anybody.
@@ -281,6 +287,9 @@
 
 #### Changed
 
+- **Agent Flow opens nearer the table** (#1556): the city and the timeline are read without walking first.
+- **The guide and the Virtual screens panel start folded in Agent Flow** (#1560), each with a Show button. What somebody opens stays open. Virtual screens can be folded in every analysis.
+- **The buttons of the call are above the screen** (#1559), where the MCP planets do not cover them.
 - **The dependency graph and the project evolution are ready without opening their modes.** Every XR analysis keeps its dependency graph up to date in the background, as the LivePanel already did, and makes one project-evolution movie about half a minute after it opens when it has none (Git repositories only). Agents can read both from the first minute, and opening those modes is instant (#610).
 - **BabiaXR updated from 1.3.4 to 1.5.0** in every scene, example and test page, in the extension and the IDE.
 - **One realtime layer: live updates moved from Server-Sent Events to WebSocket.** Every realtime channel of an analysis server is now a WebSocket.
@@ -322,6 +331,7 @@
 
 #### Fixed
 
+- **Two guests who join at the same moment** (#1557) no longer stand on the same place.
 - **Download of cloudflared** (#1555): when it stops half way, the message says so, never an error about streams.
 - **The dependency graph of Code-XR joins each file with the ones it really imports**:
   - Python, JavaScript and TypeScript imports follow the rules of the language: packages, relative imports, `tsconfig.json` paths and workspaces. In Django, 3,539 of 9,053 imports were missing and 2,748 went to an unrelated file.
