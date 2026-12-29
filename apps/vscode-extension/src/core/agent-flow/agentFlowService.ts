@@ -327,6 +327,11 @@ export class AgentFlowService {
         if (files.length > 0) { this.requestFunctions(files); }
     }
 
+    /** The dependency graph was written again: the next dataset reads it (#1548). */
+    public dependenciesChanged(): void {
+        if (this.source) { this.schedule(); }
+    }
+
     /** Settles when no function read is pending (tests). */
     public async functionsSettled(): Promise<void> {
         while (this.functionsRun) { await this.functionsRun; }

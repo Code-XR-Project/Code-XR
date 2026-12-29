@@ -398,6 +398,8 @@ export interface AgentFlowDataset {
     metrics: AgentFlowSessionMetrics;
     /** For each written file, the files that import it (indexes), when a dependency graph exists. */
     blastRadius: Array<{ file: number; dependents: number[] }>;
+    /** Every dependency between two files of the city, `[user, used]` (indexes, once each, #1548); absent without a dependency graph. */
+    dependencies?: Array<[number, number]>;
     /** The MCP servers the agent had loaded (planets); empty when it used none. */
     mcpServers: AgentFlowMcpServer[];
     warnings: string[];

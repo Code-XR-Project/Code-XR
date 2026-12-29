@@ -374,7 +374,7 @@
       if (ground) {
         // Over the target, nudged by the slot so two UFOs on one building do not merge.
         var nudge = ground.file >= 0 ? 0.5 : 1;
-        spot = { x: ground.x + slot.x * nudge, y: cruiseAltitude(v, step.actor), z: ground.z + slot.z * nudge, ground: ground };
+        spot = { x: ground.x + slot.x * nudge, y: placesOf(v) && ground.file >= 0 ? starHoverY(v, ground.file, step.actor) : cruiseAltitude(v, step.actor), z: ground.z + slot.z * nudge, ground: ground };
       } else if (step.actorPrev !== null) {
         spot = spotForStep(v, step.actorPrev, memo);
       } else {
@@ -435,7 +435,7 @@
     actors.forEach(function (actor) {
       var spot = spots[actor];
       var home = groups.filter(function (group) {
-        return group.some(function (other) { return Math.hypot(spots[other].x - spot.x, spots[other].z - spot.z) < CROWD_GAP; });
+        return group.some(function (other) { return Math.hypot(spots[other].x - spot.x, spots[other].z - spot.z) < CROWD_GAP && Math.abs(spots[other].y - spot.y) < CROWD_GAP; });
       });
       var merged = [actor];
       home.forEach(function (group) { merged = merged.concat(group); groups.splice(groups.indexOf(group), 1); });
@@ -767,7 +767,7 @@
         // UFO: the UFO climbs with the sky lane so the stack never swallows it.
         // In a crowd (#609) it keeps the row's lane, not its own.
         var laneOf = worker.rest.laneActor ?? worker.actor;
-        var lane = worker.rest.ground && worker.rest.ground.file >= 0 ? cruiseAltitude(v, laneOf) : null;
+        var lane = !placesOf(v) && worker.rest.ground && worker.rest.ground.file >= 0 ? cruiseAltitude(v, laneOf) : null;
         if (lane !== null && Math.abs(lane - worker.rest.y) > 0.0005) {
           worker.rest = Object.assign({}, worker.rest, { y: lane });
           if (!state.motion) { setWorkerPosition(worker, worker.rest); }

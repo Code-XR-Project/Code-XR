@@ -306,6 +306,21 @@ function dependentIndexes(file: AgentFlowFile, importers: Map<string, Set<string
         .filter((index): index is number => index !== undefined && index !== file.index);
 }
 
+/** The dependencies between files of the city: `[user, used]`, once each, in a stable order. */
+export function fileDependencies(
+    indexByPath: Map<string, number>,
+    dependencyEdges: ReadonlyArray<readonly [string, string]> | undefined,
+): Array<[number, number]> | undefined {
+    if (!dependencyEdges) { return undefined; }
+    const pairs = new Map<string, [number, number]>();
+    for (const [from, to] of dependencyEdges) {
+        const user = indexByPath.get(from);
+        const used = indexByPath.get(to);
+        if (user !== undefined && used !== undefined && user !== used) { pairs.set(`${user}:${used}`, [user, used]); }
+    }
+    return [...pairs.values()].sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+}
+
 export function computeBlastRadius(
     files: AgentFlowFile[],
     indexByPath: Map<string, number>,

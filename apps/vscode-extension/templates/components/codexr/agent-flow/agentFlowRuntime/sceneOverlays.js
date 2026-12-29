@@ -46,7 +46,7 @@
     var rings = v.rings;
     var turnCount = Math.max(1, v.timeline.turns.length);
     var used = 0;
-    if (state.toggles.rings) {
+    if (state.toggles.rings && !placesOf(v)) {
       cityState.files.forEach(function (fileState, index) {
         if (!fileState.turns.length || v.heights[index] <= 0.0005) { return; }
         var file = v.files[index];
@@ -124,7 +124,7 @@
   function updateDeltaCaps(v, cityState) {
     var caps = v.caps;
     var used = 0;
-    if (state.toggles.heat) {
+    if (state.toggles.heat && !placesOf(v)) {
       cityState.files.forEach(function (fileState, index) {
         var file = v.files[index];
         if (!(fileState.touches.writes > 0) || !file.delta || fileState.deleted || v.heights[index] <= 0.0005) { return; }
@@ -175,7 +175,7 @@
     var current = cityState.current;
     Object.keys(v.ghosts).forEach(function (key) {
       var lines = v.ghosts[key];
-      var shown = !!cityState.files[key]?.deleted;
+      var shown = !!cityState.files[key]?.deleted && !placesOf(v);
       var falling = shown && !lines.visible && state.motion && v.city?.rubbleIndexes?.().indexOf(Number(key)) >= 0 &&
         (current?.deletes || []).indexOf(Number(key)) >= 0;
       lines.visible = shown;
@@ -259,7 +259,7 @@
   function updateBlastRadius(v, cityState) {
     var arcs = [];
     var unread = [];
-    if (state.toggles.blast) {
+    if (state.toggles.blast && !placesOf(v)) {
       var unreadSet = unreadDependentSet(v, cityState);
       v.dataset.blastRadius.forEach(function (entry) {
         if (!(cityState.files[entry.file]?.touches.writes > 0)) { return; }
@@ -290,7 +290,7 @@
     var atEnd = cityState.stepIndex >= v.timeline.count - 1;
     // Blast radius owns the sky while it is on: two families of arcs at once
     // read as noise.
-    var show = state.toggles.trail && !state.toggles.blast && atEnd && v.timeline.count > 0 && !state.playback?.getState().playing;
+    var show = state.toggles.trail && !placesOf(v) && !state.toggles.blast && atEnd && v.timeline.count > 0 && !state.playback?.getState().playing;
     if (!show) {
       replaceArcLines(v, 'pathLines', []);
       return;

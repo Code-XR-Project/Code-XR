@@ -8,7 +8,7 @@
 
   // A UFO's name tag goes before the planet plates: it is nearer and stays
   // beside its saucer (near candidates only); a far plate steps out instead.
-  var LABEL_PRIORITY = { risk: 9, pinned: 10, hover: 11, step: 12, summary: 13, ufoTag: 20, planetPlate: 30 };
+  var LABEL_PRIORITY = { risk: 9, pinned: 10, hover: 11, step: 12, summary: 13, ufoTag: 20, starName: 25, planetPlate: 30 };
 
   /** The view's placer (null without the common runtime: labels stay at home). */
   function labelPlacer(v) {

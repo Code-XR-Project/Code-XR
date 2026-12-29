@@ -31,25 +31,30 @@
     return c;
   }
 
+  // `c.places` ({ x, y, z, r } by file) stands the files somewhere else than in
+  // their building while another view is on the table (dependencyView.js).
   var cityApi = {
     getBuildingTop: function (c, index) {
       var file = c.files[index];
       if (!file) { return { x: 0, y: 0.2, z: 0 }; }
+      if (c.places) { return { x: c.places.x[index], y: c.places.y[index] + c.places.r[index], z: c.places.z[index] }; }
       var height = Math.max(c.heights[index], c.heightAnims[index]?.to || 0);
       return { x: file.x, y: c.baseY[index] + height, z: file.z };
     },
     getBuildingBase: function (c, index) {
       var file = c.files[index];
+      if (file && c.places) { return { x: c.places.x[index], y: c.places.y[index] - c.places.r[index], z: c.places.z[index] }; }
       return file ? { x: file.x, y: c.baseY[index], z: file.z } : { x: 0, y: 0, z: 0 };
     },
     getFootprint: function (c, index) {
       var file = c.files[index];
+      if (file && c.places) { return { w: c.places.r[index] * 2, d: c.places.r[index] * 2 }; }
       return file ? { w: file.w * FOOTPRINT_FILL, d: file.d * FOOTPRINT_FILL } : { w: 0, d: 0 };
     },
     /** The plan at roof level: smaller than the footprint on a tower that steps in. */
     getTopFootprint: function (c, index) {
       var foot = cityApi.getFootprint(c, index);
-      var scale = topScaleOf(c, index);
+      var scale = c.places ? 0.5 : topScaleOf(c, index);
       return { w: foot.w * scale, d: foot.d * scale };
     },
     getHeight: function (c, index) { return c.heights[index] || 0; },
@@ -390,7 +395,7 @@
   function fileFromIntersection(intersection) {
     var floor = floorFromIntersection(intersection);
     if (floor) { return floor.file; }
-    if (intersection?.object && intersection.object.name && intersection.object.name !== 'agentFlowBuildings') { return -1; }
+    if (intersection?.object && intersection.object.name && intersection.object.name !== 'agentFlowBuildings' && intersection.object.name !== 'agentFlowStars') { return -1; }
     var id = intersection?.instanceId;
     return Number.isInteger(id) ? id : -1;
   }

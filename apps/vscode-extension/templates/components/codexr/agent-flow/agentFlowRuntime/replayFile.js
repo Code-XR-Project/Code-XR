@@ -149,7 +149,7 @@
     var files = value.files;
     var steps = value.steps;
     if (!Array.isArray(files) || !Array.isArray(steps)) { return 'bad-dataset'; }
-    var optional = ['turns', 'actors', 'districts', 'transitions', 'blastRadius', 'mcpServers', 'warnings'];
+    var optional = ['turns', 'actors', 'districts', 'transitions', 'blastRadius', 'dependencies', 'mcpServers', 'warnings'];
     for (var k = 0; k < optional.length; k += 1) {
       if (value[optional[k]] !== undefined && !Array.isArray(value[optional[k]])) { return 'bad-dataset'; }
     }

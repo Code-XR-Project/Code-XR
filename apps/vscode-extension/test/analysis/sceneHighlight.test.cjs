@@ -231,8 +231,8 @@ test('#541 Agent Flow hands out its buildings and their world boxes (highlightBo
             }
         },
     };
-    const part = new Function('three', 'standingFloorRects', 'accordionTopY', `${partSource}\nreturn { highlightEntitiesOf, highlightBoxOf };`)(
-        () => THREE, (v, index) => v.city.getStandingFloorRects(index), (v) => v.openTop ?? null);
+    const part = new Function('three', 'standingFloorRects', 'accordionTopY', 'placesOf', `${partSource}\nreturn { highlightEntitiesOf, highlightBoxOf };`)(
+        () => THREE, (v, index) => v.city.getStandingFloorRects(index), (v) => v.openTop ?? null, () => null);
     const view = {
         files: [
             { path: 'src/a.ts', floors: [{ name: 'run', diedStep: -1 }, { name: 'gone', diedStep: 4 }] },

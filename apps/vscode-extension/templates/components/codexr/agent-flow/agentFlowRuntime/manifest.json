@@ -53,6 +53,10 @@
     "sceneViews.js",
     "metroMap.js",
     "metroView.js",
+    "dependencyModel.js",
+    "dependencyStars.js",
+    "dependencyAgents.js",
+    "dependencyView.js",
     "modeLifecycle.js"
   ]
 }

@@ -4,6 +4,12 @@
 
 #### Added
 
+- **The dependencies of the project in Agent Flow** (#1548): View > Dependencies, in the Agent Flow panel, turns the city into the files and what joins them.
+  - Each file is a star over its own place in the city. Files that others stand on are at the bottom, and a file is always over the ones it uses.
+  - The agents work on the same picture: they fly from star to star, and the light of a change runs along the dependencies to the files that use it.
+  - After a change, the files that use it and that the agent has not opened are lit in amber.
+  - Point at a star, or click it, to see what it uses, who uses it and how many files a change there can reach.
+  - The turns, the timeline and the speed are the same ones, and everybody in the room sees the same view.
 - **Metro map in Agent Flow** (#1550): View > Metro map changes the city for the steps of each turn, drawn as a line with stations.
   - Each sub-agent is a branch that leaves the line and comes back to it.
   - When the tests fail, the line turns red and goes round until they pass.

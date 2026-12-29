@@ -209,7 +209,7 @@ function rejection(reason: ReplayRejection): ReplayValidation {
     return { ok: false, reason, message: replayRejectionText(reason) };
 }
 
-const OPTIONAL_ARRAYS = ['turns', 'actors', 'districts', 'transitions', 'blastRadius', 'mcpServers', 'warnings'];
+const OPTIONAL_ARRAYS = ['turns', 'actors', 'districts', 'transitions', 'blastRadius', 'dependencies', 'mcpServers', 'warnings'];
 
 function lengthOf(value: unknown): number {
     return Array.isArray(value) ? value.length : 0;

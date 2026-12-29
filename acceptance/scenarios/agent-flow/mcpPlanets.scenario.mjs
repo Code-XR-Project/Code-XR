@@ -178,6 +178,9 @@ export default {
             await sleep(600);
             const reports = scene.fileIndex('backend/services/reports.py');
             await scene.hover(await scene.screenOfFile(reports));
+            // On a slow machine the card can take longer than the fixed wait of hover(); the check below says so if it never comes.
+            await scene.page.waitForFunction(() => window.CodeXRAgentFlowRuntime.__testing.getView().hoverFile >= 0, undefined, { polling: 100, timeout: 8000 }).catch(() => {});
+            await sleep(200);
             legends = await scene.legends();
             await sleep(800);
             const both = await placements(scene);

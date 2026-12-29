@@ -59,6 +59,7 @@
     });
     syncAirfield(v, workers);
     syncMcpSky(v, workers);
+    syncDependencyView(v, cityState, workers);
   }
 
   /** The worker standing for a step's actor (for labels), or null. */

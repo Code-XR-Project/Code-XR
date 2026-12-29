@@ -380,7 +380,7 @@
       step.files.forEach(function (fileIndex) {
         // A deleted file crumbles whole (cityScene rubble): no slice on top of it.
         var deleted = step.deletes && step.deletes.indexOf(fileIndex) >= 0;
-        if (Number(step.removed) > 0 && !deleted && !accordionOwns(v, step, fileIndex)) { droppingSlice(v, fileIndex, dur * 2); }
+        if (Number(step.removed) > 0 && !deleted && !placesOf(v) && !accordionOwns(v, step, fileIndex)) { droppingSlice(v, fileIndex, dur * 2); }
       });
     } else if (step.kind === 'execute') {
       flashPillar(v, step.failed, dur);

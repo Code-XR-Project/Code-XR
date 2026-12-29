@@ -302,7 +302,7 @@
    * false (seek, static redraw, reduced motion) snaps.
    */
   function syncAccordion(v, cityState, animate) {
-    if (!hasFloorApi(v)) { return; }
+    if (!hasFloorApi(v) || placesOf(v)) { return; }
     var target = accordionTargetAt(v.files, cityState?.current);
     var open = v.accordion;
     var snap = !animate || !state.motion;

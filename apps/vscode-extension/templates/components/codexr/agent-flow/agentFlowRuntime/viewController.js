@@ -62,6 +62,7 @@
     if (!v) { return; }
     v.rootEl.sceneEl?.removeEventListener?.('enter-vr', v.onEnterVrWarmup);
     destroySceneView(v);
+    endDependencyView(v);
     destroyForecastWeather(v);
     closeAccordionNow(v);
     clearEffects(v);
@@ -319,7 +320,8 @@
         return { present: !!worker.present, docked: !!worker.docked, shown: !!worker.group.visible, skin: worker.skin.kind || 'idle', monitoring: !!(worker.monitoring && worker.group.visible), rest: placed ? [round4(worker.rest.x), round4(worker.rest.z)] : null };
       }),
       airfield: airfieldSnapshot(v),
-      mcpSky: mcpSkySnapshot(v)
+      mcpSky: mcpSkySnapshot(v),
+      dependencies: dependencySnapshot(v)
     };
   }
 
@@ -400,6 +402,7 @@
     guardTick(v, 'seeThrough', tickSeeThrough, now, camera);
     guardTick(v, 'refactor', tickRefactor);
     guardTick(v, 'workers', tickWorkers, flightDt, now, camera);
+    guardTick(v, 'dependencies', tickDependencyView, dt, now, camera);
     guardTick(v, 'airfield', tickAirfield, dt, now);
     guardTick(v, 'mcpSky', tickMcpSky, dt, now, camera);
     guardTick(v, 'forecast', tickForecastWeather, dt, now);

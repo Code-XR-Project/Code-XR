@@ -178,11 +178,12 @@
     var c = v.city.state;
     var file = c?.files?.[p.file];
     if (!beacon || !file) { return; }
-    var base = c.baseY[p.file] || 0;
-    var height = c.heights[p.file] || 0;
-    beacon.group.visible = height > 0.0005;
+    var star = placesOf(v);
+    var base = star ? v.city.getBuildingBase(p.file).y : c.baseY[p.file] || 0;
+    var height = star ? star.r[p.file] * 2 : c.heights[p.file] || 0;
+    beacon.group.visible = (c.heights[p.file] || 0) > 0.0005;
     if (!beacon.group.visible) { return; }
-    var radius = Math.hypot(file.w, file.d) * FOOTPRINT_FILL / 2 + 0.02;
+    var radius = (star ? star.r[p.file] : Math.hypot(file.w, file.d) * FOOTPRINT_FILL / 2) + 0.02;
     var opened = accordionTop(v, p.file);
     var roof = opened ? opened.y : base + height;
     var rise = Math.max(POINTER.minRise, (legendAltitude(v) - roof) * POINTER.rise);
@@ -195,7 +196,7 @@
     beacon.core.scale.set(beam * 0.4, rise, beam * 0.4);
     beacon.column.material.opacity = 0.2 + beat * 0.06;
     beacon.core.material.opacity = 0.42 + beat * 0.1;
-    var floorY = p.floor >= 0 ? v.city.getFloorMidY?.(p.file, p.floor) : null;
+    var floorY = p.floor >= 0 && !star ? v.city.getFloorMidY?.(p.file, p.floor) : null;
     beacon.ring.position.y = Number.isFinite(floorY) ? floorY : base + 0.006;
     beacon.ring.scale.setScalar(radius * (1.12 + beat * 0.05));
   }

@@ -130,12 +130,14 @@
         { label: 'Delta', value: historicDelta(file, fileState) },
         { label: 'Reads', value: String(touches.reads) },
         { label: 'Writes', value: String(touches.writes) },
+        { label: 'Functions', value: floors }
+      ].concat(dependencyRows(v, fileIndex) || [
         { label: 'Searches', value: String(touches.searches) },
-        { label: 'Functions', value: floors },
         { label: 'Turns', value: turnsText(fileState?.turns || []) },
-        { label: 'Dependents', value: file.dependents < 0 ? '?' : String(file.dependents) },
+        { label: 'Dependents', value: file.dependents < 0 ? '?' : String(file.dependents) }
+      ], [
         { label: 'Scope', value: fileState?.deleted ? 'deleted' : (v.outside[fileIndex] ? 'outside' : (file.created ? (fileState && !fileState.visible ? 'not yet' : 'created') : 'analysed')) }
-      ]
+      ])
     };
   }
 
@@ -333,7 +335,7 @@
    * opened stack's top (#1137). Allocates nothing with a real city.
    */
   function leaderEndY(v, fileIndex, floorIndex) {
-    if (floorIndex >= 0) {
+    if (floorIndex >= 0 && !placesOf(v)) {
       if (v.city?.getFloorMidY) {
         var mid = v.city.getFloorMidY(fileIndex, floorIndex);
         if (mid !== null && mid !== undefined) { return mid; }

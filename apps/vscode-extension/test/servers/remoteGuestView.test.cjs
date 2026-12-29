@@ -38,9 +38,10 @@ const DATASET = {
 };
 
 test('Agent Flow without the chat keeps what the city needs and none of the chat\'s words', () => {
-    const guest = guestDataset(DATASET);
+    const guest = guestDataset({ ...DATASET, dependencies: [[0, 1]] });
     assert.doesNotMatch(JSON.stringify(guest), new RegExp(SECRET));
     assert.deepEqual(guest.files, DATASET.files);
+    assert.deepEqual(guest.dependencies, [[0, 1]], 'who uses whom is the project, not the chat (#1548)');
     assert.deepEqual(guest.steps.map((step) => [step.kind, step.tool, step.title, step.files, step.actor]), [['read', 'Read', 'Read', [0], 0], ['mcp', '', 'Call an MCP server', [], 1]]);
     assert.equal(guest.turns[0].summary.testResult, 'pass');
     assert.deepEqual(guest.actors.map((actor) => actor.label), ['Agent', 'Sub-agent 1']);
