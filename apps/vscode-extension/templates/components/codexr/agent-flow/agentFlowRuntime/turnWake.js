@@ -237,7 +237,7 @@
         continue;
       }
       if (!sprite) {
-        sprite = layer.numbers[slot] = wakeMesh(layer.group, new T.Sprite(new T.SpriteMaterial({ transparent: true, depthWrite: false, depthTest: false })), 7);
+        sprite = layer.numbers[slot] = wakeMesh(layer.group, new T.Sprite(new T.SpriteMaterial({ transparent: true, depthWrite: false })), 7);
       }
       var stop = layer.stops[order];
       var map = wakeNumberTexture(v, order + 1);
