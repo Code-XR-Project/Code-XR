@@ -150,7 +150,7 @@
     sky.lots = instancedOf(sky, 'agentFlowLots', new T.BoxGeometry(1, 1, 1), new T.MeshBasicMaterial({ color: '#ffffff' }), count);
     var links = linkGeometry(T);
     sky.flowAttribute = instanceFloats(T, links, 'codexrFlow', Math.max(1, pairs.length));
-    sky.links = instancedOf(sky, 'agentFlowLinks', links, patchLinkMaterial(new T.MeshBasicMaterial(additive({ side: T.DoubleSide, forceSinglePass: true })), sky.clock), pairs.length);
+    sky.links = instancedOf(sky, 'agentFlowLinks', links, patchLinkMaterial(new T.MeshBasicMaterial(additive()), sky.clock), pairs.length);
     sky.links.count = pairs.length;
     var ring = new T.TorusGeometry(1, 0.055, 6, 40);
     ring.rotateX(Math.PI / 2);

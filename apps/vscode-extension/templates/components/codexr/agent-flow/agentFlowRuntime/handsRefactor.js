@@ -664,7 +664,8 @@
     if (!T || !v?.city || !refactorObject(v)) { return; }
     var visuals = ensureRefactorVisuals(v);
     if (!visuals) { return; }
-    var wanted = refactorState.markers.slice(0, REFACTOR.markerCap);
+    // The frames are of buildings and floors: they wait while another view hides them.
+    var wanted = placesOf(v) ? [] : refactorState.markers.slice(0, REFACTOR.markerCap);
     while (visuals.markers.length < wanted.length * 2) {
       var lines = lineBox(T, visuals.markers.length % 2 ? REFACTOR_COLORS.source : REFACTOR_COLORS.marker, true);
       track(v, lines.geometry);

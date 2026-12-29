@@ -559,3 +559,20 @@ Design: [districts.md](districts.md).
 5. Step back in the timeline with a district pinned: reads and writes go down.
 6. With two browsers in the room, a card pinned in one shows in the other.
 7. In a headset, do 2 and 3 with the controller's ray.
+
+## The dependencies of the project (#1548)
+
+Design: [dependencies-view.md](dependencies-view.md).
+
+1. Open Agent Flow with a session that changed a file other files use, and press
+   **Dependencies** in the View row of the panel. Expected: the buildings sink,
+   a star rises over the place of each file, and the UFOs fly to theirs. The
+   timeline stays where it was.
+2. Go to the step of the change. Expected: light runs from the file to the ones
+   that use it, and those the agent has not opened are amber with a ring.
+3. Play on. Expected: each amber file turns cyan when an agent reads it.
+4. Point at a star: its card says Uses, Used by, Reaches and Level, and the
+   names of its neighbours appear. Click: it stays, for everybody in the room.
+5. Press **City**. Expected: the same city, at the same step.
+6. Open a session the moment an analysis starts: the button is grey until the
+   dependencies are ready, and pressing it says so.

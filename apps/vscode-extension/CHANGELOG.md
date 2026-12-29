@@ -4,6 +4,12 @@
 
 #### Added
 
+- **The dependencies of the project in Agent Flow** (#1548): View > Dependencies, in the Agent Flow panel, turns the city into the files and what joins them.
+  - Each file is a star over its own place in the city. Files that others stand on are at the bottom, and a file is always over the ones it uses.
+  - The agents work on the same picture: they fly from star to star, and the light of a change runs along the dependencies to the files that use it.
+  - After a change, the files that use it and that the agent has not opened are lit in amber.
+  - Point at a star, or click it, to see what it uses, who uses it and how many files a change there can reach.
+  - The turns, the timeline and the speed are the same ones, and everybody in the room sees the same view.
 - **Folders as districts in Agent Flow** (#1545): parent folders are the ground of the city, and each subfolder is a terrace one step above.
   - Each branch of the folder tree has its own colours, a bright kerb and a street between neighbours.
   - The name of each folder is written along its front edge.

@@ -11,6 +11,7 @@
  *   node test/runners/run-agent-flow-harness.cjs --director only the Director camera section
  *   node test/runners/run-agent-flow-harness.cjs --pointing only the "Claude points at a building" section (#1141)
  *   node test/runners/run-agent-flow-harness.cjs --districts only the districts and their legend (#1545)
+ *   node test/runners/run-agent-flow-harness.cjs --dependencies only the dependencies view (#1548)
  *   node test/runners/run-agent-flow-harness.cjs --forecast only the Code Forecast weather section
  *   node test/runners/run-agent-flow-harness.cjs --turn-summary only the turn summary card section
  *   node test/runners/run-agent-flow-harness.cjs --share    only the record and share section
@@ -70,6 +71,18 @@ async function snapshot(page) {
 
 async function waitFor(page, predicate, arg, timeout = 15000) {
     await page.waitForFunction(predicate, arg, { timeout, polling: 100 });
+}
+
+/** Where two snapshots of the scene start to differ, or null. */
+function firstDifference(a, b, where = '') {
+    if (JSON.stringify(a) === JSON.stringify(b)) { return null; }
+    if (a && b && typeof a === 'object' && typeof b === 'object') {
+        for (const key of new Set([...Object.keys(a), ...Object.keys(b)])) {
+            const found = firstDifference(a[key], b[key], `${where}.${key}`);
+            if (found) { return found; }
+        }
+    }
+    return `${where}: ${JSON.stringify(a)} vs ${JSON.stringify(b)}`;
 }
 
 async function shot(page, name) {
@@ -823,16 +836,6 @@ async function runScenario(browser, port) {
         hooks.settleView();
         return hooks.sceneSnapshot();
     }, [mode, index]);
-    const firstDifference = (a, b, where = '') => {
-        if (JSON.stringify(a) === JSON.stringify(b)) { return null; }
-        if (a && b && typeof a === 'object' && typeof b === 'object') {
-            for (const key of new Set([...Object.keys(a), ...Object.keys(b)])) {
-                const found = firstDifference(a[key], b[key], `${where}.${key}`);
-                if (found) { return found; }
-            }
-        }
-        return `${where}: ${JSON.stringify(a)} vs ${JSON.stringify(b)}`;
-    };
     const timeline = [];
     for (let index = 0; index < sample.steps.length; index += 1) {
         const jumped = await at('seek', index);
@@ -2536,6 +2539,133 @@ async function runDistrictsScenario(browser, port) {
     console.log('[agent-flow-harness] districts: passed');
 }
 
+/** #1548: the dependencies view: stars at their places, who has to know of a change, and the city back untouched. */
+async function runDependenciesScenario(browser, port) {
+    const page = await browser.newPage({ viewport: { width: 1280, height: 720 }, deviceScaleFactor: 2 });
+    const errors = [];
+    page.on('pageerror', (error) => errors.push(error.message));
+    page.on('console', (message) => { if (message.type() === 'error') { errors.push(message.text()); } });
+    await routeFonts(page);
+    await page.goto(`http://127.0.0.1:${port}/test/manual/agent-flow-harness.html?dataset=dependencies-dataset.json&bust=${Date.now()}`, { waitUntil: 'domcontentloaded' });
+    await waitFor(page, () => window.CodeXRAgentFlowRuntime?.getState?.().active === true && window.CodeXRAgentFlowRuntime.getState().sources > 0);
+    await page.evaluate(() => { window.CodeXRAgentFlowHarness.hideControls(); window.CodeXRAgentFlowHarness.openSample(); });
+    await waitFor(page, () => window.CodeXRAgentFlowRuntime.getState().steps > 0);
+    const data = JSON.parse(fs.readFileSync(path.join(projectRoot, 'test', 'manual', 'agent-flow', 'dependencies-dataset.json'), 'utf8'));
+    const fileOf = (name) => data.files.findIndex((file) => file.path === name);
+    const changed = fileOf('common/containment.ts');
+    const users = data.dependencies.filter(([, used]) => used === changed).map(([user]) => user);
+    const go = (step) => page.evaluate((index) => { const runtime = window.CodeXRAgentFlowRuntime; runtime.seek(index); runtime.__testing.settleView(); }, step);
+    const snapshotNow = () => page.evaluate(() => window.CodeXRAgentFlowRuntime.__testing.sceneSnapshot());
+    await page.evaluate(() => {
+        window.CodeXRAgentFlowRuntime.pause();
+        window.CodeXRAgentFlowHarness.lookAt({ x: -1.6, y: 2.5, z: -14.9 }, { x: -0.2, y: 1.3, z: -18 });
+    });
+    // Every agent of the session has been on the table once, as it will have when the city comes back.
+    await go(16);
+    await go(4);
+    const city = await snapshotNow();
+    assert.equal(city.dependencies, null, 'the city has no stars');
+
+    // The panel's own button puts the stars on the table; the buildings step out of the pointer's way.
+    await page.evaluate(() => { const t = window.CodeXRAgentFlowRuntime.__testing; t.refs.sceneViewButtons.find((button) => button.view.id === 'dependencies').el.dispatchEvent(new CustomEvent('click')); });
+    await sleep(500);
+    await shot(page, '90-dependencies-rising');
+    await page.evaluate(() => window.CodeXRAgentFlowRuntime.__testing.settleView());
+    const inView = () => page.evaluate(() => {
+        const v = window.CodeXRAgentFlowRuntime.__testing.getView();
+        const mesh = v.buildingsEl.getObject3D('mesh');
+        return { shown: v.sceneView, mix: v.starSky?.mix ?? null, buildings: mesh.visible, scale: mesh.scale.y, hits: !!v.buildingsEl.getObject3D('stars'), unread: v.unreadCount, tickErrors: v.tickErrors || null,
+            ufo: v.workers[0].rest && { x: v.workers[0].rest.x, y: v.workers[0].rest.y, z: v.workers[0].rest.z }, places: v.starSky && { x: Array.from(v.starSky.places.x), y: Array.from(v.starSky.places.y), z: Array.from(v.starSky.places.z) } };
+    });
+    let now = await inView();
+    assert.deepEqual([now.shown, now.mix, now.buildings, now.hits], ['dependencies', 1, false, true]);
+    data.files.forEach((file, index) => {
+        assert.ok(Math.abs(now.places.x[index] - file.x) < 1e-5 && Math.abs(now.places.z[index] - file.z) < 1e-5, `${file.path} keeps its place`);
+    });
+    users.forEach((user) => assert.ok(now.places.y[user] > now.places.y[changed], `${data.files[user].path} stands over the file it uses`));
+    assert.ok(Math.abs(now.ufo.x - now.places.x[changed]) < 0.2 && now.ufo.y > now.places.y[changed], `the UFO is at the star it edits: ${JSON.stringify(now.ufo)}`);
+    assert.equal(now.unread, users.length - 1, 'every user is marked but the one that was opened');
+    await shot(page, '91-dependencies-write');
+
+    // Seeking, playing and stepping back draw the same sky.
+    for (const step of [2, 4, 8, 16, 26, 27]) {
+        await go(step);
+        const jumped = await snapshotNow();
+        await go(step - 1);
+        await page.evaluate(() => { const runtime = window.CodeXRAgentFlowRuntime; runtime.stepForward(); runtime.__testing.settleView(); });
+        assert.equal(firstDifference(await snapshotNow(), jumped), null, `step ${step}: playing into it draws what seeking draws`);
+        if (step === 27) { continue; }
+        await go(step + 1);
+        await page.evaluate(() => { const runtime = window.CodeXRAgentFlowRuntime; runtime.stepBack(); runtime.__testing.settleView(); });
+        assert.equal(firstDifference(await snapshotNow(), jumped), null, `step ${step}: stepping back to it draws what seeking draws`);
+    }
+    // The last turn opened every user of the first change, and changed another file whose users it did not open.
+    const left = await page.evaluate(() => { const t = window.CodeXRAgentFlowRuntime.__testing; const v = t.getView(); return Object.keys(t.unreadUsers(v.starSky.graph, v.cityState.files)).map(Number); });
+    assert.deepEqual(left.filter((index) => users.includes(index)), [], 'every user of the first change was opened');
+    assert.ok(left.length > 0, 'the users of a later change are still marked');
+    const removed = fileOf('agent-flow/applyPatch.ts');
+    assert.equal((await snapshotNow()).dependencies.radius[removed], 0, 'a deleted file has no star');
+    await shot(page, '92-dependencies-end');
+
+    // A real mouse on a star: its card, its names, and a click that keeps it.
+    const pinned = fileOf('agent-flow/agentFlowModels.ts');
+    const point = await page.evaluate((index) => {
+        const v = window.CodeXRAgentFlowRuntime.__testing.getView();
+        const sky = v.starSky;
+        window.CodeXRAgentFlowHarness.lookAtLocal({ x: sky.places.x[index], y: sky.places.y[index], z: sky.places.z[index] }, { x: -0.35, y: 0.25, z: 0.8 });
+        return index;
+    }, pinned);
+    await sleep(400);
+    const screen = await page.evaluate((index) => {
+        const v = window.CodeXRAgentFlowRuntime.__testing.getView();
+        const spot = new window.THREE.Vector3(v.starSky.places.x[index], v.starSky.places.y[index], v.starSky.places.z[index]);
+        v.starSky.hits.updateWorldMatrix(true, false);
+        spot.applyMatrix4(v.starSky.hits.matrixWorld).project(document.querySelector('a-scene').camera);
+        const box = document.querySelector('canvas.a-canvas').getBoundingClientRect();
+        return { x: box.left + (spot.x + 1) / 2 * box.width, y: box.top + (1 - spot.y) / 2 * box.height };
+    }, point);
+    await page.mouse.move(screen.x - 3, screen.y);
+    await page.mouse.move(screen.x, screen.y);
+    await waitFor(page, () => window.CodeXRAgentFlowRuntime.__testing.getView().hoverFile >= 0);
+    assert.equal(await page.evaluate(() => window.CodeXRAgentFlowRuntime.__testing.getView().hoverFile), pinned);
+    await page.mouse.click(screen.x, screen.y);
+    await waitFor(page, (index) => window.CodeXRAgentFlowRuntime.__testing.getView().pin?.file === index, pinned);
+    await sleep(700);
+    await shot(page, '93-dependencies-pinned');
+    await page.mouse.move(5, 715);
+    await page.evaluate((index) => { const t = window.CodeXRAgentFlowRuntime.__testing; t.togglePin(t.getView(), index, -1); window.CodeXRAgentFlowHarness.lookAt({ x: -1.6, y: 2.5, z: -14.9 }, { x: -0.2, y: 1.3, z: -18 }); }, pinned);
+    for (const toggle of ['heat', 'blast']) {
+        await page.evaluate((key) => { window.CodeXRAgentFlowRuntime.setToggle(key, true); window.CodeXRAgentFlowRuntime.__testing.settleView(); }, toggle);
+        await sleep(300);
+        await shot(page, `94-dependencies-${toggle}`);
+        await page.evaluate((key) => window.CodeXRAgentFlowRuntime.setToggle(key, false), toggle);
+    }
+
+    // Back to the city, half way back to the stars, and to the city again: as it was, and nothing left behind.
+    await go(4);
+    const memory = () => page.evaluate(() => { const { geometries, textures } = document.querySelector('a-scene').renderer.info.memory; return { geometries, textures }; });
+    const view = (id, settle) => page.evaluate(([name, wait]) => { const runtime = window.CodeXRAgentFlowRuntime; runtime.setSceneView(name); if (wait) { runtime.__testing.settleView(); } }, [id, settle]);
+    await view('city', false);
+    await sleep(300);
+    await view('dependencies', false);
+    await sleep(300);
+    await view('city', true);
+    now = await inView();
+    assert.deepEqual([now.shown, now.mix, now.buildings, now.scale, now.hits], ['city', null, true, 1, false]);
+    assert.equal(firstDifference(await snapshotNow(), city), null, 'the city comes back as it was');
+    await sleep(200);
+    await shot(page, '95-dependencies-city-again');
+    const before = await memory();
+    for (let i = 0; i < 4; i += 1) { await view('dependencies', true); await sleep(80); await view('city', true); await sleep(80); }
+    const after = await memory();
+    assert.ok(after.geometries <= before.geometries + 12, `switching leaves nothing behind: ${JSON.stringify({ before, after })}`);
+
+    assert.equal(now.tickErrors, null);
+    assert.deepEqual(errors.filter((line) => !/favicon|404/.test(line)), []);
+    await page.close();
+    console.log('[agent-flow-harness] dependencies: passed');
+}
+
 async function runPointingScenario(browser, port) {
     const page = await browser.newPage({ viewport: { width: 1280, height: 720 }, deviceScaleFactor: 2 });
     const errors = [];
@@ -2712,12 +2842,13 @@ async function main() {
         try {
             // --mcp runs only the MCP planets section (#601); --director only the Director camera (#620);
             // --forecast only the Code Forecast weather (#633).
-            const only = ['--mcp', '--director', '--forecast', '--turn-summary', '--share', '--pointing', '--live', '--districts'].find((flag) => process.argv.includes(flag));
+            const only = ['--mcp', '--director', '--forecast', '--turn-summary', '--share', '--pointing', '--live', '--districts', '--dependencies'].find((flag) => process.argv.includes(flag));
             if (!only) { await runScenario(browser, port); }
             if (!only || only === '--mcp') { await runMcpScenario(browser, port); }
             if (!only || only === '--director') { await runDirectorScenario(browser, port); }
             if (!only || only === '--pointing') { await runPointingScenario(browser, port); }
             if (!only || only === '--districts') { await runDistrictsScenario(browser, port); }
+            if (!only || only === '--dependencies') { await runDependenciesScenario(browser, port); }
             if (!only || only === '--live') { await runLiveScenario(browser, port); }
             if (!only || only === '--forecast') { await runForecastScenario(browser, port); }
             if (!only || only === '--turn-summary') { await runTurnSummaryScenario(browser, port); }

@@ -61,6 +61,7 @@
     sky.mix = animate && state.motion ? risen : 1;
     pressCity(v, 1 - sky.mix);
     refreshMcpSky(v);
+    renderRefactorMarkers(v);
     moveCrew(v, animate);
   }
 
@@ -73,6 +74,7 @@
     // Another view takes the table at once: only the city waits for the stars to come down.
     if (animate && state.motion && state.sceneView === CITY_VIEW) { sky.mixTo = 0; } else { endDependencyView(v); }
     if (v.cityState) { syncAccordion(v, v.cityState, false); }
+    renderRefactorMarkers(v);
     moveCrew(v, animate);
   }
 
@@ -188,7 +190,7 @@
   }
 
   /** How strong an idle dependency may be: the more there are, the fainter each. */
-  function plainStrength(count) { return Math.max(0.028, Math.min(0.5, 1.9 / Math.sqrt(Math.max(1, count)))); }
+  function plainStrength(count) { return Math.max(0.045, Math.min(0.6, 3 / Math.sqrt(Math.max(1, count)))); }
 
   function paintLinks(v, sky, lit, focus) {
     var roles = dependencyRoles(sky.graph, v.cityState.files, lit);
@@ -198,7 +200,7 @@
       gone: { hex: '#000000', strength: 0, width: 0 },
       plain: { hex: DEPENDENCY_COLORS.plain, strength: plain, width: 1 },
       reached: { hex: DEPENDENCY_COLORS.usedBy, strength: 0.32, width: 1.3 },
-      unread: { hex: DEPENDENCY_COLORS.unread, strength: 0.42, width: 1.7 },
+      unread: { hex: DEPENDENCY_COLORS.unread, strength: 0.7, width: 1.8 },
       uses: { hex: DEPENDENCY_COLORS.uses, strength: 0.85, width: 2.1 },
       usedBy: { hex: DEPENDENCY_COLORS.usedBy, strength: 0.85, width: 2.1 }
     };

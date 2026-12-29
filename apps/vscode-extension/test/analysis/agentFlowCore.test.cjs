@@ -812,6 +812,32 @@ test('a host pushes a live chat: it is listed for its folder, followed, and "Wat
     service.dispose();
 });
 
+test('a dependency graph that ends after the session opened reaches the scene (#1548)', async () => {
+    const staticRoot = tmpDir('codexr-af-deps-');
+    const root = tmpDir('codexr-af-deps-root-');
+    const source = new PushAgentTraceSource('ide-chat:deps', 'ide-acp', 'Claude Code', 'Deps');
+    source.push([{ type: 'turn-start', at: 1, prompt: 'hi' }, { type: 'step', at: 2, id: 'a', kind: 'read', locations: ['a.ts', 'b.ts'].map((name) => ({ path: path.join(root, name) })) }]);
+    const unregister = registerLiveAgentTraceSource(root, source);
+    const service = new AgentFlowService({ root, staticRoot, discovery: { home: staticRoot }, throttleMs: 1 });
+    try {
+        service.dependenciesChanged();
+        assert.equal(service.getDataset(), null, 'no session is open: nothing to build');
+        service.open('ide-chat:deps');
+        service.rebuildNow();
+        assert.equal(service.getDataset().dependencies, undefined, 'the graph is not there yet');
+        fs.writeFileSync(path.join(staticRoot, 'dependency-graph.json'), JSON.stringify({
+            nodes: [{ id: '1', relativePath: 'a.ts' }, { id: '2', relativePath: 'b.ts' }], edges: [{ source: '2', target: '1' }],
+        }));
+        service.dependenciesChanged();
+        for (let i = 0; i < 100 && !service.getDataset().dependencies; i += 1) { await new Promise((resolve) => setTimeout(resolve, 10)); }
+        const { files, dependencies } = service.getDataset();
+        assert.deepEqual(dependencies.map((pair) => pair.map((index) => files[index].path)), [['b.ts', 'a.ts']]);
+    } finally {
+        unregister();
+        service.dispose();
+    }
+});
+
 test('a chat started or deleted bumps the entity the scene watches, so its session list refreshes at once', () => {
     const staticRoot = tmpDir('codexr-af-sources-');
     const service = new AgentFlowService({ root: ROOT, staticRoot });
