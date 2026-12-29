@@ -67,6 +67,7 @@
         aspectRatio: refs.config.aspectRatio || 0,
         displayName: getDisplayName(),
         presentationMode: state.presentationMode,
+        presentationChosen: state.presentationChosen,
         lookAtCameraEnabled: state.lookAtCameraEnabled,
         follow: state.follow,
         followPeerId: state.followPeerId,
@@ -160,7 +161,9 @@
         if (typeof snapshot.lookAtCameraEnabled === 'boolean') {
           state.lookAtCameraEnabled = snapshot.lookAtCameraEnabled;
         }
-        if (snapshot.presentationMode === 'minimized' || snapshot.presentationMode === 'expanded') {
+        const presented = snapshot.presentationMode === 'minimized' || snapshot.presentationMode === 'expanded';
+        if (presented && (snapshot.presentationChosen || !refs.restingPresentation)) {
+          state.presentationChosen = snapshot.presentationChosen === true;
           state.presentationMode = snapshot.presentationMode;
           refs.foldedByStop = refs.foldedByStop && isMinimized();
         }

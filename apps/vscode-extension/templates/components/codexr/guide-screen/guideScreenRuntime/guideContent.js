@@ -120,6 +120,30 @@
       ]
     },
     {
+      id: 'agent-flow',
+      tab: 'Agents',
+      title: 'Agent Flow',
+      color: '#10b981',
+      lines: [
+        'Replays what an AI agent did in your code, step by step.',
+        'Each building is a file; each of its floors, a function.',
+        'The UFO is the agent: it hovers over the file it works on.',
+        'The lectern has one block per step; click one to go there.',
+        'Its buttons play, pause, change turn and go back to live.',
+        'Amber table edge: the agent waits for you, or a test failed.',
+        'View changes the city for other drawings of the session.',
+        'Click a building or a turn: everyone sees its card.'
+      ],
+      metrics: [
+        { term: 'Step', definition: 'One action of the agent: read, edit, command, test...' },
+        { term: 'Turn', definition: 'Everything the agent did for one of your prompts.' },
+        { term: 'Height', definition: 'Lines of the file at that moment of the session.' },
+        { term: 'Lit windows', definition: 'Where the agent has been; brightest, where it is.' },
+        { term: 'Planets', definition: 'MCP servers the agent has called.' },
+        { term: 'Live', definition: 'The scene follows the agent while it works.' }
+      ]
+    },
+    {
       id: 'tips',
       tab: 'Tips',
       title: 'Tips & collaboration',

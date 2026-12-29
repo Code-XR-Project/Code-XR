@@ -157,6 +157,7 @@
       datasetUrl: source.datasetUrl ? String(source.datasetUrl) : null,
       sourceId: source.sourceId ? String(source.sourceId) : null,
       live: source.live === true,
+      waiting: ['permission', 'answer', 'person'].indexOf(source.waiting) >= 0 ? source.waiting : '',
       message: source.message ? String(source.message) : '',
       sourcesRevision: Number(source.sourcesRevision) || 0,
       replay: normalizeReplay(source.replay)
@@ -200,6 +201,7 @@
       if (connection?.sendMessage && !connection.isOfflineExport?.()) { connection.sendMessage('agent-flow-sources-request', {}); }
     }
     if (state.entity?.sourceId) { state.activeSourceId = state.entity.sourceId; }
+    renderTableAlert(view);
     if (!isAgentFlowActiveOrActivating() || !state.active) {
       renderPanel();
       return Promise.resolve(false);

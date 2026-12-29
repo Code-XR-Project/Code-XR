@@ -15,9 +15,9 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import { isSameOrInside } from '../common/containment';
-import type { AgentTraceEvent, AgentTraceSourceKind, AgentTraceSourceSummary } from './agentFlowModels';
+import type { AgentTraceEvent, AgentTraceSourceKind, AgentTraceSourceSummary, AgentWaiting } from './agentFlowModels';
 import { ClaudeCodeTranscriptParser } from './claudeCodeTranscript';
-import { claudeCodeSessionRunning } from './claudeCodeSessionRegistry';
+import { claudeCodeSessionRunning, claudeCodeSessionWaiting } from './claudeCodeSessionRegistry';
 import { ClaudeChatReader, CodexChatReader, type AgentChatMessage } from './chatMessages';
 import { CodexRolloutParser } from './codexRollout';
 import { JsonlTail, append, type LineReader } from './jsonlTail';
@@ -33,6 +33,8 @@ export interface AgentTraceSource {
     updatedAt(): number;
     /** True while the session can still grow (a running chat, a transcript written recently). */
     isLive(): boolean;
+    /** What it has stopped for until the person acts, when the agent says it outside the session (Claude Code); null while it works. */
+    waiting?(): AgentWaiting | null;
     /**
      * Starts delivering events: everything so far (a very long session in
      * several parts), then appended ones. `onReset` says that the session was
@@ -221,6 +223,7 @@ export interface JsonlFileSourceOptions {
     companions?: () => Companion[];
     /** Whether the session is running, when the agent says so; null falls back to the transcript's age. */
     liveness?: () => boolean | null;
+    waiting?: () => AgentWaiting | null;
 }
 
 /** Follows a JSONL file: reads it whole, then only what is appended. */
@@ -236,6 +239,7 @@ export class JsonlFileAgentTraceSource implements AgentTraceSource {
     private readonly pollMs: number;
     private readonly companions: (() => Companion[]) | undefined;
     private readonly liveness: (() => boolean | null) | undefined;
+    public readonly waiting: (() => AgentWaiting | null) | undefined;
 
     constructor(options: JsonlFileSourceOptions) {
         this.id = options.id;
@@ -249,6 +253,7 @@ export class JsonlFileAgentTraceSource implements AgentTraceSource {
         this.pollMs = options.pollMs ?? POLL_MS;
         this.companions = options.companions;
         this.liveness = options.liveness;
+        this.waiting = options.waiting;
     }
 
     /** A chat that only has a command yet (`/clear`) takes its name from the first prompt too. */
@@ -411,6 +416,7 @@ function claudeCodeSource({ file, sessionId, prompt }: ClaudeCodeTranscriptFile,
         findTitle: () => titleFrom(peekTranscript(file, () => new ClaudeCodeTranscriptParser(), CLAUDE_PEEK_BYTES).prompt),
         createParser: () => new ClaudeCodeTranscriptParser(), createChatReader: () => new ClaudeChatReader(), companions: () => claudeSubagentTranscripts(file),
         liveness: () => claudeCodeSessionRunning(configDir, sessionId),
+        waiting: () => claudeCodeSessionWaiting(configDir, sessionId),
     });
 }
 

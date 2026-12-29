@@ -11,7 +11,7 @@
 })(function (root) {
   'use strict';
 
-  // Immersive-entry adapter for CodeXR scenes: four small, independent jobs
+  // Immersive-entry adapter for CodeXR scenes: small, independent jobs
   // on the component, plus two page-level compatibility patches for
   // aframe-extras' gamepad locomotion (the IWER connected-flag shim and the
   // per-hand stick gate `CodeXRStickGateRuntime`, both below).
@@ -71,6 +71,11 @@
   //    `minY` (the floor plus a little) nor above `maxY`. Off inside an
   //    immersive session (the sticks fly there), while typing in a field and
   //    with a modifier held, so no browser or editor shortcut is taken.
+  //
+  // 6. Know whether the viewer still stands where the scene put them (#1556,
+  //    #1557). The scene may choose another place while it opens (nearer the
+  //    table in Agent Flow, beside who is already there for a guest):
+  //    `placeArrival` moves the rig there, and never somebody who has walked.
 
   // Per-hand locomotion gate. While a controller is doing something that
   // OWNS its thumbstick (today: dragging a virtual screen, where the stick
@@ -359,6 +364,8 @@
         this.savedPose = null;
         this.savedFly = null;
         this.vertical = { up: false, down: false };
+        const start = this.el.object3D?.position;
+        this.arrival = { x: start?.x ?? 0, z: start?.z ?? 0 };
         bindImmersiveSessionLifecycle(this);
         bindVerticalKeys(this);
       },
@@ -419,6 +426,24 @@
         if (sceneEl.xrSession) {
           object3D.position.y = 0;
         }
+      },
+
+      /** Whether the viewer still stands where the scene put them, outside a headset. */
+      atArrival: function () {
+        const at = this.el.object3D?.position;
+        return !!at && !isImmersive(this.el.sceneEl)
+          && Math.hypot(at.x - this.arrival.x, at.z - this.arrival.z) < 0.01;
+      },
+
+      /** Opens the scene at another place ({ x, z }, either alone); false when the viewer has already walked. */
+      placeArrival: function (spot) {
+        if (!this.atArrival()) {
+          return false;
+        }
+        const at = this.el.object3D.position;
+        at.x = this.arrival.x = spot.x ?? this.arrival.x;
+        at.z = this.arrival.z = spot.z ?? this.arrival.z;
+        return true;
       },
 
       // A desktop camera move that owned the rig when the session started

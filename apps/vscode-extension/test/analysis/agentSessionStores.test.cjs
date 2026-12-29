@@ -9,7 +9,7 @@ const path = require('path');
 
 const core = (...parts) => require(path.resolve(__dirname, '..', '..', 'out', 'core', ...parts));
 const { discoverClaudeCodeSessions, discoverCodexSessions } = core('agent-flow', 'agentTraceSources.js');
-const { claudeCodeSessionRunning, interactiveClaudeCodeProcesses } = core('agent-flow', 'claudeCodeSessionRegistry.js');
+const { claudeCodeSessionRunning, claudeCodeSessionWaiting, interactiveClaudeCodeProcesses } = core('agent-flow', 'claudeCodeSessionRegistry.js');
 const { encodeClaudeProjectDir } = core('agent-flow', 'claudeCodeTranscript.js');
 const { sessionStoreDirs } = core('chat-sync', 'chatSync.js');
 
@@ -72,6 +72,24 @@ test('the registry: the pid comes from the record, else from the file name; only
     assert.deepEqual(interactiveClaudeCodeProcesses(home, isAlive), [{ pid: 11, sessionId: 'a', cwd: '/a', status: 'busy' }]);
     assert.equal(claudeCodeSessionRunning(path.join(home, 'none'), 'a', { isAlive }), null);
     assert.deepEqual(interactiveClaudeCodeProcesses(path.join(home, 'none'), isAlive), []);
+});
+
+test('#1130 the registry says what a session has stopped for, and a menu of the person is not it', (t) => {
+    const { home, write } = fixture(t);
+    const told = {
+        busy: [{ status: 'busy' }, null],
+        permission: [{ status: 'waiting', waitingFor: 'permission prompt' }, 'permission'],
+        sandbox: [{ status: 'waiting', waitingFor: 'sandbox request' }, 'permission'],
+        question: [{ status: 'waiting', waitingFor: 'input needed' }, 'answer'],
+        menu: [{ status: 'waiting', waitingFor: 'dialog open' }, null],
+        older: [{ status: 'waiting' }, 'person'],
+        stale: [{ status: 'busy', waitingFor: 'permission prompt' }, null],
+    };
+    Object.entries(told).forEach(([sessionId, [record]], index) => write(path.join(home, 'sessions', `${20 + index}.json`), [{ pid: 20 + index, sessionId, cwd: '/a', kind: 'interactive', ...record }]));
+    const waiting = (id, isAlive = () => true) => claudeCodeSessionWaiting(home, id, { isAlive });
+    assert.deepEqual(Object.keys(told).map((id) => waiting(id)), Object.values(told).map(([, expected]) => expected));
+    assert.equal(waiting('permission', () => false), null, 'the terminal was closed');
+    assert.equal(claudeCodeSessionWaiting(path.join(home, 'none'), 'permission'), null);
 });
 
 test('CLAUDE_CONFIG_DIR and CODEX_HOME move the folders', (t) => {

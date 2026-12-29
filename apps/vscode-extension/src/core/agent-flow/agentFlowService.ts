@@ -29,7 +29,7 @@ const REBUILD_THROTTLE_MS = 600;
 /** A long session takes longer to rebuild: the wait grows with it, so that it never takes more than a fifth of the time. */
 const REBUILD_REST = 4;
 /** How often an open session is asked whether its agent is still running. */
-const LIVE_CHECK_MS = 5_000;
+const LIVE_CHECK_MS = 2_000;
 /** Dataset files kept on disk; older revisions are removed (a viewer mid-fetch still finds the previous one). */
 const KEEP_REVISIONS = 3;
 
@@ -257,7 +257,7 @@ export class AgentFlowService {
         this.requestFunctions(null);
         // Only this machine opens a session (agentFlowBridge.ts): a guest never starts a git run.
         this.forecastSource?.ensure();
-        this.setEntity({ status: 'loading', sourceId: source.id, live: source.isLive(), datasetUrl: null, message: undefined });
+        this.setEntity({ status: 'loading', sourceId: source.id, live: source.isLive(), waiting: source.waiting?.() ?? null, datasetUrl: null, message: undefined });
         try {
             this.stopFollow = source.follow((events) => {
                 // One by one: a long session has more events than a call takes arguments.
@@ -267,7 +267,7 @@ export class AgentFlowService {
         } catch (error) {
             // Closed: a later rebuild would put an empty city where the reason is.
             this.close(false);
-            this.setEntity({ status: 'error', live: false, message: `The agent session could not be read: ${error instanceof Error ? error.message : String(error)}` });
+            this.setEntity({ status: 'error', live: false, waiting: null, message: `The agent session could not be read: ${error instanceof Error ? error.message : String(error)}` });
             return this.entity;
         }
         this.followMessages(source);
@@ -281,6 +281,8 @@ export class AgentFlowService {
     private watchLiveness(source: AgentTraceSource): void {
         this.liveTimer = setInterval(() => {
             if (this.entity.status === 'ready' && source.isLive() !== this.entity.live) { this.schedule(0); }
+            const waiting = source.waiting?.() ?? null;
+            if (waiting !== (this.entity.waiting ?? null)) { this.setEntity({ waiting }); }
         }, this.options.liveCheckMs ?? LIVE_CHECK_MS);
         this.liveTimer.unref?.();
     }
@@ -302,7 +304,7 @@ export class AgentFlowService {
         if (this.timer) { clearTimeout(this.timer); this.timer = null; }
         if (this.liveTimer) { clearInterval(this.liveTimer); this.liveTimer = null; }
         if (publish) {
-            this.setEntity({ status: 'idle', sourceId: null, live: false, datasetUrl: null, message: undefined });
+            this.setEntity({ status: 'idle', sourceId: null, live: false, waiting: null, datasetUrl: null, message: undefined });
         }
     }
 

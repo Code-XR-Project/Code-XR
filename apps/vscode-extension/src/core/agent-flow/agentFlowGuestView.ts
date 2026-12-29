@@ -137,7 +137,7 @@ export function guestDataset(dataset: AgentFlowDataset): AgentFlowDataset {
 export function guestEntity(entity: Json): Json {
     return {
         ...pick(entity, [
-            'entityKind', 'entityId', 'status', 'revision', 'datasetUrl', 'live', 'sourcesRevision', 'replay',
+            'entityKind', 'entityId', 'status', 'revision', 'datasetUrl', 'live', 'waiting', 'sourcesRevision', 'replay',
             'gestureOwnerPeerId', 'transform', 'updatedAt',
         ]),
         sourceId: entity['sourceId'] ? GUEST_SOURCE_ID : null,

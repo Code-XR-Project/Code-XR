@@ -446,7 +446,17 @@
       }
     }
 
+    /** How it is until somebody folds or opens it (#1560). Each page works it out, so nothing is told to the room. */
+    function restAs(presentation) {
+      refs.restingPresentation = presentation;
+      if (state.presentationChosen) { return; }
+      state.presentationMode = presentation;
+      layout();
+      refreshUi();
+    }
+
     function minimize() {
+      state.presentationChosen = true;
       state.presentationMode = 'minimized';
       refs.foldedByStop = false;
       layout();
@@ -456,6 +466,7 @@
     }
 
     function expand() {
+      state.presentationChosen = true;
       state.presentationMode = 'expanded';
       refs.foldedByStop = false;
       layout();

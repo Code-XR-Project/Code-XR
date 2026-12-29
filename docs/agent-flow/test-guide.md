@@ -575,3 +575,23 @@ Design: [wake.md](wake.md).
 5. View > Metro map: the wake is gone. Back to City: it is there again.
 6. With two browsers in the room, the switch in one changes the other.
 7. In a headset, look at the turns standing up and walk round the table.
+
+## The room around the table (#1556 to #1560, #1130)
+
+Design: [room.md](room.md).
+
+1. Run `/code-xr`. Expected: you are in front of the table, and the timeline
+   and the city are read without walking.
+2. Use the buttons in front of the timeline: Back, Prev turn, Play, Pause,
+   View. Press **Live** from an old step: it goes to the last one.
+3. Look at the screen of the call: Mute sound, the language and the chat are
+   above it, and each one answers to the click.
+4. At the left there are two lines, Virtual screens and Guide. Press **Show**
+   on the guide: it opens over the screen, at Agent Flow. Press **Hide**.
+5. In Claude Code, ask for something that needs a permission and leave it
+   open. Expected: in about 2 s the edge of the table is amber and a sign says
+   that Claude Code waits. Answer: both go.
+6. Go to a step with a failed test. Expected: amber, and "A test failed".
+7. With two guests who open the link at the same moment, each one has a place
+   of their own. What one presses in front of the timeline, all see.
+8. In a headset, reach the buttons with the ray from the table.

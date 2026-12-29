@@ -469,7 +469,7 @@
       const legendHeight = legendMetrics.legendHeight;
       const legendAbove = state.legendSide === 'above';
       const legendOffsetX = legendAbove ? 0 : legendSideSign * (halfWidth + (legendExpanded ? (legendWidth / 2) + 0.38 : 0.24));
-      const legendOffsetY = minimized ? 0.16 : legendAbove ? halfHeight + 0.55 + (legendExpanded ? legendHeight / 2 : 0) : Math.max(0.18, halfHeight - 0.32);
+      const legendOffsetY = minimized ? 0.16 : legendAbove ? halfHeight + (refs.soundButton ? SOUND_ROW.lift + 0.45 : 0.55) + (legendExpanded ? legendHeight / 2 : 0) : Math.max(0.18, halfHeight - 0.32);
       const legendToggleOffset = legendExpanded ? (-legendSideSign * ((legendWidth / 2) + 0.16)) : 0;
 
       refs.frame.setAttribute('width', String(frameWidth));
@@ -561,8 +561,10 @@
       const fixedContent = isFixedContent(refs.config);
       const active = hasDisplayedStream();
       const expanded = !minimized;
-      const chromeVisible = state.chromeVisible || !!state.drag;
-      const headerVisible = minimized || chromeVisible;
+      // Folded by the analysis and not by a person, it leaves nothing in the room: the list of screens opens it (#1560).
+      const tucked = minimized && refs.restingPresentation === 'minimized' && !state.presentationChosen;
+      const chromeVisible = !tucked && (state.chromeVisible || !!state.drag);
+      const headerVisible = !tucked && (minimized || chromeVisible);
       const foreignBroadcast = isForeignBroadcastActive();
       const watchingBroadcast = state.streamSourceType === 'remote'
         || (state.broadcastRole === 'viewer' && state.broadcastStatus === 'connecting');
@@ -577,6 +579,7 @@
       const showLegend = (active || minimized || fixedContent) && chromeVisible;
 
       return {
+        tucked,
         minimized,
         fixedContent,
         active,
@@ -605,7 +608,7 @@
         setEntityVisible(refs.sidePanels[edge].root, isSidePanelShown(edge));
         refs.sidePanels[edge].panel?.setShown?.(isSidePanelShown(edge));
       });
-      setEntityVisible(refs.frame, true);
+      setEntityVisible(refs.frame, !flags.tucked);
       // Interactive chrome goes through setInteractive so hidden elements also
       // leave the raycaster's world (raycastable ⇔ visible).
       setInteractive(refs.interactionPlane, expanded);

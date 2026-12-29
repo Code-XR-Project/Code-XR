@@ -143,9 +143,10 @@
     },
   };
 
-  // The buttons under the screen (#1191, #1196): width of each in metres, and its text's width and wrap (smaller for the chat's name).
+  // The buttons above the screen (#1191, #1196; under it, what stands on the table covered them, #1559).
+  // `lift`: from the screen's edge to their middle, clear of the title, its buttons and the corners. Width of each in metres, and its text's width and wrap (smaller for the chat's name).
   const SOUND_ROW = {
-    height: 0.4, gap: 0.12,
+    height: 0.4, gap: 0.12, lift: 0.46,
     sound: { width: 1.6, text: 2.4, wrap: 18 },
     language: { width: 0.6, text: 2.4, wrap: 18 },
     chat: { width: 2.36, text: 2.4, wrap: 28 },
@@ -322,6 +323,8 @@
       initialized: false,
       mode: 'idle',
       presentationMode: 'expanded',
+      // A person folded or opened it, here or elsewhere in the room: it stays as they left it (#1560).
+      presentationChosen: false,
       lookAtCameraEnabled: true,
       follow: false,
       // Who it follows, and where it stands from their eyes (only on their page).

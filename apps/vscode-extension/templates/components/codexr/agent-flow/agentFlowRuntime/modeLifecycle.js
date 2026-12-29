@@ -101,12 +101,28 @@
     });
   }
 
+  /** Nearer the table (#1556), unless the person has already walked, or is in a headset. */
+  function comeNearer() {
+    doc()?.getElementById?.('rig')?.components?.['codexr-immersive-rig']?.placeArrival?.({ z: ARRIVAL_Z });
+  }
+
+  /** What does not help to read the session starts folded (#1560); what somebody opened or folded stays as they left it. */
+  function foldFurniture(folded) {
+    root.CodeXRGuideRuntime?.setResting?.(folded, folded ? 'agent-flow' : 'overview');
+    doc()?.querySelector?.('[codexr-multi-screen-manager]')?.components?.['codexr-multi-screen-manager']?.restFolded?.(folded);
+  }
+
+  function dockPanel(dock) { root.CodeXRMappingUiRuntime?.setPanelDock?.(dock); }
+
   function activate(activation) {
     if (activation?.token?.isCurrent && !activation.token.isCurrent()) { return false; }
     state.active = true;
     state.viewGeneration += 1;
     parkOriginal();
     if (!ensureRoot()) { return false; }
+    comeNearer();
+    dockPanel(PANEL_DOCK);
+    foldFurniture(true);
     bindRenderBudget();
     buildPanel();
     startPendingDirector();
@@ -124,6 +140,8 @@
   function deactivate() {
     leaveSharedPlayback();
     state.active = false;
+    dockPanel(null);
+    foldFurniture(false);
     setDirector(false, 'closed');
     clearPointer();
     setBadge('');
@@ -336,6 +354,7 @@
     },
     hideTurnSummary: function () { if (view) { hideTurnSummaryByPerson(view); } },
     __testing: {
+      tableAlertText: tableAlertText,
       buildingLook: buildingLook,
       floorPlanScale: floorPlanScale,
     floorEdges: floorEdges,

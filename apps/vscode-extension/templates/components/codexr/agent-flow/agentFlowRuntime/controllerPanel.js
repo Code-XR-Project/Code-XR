@@ -344,6 +344,8 @@
   }
 
   function renderPanel() {
+    renderLecternControls(view);
+    renderTableAlert(view);
     if (!refs.panel) { return; }
     renderSources();
     renderTransport();

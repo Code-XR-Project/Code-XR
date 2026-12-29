@@ -72,8 +72,10 @@
     var safeAnchorY = isFinite(anchorY) ? anchorY : parsePosition(config.panelPosition).y;
     var marginX = Number(config.adaptiveCorner.marginX);
     var marginZ = Number(config.adaptiveCorner.marginZ);
-    var halfX = width * 0.5 + (isFinite(marginX) ? marginX : 0.45);
-    var halfZ = depth * 0.5 + (isFinite(marginZ) ? marginZ : 0.45);
+    var dock = state.panelDock;
+    var halfX = width * 0.5 + (isFinite(marginX) ? marginX : 0.45) + (dock?.out || 0);
+    var halfZ = Math.max(0, depth * 0.5 + (isFinite(marginZ) ? marginZ : 0.45) - (dock?.back || 0));
+    safeAnchorY += dock?.up || 0;
 
     return [
       { id: 'front-right', x: anchorX + halfX, y: safeAnchorY, z: anchorZ + halfZ },
@@ -81,6 +83,21 @@
       { id: 'back-right', x: anchorX + halfX, y: safeAnchorY, z: anchorZ - halfZ },
       { id: 'back-left', x: anchorX - halfX, y: safeAnchorY, z: anchorZ - halfZ }
     ];
+  }
+
+  /**
+   * Where an analysis wants the controller, from the table's corners: { out,
+   * up, back } in metres (back: towards the middle of the side) and `scale`,
+   * times its own size. null: at the corner, as always.
+   */
+  function setPanelDock(dock) {
+    state.panelDock = dock || null;
+    applyPanelDockScale();
+  }
+
+  function applyPanelDockScale() {
+    var scale = (Number(getConfig()?.panelScale) || 0.2) * (state.panelDock?.scale || 1);
+    refs.panel?.setAttribute('scale', scale + ' ' + scale + ' ' + scale);
   }
 
   function pickNearestCorner(config, cameraWorldPosition) {

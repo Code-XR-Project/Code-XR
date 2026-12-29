@@ -462,6 +462,9 @@ export interface AgentFlowForecast {
     turns: AgentFlowForecastTurn[];
 }
 
+/** What a running agent has stopped for until the person acts: a permission, an answer, or it does not say. */
+export type AgentWaiting = 'permission' | 'answer' | 'person';
+
 /** The room entity that points the scene at the current dataset. */
 export interface AgentFlowEntity {
     entityKind: 'agent-flow';
@@ -471,6 +474,7 @@ export interface AgentFlowEntity {
     datasetUrl: string | null;
     sourceId: string | null;
     live: boolean;
+    waiting?: AgentWaiting | null; // #1130: the open session has stopped for the person: the table warns.
     message?: string;
     sourcesRevision?: number; // Bumped when the session list changes (a chat started or deleted): the picker asks again.
     replay?: { turns: number; at: number }; // #1148: play the last turns again, asked at `at` (epoch ms); each page answers once, while recent.

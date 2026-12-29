@@ -121,6 +121,23 @@ test('entering AR recenters the rig at (arX, arZ), facing -Z, height untouched',
     assert.equal(rigEl.object3D.rotation.y, 0, 'AR entry resets yaw so the table is in front');
 });
 
+test('#1556 the scene opens where an analysis asks, only while nobody has walked and outside a headset', () => {
+    const { component, sceneEl, rigEl } = createHarness();
+    const at = () => [rigEl.object3D.position.x, rigEl.object3D.position.z];
+    assert.equal(component.placeArrival({ z: -13.1 }), true);
+    assert.deepEqual(at(), [0.07, -13.1]);
+    // A guest who stands aside keeps the nearer place, and the other way round.
+    assert.equal(component.placeArrival({ x: 1.67 }), true);
+    assert.deepEqual(at(), [1.67, -13.1]);
+    sceneEl.states.add('vr-mode');
+    assert.equal(component.placeArrival({ z: -10 }), false);
+    sceneEl.states.clear();
+    rigEl.object3D.position.x = 4;
+    assert.equal(component.atArrival(), false);
+    assert.equal(component.placeArrival({ z: -10 }), false);
+    assert.deepEqual(at(), [4, -13.1]);
+});
+
 test('entering VR leaves the rig position exactly where it was', () => {
     const { sceneEl, rigEl } = createHarness();
 
