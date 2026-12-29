@@ -322,6 +322,7 @@
 
 #### Fixed
 
+- **Download of cloudflared** (#1555): when it stops half way, the message says so, never an error about streams.
 - **The dependency graph of Code-XR joins each file with the ones it really imports**:
   - Python, JavaScript and TypeScript imports follow the rules of the language: packages, relative imports, `tsconfig.json` paths and workspaces. In Django, 3,539 of 9,053 imports were missing and 2,748 went to an unrelated file.
   - A C or C++ `#include` reaches the header it names, and an import never a file of another language.

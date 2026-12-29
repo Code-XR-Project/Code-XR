@@ -84,6 +84,19 @@ test('#1301 a download that stops arriving fails, and the next one starts clean'
     });
 });
 
+test('#1555 a download that stops while its last part is still being written says that it stopped', async (t) => {
+    const answer = (response, request) => {
+        response.write(PROGRAM.slice(0, 5));
+        response.write(PROGRAM.slice(5, 8));
+        setTimeout(() => request.emit('timeout'), 1);
+    };
+    await withoutCloudflared(t, answer, async (resolve, _requests, partial) => {
+        const outcome = await Promise.race([resolve().then(() => 'done', (error) => error.message), new Promise((done) => setTimeout(done, 500, 'still waiting'))]);
+        assert.match(outcome, /stopped/);
+        assert.deepEqual(partial(), []);
+    });
+});
+
 test('#1301 two windows of the editor that download it at the same time do not spoil each other', async (t) => {
     const answers = [];
     await withoutCloudflared(t, (response) => answers.push(response), async (resolve, requests, partial) => {

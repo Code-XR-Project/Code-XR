@@ -282,6 +282,8 @@ export class CloudflaredBinaryManager {
                 late = 'The download of cloudflared stopped: nothing arrived for 30 seconds. Check the connection and try again.';
                 fail = (error) => {
                     response.destroy();
+                    // A part still being written fails too when the file closes: the reason is the first one.
+                    output.off('error', reject).on('error', () => undefined);
                     output.once('close', () => reject(error)).destroy();
                 };
                 output.once('error', reject);
