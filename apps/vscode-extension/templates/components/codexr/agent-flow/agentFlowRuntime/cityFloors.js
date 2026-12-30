@@ -435,7 +435,7 @@
         v.city.setFloorStanding(index, k, stands, builds);
       });
       var paint = colors[index];
-      floorViewsAt(file, cityState.files[index], current, paint.hex, v.outside[index], paint.override).forEach(function (view) {
+      floorViewsAt(file, cityState.files[index], current, paint.hex, v.outside[index], paint.override, paint.variable).forEach(function (view) {
         v.city.setFloorColor(index, view.floor, view.color);
         v.city.setFloorLight(index, view.floor, state.toggles.heat ? 0 : floorLight(cityState.files[index], view.floor, view.lit, paint.light));
         // A deleted building has no floor left to outline (it crumbles, #594).

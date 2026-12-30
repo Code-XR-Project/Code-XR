@@ -273,7 +273,8 @@
     if (!drawn) { return null; }
     var raw = state.rawDataset;
     var same = raw && String(raw.session?.id || '') === String(drawn.session?.id || '') && Number(raw.revision || 0) === Number(drawn.revision || 0);
-    return same ? raw : drawn;
+    // Never the one the city is drawn from: it carries the other inside (cityVariables.js).
+    return same ? raw : drawn.plain || drawn;
   }
 
   async function exportReplay() {

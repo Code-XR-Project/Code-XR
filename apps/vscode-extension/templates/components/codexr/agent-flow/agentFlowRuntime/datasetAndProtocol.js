@@ -344,6 +344,8 @@
   function applyDataset(input) {
     var dataset = input?.normalized ? input : normalizeDataset(input);
     if (!dataset) { return false; }
+    dataset = withCityVariables(dataset, state.city);
+    finishCityChange(view);
     var playback = state.playback;
     var before = playback.getState();
     var previous = view && state.dataset && state.dataset.session?.id === dataset.session?.id ? state.dataset : null;

@@ -249,6 +249,8 @@ function buildCityFiles(
         if (!rect) { continue; }
         const file = makeFile(files.length, path, rect, currentByPath.get(path) ?? baseByPath.get(path), maxLoc);
         file.outside = !inBase.has(path);
+        const functionsBefore = baseByPath.get(path)?.functions;
+        if (functionsBefore !== undefined && functionsBefore !== file.functions) { file.baseFunctions = functionsBefore; }
         indexByPath.set(path, file.index);
         files.push(file);
     }

@@ -233,6 +233,7 @@
     panel.appendChild(refs.panelForecast);
     buildTransport(panel);
     buildSceneViewRow(panel);
+    buildCityPanelButton(panel);
     buildToggles(panel);
     buildAgentChips(panel);
     buildMetricCells(panel);
@@ -247,12 +248,15 @@
     if (refs.panel || !mapping?.registerPanelView) { return !!refs.panel; }
     if (!common().controllerPanelReady(refs, buildPanel)) { return false; }
     refs.panel = buildPanelContent();
+    // The controller's own content and, beside it, the panel of the city.
+    refs.panelRoot = entity('a-entity', {});
+    refs.panelRoot.appendChild(refs.panel);
     state.unregisterPanel = mapping.registerPanelView({
       id: MODE,
       title: 'Agent flow',
       headerButton: false,
       panelHeight: PANEL.height,
-      content: refs.panel,
+      content: refs.panelRoot,
       onShow: function () {
         if (!state.sources.length && !state.sourcesRequested) { requestSources(); }
         renderPanel();
@@ -350,6 +354,7 @@
     renderSources();
     renderTransport();
     renderSceneViewRow();
+    renderCityPanel();
     renderAgentChips();
     var metrics = state.dataset ? metricsModel(state.dataset) : [];
     refs.metricCells.forEach(function (cell, index) {

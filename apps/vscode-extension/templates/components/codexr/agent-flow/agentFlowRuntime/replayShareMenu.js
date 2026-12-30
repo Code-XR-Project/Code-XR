@@ -376,6 +376,7 @@
     isAbsolutePathLike: isAbsolutePathLike,
     replayIdTag: replayIdTag,
     sanitizeReplayDataset: sanitizeReplayDataset,
+    exportableDataset: exportableDataset,
     buildReplayFile: buildReplayFile,
     validateReplayFile: validateReplayFile,
     parseReplayText: parseReplayText,

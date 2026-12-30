@@ -12,6 +12,7 @@
  *   node test/runners/run-agent-flow-harness.cjs --pointing only the "Claude points at a building" section (#1141)
  *   node test/runners/run-agent-flow-harness.cjs --districts only the districts and their legend (#1545)
  *   node test/runners/run-agent-flow-harness.cjs --metro    only the View row and the metro map (#1549, #1550)
+ *   node test/runners/run-agent-flow-harness.cjs --city-data only the panel City data and the change of the city (#1573)
  *   node test/runners/run-agent-flow-harness.cjs --wake     only the turns in the air over the city (#1547)
  *   node test/runners/run-agent-flow-harness.cjs --forecast only the Code Forecast weather section
  *   node test/runners/run-agent-flow-harness.cjs --turn-summary only the turn summary card section
@@ -2665,6 +2666,84 @@ async function runLiveScenario(browser, port) {
 }
 
 /** The View row and the metro map (#1549, #1550): the city away and back, the pointer, a step played, the way back to a file. */
+/** The panel City data (#1573): the buildings go to their new place inside the table, and come back as they were. */
+async function runCityDataScenario(browser, port) {
+    const page = await browser.newPage({ viewport: { width: 1280, height: 720 }, deviceScaleFactor: 2 });
+    const errors = [];
+    page.on('pageerror', (error) => errors.push(error.message));
+    page.on('console', (message) => { if (message.type() === 'error') { errors.push(message.text()); } });
+    await routeFonts(page);
+    await page.goto(`http://127.0.0.1:${port}/test/manual/agent-flow-harness.html?bust=${Date.now()}`, { waitUntil: 'domcontentloaded' });
+    await waitFor(page, () => window.CodeXRAgentFlowRuntime?.getState?.().active === true && window.CodeXRAgentFlowRuntime.getState().sources > 0);
+    await page.evaluate(() => { window.CodeXRAgentFlowHarness.hideControls(); window.CodeXRAgentFlowHarness.openSample(); });
+    await waitFor(page, () => window.CodeXRAgentFlowRuntime.getState().steps > 0);
+    await page.evaluate(() => {
+        window.CodeXRAgentFlowRuntime.pause();
+        window.CodeXRAgentFlowRuntime.seek(9);
+        window.CodeXRAgentFlowHarness.camera('overview');
+        window.CodeXRAgentFlowRuntime.__testing.settleView();
+    });
+    const drawn = () => page.evaluate(() => {
+        const v = window.CodeXRAgentFlowRuntime.__testing.getView();
+        return {
+            rects: v.files.map((file, i) => [file.x, file.z, file.w, file.d, v.baseY[i]]),
+            scene: window.CodeXRAgentFlowRuntime.__testing.sceneSnapshot(),
+        };
+    });
+    // Every moment of the change, frame by frame on the view's own clock: how far a building gets from the middle of the table.
+    const change = (dimension, variable) => page.evaluate(([name, value]) => {
+        const runtime = window.CodeXRAgentFlowRuntime;
+        const step = runtime.getState().stepIndex;
+        runtime.setCityVariable(name, value);
+        const v = runtime.__testing.getView();
+        const seen = { frames: 0, x: 0, z: 0, top: 0 };
+        while (v.cityChange && seen.frames < 200) {
+            v.files.forEach((file, i) => {
+                seen.x = Math.max(seen.x, Math.abs(file.x) + file.w / 2);
+                seen.z = Math.max(seen.z, Math.abs(file.z) + file.d / 2);
+                seen.top = Math.max(seen.top, v.heights[i]);
+            });
+            runtime.__testing.settleView(1);
+            seen.frames += 1;
+        }
+        runtime.__testing.settleView();
+        return { ...seen, kept: runtime.getState().stepIndex === step, city: runtime.getState().city };
+    }, [dimension, variable]);
+    const first = await drawn();
+    const halfWidth = Math.max(...first.rects.map((rect) => Math.abs(rect[0]) + rect[2] / 2), 2.35);
+    for (const [dimension, variable] of [['color', 'complexity'], ['area', 'complexity'], ['height', 'dependents'], ['area', 'same']]) {
+        const seen = await change(dimension, variable);
+        assert.ok(seen.frames > 5 && seen.kept && seen.city[dimension] === variable, `${dimension} is ${variable}: ${JSON.stringify(seen)}`);
+        assert.ok(seen.x <= halfWidth + 1e-3 && seen.z <= 1.176 && seen.top <= 0.7, `${dimension} ${variable} never leaves the table: ${JSON.stringify(seen)}`);
+        await sleep(300);
+        await shot(page, `95-city-${dimension}-${variable}`);
+    }
+    // A step played meanwhile lands on the heights and the colours a jump gives.
+    await page.evaluate(() => { const r = window.CodeXRAgentFlowRuntime; r.setCityVariable('height', 'functions'); r.stepForward(); r.__testing.settleView(); });
+    const played = (await drawn()).scene;
+    await page.evaluate(() => { const r = window.CodeXRAgentFlowRuntime; r.seek(3); r.seek(10); r.__testing.settleView(); });
+    const jumped = (await drawn()).scene;
+    assert.deepEqual([played.step, played.heights, played.colors, played.floors], [jumped.step, jumped.heights, jumped.colors, jumped.floors]);
+    await page.evaluate(() => {
+        const r = window.CodeXRAgentFlowRuntime;
+        r.seek(9);
+        r.setCityVariable('area', 'lines'); r.setCityVariable('height', 'lines'); r.setCityVariable('color', 'activity');
+        r.__testing.settleView();
+    });
+    const back = await drawn();
+    assert.deepEqual(back.rects, first.rects, 'the city is where it was');
+    assert.deepEqual([back.scene.heights, back.scene.colors, back.scene.lights, back.scene.floors], [first.scene.heights, first.scene.colors, first.scene.lights, first.scene.floors]);
+    await page.evaluate(() => {
+        window.CodeXRAgentFlowRuntime.toggleCityPanel();
+        window.CodeXRAgentFlowHarness.lookAt({ x: 5.6, y: 1.9, z: -14 }, { x: 6.9, y: 1.95, z: -15.6 });
+    });
+    await sleep(900);
+    await shot(page, '96-city-data-panel');
+    assert.deepEqual(errors.filter((message) => !/ERR_BLOCKED_BY_CLIENT/.test(message)), []);
+    await page.close();
+    console.log('[agent-flow-harness] city data: every variable drawn inside the table, and back.');
+}
+
 async function runMetroScenario(browser, port) {
     const page = await browser.newPage({ viewport: { width: 1280, height: 720 }, deviceScaleFactor: 2 });
     const errors = [];
@@ -2892,13 +2971,14 @@ async function main() {
         try {
             // --mcp runs only the MCP planets section (#601); --director only the Director camera (#620);
             // --forecast only the Code Forecast weather (#633).
-            const only = ['--mcp', '--director', '--forecast', '--turn-summary', '--share', '--pointing', '--live', '--districts', '--metro', '--wake'].find((flag) => process.argv.includes(flag));
+            const only = ['--mcp', '--director', '--forecast', '--turn-summary', '--share', '--pointing', '--live', '--districts', '--metro', '--wake', '--city-data'].find((flag) => process.argv.includes(flag));
             if (!only) { await runScenario(browser, port); }
             if (!only || only === '--mcp') { await runMcpScenario(browser, port); }
             if (!only || only === '--director') { await runDirectorScenario(browser, port); }
             if (!only || only === '--pointing') { await runPointingScenario(browser, port); }
             if (!only || only === '--districts') { await runDistrictsScenario(browser, port); }
             if (!only || only === '--metro') { await runMetroScenario(browser, port); }
+            if (!only || only === '--city-data') { await runCityDataScenario(browser, port); }
             if (!only || only === '--wake') { await runWakeScenario(browser, port); }
             if (!only || only === '--live') { await runLiveScenario(browser, port); }
             if (!only || only === '--forecast') { await runForecastScenario(browser, port); }

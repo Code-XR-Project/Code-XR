@@ -576,6 +576,26 @@ Design: [wake.md](wake.md).
 6. With two browsers in the room, the switch in one changes the other.
 7. In a headset, look at the turns standing up and walk round the table.
 
+## The variables of the city (#1573)
+
+Design: [city-variables.md](city-variables.md).
+
+1. Open a session and press **City data** in the panel. Expected: a second
+   panel at its side, away from the table, with Area, Height and Color.
+2. Press **Complexity**. Expected: green buildings to red ones, and the scale
+   with its two numbers. The file of the current step keeps its action colour.
+3. Press **Area** and then **All the same**. Expected: the buildings slide to
+   their new places without leaving the table, and you are at the same step.
+4. Press **Height** and then **Functions**, and play from the start. Expected:
+   a building grows only when the AI adds a function to it.
+5. Press **Dependents** without having opened the dependency graph. Expected:
+   nothing changes and the panel says why.
+6. Walk to the other side of the table. The second panel is still on the outer
+   side of the first one.
+7. With two browsers in the room, a choice in one changes the city in the
+   other, but the panel opens only where it was asked for.
+8. Press **Reset**: the city is the one of step 1.
+
 ## The room around the table (#1556 to #1560, #1130)
 
 Design: [room.md](room.md).
