@@ -27,15 +27,53 @@ function element(id) {
         remove() { if (this.parent) { this.parent.children = this.parent.children.filter((known) => known !== this); } },
         querySelector() { return null; },
         querySelectorAll() { return []; },
+        setObject3D() {},
     };
 }
 
-function load() {
+/** The few parts of three.js a city writes to. */
+function smallThree() {
+    class Vector { set(x, y, z) { Object.assign(this, { x, y, z }); return this; } setScalar(v) { return this.set(v, v, v); } }
+    class Color {
+        set(hex) { const n = parseInt(String(hex).slice(1), 16); return this.setRGB((n >> 16) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255); }
+        setRGB(r, g, b) { Object.assign(this, { r, g, b }); return this; }
+    }
+    class Matrix4 {
+        makeScale(x, y, z) { this.elements = [x, 0, 0, 0, 0, y, 0, 0, 0, 0, z, 0, 0, 0, 0, 1]; return this; }
+        setPosition(x, y, z) { this.elements.splice(12, 3, x, y, z); return this; }
+    }
+    class BufferAttribute {
+        constructor(array, size) { this.array = array; this.itemSize = size; this.count = array.length / size; }
+        setXY(i, x, y) { this.array[i * 2] = x; this.array[i * 2 + 1] = y; }
+    }
+    class Geometry { constructor() { this.attributes = {}; } setAttribute(name, value) { this.attributes[name] = value; } }
+    ['translate', 'setIndex', 'rotateX', 'dispose', 'computeVertexNormals'].forEach((name) => { Geometry.prototype[name] = () => {}; });
+    Geometry.prototype.toNonIndexed = () => Object.assign(new Geometry(), { attributes: { position: new BufferAttribute([], 3), normal: new BufferAttribute([], 3) } });
+    class Node3D {
+        constructor() { this.children = []; this.userData = {}; this.position = new Vector(); this.scale = new Vector(); }
+        add(...nodes) { this.children.push(...nodes); }
+        remove(node) { this.children = this.children.filter((known) => known !== node); }
+        traverse(visit) { visit(this); this.children.forEach((node) => node.traverse(visit)); }
+    }
+    class InstancedMesh extends Node3D {
+        constructor(geometry, material, count) { super(); Object.assign(this, { geometry, material, count, isInstancedMesh: true, instanceMatrix: {}, instanceColor: {}, matrices: [], colors: [] }); }
+        setMatrixAt(i, matrix) { this.matrices[i] = matrix.elements.slice(); }
+        setColorAt(i, { r, g, b }) { this.colors[i] = [r, g, b]; }
+        dispose() {}
+    }
+    class Plain { constructor(options) { Object.assign(this, options); } dispose() {} }
+    return {
+        Color, Matrix4, InstancedMesh, Group: Node3D, Mesh: Node3D, BufferGeometry: Geometry, BoxGeometry: Geometry, CylinderGeometry: Geometry,
+        InstancedBufferAttribute: BufferAttribute, Float32BufferAttribute: BufferAttribute, MeshStandardMaterial: Plain, MeshBasicMaterial: Plain,
+    };
+}
+
+function load({ three, now = Date.now } = {}) {
     const definitions = {};
     const byId = new Map();
     const sandbox = {
-        console, Date, Math, JSON, setTimeout() { return 1; }, clearTimeout() {},
-        AFRAME: { components: {}, registerComponent(name, definition) { definitions[name] = definition; } },
+        console, Date: { now }, Math, JSON, setTimeout() { return 1; }, clearTimeout() {},
+        AFRAME: { THREE: three, components: {}, registerComponent(name, definition) { definitions[name] = definition; } },
         document: { createElement: () => element(''), getElementById: (id) => byId.get(id) ?? null, querySelector: () => null, addEventListener() {} },
     };
     sandbox.window = sandbox;
@@ -43,12 +81,13 @@ function load() {
     const runtime = sandbox.CodeXRCityRuntime;
     const chart = (rows, more = {}) => {
         const component = { ...definitions[runtime.CODE_CITY_COMPONENT], el: element('chart') };
+        if (three) { component.el.object3D = new three.Group(); }
         component.data = { ...MAPPING, data: JSON.stringify(rows), from: '', legend_scale: 0.25, scaleGroup: '', ...more };
         component.init();
         component.update({});
         return component;
     };
-    return { runtime, pure: runtime.__testing, chart, byId, definitions };
+    return { runtime, pure: runtime.__testing, chart, byId, definitions, sandbox };
 }
 
 const plain = (value) => JSON.parse(JSON.stringify(value));
@@ -179,4 +218,132 @@ test('the city waits for a producer that is not there yet', () => {
     assert.ok(city.boxes.has('boat-./a.ts'));
     city.remove();
     assert.equal(removed, 'one');
+});
+
+// -- A change of the data (#1574) --------------------------------------------------
+
+const inside = (at, box) => Math.abs(at.x) + at.w / 2 <= box.width / 2 + 1e-9 && Math.abs(at.z) + at.d / 2 <= box.depth / 2 + 1e-9;
+const moments = Array.from({ length: 101 }, (_, i) => i / 100);
+
+test('every moment of a change is between the two plans: nothing leaves the table or jumps', () => {
+    const { runtime } = load();
+    const from = { x: -1.8, z: 1.3, w: 0.3, d: 0.3, y: 0.03, h: 0.5 };
+    const to = { x: 1.7, z: -1.2, w: 0.5, d: 0.6, y: 0.06, h: 0.2 };
+    let before = runtime.transitionAt(from, to, 0);
+    assert.deepEqual(plain(before), from);
+    for (const t of moments) {
+        const at = runtime.transitionAt(from, to, t);
+        assert.ok(inside(at, BOX), `inside at ${t}`);
+        assert.ok(at.h > 0 && at.h <= from.h + 1e-9, 'never taller than the taller of the two');
+        assert.ok(Math.hypot(at.x - before.x, at.z - before.z) < 0.15 && Math.abs(at.h - before.h) < 0.05, `no jump at ${t}`);
+        before = at;
+    }
+    const end = runtime.transitionAt(from, to, 1);
+    Object.keys(to).forEach((key) => assert.ok(Math.abs(end[key] - to[key]) < 1e-9, key));
+});
+
+test('what goes sinks, what is new rises, and what crosses the city goes low', () => {
+    const { runtime } = load();
+    const place = { x: 0, z: 0, w: 0.2, d: 0.2, y: 0, h: 0.4 };
+    const heights = (from, to, ground) => moments.map((t) => runtime.transitionAt(from, to, t, ground).h);
+    const gone = heights(place, null);
+    const born = heights(null, place);
+    assert.ok(gone[0] === 0.4 && gone[40] === 0 && gone.every((h, i) => !i || h <= gone[i - 1]));
+    assert.ok(born[50] === 0 && Math.abs(born[100] - 0.4) < 1e-9 && born.every((h, i) => !i || h >= born[i - 1]));
+    const low = (x, ground) => Math.min(...heights(place, { ...place, x }, ground));
+    assert.ok(Math.abs(low(0.05) - 0.4) < 1e-9, 'a small move keeps its height');
+    assert.ok(low(1.5) < 0.1);
+    assert.ok(Math.abs(low(1.5, true) - 0.4) < 1e-9, 'a terrace never goes low');
+});
+
+test('what stands on a terrace stays on it while both move', () => {
+    const { runtime } = load();
+    const plates = [{ x: -1, z: 0, w: 0.8, d: 0.6, y: 0, h: 0.03 }, { x: 0.9, z: 0.4, w: 1, d: 0.9, y: 0, h: 0.03 }];
+    const houses = [{ x: -0.7, z: 0.2, w: 0.2, d: 0.2, y: 0.03, h: 0.3 }, { x: 0.5, z: 0.1, w: 0.2, d: 0.2, y: 0.03, h: 0.5 }];
+    for (const t of moments) {
+        const plate = runtime.transitionAt(plates[0], plates[1], t, true);
+        const house = runtime.transitionAt(houses[0], houses[1], t);
+        assert.ok(Math.abs(house.x - plate.x) + house.w / 2 <= plate.w / 2 + 1e-9);
+        assert.ok(Math.abs(house.z - plate.z) + house.d / 2 <= plate.d / 2 + 1e-9);
+        assert.ok(Math.abs(house.y - (plate.y + plate.h)) < 1e-9);
+    }
+});
+
+/** A chart drawn with `rows`, a clock to move, and what is on screen by file name. */
+function living(rows) {
+    const clock = { now: 0 };
+    const loaded = load({ three: smallThree(), now: () => clock.now });
+    const city = loaded.chart(rows);
+    const at = (ms) => { clock.now = ms; city.tick(ms); };
+    const on = (name) => {
+        const lot = city.lots.concat(city.leaving).find((entry) => entry.id.endsWith(name));
+        const [w, , , , , h, , , , , d, , x, y, z] = city.city.buildings.matrices[lot.building];
+        return { x, z, y, w, d, h, color: city.city.buildings.colors[lot.building] };
+    };
+    return { ...loaded, city, at, on };
+}
+
+const before = tree(folder('src', file('src', 'a.ts', 100, 5), file('src', 'b.ts', 60, 9)), folder('old', file('old', 'gone.ts', 50, 4)), file('.', 'main.ts', 30, 2));
+const after = tree(folder('src', file('src', 'a.ts', 180, 9), file('src', 'b.ts', 60, 9)), folder('new', file('new', 'born.ts', 50, 4)), file('.', 'main.ts', 30, 2));
+
+test('a change of the data goes from what is on screen to the new city, all of it inside the table', () => {
+    const { city, at, on } = living(before);
+    assert.equal(city.animation, false, 'the first city stands at once');
+    const start = ['a.ts', 'gone.ts'].map(on);
+    city.processData(after);
+    assert.equal(city.animation, true);
+    assert.deepEqual(['a.ts', 'gone.ts'].map(on), start, 'the first moment is the city before');
+    assert.ok(on('born.ts').h < 0.001);
+
+    const { box, plates, buildings } = city.city;
+    for (let ms = 0; ms < city.duration; ms += 50) {
+        at(1000 + ms);
+        [...plates.matrices.slice(1), ...buildings.matrices].forEach((m) => {
+            assert.ok(Math.abs(m[12]) + m[0] / 2 <= box.width / 2 + 1e-6 && Math.abs(m[14]) + m[10] / 2 <= box.depth / 2 + 1e-6, `inside at ${ms} ms`);
+        });
+    }
+    at(1000 + city.duration);
+    assert.equal(city.animation, false);
+    assert.ok(on('gone.ts').h < 0.001 && on('born.ts').h > 0.02);
+    assert.ok(!city.boxes.has('boat-old/gone.ts'), 'what is on its way out answers to nobody');
+});
+
+test('a change in the middle of another starts from where everything is', () => {
+    const { city, at, on } = living(before);
+    city.processData(after);
+    at(1000);
+    at(2000);
+    const names = ['a.ts', 'b.ts', 'main.ts'];
+    const half = names.map(on);
+    city.processData(before);
+    names.map(on).forEach((now, i) => ['x', 'y', 'z', 'w', 'd', 'h'].forEach((key) => assert.ok(Math.abs(now[key] - half[i][key]) < 1e-9, `${names[i]} ${key}`)));
+    at(3000);
+    at(3000 + city.duration);
+    assert.equal(city.animation, false);
+    assert.ok(on('gone.ts').h > 0.02, 'a file that comes back stands again');
+});
+
+test('the building whose numbers changed lights up, unless they all changed; the same data moves nothing', () => {
+    const { city, at, on } = living(before);
+    city.processData(JSON.parse(JSON.stringify(before)));
+    assert.equal(city.animation, false);
+    city.processData(after);
+    assert.deepEqual(plain(city.lots.filter((lot) => lot.changed).map((lot) => lot.id)), ['boat-src/a.ts']);
+    const dark = on('a.ts').color[2];
+    at(1000);
+    at(1000 + city.duration * 0.2);
+    assert.ok(on('a.ts').color[2] > dark + 0.3);
+
+    const many = (lines) => tree(...Array.from({ length: 10 }, (_, i) => file('.', `f${i}.ts`, lines + i, 1)));
+    const all = living(many(10));
+    all.city.processData(many(20));
+    assert.equal(all.city.lots.filter((lot) => lot.changed).length, 0);
+});
+
+test('with less motion asked for, the new city stands at once', () => {
+    const { city, on, sandbox } = living(before);
+    sandbox.CodeXRCommonRuntime.setHostReducedMotion(true);
+    city.processData(after);
+    assert.equal(city.animation, false);
+    assert.ok(on('gone.ts').h < 0.001 && on('born.ts').h > 0.02);
 });

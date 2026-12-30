@@ -3,6 +3,7 @@
   "parts": [
     "cityLayout.js",
     "cityCore.js",
+    "cityTransition.js",
     "cityColors.js",
     "cityFacades.js",
     "cityRooftops.js",
@@ -11,6 +12,7 @@
     "textBatch.js",
     "codeCityModel.js",
     "codeCityCards.js",
+    "codeCityMotion.js",
     "codeCityComponent.js",
     "cityApi.js"
   ]

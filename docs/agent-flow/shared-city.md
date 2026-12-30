@@ -23,6 +23,20 @@ Issue #1567. The city that Agent Flow draws is a component of its own, and it is
 - Both sides of a comparison share one scale (#1562): the same number has the same ground, height and colour on both.
 - A folder keeps its colours on both sides of a comparison and from one commit of the movie to the next. In the movie each commit has its own scale of numbers, as before.
 
+## When the data changes
+
+A saved file, another commit of the movie, another metric in a dimension: the city goes from what is on the screen to the new one in two seconds (#1574).
+
+1. The buildings whose own numbers changed light up, unless they are more than three and more than 15 of every 100: then it would say nothing.
+2. What was deleted sinks into the ground.
+3. Everything slides to its new place at the same time, terraces and buildings together, so a building never leaves its folder. One that travels further than its own size goes low on the way, not through the others.
+4. Heights settle, and what is new rises.
+
+- Every moment is a point between two plans that fit the table, without overshoot: nothing leaves it or bounces.
+- A change in the middle of another starts from what is on the screen.
+- With "Reduce motion", and on a table of another size, the new city stands at once.
+- `transitionAt(from, to, t, ground)` in `CodeXRCityRuntime` is that movement alone, for whoever draws a city of their own.
+
 ## Where it is
 
 - `templates/components/codexr/city/codexrCityRuntime/`: see `COMPONENTS.md`.
