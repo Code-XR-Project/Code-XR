@@ -29,11 +29,12 @@
 - **Playback buttons in front of the timeline** (#1558): turn, step, play, live and view, without turning to the panel.
   - The panel stands beside the table and is bigger.
 - **Agent Flow in the guide** (#1560): what each thing on the table is.
-- **Wake in Agent Flow** (#1547): a new switch draws the turns in the air over the city, where height is time.
+- **Wake in Agent Flow** (#1547): the turns are drawn in the air over the city, where height is time.
   - The UFO stays over the roofs. What it did rises behind it and fades: the older, the higher.
   - The turn being played and the two before it, so a long session does not become a web.
   - A bead at every stop, in the colour of what was done there. Each sub-agent has its own line.
   - The step label, the turn card and the MCP planets make room for it.
+  - It is on at the start. The Wake switch hides it.
 - **Metro map in Agent Flow** (#1550): View > Metro map changes the city for the steps of each turn, drawn as a line with stations.
   - Each sub-agent is a branch that leaves the line and comes back to it.
   - When the tests fail, the line turns red and goes round until they pass.

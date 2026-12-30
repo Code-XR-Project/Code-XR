@@ -565,16 +565,17 @@ Design: [districts.md](districts.md).
 
 Design: [wake.md](wake.md).
 
-1. Open a session with four turns or more, go to the third and press
-   **Wake**. Expected: a line with coloured beads behind the UFO, and the two
+1. Open a session with four turns or more and go to the third. **Wake** is
+   already on in the panel. Expected: a line with coloured beads behind the UFO, and the two
    turns before it above, fainter, each with its name at the left.
 2. Press **Play**. The line follows the UFO and what is done rises. When a
    turn ends, its line goes up and the oldest one fades out.
 3. Step back and jump along the timeline: each step always looks the same.
 4. The step label is above the turns and the card of a turn is at the right.
 5. View > Metro map: the wake is gone. Back to City: it is there again.
-6. With two browsers in the room, the switch in one changes the other.
-7. In a headset, look at the turns standing up and walk round the table.
+6. Switch **Blast radius** on: the wake goes, and comes back when it is off.
+7. With two browsers in the room, the switch in one changes the other.
+8. In a headset, look at the turns standing up and walk round the table.
 
 ## The variables of the city (#1573)
 

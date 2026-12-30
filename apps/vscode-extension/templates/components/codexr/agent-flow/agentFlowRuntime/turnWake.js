@@ -24,8 +24,8 @@
   };
   var WAKE_RANK = { failed: 5, write: 4, execute: 3, read: 2, search: 1 };
 
-  /** On the table now: the switch is on and the city is the view shown. */
-  function wakeShown(v) { return !!state.toggles.wake && !!v && shownSceneView(v).id === CITY_VIEW; }
+  /** On the table now: the switch is on, the city is the view shown and the blast radius does not need the air. */
+  function wakeShown(v) { return !!state.toggles.wake && !state.toggles.blast && !!v && shownSceneView(v).id === CITY_VIEW; }
 
   // -- The plan, with no drawing in it ------------------------------------------
 

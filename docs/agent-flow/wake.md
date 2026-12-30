@@ -19,9 +19,10 @@ Story #1547 (epic #319). The **Wake** switch of the Agent Flow panel draws the t
 
 ## Using it
 
-- Press **Wake** in the panel, or in the Director's bar. It is off at the start, and everybody in the room sees it change.
+- Press **Wake** in the panel, or in the Director's bar. It is on at the start; switch it off to see only the city and the comet trail. Everybody in the room sees it change.
 - It follows the playhead: play, step, go back or follow a live session. A position looks the same however it was reached.
 - With it on, the step label and the MCP planets go above it, the card of a turn stands at the right of the city, and the comet trail and the arcs at the end of the session hide (they draw the same moves).
+- **Blast radius** needs the same air: while it is on, the wake waits, and comes back after it.
 - It belongs to the city. In the metro map it is not there, and the switch is greyed out.
 - Reduced motion: the turns change at once, without the climb.
 
@@ -37,5 +38,4 @@ Shared runtime, so it is the same in VS Code, the IDE and `/code-xr`, on a scree
 ## Limits
 
 - Past turns have no drops to the roofs: which building a past stop belongs to is read by looking down from it.
-- Blast radius draws its own arcs in the same air. Both can be on, but they are hard to read together.
 - It has not been measured with people, nor tried on a headset.
