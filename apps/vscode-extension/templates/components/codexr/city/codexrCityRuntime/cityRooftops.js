@@ -124,7 +124,10 @@
         mesh.setMatrixAt(item.slot, c.zero);
       } else {
         var half = FOOTPRINT_FILL * topScaleOf(c, index) / 2;
-        c.matrix.makeTranslation(file.x + item.x * file.w * half, c.baseY[index] + c.heights[index], file.z + item.z * file.d * half);
+        // `c.rooftopScales`: how grown what stands on each roof is; full size without it.
+        var size = c.rooftopScales ? Math.max(0.00001, c.rooftopScales[index]) : 1;
+        c.matrix.makeScale(size, size, size);
+        c.matrix.setPosition(file.x + item.x * file.w * half, c.baseY[index] + c.heights[index], file.z + item.z * file.d * half);
         mesh.setMatrixAt(item.slot, c.matrix);
       }
     });

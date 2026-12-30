@@ -10,6 +10,10 @@
   - The windows metric lights that many windows of the building.
   - Folders are districts with their own colours and their name on the front edge, as in Agent Flow. A folder keeps its colours on both sides of a comparison and along the movie.
   - Babia Boats is still in the list of charts. If it was only the old default, your settings change to the city once.
+- **The city moves when its data changes** (#1574): save a file with an analysis open and the city goes from what it was to what it is.
+  - The file that changed lights up, what was deleted sinks, everything slides to its place and what is new rises.
+  - Nothing leaves the table or bounces, and a second save in the middle of a change does not make it jump.
+  - With "Reduce motion", the new city stands at once.
 - **One scale for both sides of the historical comparison** (#1562): the same number has the same size, height and colour on the left and on the right.
 - **The avatars wave goodbye** (#1563), and the AI on the screen waves back, for everybody in the room.
   - There is no button for it yet: it is started from the page (`docs/collaboration/waving.md`).
