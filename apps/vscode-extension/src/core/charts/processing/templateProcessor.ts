@@ -235,7 +235,7 @@ export class TemplateProcessor {
             sceneSelector: '#scene',
             panelPosition: '3.35 1.24 -15.78',
             panelRotation: '-28 -138 0',
-            panelScale: 0.165,
+            panelScale: 0.22,
             panelVisible: panelVisibleByDefault,
             hideOnEnterAr: false,
             adaptiveCorner: MAPPING_UI_ADAPTIVE_CORNER,
@@ -253,11 +253,15 @@ export class TemplateProcessor {
     }
 }
 
-/** Where the mapping panel docks next to the analysis table, and how it switches corners. */
+/**
+ * Where the mapping panel stands next to the analysis table, and how it
+ * changes sides. The table is the one of xr-visualization.html, which the
+ * runtime reads from the scene; the panel moves further out until it clears it.
+ */
 const MAPPING_UI_ADAPTIVE_CORNER = {
-    table: { anchorX: 0, anchorY: 1.24, anchorZ: -18, width: 5.614, depth: 3.218 },
-    marginX: 0.62,
-    marginZ: 0.52,
+    table: { anchorX: 0, anchorY: 1.24, anchorZ: -18, width: 6.514, depth: 4.118 },
+    marginX: 0.17,
+    marginZ: -0.43,
     panelLift: 0.0,
     panelForwardOffset: 0.16,
     switchThreshold: 0.35,

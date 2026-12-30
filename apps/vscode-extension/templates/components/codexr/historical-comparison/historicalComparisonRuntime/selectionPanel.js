@@ -332,6 +332,7 @@
       content: refs.companionRoot,
       placement: 'side',
       width: 3.1,
+      minPanelHeight: 5.6,
       title: 'Field Mapping - History comparison',
       layout: layoutMappingCompanion
     }) || null;

@@ -25,7 +25,7 @@
   var ARRIVAL_Z = -13.1;
   // The panel for the settings, beside the table instead of at its corner:
   // metres from that corner outwards, up and towards the table's middle.
-  var PANEL_DOCK = { out: 0.8, up: 0.36, back: 2.05, scale: 1.3 };
+  var PANEL_DOCK = { out: 0.8, up: 0.36, back: 1.55, scale: 1 };
   // The city box (AGENT_FLOW_TABLE in agentFlowModels.ts) and the visible table.
   // maxHeight keeps the skyline under a standing viewer's eye line (the table
   // top is 0.935 m up), so the UFO lane above it is at eye height.

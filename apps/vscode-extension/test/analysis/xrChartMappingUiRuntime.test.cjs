@@ -585,7 +585,6 @@ test('mapping UI exposes live chart switching with chart-specific defaults', () 
     assert.equal(chartData.area, 'functionCount');
     assert.equal(barsData.from, 'codexrComparisonLeft');
     assert.equal(barsData.x_axis, 'fileName');
-    assert.match(runtimeSource, /function renderChartSelector\(config\)/);
     assert.match(runtimeSource, /data-codexr-chart-id/);
     assert.match(runtimeSource, /function selectChart\(chartId, options\)/);
     assert.match(runtimeSource, /state\.mappingControlsLocked && !\(options && options\.forceWhenLocked === true\)/);
@@ -897,6 +896,7 @@ test('a message about the chart leaves the panel when a field is picked before i
     const says = () => panel().some((node) => node.getAttribute('value') === 'Chart changed to Bar Chart.');
     assert.equal(runtime.selectChart('bars'), true);
     assert.equal(says(), true);
+    assert.equal(runtime.openMappingTab('height'), true);
 
     const options = panel().filter((node) => node.classList.contains('codexr-mapping-ui-option'));
     options.find((node) => node.children[0].getAttribute('value') === 'function Cnt').listeners.click();
@@ -1086,29 +1086,104 @@ test('option labels keep one glyph size whatever the column count, so a short ro
     assert.ok(glyph(4) <= threeColumns, 'four narrower columns may shrink, never grow');
 });
 
-test('mapping UI chart selector and dimension grids share safe panel margins', () => {
-    const runtime = loadRuntime();
-    const layout = runtime.__testing.PANEL_LAYOUT;
-    const chartCols = 3;
-    const chartButtonWidth = runtime.__testing.getGridButtonWidth(chartCols);
-    const firstX = runtime.__testing.getGridButtonX(0, chartButtonWidth);
-    const lastX = runtime.__testing.getGridButtonX(chartCols - 1, chartButtonWidth);
+const { chartTemplates } = require('../../out/core/charts/templateCharts');
+const nodesOf = (node) => [node, ...node.children.flatMap(nodesOf)];
+const withClass = (document, name) => nodesOf(document.querySelector('#scene')).filter((node) => node.classList.contains(name));
+const CITY_FIELDS = Array.from({ length: 33 }, (_, index) => 'field' + index);
 
-    assert.ok(chartButtonWidth > 0);
-    assert.ok(firstX - chartButtonWidth * 0.5 >= layout.left - 0.000001);
-    assert.ok(lastX + chartButtonWidth * 0.5 <= layout.right + 0.000001);
-    assert.ok(layout.sectionGap >= 0.3);
-    const panelHeight = 5.8;
-    const chartRootY = panelHeight * 0.45 - layout.chartRootHeightOffset;
-    const rowsRootY = panelHeight * 0.45 - layout.rowsRootHeightOffset;
-    const lastChartButtonBottomY = chartRootY - layout.labelToButtonsGap - (layout.maxChartRows - 1) * layout.rowGap - 0.11;
-    const areaLabelTopY = rowsRootY - 0.05 + 0.11;
-    assert.ok(lastChartButtonBottomY - areaLabelTopY >= 0.34);
-    assert.match(runtimeSource, /position: '-0\.05 -0\.18 0\.02'/);
-    assert.match(runtimeSource, /position: '-0\.05 0\.9 0\.03'/);
-    assert.match(runtimeSource, /rowsRootHeightOffset: 1\.72/);
-    assert.match(runtimeSource, /chartRootHeightOffset: 0\.34/);
-    assert.match(runtimeSource, /var panelHeight = Math\.max\(2\.9, Math\.abs\(cursorY\) \+ PANEL_LAYOUT\.panelHeightPadding\)/);
+/** The controller with the real charts, every dimension with as many fields as a project has. */
+function loadCityPanel() {
+    const dimensionsByChart = Object.fromEntries(chartTemplates.map((chart) => [chart.id, chart.dimensions.map((dimension) => ({
+        id: dimension.name, label: dimension.label, dataType: dimension.dataType,
+        fields: dimension.dataType === 'ratio' ? CITY_FIELDS.slice(0, 5) : CITY_FIELDS, currentField: CITY_FIELDS[0],
+    }))]));
+    const loaded = loadRuntimeWithFakeDom({
+        availableCharts: chartTemplates.map((chart) => ({ id: chart.id, name: chart.name, dimensions: dimensionsByChart[chart.id] })),
+        dimensionsByChart, dimensions: dimensionsByChart.boats,
+    });
+    const background = nodesOf(loaded.document.querySelector('#scene')).find((node) => node.tagName === 'a-plane' && node.getAttribute('color') === '#0A1628');
+    return { ...loaded, dimensionsByChart, height: () => background.getAttribute('height') };
+}
+
+test('every chart and every field of every dimension can be reached through the tabs (#1565)', () => {
+    const { runtime, document, dimensionsByChart } = loadCityPanel();
+    const tabs = () => withClass(document, 'codexr-mapping-ui-tab').map((node) => node.getAttribute('data-codexr-mapping-tab'));
+    for (const chart of chartTemplates) {
+        runtime.selectChart(chart.id, { applyToEntities: false });
+        assert.deepEqual(tabs(), ['chart', ...chart.dimensions.map((dimension) => dimension.name)], chart.id);
+        assert.equal(runtime.openMappingTab('chart'), true);
+        assert.deepEqual(withClass(document, 'codexr-mapping-ui-chart-option').map((node) => node.getAttribute('data-codexr-chart-id')), chartTemplates.map(({ id }) => id));
+        for (const dimension of dimensionsByChart[chart.id]) {
+            withClass(document, 'codexr-mapping-ui-tab').find((node) => node.getAttribute('data-codexr-mapping-tab') === dimension.id).listeners.click();
+            assert.deepEqual(withClass(document, 'codexr-mapping-ui-option').map((node) => node.getAttribute('data-codexr-field')), dimension.fields);
+        }
+    }
+});
+
+test('the panel keeps one reasonable size from tab to tab, with everything inside (#1565)', () => {
+    const { runtime, document, dimensionsByChart, height } = loadCityPanel();
+    const before = height();
+    // 0.22 m per unit in a real scene.
+    assert.ok(before * 0.22 < 1.3, `${before} units`);
+    const scene = document.querySelector('#scene');
+    for (const tab of ['chart', ...dimensionsByChart.boats.map(({ id }) => id)]) {
+        runtime.openMappingTab(tab);
+        assert.equal(height(), before, tab);
+        const plates = nodesOf(scene).filter((node) => /codexr-mapping-ui-(tab|option|chart-option)$/.test(node.getAttribute('class') || ''));
+        const boxes = plates.map((node) => {
+            const [x, y] = node.getAttribute('position').split(' ').map(Number);
+            const [rootX, rootY] = node.parentNode.getAttribute('position').split(' ').map(Number);
+            return { x: x + rootX, y: y + rootY, w: node.getAttribute('width') / 2, h: node.getAttribute('height') / 2 };
+        });
+        boxes.forEach((box, index) => {
+            assert.ok(Math.abs(box.x) + box.w < 3.1 && box.y + box.h < before / 2 && box.y - box.h > -before / 2, `${tab} ${index} is inside`);
+            boxes.slice(index + 1).forEach((other) => {
+                assert.ok(Math.abs(box.x - other.x) >= box.w + other.w - 1e-6 || Math.abs(box.y - other.y) >= box.h + other.h - 1e-6, `${tab}: two buttons overlap`);
+            });
+        });
+    }
+});
+
+test('a lock while the movie plays leaves the tabs working and the options not', () => {
+    const { runtime, document } = loadCityPanel();
+    const live = (name) => withClass(document, name).some((node) => node.classList.contains('babiaxraycasterclass'));
+    runtime.setMappingControlsEnabled(false, 'Playback running');
+    withClass(document, 'codexr-mapping-ui-tab').at(-1).listeners.click();
+    assert.deepEqual([live('codexr-mapping-ui-tab'), live('codexr-mapping-ui-option')], [true, false]);
+    runtime.setMappingControlsEnabled(true);
+    assert.equal(live('codexr-mapping-ui-option'), true);
+    runtime.setVisible(false);
+    assert.deepEqual([live('codexr-mapping-ui-tab'), live('codexr-mapping-ui-option')], [false, false]);
+});
+
+test('the panel is never over the table, wherever the person stands (#1564)', () => {
+    const template = fs.readFileSync(path.resolve(__dirname, '../../templates/xr/file/xr-visualization.html'), 'utf8');
+    const drawn = template.match(/codexr-analysis-table="mode: single; width: ([\d.]+); depth: ([\d.]+); anchorX: 0; anchorY: 1; anchorZ: (-\d+)"/);
+    const processor = fs.readFileSync(path.resolve(__dirname, '../../src/core/charts/processing/templateProcessor.ts'), 'utf8');
+    const known = processor.match(/table: \{ anchorX: 0, anchorY: [\d.]+, anchorZ: (-\d+), width: ([\d.]+), depth: ([\d.]+) \}/);
+    assert.deepEqual([known[2], known[3], known[1]], [drawn[1], drawn[2], drawn[3]], 'the generator knows the table of the template');
+
+    const clearOfTable = loadRuntime().__testing.clearOfTable;
+    const table = { anchorX: 0, anchorZ: -18, width: Number(drawn[1]), depth: Number(drawn[2]) };
+    const tilt = -28 * Math.PI / 180;
+    const config = { panelScale: 0.22, panelRotation: '-28 -138 0', adaptiveCorner: { table } };
+    for (const side of [1, -1]) {
+        for (let step = 0; step < 72; step += 1) {
+            for (const far of [2, 4.5, 8]) {
+                const angle = step * 5 * Math.PI / 180;
+                const person = { x: Math.sin(angle) * far * 1.4, y: 1.7, z: -18 + Math.cos(angle) * far };
+                const at = clearOfTable(config, side, { x: side * 3.427, y: 1.24, z: -16.3 }, person);
+                const yaw = Math.atan2(person.x - at.x, person.z - at.z);
+                for (const u of [-3.1, 3.1]) {
+                    // The sizes of a panel not drawn yet: its background has no height.
+                    for (const v of [0, 0.9]) {
+                        const x = at.x + 0.22 * (u * Math.cos(yaw) + v * Math.sin(tilt) * Math.sin(yaw));
+                        assert.ok(side * x > table.width / 2 + 0.04, `side ${side}, person ${JSON.stringify(person)}: ${x}`);
+                    }
+                }
+            }
+        }
+    }
 });
 
 test('mapping UI restores independent normal and historical mappings', () => {
@@ -1253,10 +1328,8 @@ test('mapping UI disables raycast interaction for hidden views', () => {
     assert.match(runtimeSource, /function setEntityInteractionEnabled\(entity, enabled\)/);
     assert.match(runtimeSource, /function syncPanelViewInteraction\(viewId\)/);
     assert.match(runtimeSource, /state\.visible && state\.activePanelView === viewId/);
-    assert.match(runtimeSource, /setEntityInteractionEnabled\(refs\.rowsRoot, state\.visible && state\.activePanelView === 'mapping'\)/);
-    assert.match(runtimeSource, /setEntityInteractionEnabled\(refs\.chartRoot, state\.visible && state\.activePanelView === 'mapping'\)/);
     assert.match(runtimeSource, /refs\.rowsRoot\.setAttribute\('visible', nextViewId === 'mapping'\)/);
-    assert.match(runtimeSource, /refs\.chartRoot\.setAttribute\('visible', nextViewId === 'mapping'\)/);
+    assert.match(runtimeSource, /refs\.tabsRoot\.setAttribute\('visible', nextViewId === 'mapping'\)/);
     assert.match(runtimeSource, /new root\.MutationObserver/);
     assert.match(runtimeSource, /observer\.observe\(content, \{ childList: true, subtree: true \}\)/);
     assert.match(runtimeSource, /querySelectorAll\('\[data-codexr-interactive="true"\]'\)/);

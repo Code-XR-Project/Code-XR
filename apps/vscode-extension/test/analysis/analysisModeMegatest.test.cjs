@@ -917,12 +917,12 @@ test('mapping panel supports per-context companion child sections', () => {
     // right only): background centred at x=0, left column / toggle / view
     // buttons shifted left by centreShift so both edges straddle the centre.
     assert.match(mappingRuntime, /options\?\.placement === 'side' \? 'side' : 'bottom'/);
-    assert.match(mappingRuntime, /active && active\.placement === 'bottom' \? active\.height : 0/);
+    assert.match(mappingRuntime, /active && active\.placement === 'side'\s+\? Math\.max\(state\.mappingPanelHeight, active\.minPanelHeight\)/);
     assert.match(mappingRuntime, /var sideWidth = sideCompanion \? sideCompanion\.width \+ COMPANION_SIDE_GAP : 0/);
     assert.match(mappingRuntime, /refs\.panelBackground\.setAttribute\('width', BASE_PANEL_WIDTH \+ sideWidth\)/);
     assert.match(mappingRuntime, /refs\.panelBackground\.setAttribute\('position', '0 0 0'\)/);
     assert.match(mappingRuntime, /refs\.toggle\.setAttribute\('position', \(rightEdge - centreShift - 0\.15\)/);
-    assert.match(mappingRuntime, /\(-0\.05 - centreShift\)/);
+    assert.match(mappingRuntime, /\(0\.15 - centreShift\)/);
     // A side companion can fill its column height via an optional layout callback.
     assert.match(mappingRuntime, /layout: typeof options\.layout === 'function' \? options\.layout : null/);
     assert.match(mappingRuntime, /sideCompanion\.layout\(height\)/);

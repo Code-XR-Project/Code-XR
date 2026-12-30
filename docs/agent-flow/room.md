@@ -25,8 +25,8 @@ reading it is at the table, and what is not used stays folded.
 - Live goes to the last step and on with the agent. Pressed there, the table
   stays while the agent goes on. It reads Last in a session that is over.
 - View goes to the next view that this session can be shown with.
-- The panel keeps every setting. While Agent Flow is open it stands beside the
-  table, 1.3 times bigger (`PANEL_DOCK`, `setPanelDock` of the mapping UI).
+- The panel keeps every setting. While Agent Flow is open it stands further
+  out and higher beside the table (`PANEL_DOCK`, `setPanelDock` of the mapping UI).
 
 ## The table warns (#1130)
 
