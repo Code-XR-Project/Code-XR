@@ -53,12 +53,49 @@
     return fromEntity;
   }
 
+  /** The table in the scene, whose size the generator's config only repeats. */
+  function getTable(config) {
+    var drawn = getDoc()?.querySelector?.('[codexr-analysis-table]')?.components?.['codexr-analysis-table']?.data;
+    var table = config.adaptiveCorner.table || {};
+    return drawn
+      ? { anchorX: drawn.anchorX, anchorY: table.anchorY, anchorZ: drawn.anchorZ, width: drawn.width, depth: drawn.depth }
+      : table;
+  }
+
+  /**
+   * How far the panel, turned `yaw` (radians) at its fixed tilt, reaches from
+   * its centre towards -x (`side` 1) or +x (`side` -1), in metres. Its title
+   * and header plates stand above the background, up to PANEL_HEADER_HEIGHT.
+   */
+  function getPanelReach(config, side, yaw) {
+    var scale = getPanelScale();
+    var halfWidth = (Number(refs.panelBorder?.getAttribute('width')) || BASE_PANEL_WIDTH) * 0.5 * scale;
+    var bottom = -(Number(refs.panelBorder?.getAttribute('height')) || 0) * 0.5 * scale;
+    var top = -bottom + PANEL_HEADER_HEIGHT * scale;
+    var lean = Math.sin(parseRotation(config.panelRotation).x * Math.PI / 180);
+    var depth = side * Math.sin(yaw) * lean;
+    return Math.abs(Math.cos(yaw)) * halfWidth + Math.max(-depth * bottom, -depth * top);
+  }
+
+  /** `x` moved out until no part of the panel at `position` is over the table (#1564). */
+  function clearOfTable(config, side, position, cameraWorldPosition) {
+    var table = getTable(config);
+    var x = position.x;
+    // The panel faces the person, so moving it turns it a little: twice settles it.
+    for (var pass = 0; pass < 2; pass += 1) {
+      var yaw = Math.atan2(cameraWorldPosition.x - x, cameraWorldPosition.z - position.z);
+      var nearest = table.width * 0.5 + PANEL_TABLE_GAP + getPanelReach(config, side, yaw);
+      x = table.anchorX + side * Math.max(side * (position.x - table.anchorX), nearest);
+    }
+    return { x: x, y: position.y, z: position.z };
+  }
+
   function buildAdaptiveCorners(config) {
     if (!config || !config.adaptiveCorner) {
       return [];
     }
 
-    var table = config.adaptiveCorner.table || {};
+    var table = getTable(config);
     var anchorX = Number(table.anchorX);
     var anchorY = Number(table.anchorY);
     var anchorZ = Number(table.anchorZ);
@@ -95,8 +132,12 @@
     applyPanelDockScale();
   }
 
+  function getPanelScale() {
+    return (Number(getConfig()?.panelScale) || 0.2) * (state.panelDock?.scale || 1);
+  }
+
   function applyPanelDockScale() {
-    var scale = (Number(getConfig()?.panelScale) || 0.2) * (state.panelDock?.scale || 1);
+    var scale = getPanelScale();
     refs.panel?.setAttribute('scale', scale + ' ' + scale + ' ' + scale);
   }
 
@@ -196,14 +237,20 @@
       z: corner.z + (towardCameraZ / magnitude) * safeForwardOffset
     };
 
-    // The corner is a preference: the shared placement registry keeps the
+    var side = corner.id.indexOf('left') >= 0 ? -1 : 1;
+    targetPosition = clearOfTable(config, side, targetPosition, cameraWorldPosition);
+
+    // The place is a preference: the shared placement registry keeps the
     // controller off screens and tagged panels and inside the room (PANELS-9).
-    // The table is not an obstacle here, since the controller belongs at
-    // its corner. Oriented first so the registry measures the turned panel.
+    // The table is not an obstacle there: its box would push the panel to the
+    // next free ring, metres away. Oriented first so the registry measures the
+    // turned panel.
     orientPanelToCamera(config, targetPosition, cameraWorldPosition);
     var resolve = root.CodeXRCommonRuntime && root.CodeXRCommonRuntime.resolvePanelPlacement;
     var placed = resolve ? resolve(refs.panel, targetPosition, { avoidTable: false }) : null;
-    var finalPosition = placed ? { x: placed.x, y: placed.y, z: placed.z } : targetPosition;
+    var finalPosition = placed
+      ? clearOfTable(config, side, { x: placed.x, y: placed.y, z: placed.z }, cameraWorldPosition)
+      : targetPosition;
 
     refs.panel.setAttribute('position', toPosition(finalPosition));
     orientPanelToCamera(config, finalPosition, cameraWorldPosition);

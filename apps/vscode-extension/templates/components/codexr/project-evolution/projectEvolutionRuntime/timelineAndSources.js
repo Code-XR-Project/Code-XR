@@ -394,6 +394,7 @@
       content: refs.companionRoot,
       placement: 'side',
       width: COMPANION_WIDTH,
+      minPanelHeight: 5.1,
       title: 'Field Mapping - Project evolution',
       layout: layoutMovieCompanion
     }) || null;

@@ -22,7 +22,7 @@ const { parseClaudeCodeTranscript } = out('claudeCodeTranscript.js');
 const { buildAgentFlowDataset } = out('agentFlowBuilder.js');
 const { buildLifecycle } = out('agentFlowLifecycle.js');
 const { touchFromPatch, touchFromCreatedContent, definedFunctionName } = out('lineTouches.js');
-const { readAssembledRuntime } = require(path.join(projectRoot, 'test', 'helpers', 'runtimeAssembly.cjs'));
+const { readAssembledRuntime, installCommonRuntime } = require(path.join(projectRoot, 'test', 'helpers', 'runtimeAssembly.cjs'));
 
 const ROOT = '/work/demo';
 const session = { id: 's', source: 'fixture', agent: 'Test', label: 'Test', startedAt: 0, updatedAt: 0, live: false };
@@ -30,6 +30,7 @@ const session = { id: 's', source: 'fixture', agent: 'Test', label: 'Test', star
 function runtime() {
     const sandbox = { console, Date, Math, JSON, setTimeout() { return 1; }, clearTimeout() {} };
     sandbox.window = sandbox;
+    installCommonRuntime(sandbox);
     vm.runInNewContext(readAssembledRuntime('agent-flow', 'agentFlowRuntime.js'), sandbox, { filename: 'agentFlowRuntime.js' });
     return sandbox.CodeXRAgentFlowRuntime.__testing;
 }

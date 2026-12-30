@@ -1,0 +1,17 @@
+{
+  "output": "codexrCityRuntime.js",
+  "parts": [
+    "cityLayout.js",
+    "cityCore.js",
+    "cityColors.js",
+    "cityFacades.js",
+    "cityRooftops.js",
+    "cityBuildings.js",
+    "cityGround.js",
+    "textBatch.js",
+    "codeCityModel.js",
+    "codeCityCards.js",
+    "codeCityComponent.js",
+    "cityApi.js"
+  ]
+}

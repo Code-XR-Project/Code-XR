@@ -47,6 +47,7 @@
       'babia-bars',
       'babia-barsmap',
       'babia-boats',
+      'codexr-code-city',
       'babia-cyls',
       'babia-cylsmap',
       'babia-pie',
@@ -88,7 +89,7 @@
 
     function hasBoatsChart(chartEntities) {
       return chartEntities.some(chartEntity => chartEntity && chartEntity.hasAttribute && (
-        chartEntity.hasAttribute('babia-boats')
+        chartEntity.hasAttribute('codexr-code-city') || chartEntity.hasAttribute('babia-boats')
       ));
     }
 

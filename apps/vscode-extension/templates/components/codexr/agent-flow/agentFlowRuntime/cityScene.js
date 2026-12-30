@@ -4,9 +4,12 @@
   // (aframe-babia-components, GPL-3.0): folders are nested, elevated plates
   // ("quarters"), files are buildings standing on their deepest plate.
   //
-  // One InstancedMesh for every building (per-instance colour and height),
-  // one for the plates (cityDistricts.js), one for roof tints. Buildings and
-  // plates live on a child entity that alone carries the raycaster class
+  // The city itself (ground, districts, facades, parapets, rooftops) is the
+  // shared one every analysis draws (city/codexrCityRuntime, sharedCity.js);
+  // here are the parts only a replayed session needs. One InstancedMesh for
+  // every building (per-instance colour and height), one for the plates, one
+  // for roof tints. Buildings and plates live on a child entity that alone
+  // carries the raycaster class
   // (hover legends); roofs, scaffolds and foundations are decoration.
   //
   // Everything else on the table (workers, effects, overlays) goes through the
@@ -20,12 +23,8 @@
   // Instanced buildings have no entity of their own: an intersection carries the
   // index as instanceId.
 
-  var PLATE_STEP = 0.006;
-  var FOOTPRINT_FILL = 0.86;
   var CITY_COMPONENT = 'codexr-city';
   var HAZARD_CAP = 80;
-  // The rim round a roof: how far out, how tall, and how much of it stands above the roof.
-  var PARAPET = { pad: 0.003, height: 0.0056, rise: 0.0026 };
 
   var NO_KEYS = [];
 
@@ -36,9 +35,6 @@
     }
     return false;
   }
-
-  // Resource tracking is shared (codexrCommonRuntime.js); releaseObject is Agent Flow's own.
-  function track(owner, resource) { return common().trackResource(owner, resource); }
 
   /**
    * Disposes what an object owns (geometries and materials not marked shared)
@@ -63,60 +59,14 @@
 
   function disposeTracked(owner) { common().disposeTracked(owner); }
 
-  function containingDepth(file, districts) {
-    var depth = 0;
-    districts.forEach(function (district) {
-      if (Math.abs(file.x - district.x) <= district.w / 2 + 1e-4
-        && Math.abs(file.z - district.z) <= district.d / 2 + 1e-4) {
-        depth = Math.max(depth, district.depth);
-      }
-    });
-    return depth;
-  }
-
-  function outsideStripRect(files, outside, districts) {
-    var box = null;
-    // Older datasets count the files of the root folder as outside too: those stand in the city, not on the strip.
-    var cityEnd = (districts || []).reduce(function (max, district) { return Math.max(max, district.x + district.w / 2); }, -Infinity);
-    files.forEach(function (file, index) {
-      if (!outside[index] || file.x < cityEnd) { return; }
-      var x0 = file.x - file.w / 2;
-      var x1 = file.x + file.w / 2;
-      var z0 = file.z - file.d / 2;
-      var z1 = file.z + file.d / 2;
-      box = box
-        ? { x0: Math.min(box.x0, x0), x1: Math.max(box.x1, x1), z0: Math.min(box.z0, z0), z1: Math.max(box.z1, z1) }
-        : { x0: x0, x1: x1, z0: z0, z1: z1 };
-    });
-    if (!box) { return null; }
-    var pad = 0.04;
-    return { x: (box.x0 + box.x1) / 2, z: (box.z0 + box.z1) / 2, w: box.x1 - box.x0 + pad * 2, d: box.z1 - box.z0 + pad * 2 };
-  }
-
-  /**
-   * Plate thickness. The babia-style layout states each district's `y` (the
-   * plate's bottom, (depth - 1) * plateHeight) and each file's `baseY`;
-   * older datasets state neither and get the thin terraces.
-   */
-  function plateHeightOf(districts, explicit) {
-    if (Number(explicit) > 0) { return Number(explicit); }
-    var ratios = districts.filter(function (district) { return Number.isFinite(district.y) && district.depth > 1 && district.y > 0; })
-      .map(function (district) { return district.y / (district.depth - 1); }).sort(function (a, b) { return a - b; });
-    return ratios.length ? ratios[Math.floor(ratios.length / 2)] : PLATE_STEP;
-  }
-
   function buildBuildings(c) {
-    var T = three();
     var count = Math.max(1, c.files.length);
-    c.looks = c.files.map(buildingLook);
     c.facadeDetail = { value: state.facadeDetail === false ? 0 : 1 };
-    var geometry = track(c, facadeGeometry(T, FACADE_STRIPS));
-    c.facades = facadeAttribute(T, geometry, count);
-    c.looks.forEach(function (look, index) { writeFacade(c.facades, index, look, 0, 3, FACADE_LIGHT.rest); });
-    var material = track(c, patchFacadeMaterial(new T.MeshStandardMaterial({ color: '#ffffff', roughness: 0.72, metalness: 0.04, flatShading: true }), c.facadeDetail));
-    var mesh = new T.InstancedMesh(geometry, material, count);
+    // The look, the walls and the parapets are the shared city's (cityBuildings.js).
+    buildCityBuildings(c);
+    var mesh = c.buildings;
     mesh.name = 'agentFlowBuildings';
-    mesh.instanceMatrix.setUsage?.(T.DynamicDrawUsage);
+    c.roofs.name = 'agentFlowRoofs';
     c.files.forEach(function (file, index) {
       if (Number.isFinite(file.baseY)) {
         c.baseY[index] = file.baseY;
@@ -124,25 +74,6 @@
         c.baseY[index] = (c.outside[index] ? 1 : containingDepth(file, c.districts)) * PLATE_STEP;
       }
     });
-    c.zero = new T.Matrix4().makeScale(0.00001, 0.00001, 0.00001);
-    // An InstancedMesh starts every instance at the identity matrix: a 1 m box at
-    // the city's origin. A file with no height at the opened step (deleted by the
-    // session, or not created yet) is never written by setBuildingHeight, so it
-    // would stand there as a huge block. Every building starts hidden instead.
-    for (var b = 0; b < count; b += 1) { mesh.setMatrixAt(b, c.zero); }
-    if (!c.files.length) { mesh.count = 0; }
-    c.buildings = mesh;
-    // The parapet: a thin rim round each roof, in the colour of what happened to
-    // the file (setRoofTint) or plain concrete while nothing did.
-    var roofGeometry = track(c, facadeGeometry(T, FACADE_STRIPS, true));
-    c.roofFacades = facadeAttribute(T, roofGeometry, count);
-    c.looks.forEach(function (look, index) { writeFacade(c.roofFacades, index, look, 0, 0, 0); });
-    var roofs = new T.InstancedMesh(roofGeometry, track(c, patchPlanMaterial(new T.MeshBasicMaterial({ color: '#ffffff', side: T.DoubleSide }))), count);
-    roofs.name = 'agentFlowRoofs';
-    roofs.instanceMatrix.setUsage?.(T.DynamicDrawUsage);
-    for (var i = 0; i < count; i += 1) { roofs.setMatrixAt(i, c.zero); roofs.setColorAt(i, c.color.set(COLORS.parapet)); }
-    c.group.add(roofs);
-    c.roofs = roofs;
     buildGhostLayer(c, count);
     buildRooftops(c);
     var el = entity('a-entity', {
@@ -190,23 +121,10 @@
     writeRoofMatrix(c, index);
   }
 
-  /** The plan scale at the top of a building: its highest standing floor's, or 1. */
-  function topScaleOf(c, index) { return c.topScales?.[index] || 1; }
-
   function writeRoofMatrix(c, index) {
-    var file = c.files[index];
     var height = c.heights[index];
     var shown = height > 0.0005 && !c.hiddenRoofs?.[index] && !c.demolitions[index] && c.fade[index] >= FADE_OPAQUE;
-    if (!shown) {
-      c.roofs.setMatrixAt(index, c.zero);
-    } else {
-      var k = topScaleOf(c, index);
-      var top = c.baseY[index] + height;
-      c.matrix.makeScale(file.w * FOOTPRINT_FILL * k + PARAPET.pad, PARAPET.height, file.d * FOOTPRINT_FILL * k + PARAPET.pad);
-      c.matrix.setPosition(file.x, top + PARAPET.rise - PARAPET.height, file.z);
-      c.roofs.setMatrixAt(index, c.matrix);
-    }
-    writeRooftop(c, index, shown);
+    writeCityRoof(c, index, shown);
     c.roofsDirty = true;
   }
 
@@ -226,6 +144,16 @@
     if (c.roofs.instanceColor) { c.roofs.instanceColor.needsUpdate = true; }
     c.roofs.boundingSphere = null;
     flushRooftops(c);
+  }
+
+  /** A refreshed dataset: more or fewer functions may change how a tower steps in. */
+  function refreshLooks(c) {
+    c.looks = c.files.map(buildingLook);
+    c.looks.forEach(function (look, index) {
+      writeFacade(c.facades, index, look, 0, 3, c.facades.array[index * 4 + 3]);
+      writeFacade(c.ghostFacades, index, look, 0, 3, c.ghostFacades.array[index * 4 + 3]);
+      writeFacade(c.roofFacades, index, look, 0, 0, 0);
+    });
   }
 
   function easeOutCubic(t) { return 1 - Math.pow(1 - t, 3); }

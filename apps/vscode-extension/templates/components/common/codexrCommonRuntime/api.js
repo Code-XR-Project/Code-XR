@@ -56,6 +56,10 @@
     setHostReducedMotion: setHostReducedMotion,
     watchViewerTakeover: watchViewerTakeover,
     rerootBoatsTree: rerootBoatsTree,
+    CITY_CHART_COMPONENTS: CITY_CHART_COMPONENTS,
+    isCityChartComponent: isCityChartComponent,
+    cityChartNameOf: cityChartNameOf,
+    cityChartOf: cityChartOf,
     // Camera flight (#635): the shared desktop mover and the one-shot "fly to".
     cameraFlightEase: cameraFlightEase,
     cameraFlightMs: cameraFlightMs,

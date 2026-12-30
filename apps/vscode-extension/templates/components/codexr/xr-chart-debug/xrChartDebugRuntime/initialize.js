@@ -320,7 +320,7 @@
     console.log('');
     console.log('Target formats accepted by enable(target) and select(target):');
     console.log('  - Chart ID: "my-chart" or "#my-chart"');
-    console.log('  - Aliases: "bars", "barsmap", "cyls", "cylinders", "cylsmap", "pie", "donut", "doughnut", "bubbles", "boats"');
+    console.log('  - Aliases: "bars", "barsmap", "cyls", "cylinders", "cylsmap", "pie", "donut", "doughnut", "bubbles", "boats", "city"');
     console.log('  - CSS selector: "[babia-bars]", ".my-class", etc.');
     console.log('');
     console.log('Examples:');

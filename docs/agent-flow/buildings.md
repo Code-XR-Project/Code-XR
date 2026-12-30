@@ -21,6 +21,8 @@ In the heat view the windows stay dark and the roofs are clear, so only the colo
 
 ## How it is drawn
 
+The parts are in `templates/components/codexr/city/codexrCityRuntime/`, shared with the other analyses.
+
 - `cityFacades.js`: the look of a file (`buildingLook`), the geometry and the shader. The geometry is a box with four strips a side; the vertex shader bends it into its plan. On the CPU it stays the box, so the pointer still picks the whole footprint.
 - `cityRooftops.js`: what stands on the roofs, one `InstancedMesh` per kind, outside the raycaster.
 - The blocks, the floors and the see-through ghosts share the facade material (a patched `MeshStandardMaterial`). The per-instance attribute `codexrFacade` holds seed + floor, style and plan, street level, and light.
@@ -31,4 +33,4 @@ In the heat view the windows stay dark and the roofs are clear, so only the colo
 ## Limits
 
 - The see-through outline and the pointer use the footprint box, also for a round tower.
-- The classic city (`babia-boats`) keeps its look: there `windows` and `glow` are metrics, and decorative windows would lie.
+- The other analyses draw the same buildings (#1567, [shared-city.md](shared-city.md)). There `windows` and `glow` can be metrics, and then the lit windows are the number and nothing else.

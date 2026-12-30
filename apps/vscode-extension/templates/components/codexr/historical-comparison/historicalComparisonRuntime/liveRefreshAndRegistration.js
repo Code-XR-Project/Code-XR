@@ -46,7 +46,7 @@
       var chartData = Object.assign({}, chart.getAttribute(componentName) || {});
       delete chartData.from;
       chartData.data = serializeInlineBabiaData(buildComparisonSideTree(liveSide));
-      chartData.field = 'uid';
+      if (componentName !== CITY_COMPONENT) { chartData.field = 'uid'; }
       setDeclarativeBabiaComponent(chart, componentName, chartData);
     }
     setText(liveSide === 'left' ? refs.leftLabel : refs.rightLabel, buildSideNameplateText(dataset.source), 2.6, liveSide === 'left' ? '#67e8f9' : '#6ee7b7');

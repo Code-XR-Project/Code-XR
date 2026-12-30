@@ -18,7 +18,8 @@
     donut: 'babia-doughnut',
     pie: 'babia-pie',
     bubbles: 'babia-bubbles',
-    boats: 'babia-boats'
+    boats: 'babia-boats',
+    city: 'codexr-code-city'
   };
 
   // ── Controller contract ─────────────────────────────────────────────
@@ -73,8 +74,8 @@
     panelTitle: null,
     panelTitleBackdrop: null,
     toggle: null,
+    tabsRoot: null,
     rowsRoot: null,
-    chartRoot: null,
     panelBackground: null,
     panelBorder: null,
     statusText: null
@@ -111,6 +112,10 @@
     mappingCompanions: {},
     activePanelView: 'mapping',
     mappingPanelHeight: 2.45,
+    // The open tab of the mapping view (CHART_TAB or a dimension id; null: the
+    // first dimension) and how many rows of tabs it has. Private to this page.
+    mappingTab: null,
+    mappingTabRows: 1,
     panelViews: {},
     panelViewObservers: {},
     runtimeConfig: null,
@@ -130,19 +135,28 @@
     panelForwardOffset: 0.12
   };
 
+  // Between the edge of the table and the nearest point of the panel, metres.
+  var PANEL_TABLE_GAP = 0.15;
+  // Above the background: title and header buttons, and the scope plate (panel units).
+  var PANEL_HEADER_HEIGHT = 0.95;
+
   var PANEL_LAYOUT = {
     left: -2.85,
     right: 2.55,
     labelWidth: 7.4,
     buttonGap: 0.08,
     rowGap: 0.28,
-    sectionGap: 0.32,
+    maxRowGap: 0.4,
     labelToButtonsGap: 0.3,
-    maxChartRows: 3,
-    chartRootHeightOffset: 0.34,
-    rowsRootHeightOffset: 1.72,
-    panelHeightPadding: 2.95
+    // The mapping view, top to bottom: tabs, the open tab's options, status.
+    tabColumns: 2,
+    tabHeight: 0.36,
+    tabGap: 0.42,
+    tabsTop: 0.36,
+    tabsToOptionsGap: 0.12,
+    statusHeight: 0.72
   };
+  var CHART_TAB = 'chart';
 
   // Header controls (the view buttons and the +/- toggle). The panel renders
   // at 0.2 world scale, so 0.34 is a ~7 cm square: enough for one glyph, which
@@ -177,14 +191,16 @@
   // the default wrap-count of 40, a two-column grid (five fields or fewer,
   // e.g. boats' Windows and Glow) drew its labels half again as large as the
   // three-column rows and taller than the 0.22 plate. The glyph is capped at
-  // the three-column size; narrower four-column plates keep shrinking theirs.
+  // the three-column size, and on the narrower four-column plates it is the
+  // largest that keeps 18 characters (compactLabel) inside.
   var OPTION_LABEL_TEXT_RATIO = 1.9;
   var OPTION_LABEL_WRAP_COUNT = 40;
+  var OPTION_LABEL_MIN_WRAP_COUNT = 36;
 
   function getOptionLabelWrapCount(buttonWidth) {
     var maxGlyph = getGridButtonWidth(3) * OPTION_LABEL_TEXT_RATIO / OPTION_LABEL_WRAP_COUNT;
     var textWidth = Math.max(0, Number(buttonWidth) || 0) * OPTION_LABEL_TEXT_RATIO;
-    return Math.max(OPTION_LABEL_WRAP_COUNT, Math.ceil(textWidth / maxGlyph - 1e-9));
+    return Math.max(OPTION_LABEL_MIN_WRAP_COUNT, Math.ceil(textWidth / maxGlyph - 1e-9));
   }
 
   function getGridButtonX(colIndex, buttonWidth) {
@@ -250,8 +266,11 @@
       Complexity: 'Cplx',
       Number: 'No',
       Function: 'Fn',
+      Functions: 'Fns',
       Average: 'Avg',
+      average: 'avg',
       Cyclomatic: 'Cyclo',
+      cyclomatic: 'cyclo',
       Nesting: 'Nest',
       Parameters: 'Params',
       Parameter: 'Param',

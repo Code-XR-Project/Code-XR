@@ -1,4 +1,4 @@
-// == agentFlowRuntime.js | cityRooftops (assembled per manifest.json; see COMPONENTS.md) ==
+// == codexrCityRuntime.js | cityRooftops (assembled per manifest.json; see COMPONENTS.md) ==
   // What stands on the roofs: air conditioning, stairwells, water tanks,
   // masts, solar panels and helipads. Decoration only, chosen from the file's
   // path, small enough not to change how tall a building reads. One
@@ -107,7 +107,7 @@
     ROOFTOP_KINDS.forEach(function (kind) {
       if (!used[kind]) { return; }
       var mesh = new T.InstancedMesh(track(c, rooftopGeometry(T, kind)), material, used[kind]);
-      mesh.name = 'agentFlowRooftops';
+      mesh.name = 'codexrCityRooftops';
       mesh.instanceMatrix.setUsage?.(T.DynamicDrawUsage);
       for (var i = 0; i < used[kind]; i += 1) { mesh.setMatrixAt(i, c.zero); }
       c.group.add(mesh);

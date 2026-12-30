@@ -5,15 +5,16 @@ const path = require('node:path');
 const vm = require('node:vm');
 
 const projectRoot = path.resolve(__dirname, '..', '..');
-const { readAssembledRuntime } = require(path.join(projectRoot, 'test', 'helpers', 'runtimeAssembly.cjs'));
+const { readAssembledRuntime, installCommonRuntime } = require(path.join(projectRoot, 'test', 'helpers', 'runtimeAssembly.cjs'));
 const runtimeSource = readAssembledRuntime('agent-flow', 'agentFlowRuntime.js');
 const aframeSource = fs.readFileSync(path.join(projectRoot, 'test', 'vendor', 'scene-libraries', 'aframe-1.7.1.min.js'), 'utf8');
 
 function loadPure() {
     const sandbox = { console, Date, Math, JSON, setTimeout() { return 1; }, clearTimeout() {} };
     sandbox.window = sandbox;
+    installCommonRuntime(sandbox);
     vm.runInNewContext(runtimeSource, sandbox, { filename: 'agentFlowRuntime.js' });
-    return sandbox.CodeXRAgentFlowRuntime.__testing;
+    return { ...sandbox.CodeXRCityRuntime.__testing, ...sandbox.CodeXRAgentFlowRuntime.__testing };
 }
 
 /** A-Frame 1.7.1's own msdf fragment shader, read out of the vendored build. */

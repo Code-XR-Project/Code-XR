@@ -86,7 +86,7 @@ test('project evolution owns one declarative datasource and a direct tree-chart 
     assert.match(runtimeSource, /treeFields\?\.directory \|\| 'filePath'/);
     assert.doesNotMatch(runtimeSource, /targetType === 'directory' \? 'filePath'/);
     assert.match(runtimeSource, /function applyBridgeFrameToChart\(frame, appliedBridgeUrl\)/);
-    assert.match(runtimeSource, /return chartId === 'boats' \? EVOLUTION_TREE_ID : EVOLUTION_DATA_ID/);
+    assert.match(runtimeSource, /return isHierarchicalBoatsChart\(chartId\) \? EVOLUTION_TREE_ID : EVOLUTION_DATA_ID/);
     assert.match(runtimeSource, /beginEvolutionDataTransition\('project-evolution-frame'\)/);
     assert.match(runtimeSource, /finishEvolutionDataTransition\('project-evolution-frame'\)/);
     assert.match(runtimeSource, /waitForEvolutionChartAnimation/);
@@ -162,10 +162,13 @@ test('project evolution merges chart defaults with live mappings for the active 
     });
 });
 
-test('project evolution treats only active Babia boats as hierarchical charts', () => {
+test('project evolution treats only the two cities as hierarchical charts', () => {
     const runtime = loadRuntime();
 
     assert.equal(runtime.__testing.isHierarchicalBoatsChart('boats', 'babia-boats'), true);
+    assert.equal(runtime.__testing.isHierarchicalBoatsChart('city'), true);
+    assert.equal(runtime.__testing.isHierarchicalBoatsChart('', 'codexr-code-city'), true);
+    assert.equal(runtime.__testing.isHierarchicalBoatsChart('bars', 'babia-bars'), false);
     assert.equal(runtime.__testing.isHierarchicalBoatsChart('codexr-boats', 'codexr-boats'), false);
     assert.equal(runtime.__testing.isHierarchicalBoatsChart('bars', 'babia-bars'), false);
 });
@@ -272,21 +275,26 @@ test('the movie chart is built declaratively without reading the parked scene ch
     assert.doesNotMatch(runtimeSource, /getChartStyleSource/);
 });
 
-test('boats is the identity chart of the movie whatever the scene was generated with', () => {
+test('the city is the identity chart of the movie whatever the scene was generated with', () => {
     // A pie scene used to open the movie as a pie. The movie resolves its own
     // default from the available charts, and only falls back to the scene's
-    // chart when the scene has no boats template at all.
+    // chart when the scene has no city template at all.
     const pieScene = loadRuntime({
         chartId: 'pie',
-        availableCharts: [{ id: 'pie' }, { id: 'bars' }, { id: 'boats' }],
+        availableCharts: [{ id: 'pie' }, { id: 'bars' }, { id: 'boats' }, { id: 'city' }],
     });
-    assert.equal(pieScene.__testing.getDefaultChartId(), 'boats');
+    assert.equal(pieScene.__testing.getDefaultChartId(), 'city');
 
-    const boatlessScene = loadRuntime({
+    // The other city, chosen for the scene, is a city too.
+    const boatsScene = loadRuntime({ chartId: 'boats', availableCharts: [{ id: 'boats' }, { id: 'city' }] });
+    assert.equal(boatsScene.__testing.getDefaultChartId(), 'boats');
+    assert.equal(boatsScene.__testing.getActiveChartId(), 'boats', 'the movie opens with it');
+
+    const citylessScene = loadRuntime({
         chartId: 'bars',
         availableCharts: [{ id: 'pie' }, { id: 'bars' }],
     });
-    assert.equal(boatlessScene.__testing.getDefaultChartId(), 'bars');
+    assert.equal(citylessScene.__testing.getDefaultChartId(), 'bars');
 });
 
 test('frames rely on Babia morphing without mutating its internal state', () => {

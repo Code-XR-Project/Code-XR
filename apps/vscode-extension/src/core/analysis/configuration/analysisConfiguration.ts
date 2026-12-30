@@ -7,7 +7,7 @@ export type AnalysisFileMode = 'XR' | 'LivePanel';
 export type AnalysisDirectoryMode = 'XR' | 'XRDeep' | 'LivePanel' | 'LivePanelDeep';
 export type ViewTheme = 'Dark' | 'Light';
 export type AutoAnalysisDelay = 'RealTime' | '1s' | '3s' | '5s' | '10s' | 'Custom';
-export type ChartType = 'bars' | 'barsmap' | 'cyls' | 'cylsmap' | 'donut' | 'pie' | 'bubbles' | 'boats';
+export type ChartType = 'bars' | 'barsmap' | 'cyls' | 'cylsmap' | 'donut' | 'pie' | 'bubbles' | 'boats' | 'city';
 
 // Files by Language sorting configuration types
 export type LanguageGroupSortBy = 'alphabetical' | 'fileCount';
@@ -130,8 +130,8 @@ export const DEFAULT_ANALYSIS_CONFIGURATION: AnalysisConfiguration = {
         customMs: undefined,
         autoAnalysisEnabled: true // Default to enabled
     },
-    chartTypeFile: 'boats',
-    chartTypeDirectory: 'boats',
+    chartTypeFile: 'city',
+    chartTypeDirectory: 'city',
     dimensionMappingFile: {
         area: 'parameters',
         height: 'lineCount',

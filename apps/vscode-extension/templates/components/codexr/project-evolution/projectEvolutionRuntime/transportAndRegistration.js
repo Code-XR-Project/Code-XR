@@ -377,6 +377,7 @@
       buildEvolutionChart: buildEvolutionChart,
       namespaceEvolutionTreeNodes: namespaceEvolutionTreeNodes,
       getDefaultChartId: getDefaultChartId,
+      getActiveChartId: getActiveChartId,
       releaseEvolutionVisualization: releaseEvolutionVisualization,
       // The passive-entity contract (a movie snapshot must never steal the
       // table from another mode) is asserted by CALLING this, not by reading

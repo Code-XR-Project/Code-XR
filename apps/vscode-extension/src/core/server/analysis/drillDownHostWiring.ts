@@ -115,7 +115,7 @@ export function createPythonDrillAnalyzer(context: CoreContext): DrillAnalyzer {
 export function createConfiguredChartResolver(context: CoreContext): DrillChartResolver {
     return async (kind: DrillTargetKind) => {
         const storage = AnalysisConfigurationStorage.getInstance(context);
-        const chartId = String((kind === 'file' ? await storage.getChartTypeFile() : await storage.getDirectoryChartType()) || 'boats');
+        const chartId = String((kind === 'file' ? await storage.getChartTypeFile() : await storage.getDirectoryChartType()) || 'city');
         const mapping = { ...((kind === 'file' ? await storage.getDimensionMappingFile() : await storage.getDimensionMappingDirectory()) as Record<string, string>) };
         let controllerSchema = null;
         try {

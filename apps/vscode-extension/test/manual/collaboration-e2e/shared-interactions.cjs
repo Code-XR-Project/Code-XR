@@ -282,9 +282,9 @@ async function evolution() {
   await people.tunnel.evaluate(() => window.CodeXRProjectEvolutionRuntime.previousFrame());
   await everyone('and steps back', movie, [Math.max(0, frames[0] - 1), false]);
   await quiet();
-  const legends = () => [...(document.getElementById('codexrProjectEvolutionChart')?.components['babia-boats']?.boxes?.values() || [])].filter((box) => box.alreadyActive).map((box) => box.id.split('/demo-lab').pop());
+  const legends = () => [...(document.getElementById('codexrProjectEvolutionChart')?.components['codexr-code-city']?.boxes?.values() || [])].filter((box) => box.alreadyActive).map((box) => box.id.split('/demo-lab').pop());
   const box = await people.host.evaluate(() => {
-    const boxes = [...document.getElementById('codexrProjectEvolutionChart').components['babia-boats'].boxes.values()];
+    const boxes = [...document.getElementById('codexrProjectEvolutionChart').components['codexr-code-city'].boxes.values()];
     const el = boxes.find((candidate) => /reports\.py$/.test(candidate.id)) || boxes.at(-1);
     el.emit('click', {}, true);
     return el.id.split('/demo-lab').pop();
@@ -293,10 +293,10 @@ async function evolution() {
   await shoot('evolution-legend');
 }
 
-// ---- Classic city: its eight charts -----------------------------------------
-const chart = () => { const ui = window.CodeXRMappingUiRuntime.getState(); const el = document.getElementById('chart'); return [ui.chartId, [...el.getAttributeNames()].find((name) => /^babia-(bars|barsmap|cyls|cylsmap|doughnut|pie|bubbles|boats)$/.test(name))]; };
-const pickChart = (page, id) => page.evaluate((chartId) => document.querySelector(`[data-codexr-chart-id="${chartId}"]`).emit('click', {}, false), id);
-const CHARTS = { bars: 'babia-bars', barsmap: 'babia-barsmap', cyls: 'babia-cyls', cylsmap: 'babia-cylsmap', donut: 'babia-doughnut', pie: 'babia-pie', bubbles: 'babia-bubbles', boats: 'babia-boats' };
+// ---- Classic city: its nine charts -----------------------------------------
+const chart = () => { const ui = window.CodeXRMappingUiRuntime.getState(); const el = document.getElementById('chart'); return [ui.chartId, [...el.getAttributeNames()].find((name) => /^(codexr-code-city|babia-(bars|barsmap|cyls|cylsmap|doughnut|pie|bubbles|boats))$/.test(name))]; };
+const pickChart = (page, id) => page.evaluate((chartId) => { window.CodeXRMappingUiRuntime.openMappingTab('chart'); document.querySelector(`[data-codexr-chart-id="${chartId}"]`).emit('click', {}, false); }, id);
+const CHARTS = { bars: 'babia-bars', barsmap: 'babia-barsmap', cyls: 'babia-cyls', cylsmap: 'babia-cylsmap', donut: 'babia-doughnut', pie: 'babia-pie', bubbles: 'babia-bubbles', boats: 'babia-boats', city: 'codexr-code-city' };
 async function charts() {
   await people.host.evaluate(() => window.CodeXRAnalysisModeRuntime.selectModeOption('single'));
   await everyone('the classic city is on every table', mode, 'single');
@@ -306,15 +306,16 @@ async function charts() {
     await pickChart(people[by], id);
     await everyone(`${by} picks the chart "${id}"`, chart, [id, component]);
     await everyone('and it is drawn', () => { const el = document.getElementById('chart'); const box = new window.THREE.Box3().setFromObject(el.object3D); return !box.isEmpty(); }, true);
-    // Only the city of boats has cards; on the others a click changes nothing for anybody.
+    // Only a city has cards; on the others a click changes nothing for anybody.
     const clickable = await people[by].evaluate(() => [...document.getElementById('chart').querySelectorAll('.babiaxraycasterclass')].slice(0, 3).map((el) => { el.emit('click', {}, true); return !!el.babiaRawData; }));
-    if (id !== 'boats') { assert.ok(!clickable.includes(true), id + ' has buildings with a card'); }
+    if (!['boats', 'city'].includes(id)) { assert.ok(!clickable.includes(true), id + ' has buildings with a card'); }
     if (index % 3 === 0) { await shoot('chart-' + id); }
   }
   // Another field for one dimension, by clicking its button on the controller.
   const field = () => JSON.stringify(window.CodeXRMappingUiRuntime.getState().lastKnownGoodMapping);
   const before = await people.host.evaluate(field);
   await people.tunnel.evaluate(() => {
+    window.CodeXRMappingUiRuntime.openMappingTab('area');
     const free = [...document.querySelectorAll('.codexr-mapping-ui-option')].filter((el) => el.getAttribute('color') === '#1e3a5f');
     free[0].emit('click', {}, false);
   });
@@ -323,11 +324,12 @@ async function charts() {
   await everyone('the same one for everyone', field, after);
   // Two people at the same moment, one dimension each: both stay.
   const mapped = () => window.CodeXRMappingUiRuntime.getState().lastKnownGoodMapping;
-  const pickField = (page, at) => page.evaluate((which) => {
-    [...document.querySelectorAll('.codexr-mapping-ui-option')].filter((el) => el.getAttribute('color') === '#1e3a5f').at(which).emit('click', {}, false);
-  }, at);
+  const pickField = (page, tab) => page.evaluate((id) => {
+    window.CodeXRMappingUiRuntime.openMappingTab(id);
+    [...document.querySelectorAll('.codexr-mapping-ui-option')].filter((el) => el.getAttribute('color') === '#1e3a5f')[0].emit('click', {}, false);
+  }, tab);
   const start = await people.host.evaluate(mapped);
-  await Promise.all([pickField(people.host, 0), pickField(people.lan, -1)]);
+  await Promise.all([pickField(people.host, 'area'), pickField(people.lan, 'glow')]);
   const changed = (value) => Object.keys(start).filter((id) => value?.[id] !== start[id]).length;
   await everyone('two people map two dimensions at once, both stay', mapped, (value) => changed(value) === 2);
   const both = await people.host.evaluate(field);
@@ -337,8 +339,10 @@ async function charts() {
   await everyone('back to the cylinders', chart, ['cyls', 'babia-cyls']);
   const refused = await people.lan.evaluate(() => {
     const labels = () => [...document.querySelectorAll('a-text, [text]')].map((el) => String(el.getAttribute('value') || el.getAttribute('text')?.value || ''));
-    const count = document.querySelectorAll('.codexr-mapping-ui-option').length;
-    for (let at = 0; at < count; at += 1) {
+    const tabs = [...document.querySelectorAll('[data-codexr-mapping-tab]')].map((el) => el.getAttribute('data-codexr-mapping-tab')).filter((id) => id !== 'chart');
+    const picks = tabs.flatMap((tab) => { window.CodeXRMappingUiRuntime.openMappingTab(tab); return [...document.querySelectorAll('.codexr-mapping-ui-option')].map((_, at) => [tab, at]); });
+    for (const [tab, at] of picks) {
+      window.CodeXRMappingUiRuntime.openMappingTab(tab);
       document.querySelectorAll('.codexr-mapping-ui-option')[at]?.emit('click', {}, false);
       if (labels().some((text) => text.includes('would be empty'))) { return true; }
     }
@@ -348,8 +352,8 @@ async function charts() {
   await everyone('and the cylinders stand', () => { const el = document.getElementById('chart'); return !new window.THREE.Box3().setFromObject(el.object3D).isEmpty(); }, true);
   await quiet();
   await everyone('with the same fields', field, await people.host.evaluate(field));
-  await pickChart(people.host, 'boats');
-  await everyone('and the city again', chart, ['boats', 'babia-boats']);
+  await pickChart(people.host, 'city');
+  await everyone('and the city again', chart, ['city', 'codexr-code-city']);
 }
 
 // ---- The room itself: the guide, a screen that follows, a lost connection -------
@@ -450,10 +454,10 @@ async function drillDown() {
 }
 
 // ---- Historical comparison ---------------------------------------------------
-const compared = () => { const { result } = window.CodeXRHistoricalComparisonRuntime.getState(); const sides = ['Left', 'Right'].map((side) => document.getElementById('codexrComparisonChart' + side)); return result && sides.every((el) => el?.components['babia-boats']?.boxes?.size > 3) ? [result.left.source.id, result.right.source.id] : null; };
-const openBoxes = () => ['Left', 'Right'].map((side) => [...(document.getElementById('codexrComparisonChart' + side)?.components['babia-boats']?.boxes?.values() || [])].filter((box) => box.alreadyActive).map((box) => String(box.babiaRawData?.name ?? box.id).split('/').pop()).sort());
+const compared = () => { const { result } = window.CodeXRHistoricalComparisonRuntime.getState(); const sides = ['Left', 'Right'].map((side) => document.getElementById('codexrComparisonChart' + side)); return result && sides.every((el) => el?.components['codexr-code-city']?.boxes?.size > 3) ? [result.left.source.id, result.right.source.id] : null; };
+const openBoxes = () => ['Left', 'Right'].map((side) => [...(document.getElementById('codexrComparisonChart' + side)?.components['codexr-code-city']?.boxes?.values() || [])].filter((box) => box.alreadyActive).map((box) => String(box.babiaRawData?.name ?? box.id).split('/').pop()).sort());
 const clickSide = (page, side, name) => page.evaluate(([which, file]) => {
-  const boxes = [...document.getElementById('codexrComparisonChart' + which).components['babia-boats'].boxes.values()];
+  const boxes = [...document.getElementById('codexrComparisonChart' + which).components['codexr-code-city'].boxes.values()];
   const box = boxes.find((el) => String(el.babiaRawData?.name ?? el.id).endsWith(file));
   if (!box) { throw new Error('no ' + file + ' among ' + boxes.map((el) => el.id).slice(0, 5)); }
   box.emit('click', {}, true);
@@ -545,13 +549,13 @@ async function crowdIn(what, actions, read, options = {}) {
   await people.late.context().close(); delete people.late;
 }
 const flowTable = () => { const s = window.CodeXRAgentFlowRuntime.getState(); return s.active && [s.stepIndex, s.playing, s.speed, s.realTime, s.pin?.path ?? null, s.turnSummary ? [s.turnSummary.turn, s.turnSummary.how] : null, s.toggles]; };
-const cityTable = `(() => { const el = document.getElementById('chart'); const ui = window.CodeXRMappingUiRuntime.getState(); return !ui.applying && window.CodeXRAnalysisModeRuntime.getState().mode === 'single' && [(${chart})(), el.getAttributeNames().filter((name) => name.startsWith('babia-')), el.dataset.codexrActiveChartId, ui.lastKnownGoodMapping, (${cards})()]; })()`;
+const cityTable = `(() => { const el = document.getElementById('chart'); const ui = window.CodeXRMappingUiRuntime.getState(); return !ui.applying && window.CodeXRAnalysisModeRuntime.getState().mode === 'single' && [(${chart})(), el.getAttributeNames().filter((name) => /^(babia-|codexr-code-city)/.test(name)), el.dataset.codexrActiveChartId, ui.lastKnownGoodMapping, (${cards})()]; })()`;
 const movieTable = () => { const s = window.CodeXRProjectEvolutionRuntime.getState(); return s.applyingMapping || s.appliedFrameIndex !== s.frameIndex ? `not yet: ${s.appliedFrameIndex} of ${s.frameIndex}, ${s.status}` : [s.frameIndex, s.playing, s.speed]; };
 const onTable = () => { const m = window.CodeXRAnalysisModeRuntime.getState(); const d = window.CodeXRDrillDownRuntime.getState(); return !m.transitioning && [m.mode, d.active ? [d.entity.status, d.entity.target?.relativePath] : null, d.cards.map((card) => card.label).sort()]; };
 /** The legends open on these charts, by their path below the project. */
-const openLegends = (...ids) => `${JSON.stringify(ids)}.map((id) => { const boxes = document.getElementById(id)?.components['babia-boats']?.boxes; return boxes?.size ? [...boxes.values()].filter((box) => box.alreadyActive).map((box) => box.id.split('/demo-lab').pop()).sort() : 'not ready'; })`;
+const openLegends = (...ids) => `${JSON.stringify(ids)}.map((id) => { const boxes = document.getElementById(id)?.components['codexr-code-city']?.boxes; return boxes?.size ? [...boxes.values()].filter((box) => box.alreadyActive).map((box) => box.id.split('/demo-lab').pop()).sort() : 'not ready'; })`;
 const clickAny = (page, random, root) => page.evaluate(([selector, at]) => {
-  const boxes = [...document.querySelectorAll(selector)].flatMap((el) => [...(el.components['babia-boats']?.boxes?.values() || [])]).filter((box) => box.babiaRawData && !box.babiaRawData.children);
+  const boxes = [...document.querySelectorAll(selector)].flatMap((el) => [...(el.components['codexr-code-city']?.boxes?.values() || [])]).filter((box) => box.babiaRawData && !box.babiaRawData.children);
   boxes[Math.floor(at * boxes.length)].emit('click', {}, true);
 }, [root, random()]);
 
@@ -574,11 +578,11 @@ async function crowdTable() {
   await everyone('the classic city is on every table', mode, 'single');
   await crowdIn('the city\'s cards', { card: (page, random) => clickBox(page, any(random, FILES)) }, cityTable);
   await crowdIn('the city\'s chart and fields', {
-    chart: (page, random) => pickChart(page, any(random, ['bars', 'cyls', 'bubbles', 'boats'])),
-    field: (page, random) => page.evaluate((at) => { const free = [...document.querySelectorAll('.codexr-mapping-ui-option')].filter((el) => el.getAttribute('color') === '#1e3a5f'); free[Math.floor(at * free.length)].emit('click', {}, false); }, random()),
+    chart: (page, random) => pickChart(page, any(random, ['bars', 'cyls', 'bubbles', 'boats', 'city'])),
+    field: (page, random) => page.evaluate((at) => { const tabs = [...document.querySelectorAll('[data-codexr-mapping-tab]')].slice(1); window.CodeXRMappingUiRuntime.openMappingTab(tabs[Math.floor(at * 97) % tabs.length].getAttribute('data-codexr-mapping-tab')); const free = [...document.querySelectorAll('.codexr-mapping-ui-option')].filter((el) => el.getAttribute('color') === '#1e3a5f'); free[Math.floor(at * free.length)].emit('click', {}, false); }, random()),
   }, cityTable);
-  await pickChart(people.host, 'boats');
-  await everyone('back to boats', chart, ['boats', 'babia-boats']);
+  await pickChart(people.host, 'city');
+  await everyone('back to the city', chart, ['city', 'codexr-code-city']);
 
   const goTo = (target, kind) => (page) => page.evaluate(([to, what]) => window.CodeXRDrillDownRuntime.goto(to, what), [target, kind]);
   await crowdIn('folders and files', {

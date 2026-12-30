@@ -124,7 +124,7 @@ export class DrillDownService {
             caseInsensitive: this.caseInsensitive,
             staticRoot: options.staticRoot,
         });
-        this.entity = this.buildEntity({ status: 'idle', datasetUrl: null, chartId: 'boats', mapping: {}, rowCount: 0, source: 'home' });
+        this.entity = this.buildEntity({ status: 'idle', datasetUrl: null, chartId: 'city', mapping: {}, rowCount: 0, source: 'home' });
     }
 
     public get root(): string {

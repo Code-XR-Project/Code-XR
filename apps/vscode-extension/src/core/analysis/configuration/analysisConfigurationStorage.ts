@@ -27,6 +27,29 @@ import type { GlobalStorageContext } from '../../host/hostPaths';
 
 const logger = getLogger('ANALYSIS');
 
+// Until 1.3.0 the default chart was BabiaXR's city, saved like a choice. Read
+// from a file of that version it means "the default", which is our city now; a
+// file saved since carries the new version, so choosing Babia Boats holds.
+const BOATS_BY_DEFAULT_VERSION = '1.0.0';
+const CONFIGURATION_VERSION = '1.1.0';
+
+function cityInsteadOfBoats(chart: ChartType): ChartType {
+    return ['boats', 'codexr-boats'].includes(String(chart)) ? 'city' : chart;
+}
+
+/** What a file says, over the defaults of the settings it has never heard of. */
+function readConfiguration(file: AnalysisConfigurationFile): AnalysisConfiguration {
+    const configuration = { ...DEFAULT_ANALYSIS_CONFIGURATION, ...file.configuration };
+    if ((file.metadata?.version ?? BOATS_BY_DEFAULT_VERSION) !== BOATS_BY_DEFAULT_VERSION) {
+        return configuration;
+    }
+    return {
+        ...configuration,
+        chartTypeFile: cityInsteadOfBoats(configuration.chartTypeFile),
+        chartTypeDirectory: cityInsteadOfBoats(configuration.chartTypeDirectory),
+    };
+}
+
 /** Changes with every save of the file (each one renames a new file over it); null when there is none. */
 async function fileVersion(file: string): Promise<string | null> {
     try {
@@ -110,11 +133,7 @@ export class AnalysisConfigurationStorage {
             }
 
             const configFile: AnalysisConfigurationFile = JSON.parse(await fs.readFile(configPath, 'utf8'));
-            // Merged with the defaults, in case new settings were added
-            const configuration = {
-                ...DEFAULT_ANALYSIS_CONFIGURATION,
-                ...configFile.configuration
-            };
+            const configuration = readConfiguration(configFile);
             this.cachedConfiguration = configuration;
             this.cachedVersion = version;
             logger.debug('Configuration loaded from storage:', configuration);
@@ -133,7 +152,7 @@ export class AnalysisConfigurationStorage {
         const configPath = this.getConfigurationPath();
         const configFile: AnalysisConfigurationFile = {
             metadata: {
-                version: '1.0.0',
+                version: CONFIGURATION_VERSION,
                 lastModified: Date.now(),
                 createdBy: 'Code-XR New Code Analysis'
             },
@@ -288,7 +307,7 @@ export class AnalysisConfigurationStorage {
      */
     public async getChartTypeFile(): Promise<ChartType> {
         const config = await this.loadConfiguration();
-        return String(config.chartTypeFile) === 'codexr-boats' ? 'boats' : config.chartTypeFile;
+        return config.chartTypeFile;
     }
 
     /**
@@ -296,7 +315,7 @@ export class AnalysisConfigurationStorage {
      */
     public async getDimensionMappingFile(): Promise<DimensionMapping> {
         const config = await this.loadConfiguration();
-        // A mapping saved before boats had windows/glow gets their defaults (#383).
+        // A mapping saved before the city had windows/glow gets their defaults (#383).
         return usableMapping(String(await this.getChartTypeFile()), config.dimensionMappingFile, false);
     }
 
@@ -348,7 +367,7 @@ export class AnalysisConfigurationStorage {
      */
     public async getDirectoryChartType(): Promise<ChartType> {
         const config = await this.loadConfiguration();
-        return String(config.chartTypeDirectory) === 'codexr-boats' ? 'boats' : config.chartTypeDirectory;
+        return config.chartTypeDirectory;
     }
 
     // ============================================================================

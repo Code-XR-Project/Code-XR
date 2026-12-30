@@ -425,7 +425,7 @@
       }
 
       var chartFitMode = resolveChartFitMode(this.el);
-      var correctionState = chartFitMode === 'uniform'
+      var correctionState = isSingleFactorFit(chartFitMode)
         ? buildUniformCorrectionState(measurements, this.el && this.el.object3D, resolveChartFitData(this.el, this.data))
         : buildContainmentCorrectionState(measurements, this.el && this.el.object3D, this.data, chartFitMode);
       var needsCorrection = !!(correctionState && correctionState.needsCorrection);
@@ -504,7 +504,7 @@
       if (typeof name !== 'string') {
         return;
       }
-      if (name.indexOf('babia-') === 0 && name !== 'babia-queryjson') {
+      if ((name.indexOf('babia-') === 0 && name !== 'babia-queryjson') || name === CODE_CITY_COMPONENT_NAME) {
         this.requestRenormalize('chart-componentchanged:' + name);
       }
     },

@@ -46,8 +46,12 @@
     'babia-pie': 'pie',
     'babia-doughnut': 'donut',
     'babia-bubbles': 'bubbles',
-    'babia-boats': 'boats'
+    'babia-boats': 'boats',
+    'codexr-code-city': 'city'
   };
+  var CITY_COMPONENT = 'codexr-code-city';
+  // The two cities of a comparison are drawn at one scale (#1562).
+  var COMPARISON_SCALE_GROUP = 'historical-comparison';
   var CHART_COMPONENT_NAMES = Object.keys(CHART_ID_BY_COMPONENT);
 
   function getDocument() {

@@ -15,7 +15,8 @@
     donut: 'babia-doughnut',
     pie: 'babia-pie',
     bubbles: 'babia-bubbles',
-    boats: 'babia-boats'
+    boats: 'babia-boats',
+    city: 'codexr-code-city'
   };
   // Derived from the map above rather than guessed from the attribute name:
   // `donut` maps to `babia-doughnut`, so stripping the `babia-` prefix and
@@ -82,7 +83,8 @@
     timer: null,
     status: '',
     statusLevel: 'info',
-    activeChartId: 'boats',
+    // Null until the mode opens: getDefaultChartId says which one it opens with.
+    activeChartId: null,
     // Files whose buildings carry the anomaly highlight right now (#622).
     highlightedFiles: [],
     lastAnomalyFlight: null,

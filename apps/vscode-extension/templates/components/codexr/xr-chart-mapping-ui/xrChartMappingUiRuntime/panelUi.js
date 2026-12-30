@@ -152,143 +152,196 @@
   // windows: one window per unit) or values from 0 to 1 (boats glow).
   var DIMENSION_TYPE_SUFFIX = { numeric: ' [N]', count: ' [count]', ratio: ' [0-1]' };
 
+  /** One tab per thing the person can choose: the chart, then each dimension the chart draws. */
+  function getMappingTabs(config) {
+    var tabs = [];
+    var charts = Array.isArray(config.availableCharts) ? config.availableCharts : [];
+    if (charts.length) {
+      var activeChartId = getActiveChartId(config);
+      var activeChart = charts.find(function (chart) { return chart.id === activeChartId; });
+      tabs.push({
+        id: CHART_TAB,
+        label: 'Chart',
+        value: activeChart ? compactLabel(activeChart.name || activeChart.id) : '',
+        options: charts.map(function (chart) { return chart.id; })
+      });
+    }
+    (Array.isArray(config.dimensions) ? config.dimensions : []).forEach(function (dimension) {
+      if (!dimension || dimension.hidden || !Array.isArray(dimension.fields) || !dimension.fields.length) {
+        return;
+      }
+      tabs.push({
+        id: dimension.id,
+        label: dimension.label || dimension.id,
+        heading: (dimension.label || dimension.id) + (DIMENSION_TYPE_SUFFIX[dimension.dataType] || ''),
+        value: compactLabel(state.selectedByDimension[dimension.id]),
+        options: dimension.fields
+      });
+    });
+    return tabs;
+  }
+
+  function getOpenMappingTab(tabs) {
+    return tabs.find(function (tab) { return tab.id === state.mappingTab; })
+      || tabs.find(function (tab) { return tab.id !== CHART_TAB; })
+      || tabs[0]
+      || null;
+  }
+
+  /** Opens a tab of the mapping view on this page: what is chosen is shared, where somebody looks is not. */
+  function openMappingTab(tabId) {
+    var config = getConfig();
+    if (!config || !getMappingTabs(config).some(function (tab) { return tab.id === tabId; })) {
+      return false;
+    }
+    state.mappingTab = tabId;
+    renderRows(config);
+    return true;
+  }
+
+  function buildPlate(attributes, label, onClick) {
+    var plate = createEntity('a-plane', Object.assign({ 'data-codexr-interactive': 'true' }, attributes));
+    plate.appendChild(createEntity('a-text', {
+      value: label.value,
+      align: 'center',
+      color: label.color || '#ffffff',
+      width: attributes.width * OPTION_LABEL_TEXT_RATIO,
+      'wrap-count': getOptionLabelWrapCount(attributes.width),
+      position: '0 0 0.01'
+    }));
+    plate.addEventListener('click', onClick);
+    return plate;
+  }
+
+  function renderTabs(tabs, open) {
+    clearEntity(refs.tabsRoot);
+    var cols = PANEL_LAYOUT.tabColumns;
+    var width = getGridButtonWidth(cols);
+    tabs.forEach(function (tab, index) {
+      var isOpen = tab === open;
+      var plate = createEntity('a-plane', {
+        class: 'babiaxraycasterclass codexr-mapping-ui-tab',
+        'data-codexr-interactive': 'true',
+        'data-codexr-mapping-tab': tab.id,
+        color: isOpen ? '#0e7490' : '#16233b',
+        width: width,
+        height: PANEL_LAYOUT.tabHeight,
+        opacity: 0.98,
+        position: getGridButtonX(index % cols, width) + ' ' + (-Math.floor(index / cols) * PANEL_LAYOUT.tabGap) + ' 0.01'
+      });
+      [
+        { value: tab.label, align: 'left', color: isOpen ? '#ffffff' : '#8fb8d8', x: 0.1 - width * 0.5 },
+        { value: tab.value, align: 'right', color: '#ffffff', x: width * 0.5 - 0.1 }
+      ].forEach(function (part) {
+        plate.appendChild(createEntity('a-text', {
+          value: part.value,
+          align: part.align,
+          color: part.color,
+          width: 3,
+          'wrap-count': 38,
+          position: part.x + ' 0 0.01'
+        }));
+      });
+      plate.addEventListener('click', function () {
+        openMappingTab(tab.id);
+      });
+      refs.tabsRoot.appendChild(plate);
+    });
+  }
+
+  function buildChartOption(config, chart, plate) {
+    var active = chart.id === getActiveChartId(config);
+    return buildPlate(Object.assign(plate, {
+      class: 'babiaxraycasterclass codexr-mapping-ui-chart-option',
+      'data-codexr-chart-id': chart.id,
+      color: active ? '#be123c' : '#0f3a5f',
+      opacity: active ? 0.98 : 0.9
+    }), { value: compactLabel(chart.name || chart.id) }, function () {
+      selectChartByPerson(chart.id);
+    });
+  }
+
+  function buildFieldOption(config, dimensionId, fieldName, plate) {
+    var isActive = state.selectedByDimension[dimensionId] === fieldName;
+    var invalidReason = getInvalidOptionReason(dimensionId, fieldName);
+    var isDisabled = !!invalidReason && !isActive;
+    return buildPlate(Object.assign(plate, {
+      class: 'babiaxraycasterclass codexr-mapping-ui-option',
+      'data-codexr-field': fieldName,
+      color: isActive ? '#be123c' : (isDisabled ? '#334155' : '#1e3a5f'),
+      opacity: isActive ? 0.98 : (isDisabled ? 0.55 : 0.92)
+    }), { value: compactLabel(fieldName), color: isDisabled ? '#cbd5e1' : '#ffffff' }, function () {
+      if (isDisabled) {
+        setStatusMessage(invalidReason, 'error', 4000);
+        return;
+      }
+      if (selectFieldByPerson(config, dimensionId, fieldName)) {
+        renderRows(config);
+      }
+    });
+  }
+
+  function getOptionRows(tab) {
+    return Math.ceil(tab.options.length / pickColumns(tab.options.length));
+  }
+
+  /**
+   * The mapping view: a tab for the chart and for each dimension, always with
+   * its current value, and the options of the open one. Every dimension used
+   * to list its fields under the previous one, up to 2.3 m for the city. The
+   * height is that of the longest tab, so it does not change between tabs.
+   */
   function renderRows(config) {
-    if (!refs.rowsRoot) {
+    if (!refs.rowsRoot || !refs.tabsRoot) {
       return;
     }
 
+    var tabs = getMappingTabs(config);
+    var open = getOpenMappingTab(tabs);
+    renderTabs(tabs, open);
     clearEntity(refs.rowsRoot);
+    var optionRows = Math.max.apply(null, [1].concat(tabs.map(getOptionRows)));
 
-    var dimensions = Array.isArray(config.dimensions) ? config.dimensions : [];
-    var cursorY = 0;
-
-    dimensions.forEach(function (dimension) {
-      if (!dimension || dimension.hidden) {
-        return;
-      }
-
-      var fields = Array.isArray(dimension.fields) ? dimension.fields : [];
-      if (fields.length === 0) {
-        return;
-      }
-
-      var label = createEntity('a-text', {
-        value: (dimension.label || dimension.id) + (DIMENSION_TYPE_SUFFIX[dimension.dataType] || ''),
+    if (open) {
+      refs.rowsRoot.appendChild(createEntity('a-text', {
+        value: open.heading || open.label,
         align: 'left',
         color: '#cde7ff',
         width: PANEL_LAYOUT.labelWidth,
-        position: PANEL_LAYOUT.left + ' ' + (cursorY - 0.05) + ' 0.02'
-      });
-      refs.rowsRoot.appendChild(label);
-      cursorY -= PANEL_LAYOUT.labelToButtonsGap;
-
-      var cols = pickColumns(fields.length);
+        position: PANEL_LAYOUT.left + ' -0.05 0.02'
+      }));
+      var cols = pickColumns(open.options.length);
       var buttonWidth = getGridButtonWidth(cols);
-
-      fields.forEach(function (fieldName, fieldIndex) {
-        var rowIndex = Math.floor(fieldIndex / cols);
-        var colIndex = fieldIndex % cols;
-        var isActive = state.selectedByDimension[dimension.id] === fieldName;
-        var invalidReason = getInvalidOptionReason(dimension.id, fieldName);
-        var isDisabled = !!invalidReason && !isActive;
-
-        var x = getGridButtonX(colIndex, buttonWidth);
-        var y = cursorY - rowIndex * PANEL_LAYOUT.rowGap;
-
-        var button = createEntity('a-plane', {
-          class: 'babiaxraycasterclass codexr-mapping-ui-option',
-          'data-codexr-interactive': 'true',
-          color: isActive ? '#be123c' : (isDisabled ? '#334155' : '#1e3a5f'),
+      // A short list spreads over the room the longest one needs: bigger targets.
+      var rowGap = Math.min(PANEL_LAYOUT.maxRowGap, optionRows * PANEL_LAYOUT.rowGap / getOptionRows(open));
+      open.options.forEach(function (option, index) {
+        var y = -PANEL_LAYOUT.labelToButtonsGap - rowGap * (0.18 + Math.floor(index / cols));
+        var plate = {
           width: buttonWidth,
-          height: 0.22,
-          opacity: isActive ? 0.98 : (isDisabled ? 0.55 : 0.92),
-          position: x + ' ' + y + ' 0.01'
-        });
-
-        var text = createEntity('a-text', {
-          value: compactLabel(fieldName),
-          align: 'center',
-          color: isDisabled ? '#cbd5e1' : '#ffffff',
-          width: buttonWidth * OPTION_LABEL_TEXT_RATIO,
-          'wrap-count': getOptionLabelWrapCount(buttonWidth),
-          position: '0 0 0.01'
-        });
-
-        button.appendChild(text);
-        button.addEventListener('click', function () {
-          if (isDisabled) {
-            setStatusMessage(invalidReason, 'error', 4000);
-            return;
-          }
-          var changed = selectFieldByPerson(config, dimension.id, fieldName);
-          if (changed) {
-            renderRows(config);
-          }
-        });
-
-        refs.rowsRoot.appendChild(button);
+          height: rowGap - 0.05,
+          position: getGridButtonX(index % cols, buttonWidth) + ' ' + y + ' 0.01'
+        };
+        refs.rowsRoot.appendChild(open.id === CHART_TAB
+          ? buildChartOption(config, config.availableCharts[index], plate)
+          : buildFieldOption(config, open.id, option, plate));
       });
+    }
 
-      cursorY -= Math.ceil(fields.length / cols) * PANEL_LAYOUT.rowGap + PANEL_LAYOUT.sectionGap;
-    });
-
-    var panelHeight = Math.max(2.9, Math.abs(cursorY) + PANEL_LAYOUT.panelHeightPadding);
-    state.mappingPanelHeight = panelHeight;
+    state.mappingTabRows = Math.max(1, Math.ceil(tabs.length / PANEL_LAYOUT.tabColumns));
+    state.mappingPanelHeight = getOptionsTop()
+      + PANEL_LAYOUT.labelToButtonsGap + optionRows * PANEL_LAYOUT.rowGap + PANEL_LAYOUT.statusHeight;
+    syncMappingInteraction();
     if (state.activePanelView === 'mapping') {
-      applyPanelHeight(panelHeight);
+      syncMappingCompanion();
     }
     if (refs.statusText) {
       updateStatusText();
     }
   }
 
-  function renderChartSelector(config) {
-    if (!refs.chartRoot) {
-      return;
-    }
-    clearEntity(refs.chartRoot);
-    var charts = Array.isArray(config && config.availableCharts) ? config.availableCharts : [];
-    if (!charts.length) {
-      return;
-    }
-    refs.chartRoot.appendChild(createEntity('a-text', {
-      value: 'Chart',
-      align: 'left',
-      color: '#cde7ff',
-      width: PANEL_LAYOUT.labelWidth,
-      position: PANEL_LAYOUT.left + ' 0.02 0.02'
-    }));
-    var visibleCharts = charts.slice(0, 9);
-    var cols = Math.min(3, Math.max(1, visibleCharts.length));
-    var buttonWidth = getGridButtonWidth(cols);
-    visibleCharts.forEach(function (chart, index) {
-      var rowIndex = Math.floor(index / cols);
-      var colIndex = index % cols;
-      var active = chart.id === getActiveChartId(config);
-      var x = getGridButtonX(colIndex, buttonWidth);
-      var y = -PANEL_LAYOUT.labelToButtonsGap - rowIndex * PANEL_LAYOUT.rowGap;
-      var button = createEntity('a-plane', {
-        class: 'babiaxraycasterclass codexr-mapping-ui-chart-option',
-        'data-codexr-interactive': 'true',
-        'data-codexr-chart-id': chart.id,
-        color: active ? '#be123c' : '#0f3a5f',
-        width: buttonWidth,
-        height: 0.22,
-        opacity: active ? 0.98 : 0.9,
-        position: x + ' ' + y + ' 0.01'
-      });
-      button.appendChild(createEntity('a-text', {
-        value: compactLabel(chart.name || chart.id),
-        align: 'center',
-        color: '#ffffff',
-        width: buttonWidth * 1.8,
-        position: '0 0 0.01'
-      }));
-      button.addEventListener('click', function () {
-        selectChartByPerson(chart.id);
-      });
-      refs.chartRoot.appendChild(button);
-    });
+  /** From the top edge of the panel to the heading of the open tab. */
+  function getOptionsTop() {
+    return PANEL_LAYOUT.tabsTop + state.mappingTabRows * PANEL_LAYOUT.tabGap + PANEL_LAYOUT.tabsToOptionsGap;
   }
 
   // `options.applyToEntities: false` switches the SELECTOR only (profile,
@@ -364,7 +417,6 @@
     config.chartId = chartId;
     config.dimensions = nextDimensions;
     applyMappingRuntimeState(config, nextSnapshot, 'mapping-ui-chart-switch-' + chartId, { applyToEntities: applyToEntities });
-    renderChartSelector(config);
     renderRows(config);
     if (requestedEntityApply) {
       if (applyToEntities) {
@@ -466,18 +518,18 @@
       position: '-0.05 -0.18 0.02'
     });
 
-    refs.chartRoot = createEntity('a-entity', {
-      position: '-0.05 0.9 0.03'
+    refs.tabsRoot = createEntity('a-entity', {
+      position: '-0.05 0.9 0.02'
     });
 
     refs.statusText = createEntity('a-text', {
       value: '',
       align: 'left',
       color: '#fde68a',
-      width: 5.9,
+      width: 5.6,
       position: '-2.85 -0.86 0.03',
       visible: false,
-      'wrap-count': 30,
+      'wrap-count': 64,
       baseline: 'top'
     });
 
@@ -485,7 +537,7 @@
     refs.panelContent.appendChild(refs.panelBorder);
     refs.panelContent.appendChild(refs.panelTitleBackdrop);
     refs.panelContent.appendChild(refs.panelTitle);
-    refs.panelContent.appendChild(refs.chartRoot);
+    refs.panelContent.appendChild(refs.tabsRoot);
     refs.panelContent.appendChild(refs.rowsRoot);
     refs.panelContent.appendChild(refs.statusText);
     refs.panelContent.appendChild(buildScopeBadge());
@@ -510,7 +562,6 @@
     syncToggleLabel(config);
     setVisible(config, state.visible);
     updateStatusText();
-    renderChartSelector(config);
     renderRows(config);
 
     if (config.adaptiveCorner) {

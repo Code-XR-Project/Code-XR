@@ -1,4 +1,4 @@
-// == agentFlowRuntime.js | textBatch (assembled per manifest.json; see COMPONENTS.md) ==
+// == codexrCityRuntime.js | textBatch (assembled per manifest.json; see COMPONENTS.md) ==
   // Draws every A-Frame text under a container as ONE mesh (#473).
   //
   // Each <a-text> is its own transparent mesh: one draw call and one entry in
@@ -128,7 +128,7 @@
       fog: true
     });
     var mesh = new T.Mesh(geometry, material);
-    mesh.name = 'agentFlowTextBatch';
+    mesh.name = 'codexrTextBatch';
     mesh.frustumCulled = false;
     // Labels are not pick targets; the hidden originals keep answering as before.
     mesh.raycast = function () {};

@@ -134,7 +134,7 @@
   /** "field (height): value" lines of a building, from the chart's own mapping. */
   function chartMetrics(chart, raw) {
     if (!raw || Array.isArray(raw.children)) { return []; }
-    var mapping = chart?.getAttribute?.('babia-boats');
+    var mapping = chart?.getAttribute?.(cityNameOf(chart));
     if (!mapping || typeof mapping !== 'object') { return []; }
     // windows/glow (BabiaXR 1.5.0) only when mapped: `none` names no field.
     return [['height', mapping.height], ['area', mapping.area], ['color', mapping.color],
@@ -552,7 +552,7 @@
 
   /** Does a card show what its building was, now that the chart is at rest? */
   function cardsBehind() {
-    if (chartOnTable()?.components?.['babia-boats']?.animation) { return false; }
+    if (root.CodeXRCommonRuntime?.cityChartOf?.(chartOnTable())?.animation) { return false; }
     return openRecords().some(isBehind);
   }
 
@@ -642,15 +642,18 @@
   // While the pointer rests on the preview card, how often it is checked again.
   var HOVER_HOLD_MS = 150;
 
-  // babia-boats has no `legend` switch (1.3.4, and still in 1.5.0): it draws
+  // A city (ours, and babia-boats before it) has no `legend` switch: it draws
   // a legend for every building and district on hover and on click, and
   // redraws the clicked ones on each update. It sizes them with
   // `legend_scale`, so 0 hides them all; in the views with cards the card
   // shows the same metrics and more. The previous value comes back on leaving
   // those views (MUTED_LEGEND_SCALE, configAndState).
 
+  /** The city component of the chart: ours or BabiaXR's, which answer alike. */
+  function cityNameOf(chart) { return root.CodeXRCommonRuntime?.cityChartNameOf?.(chart) || 'codexr-code-city'; }
+
   function boatsLegendScale(chart) {
-    var data = chart?.getAttribute?.('babia-boats');
+    var data = chart?.getAttribute?.(cityNameOf(chart));
     if (data && typeof data === 'object') { return data.legend_scale; }
     var match = typeof data === 'string' ? /(?:^|;)\s*legend_scale\s*:\s*([^;]+)/.exec(data) : null;
     return match ? Number(match[1]) : (data ? undefined : null);
@@ -667,7 +670,7 @@
 
   /** Unpins every building and district Babia pinned on `chart`; returns how many. */
   function dropBabiaPins(chart) {
-    var boats = chart?.components?.['babia-boats'];
+    var boats = chart?.components?.[cityNameOf(chart)];
     var interactions = boats?.interactions;
     if (!boats?.boxes?.forEach || typeof interactions?.drop !== 'function') { return 0; }
     var pinned = [];
@@ -695,10 +698,10 @@
       if (mute || scale === MUTED_LEGEND_SCALE) { dropBabiaPins(chart); }
       if (mute && scale !== MUTED_LEGEND_SCALE) {
         chart.__codexrLegendScale = scale === undefined ? 1 : scale;
-        chart.setAttribute('babia-boats', 'legend_scale', MUTED_LEGEND_SCALE);
+        chart.setAttribute(cityNameOf(chart), 'legend_scale', MUTED_LEGEND_SCALE);
         changed += 1;
       } else if (!mute && scale === MUTED_LEGEND_SCALE && chart.__codexrLegendScale !== undefined) {
-        chart.setAttribute('babia-boats', 'legend_scale', chart.__codexrLegendScale);
+        chart.setAttribute(cityNameOf(chart), 'legend_scale', chart.__codexrLegendScale);
         chart.__codexrLegendScale = undefined;
         changed += 1;
       }

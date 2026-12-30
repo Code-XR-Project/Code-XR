@@ -24,13 +24,17 @@
   // (row charts whose geometry is round or whose axis labels lie flat along
   // z: independent planar axes left the labels at raw size, flooding the
   // room floor, and made cylinders/spheres elliptical).
+  // 'self': the chart lays itself out in metres for its zone (the Code-XR city):
+  // its scale is 1, and only its place on the table is the table's business.
+  var CODE_CITY_COMPONENT_NAME = 'codexr-code-city';
   var FIT_MODE_BY_CHART_ID = {
     pie: 'uniform',
     donut: 'uniform',
     bubbles: 'uniform',
     bars: 'planar-uniform',
     cyls: 'planar-uniform',
-    cylsmap: 'planar-uniform'
+    cylsmap: 'planar-uniform',
+    city: 'self'
   };
   var FIT_MODE_BY_COMPONENT_NAME = {
     'babia-pie': 'uniform',
@@ -38,9 +42,13 @@
     'babia-bubbles': 'uniform',
     'babia-bars': 'planar-uniform',
     'babia-cyls': 'planar-uniform',
-    'babia-cylsmap': 'planar-uniform'
+    'babia-cylsmap': 'planar-uniform',
+    'codexr-code-city': 'self'
   };
-  var KNOWN_FIT_MODES = { uniform: true, 'planar-uniform': true };
+  var KNOWN_FIT_MODES = { uniform: true, 'planar-uniform': true, self: true };
+
+  /** One factor on the three axes: a 'uniform' chart, and the 'self' one, whose factor is whatever takes it to 1. */
+  function isSingleFactorFit(fitMode) { return fitMode === 'uniform' || fitMode === 'self'; }
   var UNIFORM_FIT_MARGIN = 0.98;
 
   // Clearance above the anchor plane, per chart. The anchor plane sits at the
@@ -96,6 +104,9 @@
 
   /** The containment data with the chart's own height cap folded into the band. */
   function resolveChartFitData(el, data) {
+    if (data && resolveChartFitMode(el) === 'self') {
+      return Object.assign({}, data, { selfFitted: true });
+    }
     var maxHeight = resolveChartMaxHeight(el);
     if (!maxHeight || !data || !(data.targetHeight > 0)) {
       return data;
@@ -173,11 +184,14 @@
       ? heightTargets.maxHeight / peakHeight
       : Number.POSITIVE_INFINITY;
 
+    if (data.selfFitted) {
+      widthCap = depthCap = heightCap = object3D.scale.x > 0 ? 1 / object3D.scale.x : 1;
+    }
     var rawFactor = Math.min(widthCap, depthCap, heightCap);
     if (!Number.isFinite(rawFactor) || rawFactor <= 0) {
       return null;
     }
-    var targetFactor = rawFactor * UNIFORM_FIT_MARGIN;
+    var targetFactor = data.selfFitted ? rawFactor : rawFactor * UNIFORM_FIT_MARGIN;
 
     // Uniformity survives the y clamp: if the clamp binds, every axis takes
     // the clamped factor.
@@ -203,7 +217,7 @@
       widthCap: widthCap,
       depthCap: depthCap,
       heightCap: heightCap,
-      heightOverflow: heightCap < 1 - toleranceRatio,
+      heightOverflow: !data.selfFitted && heightCap < 1 - toleranceRatio,
       overflowing: overflowing,
       converged: converged,
       limits: limits,

@@ -4,6 +4,13 @@
 
 #### Added
 
+- **The Code-XR city in every analysis** (#1567): classic, drill-down, historical comparison and project evolution open with the city of Agent Flow instead of Babia Boats.
+  - Same data: area, height, colour, windows and glow keep the metrics they had.
+  - Colour goes from green (low) through yellow and orange to red (high). A few extreme files do not paint all the others green.
+  - The windows metric lights that many windows of the building.
+  - Folders are districts with their own colours and their name on the front edge, as in Agent Flow. A folder keeps its colours on both sides of a comparison and along the movie.
+  - Babia Boats is still in the list of charts. If it was only the old default, your settings change to the city once.
+- **One scale for both sides of the historical comparison** (#1562): the same number has the same size, height and colour on the left and on the right.
 - **The avatars wave goodbye** (#1563), and the AI on the screen waves back, for everybody in the room.
   - There is no button for it yet: it is started from the page (`docs/collaboration/waving.md`).
 - **The table warns in Agent Flow** (#1130): its edge turns amber and a sign says why, without blinking or sound.
@@ -289,6 +296,9 @@
 
 #### Changed
 
+- **Smaller control panel** (#1565): the chart and each dimension are a tab that shows its current value, and only the options of the open one are listed.
+  - Every chart and metric can still be chosen. The panel is about half as tall and keeps its size from tab to tab.
+  - Bigger letters, and metric names that are no longer cut.
 - **Agent Flow opens nearer the table** (#1556): the city and the timeline are read without walking first.
 - **The guide and the Virtual screens panel start folded in Agent Flow** (#1560), each with a Show button. What somebody opens stays open. Virtual screens can be folded in every analysis.
 - **The buttons of the call are above the screen** (#1559), where the MCP planets do not cover them.
@@ -333,6 +343,7 @@
 
 #### Fixed
 
+- **The control panel no longer overlaps the table** (#1564), from any side and in every analysis, also when it is wide.
 - **Two guests who join at the same moment** (#1557) no longer stand on the same place.
 - **Download of cloudflared** (#1555): when it stops half way, the message says so, never an error about streams.
 - **The dependency graph of Code-XR joins each file with the ones it really imports**:

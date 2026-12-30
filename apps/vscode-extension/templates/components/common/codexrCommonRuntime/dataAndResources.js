@@ -35,6 +35,23 @@
     if (owner) { owner.disposables = []; }
   }
 
+  // The charts that draw a city over the tree: ours and BabiaXR's. Both answer
+  // to one contract (`boxes`, `figures`, `interactions`, `animation`,
+  // `data.legend_scale`), so whoever reads one reads the other.
+  const CITY_CHART_COMPONENTS = ['codexr-code-city', 'babia-boats'];
+
+  function isCityChartComponent(name) { return CITY_CHART_COMPONENTS.includes(name); }
+
+  /** The name of the city component an entity wears, or null. */
+  function cityChartNameOf(entity) {
+    return CITY_CHART_COMPONENTS.find(function (name) {
+      return !!entity?.components?.[name] || !!entity?.getAttribute?.(name);
+    }) || null;
+  }
+
+  /** The city component of an entity, once A-Frame has it, or null. */
+  function cityChartOf(entity) { return entity?.components?.[cityChartNameOf(entity)] || null; }
+
   /**
    * A boats tree re-rooted at the analysed folder. Folder rows split their
    * full `filePath` (`/home/ana/proj/src/a.ts`, the shared tree contract,

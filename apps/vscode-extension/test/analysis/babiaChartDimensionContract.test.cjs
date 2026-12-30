@@ -66,7 +66,11 @@ test('BabiaXR chart templates keep the audited dimension type contract', () => {
         { name: 'height', type: 'numeric', valueRule: 'numeric-finite' },
         { name: 'radius', type: 'numeric', valueRule: 'numeric-positive' },
     ]);
-    assertChartContract(templateCharts, 'boats', [
+    // The two cities share one list of dimensions.
+    for (const id of ['city', 'boats']) {
+        assert.match(templateCharts, new RegExp(`id: '${id}',[^{]*dimensions: CITY_DIMENSIONS`));
+    }
+    assertChartContract(`id: 'city' ${readProjectFile('src', 'core', 'charts', 'cityDimensions.ts')}`, 'city', [
         { name: 'area', type: 'numeric', valueRule: 'numeric-positive' },
         { name: 'height', type: 'numeric', valueRule: 'numeric-finite' },
         { name: 'color', type: 'any' },

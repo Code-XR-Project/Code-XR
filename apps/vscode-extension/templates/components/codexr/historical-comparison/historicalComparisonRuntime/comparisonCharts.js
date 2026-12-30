@@ -26,7 +26,7 @@
   }
 
   function isHierarchicalBoatsComponent(componentName) {
-    return componentName === 'babia-boats';
+    return componentName === 'babia-boats' || componentName === CITY_COMPONENT;
   }
 
   // Orientation comes from the canonical presentation profile of the chart the
@@ -179,8 +179,8 @@
   // and a switch back read the normal `data` (HIST-3).
   function createComparisonChartSource(side) {
     return function (chartId) {
-      if (CHART_ID_BY_COMPONENT['babia-boats'] === chartId) {
-        return { data: serializeInlineBabiaData(buildComparisonSideTree(side)), field: 'uid' };
+      if (chartId === 'boats' || chartId === 'city') {
+        return { data: serializeInlineBabiaData(buildComparisonSideTree(side)), field: 'uid', scaleGroup: COMPARISON_SCALE_GROUP };
       }
       return { from: comparisonDataSourceId(side) };
     };
@@ -204,7 +204,11 @@
       if (options?.inlineData) {
         delete chartData.from;
         chartData.data = serializeInlineBabiaData(options.inlineData);
-        chartData.field = 'uid';
+        if (componentName === CITY_COMPONENT) {
+          chartData.scaleGroup = COMPARISON_SCALE_GROUP;
+        } else {
+          chartData.field = 'uid';
+        }
       } else {
         delete chartData.data;
         chartData.from = sourceId;

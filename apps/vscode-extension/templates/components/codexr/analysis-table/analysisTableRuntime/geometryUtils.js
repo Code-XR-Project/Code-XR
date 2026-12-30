@@ -482,7 +482,8 @@
       if (node.visible === false && !isRoot) {
         return;
       }
-      if (node.visible !== false && node.geometry && !(shouldIgnoreNode && shouldIgnoreNode(node))) {
+      // An InstancedMesh's geometry is one instance at the origin: a city says so of its own.
+      if (node.visible !== false && node.geometry && !node.userData?.codexrNotMeasured && !(shouldIgnoreNode && shouldIgnoreNode(node))) {
         nodes.push(node);
       }
       var children = node.children;

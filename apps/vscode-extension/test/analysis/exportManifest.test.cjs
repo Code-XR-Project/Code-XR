@@ -298,6 +298,21 @@ test('refreshRuntimeCopies refreshes the shared common runtimes the analysis run
     assert.match(fs.readFileSync(path.join(folder, 'agentFlowRuntime.js'), 'utf8'), /common\(\)\.sceneText/);
 });
 
+test('an Agent Flow page from before the shared city takes it with its refreshed runtime (#1567)', async () => {
+    const register = /registerCodeXRCityRuntime/;
+    const read = (folder, name) => fs.readFileSync(path.join(folder, name), 'utf8');
+    const old = makeTempFolder();
+    fs.writeFileSync(path.join(old, 'agentFlowRuntime.js'), '// stale', 'utf8');
+    await refreshRuntimeCopies(old, projectRoot);
+    assert.match(read(old, 'agentFlowRuntime.js'), register);
+
+    const current = makeTempFolder();
+    for (const name of ['agentFlowRuntime.js', 'codexrCityRuntime.js']) { fs.writeFileSync(path.join(current, name), '// stale', 'utf8'); }
+    await refreshRuntimeCopies(current, projectRoot);
+    assert.match(read(current, 'codexrCityRuntime.js'), register);
+    assert.doesNotMatch(read(current, 'agentFlowRuntime.js'), register, 'once is enough');
+});
+
 test('refreshRuntimeCopies never touches main.js outside an XR scene folder', async () => {
     const folder = makeTempFolder();
     // No xrChartMappingUiRuntime.js marker: this shape is a LivePanel folder,

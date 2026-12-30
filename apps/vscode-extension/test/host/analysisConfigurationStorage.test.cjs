@@ -40,7 +40,7 @@ test('with no file, defaults are returned and written to <globalStorage>/codexr_
     assert.equal(storage.getConfigurationFilePath(), file);
     assert.equal(await storage.configurationExists(), true);
     const written = JSON.parse(fs.readFileSync(file, 'utf8'));
-    assert.equal(written.metadata.version, '1.0.0');
+    assert.equal(written.metadata.version, '1.1.0');
     assert.deepEqual(written.configuration, JSON.parse(JSON.stringify(config)), 'the defaults, as JSON keeps them');
 }));
 
@@ -58,6 +58,21 @@ test('a file written by an earlier version is read and merged over the defaults'
     const loaded = await second.loadConfiguration();
     assert.equal(loaded[key], `${defaults[key]}-changed`);
     assert.equal(await second.debugGetConfigurationFileContent(), JSON.stringify(stored));
+}));
+
+test('the old default chart, saved as if it had been chosen, becomes the city once; Babia Boats chosen since is kept (#1567)', () => withTempDir(async (dir) => {
+    const first = freshStorage(dir);
+    await first.loadConfiguration();
+    const file = first.getConfigurationFilePath();
+    const stored = JSON.parse(fs.readFileSync(file, 'utf8'));
+    for (const metadata of [{ version: '1.0.0' }, undefined]) {
+        fs.writeFileSync(file, JSON.stringify({ metadata, configuration: { ...stored.configuration, chartTypeFile: 'boats', chartTypeDirectory: 'bars' } }), 'utf8');
+        const storage = freshStorage(dir);
+        assert.deepEqual([await storage.getChartTypeFile(), await storage.getDirectoryChartType()], ['city', 'bars'], 'a chart of their choice is not touched');
+    }
+    const storage = freshStorage(dir);
+    await storage.chooseChart('file', 'boats');
+    assert.equal(await freshStorage(dir).getChartTypeFile(), 'boats');
 }));
 
 /** A storage of another window: the same folder, a copy of the module of its own. */

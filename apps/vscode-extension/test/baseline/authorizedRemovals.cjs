@@ -56,6 +56,11 @@ const AUTHORIZED_REMOVALS = {
         'components/codexr/voice/codexrVoiceRuntime/grammar.js',
         'components/codexr/voice/codexrVoiceRuntime/interpreter.js',
         'components/codexr/voice/codexrVoiceRuntime/nameMatcher.js',
+        // #1567 (Adrián, 30 Dec 2026: every analysis draws the city of Agent Flow): not gone, moved to
+        // the shared components/codexr/city/codexrCityRuntime/ under the same names.
+        'components/codexr/agent-flow/agentFlowRuntime/cityFacades.js',
+        'components/codexr/agent-flow/agentFlowRuntime/cityRooftops.js',
+        'components/codexr/agent-flow/agentFlowRuntime/textBatch.js',
     ],
     pythonCli: [
         // R7: the unread --output flag and the 'project' --type alias (W2-62).

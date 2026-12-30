@@ -147,8 +147,7 @@
     // `reason` is shown so the panel explains why it is not responding.
     setMappingControlsEnabled: function (enabled, reason) {
       state.mappingControlsLocked = !enabled;
-      setEntityInteractionEnabled(refs.rowsRoot, !!enabled);
-      setEntityInteractionEnabled(refs.chartRoot, !!enabled);
+      syncMappingInteraction();
       if (!enabled && reason) {
         setStatusMessage(String(reason), 'info', 0);
       } else if (enabled && state.statusLevel === 'info') {
@@ -207,6 +206,8 @@
     registerPanelView: registerPanelView,
     registerMappingCompanion: registerMappingCompanion,
     showPanelView: showPanelView,
+    // Opens the tab of a dimension, or 'chart', on this page only.
+    openMappingTab: openMappingTab,
     setPanelDock: setPanelDock,
     setPanelViewTitle: setPanelViewTitle,
     setPanelViewHeight: setPanelViewHeight,
@@ -264,7 +265,7 @@
       resolveChartDataSourceId: resolveChartDataSourceId,
       getSliceEntityId: getSliceEntityId,
       syncActiveChartDataSlice: syncActiveChartDataSlice,
-      PANEL_LAYOUT: PANEL_LAYOUT,
+      clearOfTable: clearOfTable,
       getGridButtonWidth: getGridButtonWidth,
       getOptionLabelWrapCount: getOptionLabelWrapCount,
       getGridButtonX: getGridButtonX

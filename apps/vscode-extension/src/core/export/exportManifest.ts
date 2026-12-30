@@ -661,6 +661,16 @@ async function readTemplateRuntime(folder: string, fileName: string): Promise<st
     return fs.existsSync(singleFilePath) ? fs.promises.readFile(singleFilePath, 'utf8') : null;
 }
 
+const CITY_RUNTIME = 'codexrCityRuntime.js';
+
+/** An Agent Flow page from before the shared city was a runtime of its own has no tag for it. */
+async function cityMissingBefore(fileName: string, copied: string[], componentsRoot: string): Promise<string> {
+    if (fileName !== 'agentFlowRuntime.js' || copied.includes(CITY_RUNTIME)) {
+        return '';
+    }
+    return `${await readTemplateRuntime(path.join(componentsRoot, 'city'), CITY_RUNTIME) ?? ''}\n`;
+}
+
 /**
  * Re-assemble from the current templates every runtime JS file that ALREADY
  * exists in the copy (overwrite-existing-only; never adds files). Without
@@ -694,7 +704,8 @@ export async function refreshRuntimeCopies(
         for (const folder of runtimeFolders) {
             const content = await readTemplateRuntime(folder, fileName);
             if (content !== null) {
-                await fs.promises.writeFile(path.join(destinationPath, fileName), content, 'utf8');
+                const before = await cityMissingBefore(fileName, rootJsFiles, componentsRoot);
+                await fs.promises.writeFile(path.join(destinationPath, fileName), before + content, 'utf8');
                 refreshed.push(fileName);
                 break;
             }
