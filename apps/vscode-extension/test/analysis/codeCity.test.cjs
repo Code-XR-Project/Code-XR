@@ -91,6 +91,20 @@ test('the colour goes from green for the low numbers to red for the high ones', 
     assert.notEqual(runtime.metricColor('Python', texts), runtime.metricColor('Go', texts));
 });
 
+test('files with nothing to measure do not take the green from the lowest real number (#1570)', () => {
+    const { runtime, pure } = load();
+    // JetUML's cyclomatic complexity: some 0 without functions, half of the project at 1.
+    const colors = [[0, 48], [1, 167], [2, 100], [3, 25], [9, 8]].flatMap(([value, count]) => Array(count).fill(value));
+    const domain = pure.metricDomain(colors.map((color) => ({ area: 1, height: 1, color })));
+    const [green, , , red] = pure.METRIC_RAMP;
+    assert.deepEqual([0, 1, 3, 9].map((value) => runtime.metricColor(value, domain)), [green, green, red, red]);
+    assert.ok(![green, red].includes(runtime.metricColor(2, domain)));
+
+    const oneLow = pure.metricDomain(Array.from({ length: 40 }, (_, at) => ({ area: 1, height: 1, color: at ? 5 : 0 })));
+    assert.equal(runtime.metricColor(0, oneLow), green);
+    assert.equal(runtime.metricColor(5, oneLow), red, 'the only different one is told apart');
+});
+
 test('footprints and heights are proportional to their metric, inside the zone', () => {
     const { pure } = load();
     const city = pure.flattenTree(tree(file('.', 'big.ts', 400, 20), file('.', 'half.ts', 200, 10), file('.', 'low.ts', 100, 0)));

@@ -13,7 +13,7 @@ Issue #1567. The city that Agent Flow draws is a component of its own, and it is
 | Light of the building | The **glow** metric |
 | Terraces, their colours and names | The folders, as in [districts.md](districts.md) |
 
-- The colours are spread between the lowest number and the one that 95 of every 100 buildings do not pass. The few above it are red too. With the maximum instead, one huge file would leave all the others green.
+- The colours start at the number a quarter of the buildings do not pass, and end at the one that 95 of every 100 do not pass. Everything below is green and everything above is red. With the maximum instead, one huge file would leave all the others green; with the minimum, a few files with nothing to measure (0) would leave the best of the others yellow (#1570).
 - Window style, plan and rooftops come from the path of the file and mean nothing, as in [buildings.md](buildings.md).
 - Click a building or a folder to keep its card. Everybody in the room sees it.
 
