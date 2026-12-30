@@ -43,6 +43,7 @@ import { deviceOf, type Device } from './expelledPeople';
 import * as audience from './roomAudience';
 import * as sharedState from './roomSharedState';
 import { publishMicrophone, relayVoice, setApart, setMicrophone } from './voiceRelay';
+import { AVATAR_WAVE_MESSAGE, wave } from './waves';
 import { welcomeOnce } from './roomWelcome';
 import { shareInteraction } from './sharedInteractions';
 import { isVisitor, resolveRejoin, socketsOf } from './roomRejoin';
@@ -122,7 +123,7 @@ export interface CollaborationApplicationMessageContext {
 
 type PeerHandler = (registry: CollaborationRoomRegistry, peer: CollaborationPeer, payload: Record<string, unknown>) => void;
 
-/** The messages a peer sends about itself: presence, microphone, presenting, and its camera for its other local views. */
+/** The messages a peer sends about itself: presence, microphone, waving, presenting, and its camera for its other local views. */
 const PEER_HANDLERS = new Map<string, PeerHandler>([
     ['presence-update', sharedState.updatePresence],
     ['self-view', relaySelfView],
@@ -131,6 +132,7 @@ const PEER_HANDLERS = new Map<string, PeerHandler>([
     ['microphone-apart', setApart],
     ['voice-ears', relayToOwnViews('voice-ears')],
     ['agent-reading', relayToOwnViews('agent-reading')],
+    [AVATAR_WAVE_MESSAGE, wave],
     ['presenter-started', (registry, peer) => sharedState.startPresenter(registry, peer)],
     ['presenter-stopped', sharedState.stopPresenter],
 ]);

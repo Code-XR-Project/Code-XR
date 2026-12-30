@@ -89,6 +89,10 @@
       kickParticipant(peerId) {
         return send({ type: 'participant-kick', roomId: shared.roomId, payload: { peerId } });
       },
+      /** #1563: the avatar of this person waves, for everybody else, and the AI on the screen waves back. */
+      wave() {
+        return send({ type: 'avatar-wave', roomId: shared.roomId });
+      },
       startPresentation() {
         return send({ type: 'presenter-started', roomId: shared.roomId });
       },

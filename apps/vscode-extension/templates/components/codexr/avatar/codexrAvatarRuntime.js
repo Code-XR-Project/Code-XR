@@ -42,6 +42,12 @@
     prompting: 'color: #15803d; opacity: 0.92; transparent: true; shader: flat',
   };
   const VOICE_CHECK_MS = 120;
+  // The goodbye (#1563) is the model's own Wave with the hand going from side to
+  // side for longer: this stretch of it, two swings that end as they begin
+  // (seconds), is played twice more before the arm comes down.
+  const SWINGS = { from: 2 / 3, to: 17 / 12, more: 2 };
+  // Less than the clip takes, so the change back to idle starts before it repeats.
+  const WAVE_MS = 3200;
   const SKINS = [
     { id: 'avatar-1', label: 'Azure', color: '#38bdf8' },
     { id: 'avatar-2', label: 'Amber', color: '#f59e0b' },
@@ -213,6 +219,37 @@
     return preferred?.name || (Number.isInteger(fallbackIndex) ? clips[fallbackIndex]?.name : '') || '';
   }
 
+  /** The clip of the goodbye, made from the model's Wave; null when the model has none. */
+  function goodbyeClip(clips) {
+    const wave = (clips || []).find(function (clip) { return clip.name === 'Wave'; });
+    if (!wave || !(wave.duration >= SWINGS.to)) {
+      return null;
+    }
+    const span = SWINGS.to - SWINGS.from;
+    // Half a frame: the keys sit on the ends of the stretch, give or take a rounding.
+    const slack = 1 / 48;
+    const tracks = wave.tracks.map(function (track) {
+      const size = track.values.length / track.times.length;
+      const times = [];
+      const values = [];
+      const copy = function (after, until, shift) {
+        track.times.forEach(function (time, index) {
+          if (time > after + slack && time <= until + slack) {
+            times.push(time + shift);
+            values.push(...track.values.slice(index * size, (index + 1) * size));
+          }
+        });
+      };
+      copy(-1, SWINGS.to, 0);
+      for (let turn = 1; turn <= SWINGS.more; turn += 1) {
+        copy(SWINGS.from, SWINGS.to, span * turn);
+      }
+      copy(SWINGS.to, Infinity, span * SWINGS.more);
+      return new track.constructor(track.name, times, values);
+    });
+    return new global.THREE.AnimationClip('Goodbye', wave.duration + (span * SWINGS.more), tracks);
+  }
+
   function registerAFrameComponent() {
     const AFRAME = global.AFRAME;
     if (!AFRAME || AFRAME.components['codexr-avatar']) {
@@ -240,7 +277,8 @@
         this.labelLook = LABEL_LOOKS.quiet;
         this.currentAnimation = '';
         this.modelActive = false;
-        this.clips = { idle: '', walk: '', run: '' };
+        this.clips = { idle: '', walk: '', run: '', wave: '' };
+        this.waveLeft = 0;
         this.buildAvatar();
         this.unsubscribeAssets = this.assetManager.subscribe(() => this.syncModel());
         this.syncModel();
@@ -283,6 +321,19 @@
         rightLeg.setAttribute('position', '0.11 -1.35 0');
         this.proceduralParts = [torso, head, hips, leftLeg, rightLeg];
         this.proceduralParts.forEach((part) => this.proceduralRoot.appendChild(part));
+
+        // It has no arms; one shows while it waves, turning at the shoulder.
+        const arm = createPrimitive(document, 'cylinder', skin.color, 'radius: 0.045; height: 0.5');
+        const palm = createPrimitive(document, 'sphere', skin.color, 'radius: 0.075');
+        arm.setAttribute('position', '0 0.25 0');
+        palm.setAttribute('position', '0 0.54 0');
+        this.waveArm = document.createElement('a-entity');
+        this.waveArm.setAttribute('position', '0.24 -0.28 0');
+        this.waveArm.setAttribute('visible', false);
+        this.waveArm.appendChild(arm);
+        this.waveArm.appendChild(palm);
+        this.proceduralRoot.appendChild(this.waveArm);
+        this.proceduralParts.push(arm, palm);
 
         this.modelEl.setAttribute('position', `0 ${-EYE_HEIGHT} 0`);
         this.modelEl.setAttribute('rotation', '0 180 0');
@@ -364,10 +415,15 @@
 
       handleModelLoaded: function (event) {
         const model = event.detail?.model;
+        const goodbye = goodbyeClip(model?.animations);
+        if (goodbye) {
+          model.animations.push(goodbye);
+        }
         this.clips = {
           idle: resolveAnimationClip(model, ['idle', 'stand', 'breath'], null),
           walk: resolveAnimationClip(model, ['walk'], 1),
           run: resolveAnimationClip(model, ['run', 'jog'], 2),
+          wave: goodbye?.name || '',
         };
         this.modelActive = true;
         this.fitModelToAvatarHeight(model);
@@ -494,14 +550,32 @@
           bodyPosition.z - previousPosition.z,
         );
         const speed = horizontalDistance / Math.max(0.001, delta / 1000);
+        this.waveLeft = speed > 0.08 ? 0 : Math.max(0, this.waveLeft - delta);
+        this.moveWaveArm();
         if (speed > 1.4) {
           this.playAnimation('run');
           this.lastMovementAt = time;
         } else if (speed > 0.08) {
           this.playAnimation('walk');
           this.lastMovementAt = time;
+        } else if (this.waveLeft > 0) {
+          this.playAnimation('wave');
         } else if (time - this.lastMovementAt > 220) {
           this.playAnimation('idle');
+        }
+      },
+
+      /** #1563: raises an arm and waves, until it is done or its person walks. */
+      wave: function () {
+        if (!(this.waveLeft > 0)) {
+          this.waveLeft = WAVE_MS;
+        }
+      },
+
+      moveWaveArm: function () {
+        setVisible(this.waveArm, this.waveLeft > 0);
+        if (this.waveLeft > 0 && this.waveArm.object3D) {
+          this.waveArm.object3D.rotation.z = -0.35 + (Math.sin(this.waveLeft / 110) * 0.4);
         }
       },
 
@@ -616,6 +690,7 @@
     formatBytes,
     getSkin,
     createAssetManager,
+    goodbyeClip,
     getAssetManager: function (win) { return getAssetManager(win || global); },
     configureAsset: function (configuration) {
       return getAssetManager(global).configure(configuration || {});

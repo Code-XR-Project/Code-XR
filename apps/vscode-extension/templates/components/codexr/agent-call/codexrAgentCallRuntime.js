@@ -420,24 +420,19 @@
     });
 
     let mixer = new T.AnimationMixer(model);
-    let clip = function (name) {
-      let found = gltf.animations.find(function (entry) { return entry.name === name; });
-      return found ? mixer.clipAction(found) : null;
-    };
-    let idle = clip(IDLE_CLIP);
+    let clip = function (name) { return gltf.animations.find(function (entry) { return entry.name === name; }); };
+    let action = function (found) { return found ? mixer.clipAction(found) : null; };
+    let idle = action(clip(IDLE_CLIP));
     idle?.play();
-    let wave = clip(WAVE_CLIP);
-    if (wave) {
-      wave.setLoop(T.LoopOnce, 1);
-      mixer.addEventListener('finished', function (event) {
-        if (event.action === wave) { wave.fadeOut(0.35); idle?.reset().fadeIn(0.35).play(); }
-      });
-    }
+    // The avatars' own goodbye, so that everybody waves alike (#1563).
+    let waves = { hello: action(clip(WAVE_CLIP)), goodbye: action(root.CodeXRAvatarRuntime?.goodbyeClip?.(gltf.animations)) };
+    [waves.hello, waves.goodbye].forEach(function (wave) { wave?.setLoop(T.LoopOnce, 1); });
+    mixer.addEventListener('finished', function (event) { event.action.fadeOut(0.35); idle?.reset().fadeIn(0.35).play(); });
 
     // Linear half floats: an 8-bit linear target would band the dark backdrop.
     let target = new T.WebGLRenderTarget(1, 1, { type: T.HalfFloatType, samples: 4 });
     return {
-      scene: set, camera: camera, target: target, mixer: mixer, idle: idle, wave: wave,
+      scene: set, camera: camera, target: target, mixer: mixer, idle: idle, waves: waves, wave: null, gesture: 'hello',
       head: head, restHead: head.getWorldQuaternion(new T.Quaternion()), neck: new T.Quaternion(), brows: brows, mouth: mouth,
       mouthWidth: mouth.scale.x * size.x * 0.115,
       eased: { pitch: 0, yaw: 0, roll: 0, surprised: 0, sway: 0, mouth: 0 },
@@ -470,6 +465,7 @@
     });
     // A new caller waves.
     face.greeted = false;
+    face.gesture = 'hello';
     face.dirty = true;
   }
 
@@ -528,6 +524,7 @@
 
   function greet(face) {
     face.greeted = true;
+    face.wave = face.waves[face.gesture] || face.waves.hello;
     if (!face.wave || common().prefersReducedMotion()) { return; }
     face.idle?.fadeOut(0.2);
     face.wave.reset().fadeIn(0.2).play();
@@ -788,7 +785,11 @@
     if (state.client !== client) {
       state.stopGreetings?.();
       state.client = client;
-      state.stopGreetings = client.onMessage('agent-greeting', function (message) { showGreeting(message?.payload); });
+      let stops = [
+        client.onMessage('agent-greeting', function (message) { showGreeting(message?.payload); }),
+        client.onMessage('avatar-wave', waveBack)
+      ];
+      state.stopGreetings = function () { stops.forEach(function (stop) { stop(); }); };
     }
     if (state.asked || root.document?.visibilityState === 'hidden' || !client.getState?.().peerId || root.CodeXRVoiceRuntime?.canSound?.() === false) { return; }
     // The tab keeps its own id: a reload is not a new arrival.
@@ -807,8 +808,22 @@
     let text = String(payload?.text || '').slice(0, 120);
     if (!text || !state.active) { return; }
     state.greeting = { text: text, until: Date.now() + GREETING_MS };
-    if (state.faces[0]) { state.faces[0].greeted = false; state.faces[0].dirty = true; }
+    if (state.faces[0]) { askToWave(state.faces[0], 'hello'); }
     renderGreeting();
+  }
+
+  function askToWave(face, gesture) {
+    face.gesture = gesture;
+    face.greeted = false;
+    face.dirty = true;
+  }
+
+  /** #1563: somebody in the room waves: the AI, and whoever is out working for it, wave back. */
+  function waveBack() {
+    if (!state.active) { return; }
+    state.tiles.forEach(function (tile) {
+      if (tile.face && !tile.face.wave?.isRunning()) { askToWave(tile.face, 'goodbye'); }
+    });
   }
 
   /** The words over the face, along the top of the panel, until they have been said and read. */
@@ -913,7 +928,7 @@
         robot: state.robot
       };
     },
-    __testing: { crewNow: crewNow, crewPhase: crewPhase, crewCaption: crewCaption, layoutTiles: layoutTiles, barOf: barOf, MAX_TILES: MAX_TILES, FAREWELL_MS: FAREWELL_MS, phaseOf: phaseOf, captionOf: captionOf, readPresence: readPresence, loadFaces: loadFaces, FACE_RETRY_MS: FACE_RETRY_MS, animateFace: animateFace, POSES: POSES, state: state, refresh: refresh, applyPreferences: applyPreferences, meet: meet, showGreeting: showGreeting }
+    __testing: { crewNow: crewNow, crewPhase: crewPhase, crewCaption: crewCaption, layoutTiles: layoutTiles, barOf: barOf, MAX_TILES: MAX_TILES, FAREWELL_MS: FAREWELL_MS, phaseOf: phaseOf, captionOf: captionOf, readPresence: readPresence, loadFaces: loadFaces, FACE_RETRY_MS: FACE_RETRY_MS, animateFace: animateFace, POSES: POSES, state: state, refresh: refresh, applyPreferences: applyPreferences, meet: meet, waveBack: waveBack, showGreeting: showGreeting }
   };
 
   if (root.document) {

@@ -77,6 +77,8 @@ async function kit({ target, work }, build, args) {
   const home = path.join(work, 'kit-home-' + build);
   fs.mkdirSync(path.join(home, 'python-env'), { recursive: true });
   if (!fs.existsSync(path.join(home, 'python-env', 'venv'))) { fs.symlinkSync(VENV, path.join(home, 'python-env', 'venv'), 'dir'); }
+  // The record a finished set-up leaves: without it the kit takes the environment for a half-made one.
+  fs.writeFileSync(path.join(home, 'python-env', 'state.json'), '{}');
   const client = startMcp({
     root: target, args, bin: path.join(KIT, build, 'lib', 'codexr.js'),
     env: { CODEXR_HOME: home, CLAUDE_CONFIG_DIR: path.join(work, 'claude'), PATH: standInCloudflared(work) },

@@ -64,6 +64,8 @@ The names are random; what matters is that they and the roles do not change acro
 
 `agent-voice.cjs [--in extension|claude]` (#1191): the host talks to a stand-in AI chat and the LAN and tunnel guests hear Code-XR's real voice, measured at each page's loudspeakers. First each is greeted by name as they arrive (#1200), also when one comes back in a new tab and not after a reload. A fourth browser, with the sound policy people have, checks that the click on the page that asks the name (#1203) is enough to hear it, and that a page with no click waits for one. Then each mutes it alone (under the virtual screen, folded away too), and no text of the chat reaches a guest. Needs `CODEXR_SPEECH_MODELS`, a `speech-models` folder with the voice downloaded. Ends with `EVERYBODY HEARS IT`.
 
+`waves.cjs` (#1563): a real scene of `/code-xr` with the host and two people of the local network; one waves, then all, and each page must show the others waving and the AI waving back. Needs no voice models. About a minute. Ends with `EVERYBODY WAVES`.
+
 `room-voice.cjs` (#367, #1227): the host, a LAN guest and a tunnel guest talk to each other with real voices, measured at each page's loudspeakers, with the delay from mouth to ear; each silences and turns down the others; the host says "Code XR" and the prompt reaches a stand-in chat, in a page and in an emulated headset; a guest who says it calls nothing, not even through the host's loudspeakers. The microphones have no echo cancelling, so it is the worst case. Needs `CODEXR_SPEECH_MODELS` with both models. About two and a half minutes. Ends with `EVERYBODY TALKS`.
 
 ## What it cannot do
