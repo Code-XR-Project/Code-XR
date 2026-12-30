@@ -288,6 +288,7 @@ test('the city is the identity chart of the movie whatever the scene was generat
     // The other city, chosen for the scene, is a city too.
     const boatsScene = loadRuntime({ chartId: 'boats', availableCharts: [{ id: 'boats' }, { id: 'city' }] });
     assert.equal(boatsScene.__testing.getDefaultChartId(), 'boats');
+    assert.equal(boatsScene.__testing.getActiveChartId(), 'boats', 'the movie opens with it');
 
     const citylessScene = loadRuntime({
         chartId: 'bars',

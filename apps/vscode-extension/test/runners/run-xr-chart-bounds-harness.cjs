@@ -18,7 +18,7 @@ const { createFakeVscode, fakeExtensionContext, withFakeVscode } = require('../h
 const { launchHarnessChromium } = require('../helpers/harnessBrowser.cjs');
 
 const projectRoot = path.resolve(__dirname, '..', '..');
-const CHART_TYPES = (process.env.CODEXR_CHART_BOUNDS_TYPES || 'bars,barsmap,cyls,cylsmap,pie,donut,bubbles,boats').split(',');
+const CHART_TYPES = (process.env.CODEXR_CHART_BOUNDS_TYPES || 'bars,barsmap,cyls,cylsmap,pie,donut,bubbles,boats,city').split(',');
 const ROW_COUNTS = (process.env.CODEXR_CHART_BOUNDS_ROWS || '3,30,300').split(',').map(Number);
 // How long a chart may take to settle; CODEXR_CHART_BOUNDS_SETTLE_MS
 // overrides it. The 300-file pie once had 60 s here, and the 30-file pie still
@@ -40,8 +40,10 @@ const FIELD_TYPES = {
     cyclomaticComplexityNumber: 'numeric', fileSizeBytes: 'numeric',
 };
 
+const CITY_MAPPING = { area: 'functionCount', height: 'totalLines', color: 'cyclomaticComplexityNumber' };
 const MAPPINGS = {
-    boats: { area: 'functionCount', height: 'totalLines', color: 'cyclomaticComplexityNumber' },
+    boats: CITY_MAPPING,
+    city: CITY_MAPPING,
     bars: { x_axis: 'fileName', height: 'totalLines' },
     barsmap: { x_axis: 'fileName', z_axis: 'language', height: 'totalLines' },
     cyls: { x_axis: 'fileName', height: 'totalLines', radius: 'cyclomaticComplexityNumber' },
@@ -161,7 +163,7 @@ function probeChart(table) {
     });
     const data = containment.data;
     const overhang = (min, max, center, size) => Math.max(0, (center - size / 2) - min, max - (center + size / 2));
-    const component = Object.keys(el.components).find((name) => name.startsWith('babia-'));
+    const component = Object.keys(el.components).find((name) => name.startsWith('babia-') || name === 'codexr-code-city');
     const status = containment.getChartStatus();
     return {
         meshes,
@@ -182,7 +184,7 @@ async function checkScene(browser, chartId, rowCount, workRoot) {
     const directory = path.join(workRoot, `${chartId}-${rowCount}`);
     await generateScene(directory, chartId, rowCount);
     const html = fs.readFileSync(path.join(directory, 'index.html'), 'utf8');
-    const budgeted = chartId !== 'boats';
+    const budgeted = !['boats', 'city'].includes(chartId);
     if (budgeted) {
         // CHARTS-6: the generated chart reads the row slice from its first build.
         assert.match(html, new RegExp(`id="${SLICE_ID}"`), `${chartId}: slice entity missing`);

@@ -83,7 +83,8 @@
     timer: null,
     status: '',
     statusLevel: 'info',
-    activeChartId: 'city',
+    // Null until the mode opens: getDefaultChartId says which one it opens with.
+    activeChartId: null,
     // Files whose buildings carry the anomaly highlight right now (#622).
     highlightedFiles: [],
     lastAnomalyFlight: null,
