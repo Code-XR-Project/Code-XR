@@ -4,6 +4,13 @@
 
 #### Added
 
+- **Open files and folders in the project evolution and the historical comparison** (#1581): click a building or a district and press Analyze, as in the classic analysis.
+  - The movie stays on its commit and goes on playing, now with that folder or with the functions of that file.
+  - The comparison shows both versions of the file or folder, side by side.
+  - Same bar as always: Back, Forward, Home and the path.
+  - When a commit does not have the file, the table says so.
+  - The cards of the classic analysis replace the BabiaXR legends in both.
+  - Everybody in the room jumps together and sees the same cards.
 - **Choose what the city shows in Agent Flow** (#1573): **City data**, in the panel, opens a second panel beside it with what the area, the height and the colour of the buildings are.
   - Area and height: lines, complexity, functions or dependents. The area can also be the same for all.
   - Colour: what the AI did (as until now), lines, complexity, functions, dependents or language, with its scale.

@@ -82,7 +82,8 @@
     var config = getConfig();
     // Another person's change made while this page plays the movie lands when
     // playback pauses (COLLAB-SYNC-3): setMappingControlsEnabled asks again.
-    if (!config || state.mappingControlsLocked) {
+    // The one that comes while an analysis has no chart yet lands with its chart.
+    if (!config || state.mappingControlsLocked || (!isDelegatedEntityApply() && !getChartEntities(config).length)) {
       return false;
     }
     var fields = fieldsByChart(entry.items);

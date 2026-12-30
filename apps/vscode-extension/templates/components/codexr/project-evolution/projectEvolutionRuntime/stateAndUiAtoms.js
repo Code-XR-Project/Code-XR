@@ -60,6 +60,8 @@
     // frame: playback and seeking stay locked until it settles.
     applyingMapping: false,
     mappingChangeQueued: false,
+    // The movie was opened on another target meanwhile (drilledMovie.js).
+    redrawQueued: false,
     // Whether the movie was playing when the user left the mode, so re-entry
     // resumes playback and not just the frame position.
     resumePlayback: false,
@@ -85,6 +87,10 @@
     statusLevel: 'info',
     // Null until the mode opens: getDefaultChartId says which one it opens with.
     activeChartId: null,
+    // The controller's context while the movie shows the functions of a file
+    // ('' otherwise), and the chart of the whole movie meanwhile (drilledMovie.js).
+    schemaKey: '',
+    wholeChartId: null,
     // Files whose buildings carry the anomaly highlight right now (#622).
     highlightedFiles: [],
     lastAnomalyFlight: null,
@@ -140,9 +146,10 @@
       || Promise.resolve(false);
   }
 
+  /** The charts and fields of what is on the table: the scene's own, or those of a file the movie was opened on. */
   function config() {
     var script = doc().getElementById?.('codexr-tooling-config-xr-mapping-ui');
-    try { return JSON.parse(script.textContent || '{}'); } catch { return {}; }
+    try { return Object.assign(JSON.parse(script.textContent || '{}'), state.schemaKey ? state.result?.drill?.controllerSchema : null); } catch { return {}; }
   }
 
   // Scene helpers shared by every analysis runtime: codexrCommonRuntime.js is

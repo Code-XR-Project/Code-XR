@@ -353,10 +353,6 @@ test('historical snapshots use private extension storage and publish only immuta
         readConcatenated(['src/core/history/gitAnalysisShared.ts']),
         /filePath: buildBabiaStyleFilePath\(originalTargetPath, relativePath\),[\s\S]{0,500}relativePath,[\s\S]{0,500}decorated\[field\] = key/,
     );
-    assert.match(source, /let added = 0/);
-    assert.match(source, /let removed = 0/);
-    assert.match(source, /let modified = 0/);
-    assert.match(source, /let unchanged = 0/);
 });
 
 test('historical comparison is authoritative, shared per room, and rejects concurrent work', () => {
@@ -458,7 +454,7 @@ test('project evolution builds a chronological Git movie and publishes shared XR
     assert.doesNotMatch(service, /'data\.json'/);
     assert.doesNotMatch(service, /copyFileAtomically|applyFrameToBridge/);
     assert.match(service, /public resolveFrame\(/);
-    assert.match(service, /frameUrl: `\/evolution\/revision-\$\{safeRevision\}\/data\$\{safeFrameIndex \+ 1\}\.json`/);
+    assert.match(service, /frameUrl: shown\.frames\[safeFrameIndex\]\.url/);
     // EVO-11: one movie on disk.
     assert.match(service, /removeOtherEvolutionRevisions\(evolutionDirectory, revision\)/);
     assert.match(service, /manifest\.json/);

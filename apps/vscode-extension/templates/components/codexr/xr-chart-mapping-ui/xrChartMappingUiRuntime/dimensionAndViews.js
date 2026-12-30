@@ -1,9 +1,14 @@
 // == xrChartMappingUiRuntime.js | dimensionAndViews (assembled per manifest.json; see COMPONENTS.md) ==
+  /** The context of the analysis on the table, also while it shows rows of the other kind (setSchemaOverride). */
+  function analysisContextId() {
+    return state.schemaOverride ? state.schemaBase.contextId : state.activeMappingContextId;
+  }
+
   // Modes whose runtime owns the identity of its chart rebuild it themselves
   // from the confirmation event: project evolution (its movie chart) and the
   // drill-down (its drilled chart, built from its own producer).
   function isDelegatedEntityApply() {
-    return state.activeMappingContextId === 'project-evolution' || state.mode === 'drill-down';
+    return analysisContextId() === 'project-evolution' || state.mode === 'drill-down';
   }
 
   /** The person picked a field for an axis: everyone sees it at once, and it goes back if the chart cannot be drawn. */
@@ -142,7 +147,7 @@
   // context/view switches — never rebuilt.
 
   function getActiveMappingCompanion() {
-    return state.mappingCompanions[state.activeMappingContextId] || null;
+    return state.mappingCompanions[analysisContextId()] || null;
   }
 
   // Panel layout constants shared by the side-companion geometry. The base

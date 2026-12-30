@@ -96,7 +96,9 @@ Each table (classic, drill-down, evolution, comparison) keeps its own mapping. A
 | Compare two commits | Everyone | server | `historical-comparison/.../compareFlowAndMessages.js` |
 | Cancel a comparison | Everyone; the host or this computer only | server | the same |
 | Pickers of commits and branches | Me until I press the button | no | `../common/codexrGitRefPickerRuntime.js` |
-| Click on a building: BabiaXR's legend stays open | Everyone | shared, `charts:pins` | `collaboration/codexrCollaborationRuntime/sharedInteractions.js` |
+| Click on a building or a district: its card stays open | Everyone | shared, `drill-down:pins` | `drill-down/drillDownRuntime/sharedPins.js` |
+| Open a file or a folder, breadcrumbs, Back, Forward, Home | Everyone; the movie keeps its frame and goes on playing | server | `breadcrumbBar.js`, `inspectorCard.js`, `src/core/server/analysis/drillDownBridge.ts` |
+| Click on a building when the analysis is of one file: its legend stays open | Everyone | shared, `charts:pins` | `collaboration/codexrCollaborationRuntime/sharedInteractions.js` |
 
 ## Screens and the guide
 
@@ -181,6 +183,7 @@ What the chat does because of it reaches everyone as steps of Agent Flow.
 | F33 | Drill-down: a card opened offline stayed on that page alone when the others went to another folder and came back | Once a second the common component closes the cards of a table the room has left, on any page |
 | F34 | On cylinders, bubbles and pies, picking a field that is zero everywhere left that person's chart broken, without a word and without telling the room | The pick is refused and the panel says why |
 | F35 | Drill-down: going quickly from a folder to a file raised an error on the page, because the folder's city received the rows of the file | The city ignores rows that have no path (`babiaCompat.js`) |
+| F36 | Evolution and comparison opened on a file: the card of a function that a guest opened did not appear to the host, because the card was found by the signature, which guests do not receive | It is found by the name of the function and, when the file repeats it, by which one it is |
 
 F17 to F20 were found with a check that now runs on every step of the harness: nothing a guest receives, over HTTP or a WebSocket, may name the folder above the project or say what a note says.
 

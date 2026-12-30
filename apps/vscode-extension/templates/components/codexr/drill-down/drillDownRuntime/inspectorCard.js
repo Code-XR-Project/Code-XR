@@ -8,18 +8,22 @@
   // toward the camera of whoever looks at it: each viewer's scene draws its
   // own, the clicked ones for everyone in the room (sharedPins.js).
 
-  function viewContext() {
-    var entityState = state.entity || {};
-    var mode = currentMode();
+  /** `side`: the city of the comparison that is looked at, '' elsewhere. */
+  function viewContext(side) {
+    var entityState = tableEntity() || {};
+    var drilled = followsTarget();
     var config = readMappingConfig();
-    var kind = mode === MODE
+    var kind = drilled
       ? entityState.target?.kind
       : (entityState.homeKind || config.targetType);
-    var currentPath = mode === MODE ? entityState.targetPath : entityState.homePath;
+    var currentPath = drilled ? entityState.targetPath : entityState.homePath;
     // A drilled folder's tree is built on `drillPath` (`<folder>/<relative path>`):
     // its district uids hang from the folder's parent.
-    var treeBase = mode === MODE && entityState.treeField === 'drillPath' ? parentPath(entityState.targetPath) : '';
-    return { viewKind: kind === 'file' ? 'file' : 'directory', rootPath: entityState.rootPath || '', currentPath: currentPath || '', treeBase: treeBase || '' };
+    var treeBase = drilled && entityState.treeField === 'drillPath' ? parentPath(entityState.targetPath) : '';
+    return {
+      viewKind: kind === 'file' ? 'file' : 'directory', rootPath: entityState.rootPath || '', currentPath: currentPath || '', treeBase: treeBase || '',
+      side: side || '', versioned: isHistoryMode(currentMode())
+    };
   }
 
   function readMappingConfig() {
@@ -31,21 +35,23 @@
   function isShowing(kind, absolutePath) {
     var context = viewContext();
     var relative = relativeTo(context.rootPath, absolutePath);
-    var shown = currentMode() === MODE ? state.entity?.target : (state.entity ? { kind: state.entity.homeKind, relativePath: state.entity.homeRelativePath } : null);
+    var entityState = tableEntity();
+    var shown = followsTarget() ? entityState?.target : (entityState ? { kind: entityState.homeKind, relativePath: entityState.homeRelativePath } : null);
     return !!shown && relative !== null && shown.kind === kind && shown.relativePath === relative;
   }
 
   function requestOpen(kind, absolutePath) {
     closeCard();
     if (send('drilldown-open', { path: absolutePath, kind: kind })) {
-      showPendingLocally(relativeTo(state.entity?.rootPath, absolutePath) || baseName(absolutePath));
+      showPendingLocally(relativeTo(tableEntity()?.rootPath, absolutePath) || baseName(absolutePath));
     }
   }
 
   function cardActions(target, metrics, raw) {
     var actions = [];
-    var outsideReason = 'Outside ' + (state.entity?.rootLabel || 'the analysed folder');
-    var insideKnown = !state.entity?.rootPath || target.inside;
+    var entityState = tableEntity();
+    var outsideReason = 'Outside ' + (entityState?.rootLabel || 'the analysed folder');
+    var insideKnown = !entityState?.rootPath || target.inside;
     if (target.type === 'folder' || target.type === 'file') {
       if (target.type === 'file') {
         var showingFile = isShowing('file', target.path);
@@ -56,7 +62,7 @@
           run: function () { requestOpen('file', target.path); }
         });
       }
-      var folderInside = !state.entity?.rootPath || target.folderRelativePath !== null;
+      var folderInside = !entityState?.rootPath || target.folderRelativePath !== null;
       var showingFolder = isShowing('directory', target.folderPath);
       actions.push({
         label: showingFolder ? 'Showing' : 'Analyze folder',
@@ -106,7 +112,7 @@
       return [lines, compactMiddle(baseName(target.filePath), 30)].filter(Boolean).join('  ·  ');
     }
     var relative = target.relativePath;
-    return relative === null ? compactMiddle(target.path, 44) : (relative ? compactMiddle(relative, 44) : (state.entity?.rootLabel || ''));
+    return relative === null ? compactMiddle(target.path, 44) : (relative ? compactMiddle(relative, 44) : (tableEntity()?.rootLabel || ''));
   }
 
   /** Yaw (degrees) that turns a card at `position` toward the camera. */
@@ -234,7 +240,7 @@
   var MAX_PINNED = 6;
 
   function cardKeyOf(target) {
-    return target.type + ':' + target.path + ':' + (target.line || '');
+    return target.type + ':' + target.path + ':' + targetMark(target);
   }
 
   function pinnedRecord(key) {
@@ -548,11 +554,13 @@
 
   function openRecords() { return (refs.pinned || []).concat(refs.preview ? [refs.preview] : []); }
 
-  function chartOnTable() { return doc()?.getElementById?.(currentMode() === MODE ? CHART_ID : 'chart') || null; }
+  function chartsOnTable() {
+    return tableCharts().map(function (chart) { return doc()?.getElementById?.(chart.id); }).filter(Boolean);
+  }
 
-  /** Does a card show what its building was, now that the chart is at rest? */
+  /** Does a card show what its building was, now that the charts are at rest? */
   function cardsBehind() {
-    if (root.CodeXRCommonRuntime?.cityChartOf?.(chartOnTable())?.animation) { return false; }
+    if (chartsOnTable().some(function (chart) { return root.CodeXRCommonRuntime?.cityChartOf?.(chart)?.animation; })) { return false; }
     return openRecords().some(isBehind);
   }
 
@@ -561,18 +569,27 @@
     return from.element.isConnected === false || from.element.babiaRawData !== from.raw || from.element.babiaFigure !== from.figure;
   }
 
+  /** The movie is at a version without the file or folder it was opened on. */
+  function tableIsEmpty() {
+    if (currentMode() !== 'project-evolution') { return false; }
+    var movie = root.CodeXRProjectEvolutionRuntime?.getState?.();
+    return !!movie?.result?.drill && movie.result.frames?.[movie.frameIndex]?.missingTarget === true;
+  }
+
   function refreshCards() {
     var picks = null;
     openRecords().filter(isBehind).forEach(function (record) {
       var element = record.drawnFrom.element;
       var pick = null;
       if (element.isConnected !== false && element.babiaRawData) {
-        var target = targetFromRaw(element.babiaRawData, viewContext());
-        pick = target && { element: element, raw: element.babiaRawData, chart: pickableChartOf(element), target: target };
+        var chart = pickableChartOf(element);
+        var target = targetFromRaw(element.babiaRawData, viewContext(sideOfChart(chart)));
+        pick = target && { element: element, raw: element.babiaRawData, chart: chart, target: target };
       } else {
         picks = picks || picksByKey();
         // An empty chart is one being built again: its boxes come later.
-        if (!Object.keys(picks).length) { return; }
+        // Not the one of a version without the file; the room opens the cards again when it is back (sharedPins.js).
+        if (!Object.keys(picks).length && !tableIsEmpty()) { return; }
         var found = picks[sharedCardOf(record.target).key];
         pick = found && { element: found.element, raw: found.picked.raw, chart: found.chart, target: found.target };
       }
@@ -719,13 +736,13 @@
     if (!chart) { return null; }
     var picked = findRawData(element, chart);
     if (!picked) { return null; }
-    var target = targetFromRaw(picked.raw, viewContext());
+    var target = targetFromRaw(picked.raw, viewContext(sideOfChart(chart)));
     if (!target) { return null; }
     return { element: element, picked: picked, chart: chart, target: target };
   }
 
   function ensureState() {
-    if (!state.entity && !state.stateRequested) { requestState(); }
+    if (!isHistoryMode(currentMode()) && !state.entity && !state.stateRequested) { requestState(); }
   }
 
   function cancelHover() {

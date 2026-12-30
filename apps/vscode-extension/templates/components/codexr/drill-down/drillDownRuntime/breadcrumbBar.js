@@ -26,7 +26,6 @@
     var el = entity('a-entity', {
       id: 'codexrDrillDownBar',
       'data-codexr-role': 'drill-down breadcrumb bar',
-      position: BAR.x + ' ' + BAR.y + ' ' + BAR.z,
       rotation: BAR.tilt + ' 0 0'
     });
     el.appendChild(entity('a-plane', {
@@ -59,7 +58,7 @@
   /** The crumbs the bar shows: where the table is (home's own while the classic analysis is up). */
   function visibleCrumbs(entityState) {
     if (!entityState) { return []; }
-    return currentMode() === MODE ? (entityState.crumbs || []) : (entityState.homeCrumbs || entityState.crumbs || []);
+    return followsTarget() ? (entityState.crumbs || []) : (entityState.homeCrumbs || entityState.crumbs || []);
   }
 
   function renderCrumbs(bar, crumbs) {
@@ -89,6 +88,12 @@
     bar.crumbsWidth = x;
   }
 
+  /** How many versions of the project a jump inside the movie or the comparison has read. */
+  function versionsRead(entityState) {
+    var progress = entityState.progress;
+    return progress?.total ? progress.completed + ' of ' + progress.total + ' versions' : '';
+  }
+
   function statusLine(entityState) {
     if (state.pendingLabel && (!entityState || entityState.status !== 'loading')) {
       return { text: 'Opening ' + state.pendingLabel + '...', color: COLORS.loading };
@@ -99,10 +104,10 @@
     if (entityState.status === 'loading') {
       var label = entityState.pending?.relativePath || entityState.rootLabel || '';
       var elapsed = entityState.startedAt ? formatElapsed(now() - entityState.startedAt) : '';
-      return { text: 'Analyzing ' + label + '...' + (elapsed ? '  ' + elapsed : ''), color: COLORS.loading };
+      return { text: ['Analyzing ' + label + '...', versionsRead(entityState), elapsed].filter(Boolean).join('  '), color: COLORS.loading };
     }
     if (entityState.status === 'error') { return { text: entityState.message || 'The analysis failed.', color: COLORS.error }; }
-    if (currentMode() !== MODE) { return { text: describeReady(Object.assign({}, entityState, { atHome: true, message: '' })), color: COLORS.muted }; }
+    if (!followsTarget()) { return { text: describeReady(Object.assign({}, entityState, { atHome: true, message: '' })), color: COLORS.muted }; }
     return { text: describeReady(entityState), color: COLORS.muted };
   }
 
@@ -153,9 +158,9 @@
 
   function renderBar() {
     if (!sceneReady()) { return; }
-    var entityState = state.entity;
+    var entityState = tableEntity();
     var visible = state.initialized && isNavigableMode() && !!entityState;
-    syncControllerScope(visible ? tableScope(entityState, currentMode() === MODE) : null);
+    syncControllerScope(visible ? tableScope(entityState, followsTarget()) : null);
     if (!visible) {
       setNodeVisible(refs.bar?.el, false);
       renderLoading();
@@ -164,10 +169,10 @@
     var bar = ensureBar();
     if (!bar) { return; }
     setNodeVisible(bar.el, true);
-    var inDrill = currentMode() === MODE;
+    bar.el.setAttribute('position', BAR.x + ' ' + (BAR.y - (isHistoryMode(currentMode()) ? BAR_UNDER_PLATE : 0)) + ' ' + BAR.z);
     setButtonEnabled(bar.back, !!entityState.canBack);
     setButtonEnabled(bar.forward, !!entityState.canForward);
-    setButtonEnabled(bar.home, inDrill || !entityState.atHome);
+    setButtonEnabled(bar.home, currentMode() === MODE || !entityState.atHome);
     renderCrumbs(bar, visibleCrumbs(entityState));
     var line = statusLine(entityState);
     setText(bar.status, compact(line.text, 96), line.color);
@@ -201,7 +206,7 @@
   }
 
   function renderLoading() {
-    var entityState = state.entity;
+    var entityState = tableEntity();
     var loading = !!entityState && entityState.status === 'loading' && isNavigableMode();
     if (!loading) {
       setNodeVisible(refs.loading?.el, false);
@@ -214,7 +219,7 @@
     var pending = entityState.pending || {};
     setText(card.title, (pending.kind === 'file' ? 'Analyzing file ' : 'Analyzing folder ') + compactMiddle(pending.relativePath || entityState.rootLabel || '', 36));
     var elapsed = entityState.startedAt ? formatElapsed(now() - entityState.startedAt) : '';
-    setText(card.detail, 'Only new or changed files go to the analyzer' + (elapsed ? '  ·  ' + elapsed : ''));
+    setText(card.detail, (versionsRead(entityState) || 'Only new or changed files go to the analyzer') + (elapsed ? '  ·  ' + elapsed : ''));
     startLoadingTicker();
   }
 
@@ -222,7 +227,7 @@
   function startLoadingTicker() {
     if (state.loadingTimer || !root.setInterval) { return; }
     state.loadingTimer = root.setInterval(function () {
-      if (state.entity?.status !== 'loading') { stopLoadingTicker(); return; }
+      if (tableEntity()?.status !== 'loading') { stopLoadingTicker(); return; }
       renderBar();
     }, 250);
   }

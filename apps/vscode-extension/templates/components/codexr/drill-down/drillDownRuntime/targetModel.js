@@ -16,11 +16,11 @@
     return normalized;
   }
 
-  /** A drilled tree's uids carry the namespace; the classic chart's do not. */
+  /** The uids of every tree but the classic one carry the namespace of its chart. */
   function stripNamespace(uid) {
     var value = String(uid == null ? '' : uid);
-    var prefix = UID_NAMESPACE + ':';
-    return value.indexOf(prefix) === 0 ? value.slice(prefix.length) : value;
+    var namespace = UID_NAMESPACES.find(function (candidate) { return value.indexOf(candidate + ':') === 0; });
+    return namespace ? value.slice(namespace.length + 1) : value;
   }
 
   function parentPath(absolutePath) {
@@ -62,6 +62,8 @@
       target = {
         type: 'function',
         label: String(raw.functionName || 'function'),
+        name: String(raw.qualifiedName || raw.functionName || 'function'),
+        sameName: Number(raw.sameName) || 1,
         path: filePath,
         filePath: filePath,
         line: Number(raw.lineStart) > 0 ? Number(raw.lineStart) : null,
@@ -90,7 +92,19 @@
     target.relativePath = relativeTo(settings.rootPath, target.path);
     target.folderRelativePath = relativeTo(settings.rootPath, target.folderPath);
     target.inside = target.relativePath !== null;
+    target.side = settings.side || '';
+    target.versioned = settings.versioned === true;
     return target;
+  }
+
+  /**
+   * Tells the functions of a file apart. In one version it is the line; from
+   * one version to the next the lines move, and a function is its name (and
+   * which one of that name it is). Not its signature: guests are not sent it.
+   */
+  function targetMark(target) {
+    var mark = target.type === 'function' && target.versioned ? '#' + target.label + (target.sameName > 1 ? '~' + target.sameName : '') : String(target.line || '');
+    return target.side ? mark + '@' + target.side : mark;
   }
 
   /** Walks up from a picked element to the first one carrying Babia data, without leaving the chart. */

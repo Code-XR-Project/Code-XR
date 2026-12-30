@@ -144,8 +144,8 @@
     if (!noteState.paths.length || !isNavigableMode()) { return []; }
     var targets = [];
     var context = viewContext();
-    PICKABLE_CHART_IDS.forEach(function (id) {
-      var chart = doc()?.getElementById?.(id);
+    tableCharts().forEach(function (tableChart) {
+      var chart = doc()?.getElementById?.(tableChart.id);
       if (!chart?.querySelectorAll || chart.object3D?.visible === false) { return; }
       var elements = chart.querySelectorAll('*');
       for (var index = 0; index < elements.length && targets.length < NOTE_MARKER_CAP; index++) {

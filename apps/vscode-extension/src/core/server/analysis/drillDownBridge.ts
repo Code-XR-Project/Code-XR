@@ -4,7 +4,7 @@ import {
 } from '../collaboration/collaborationRoomServer';
 import type { DrillDownService } from '../../drilldown/drillDownService';
 import { DRILL_DOWN_MESSAGES } from '../../drilldown/drillDownModels';
-import type { DrillTargetKind } from '../../drilldown/drillDownModels';
+import type { DrillTargetKind, HistoryDrillMode } from '../../drilldown/drillDownModels';
 import { getLogger } from '../../../platform/logging/sink';
 
 const logger = getLogger('DRILL_DOWN_BRIDGE');
@@ -23,24 +23,34 @@ const logger = getLogger('DRILL_DOWN_BRIDGE');
  * Reply on failure: `drilldown-error` {message} to the requester.
  */
 export class DrillDownBridge {
-    private readonly getService: () => DrillDownService | null;
-
-    constructor(getService: () => DrillDownService | null) {
-        this.getService = getService;
-    }
+    /**
+     * `getHistoryDrill` is the drill-down of the movie or the comparison while
+     * one of them is on the table (null when it has none), undefined otherwise:
+     * the same buttons move whatever the room is looking at.
+     */
+    constructor(
+        private readonly getService: () => DrillDownService | null,
+        private readonly getHistoryDrill: () => DrillNavigator | null | undefined = () => undefined,
+    ) {}
 
     public async handleMessage(messageContext: CollaborationApplicationMessageContext, message: CollaborationMessage): Promise<boolean> {
+        const isStateRequest = message.type === DRILL_DOWN_MESSAGES.state;
         const handler = HANDLERS.get(message.type);
-        if (!handler) {
+        if (!handler && !isStateRequest) {
             return false;
         }
-        const service = this.getService();
+        const history = isStateRequest ? undefined : this.getHistoryDrill();
+        const service = history === undefined ? this.getService() : history;
         if (!service) {
             sendError(messageContext, 'Drill-down is not available for this analysis.');
             return true;
         }
         try {
-            await handler(service, message);
+            if (handler) {
+                await handler(service, message);
+            } else {
+                this.getService()?.publishCurrent();
+            }
         } catch (error) {
             logger.debug(() => `[CodeXR][DrillDown] ${message.type} refused: ${error instanceof Error ? error.message : String(error)}`);
             sendError(messageContext, error instanceof Error ? error.message : String(error));
@@ -57,7 +67,12 @@ function kindOf(message: CollaborationMessage): DrillTargetKind {
     return message.payload?.kind === 'file' ? 'file' : 'directory';
 }
 
-type Handler = (service: DrillDownService, message: CollaborationMessage) => Promise<unknown>;
+/** What the buttons of the bar and the cards ask for, in any analysis. */
+export type DrillNavigator = {
+    [Move in 'open' | 'goto' | 'back' | 'forward' | 'goHome']: (...args: Parameters<DrillDownService[Move]>) => Promise<unknown>;
+};
+
+type Handler = (service: DrillNavigator, message: CollaborationMessage) => Promise<unknown>;
 
 // A Map, not an object literal: a message type like `toString` must not find a handler.
 const HANDLERS: ReadonlyMap<string, Handler> = new Map<string, Handler>([
@@ -66,5 +81,9 @@ const HANDLERS: ReadonlyMap<string, Handler> = new Map<string, Handler>([
     [DRILL_DOWN_MESSAGES.back, (service) => service.back()],
     [DRILL_DOWN_MESSAGES.forward, (service) => service.forward()],
     [DRILL_DOWN_MESSAGES.home, (service) => service.goHome()],
-    [DRILL_DOWN_MESSAGES.state, async (service) => service.publishCurrent()],
 ]);
+
+/** The drill-down of the analysis on the table, when it is one of these two; undefined otherwise. */
+export function historyDrillOf(slot: Readonly<Record<HistoryDrillMode, DrillNavigator | null>> | undefined, mode: string | undefined): DrillNavigator | null | undefined {
+    return mode === 'project-evolution' || mode === 'historical-compare' ? slot?.[mode] ?? null : undefined;
+}

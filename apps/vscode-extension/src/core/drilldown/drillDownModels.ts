@@ -42,11 +42,19 @@ export interface DrillControllerSchema {
     readonly defaultMappingsByChart: Readonly<Record<string, unknown>>;
 }
 
-/** The `drill-down` server entity: everything the scene needs to draw the bar and the chart. */
+/** The Git analyses whose own table is drilled in place: the movie and the two cities stay, on the target. */
+export type HistoryDrillMode = 'project-evolution' | 'historical-compare';
+
+/**
+ * The `drill-down` server entity: everything the scene needs to draw the bar
+ * and the chart. `main` is the drilled table of the normal analysis; the Git
+ * analyses have one each, named after their mode, with no dataset of its own:
+ * their chart is drawn from the result of the mode.
+ */
 export interface DrillDownEntity {
     readonly entityKind: 'drill-down';
-    readonly entityId: 'main';
-    readonly mode: 'drill-down';
+    readonly entityId: 'main' | HistoryDrillMode;
+    readonly mode: 'drill-down' | HistoryDrillMode;
     readonly status: DrillStatus;
     /** Bumps on every change, so a stale snapshot is recognisable. */
     readonly revision: number;
@@ -94,6 +102,8 @@ export interface DrillDownEntity {
     readonly message: string;
     /** When the pending analysis started (ms since epoch), for the elapsed counter. */
     readonly startedAt: number | null;
+    /** Versions of a file already read while a Git analysis is drilled into it. */
+    readonly progress?: { readonly completed: number; readonly total: number } | null;
 }
 
 /** Room messages the bridge answers (drillDownBridge.ts). */

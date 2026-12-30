@@ -4,9 +4,9 @@ import { DrillDatasetBuilder } from './drillDownDatasetBuilder';
 import type { DrillAnalyzer, DrillDataset, DrillSessionSeed } from './drillDownDatasetBuilder';
 import { normalizeBabiaPath } from './drillDownDataset';
 import { DrillHistory } from './drillDownHistory';
-import type { DrillControllerSchema, DrillCrumb, DrillDownEntity, DrillTarget, DrillTargetKind } from './drillDownModels';
+import { navigationOf, type DrillNavigation } from './drillDownNavigation';
+import type { DrillControllerSchema, DrillDownEntity, DrillTarget, DrillTargetKind } from './drillDownModels';
 import {
-    buildCrumbs,
     resolveBoundaryRoot,
     resolveScenePath,
     rootLabelOf,
@@ -64,7 +64,7 @@ const DEFAULT_BATCH_SIZE = 1000;
 // A drilled folder's city is built on `drillPath` (`<folder>/<path re-rooted
 // at the folder>`), so it starts at the folder instead of climbing every level
 // of the absolute path, and the folder is its one top district.
-const TREE_FIELD: Record<DrillTargetKind, string> = { directory: 'drillPath', file: 'treePath' };
+export const TREE_FIELD: Record<DrillTargetKind, string> = { directory: 'drillPath', file: 'treePath' };
 
 export class DrillRequestError extends Error {
     constructor(message: string) {
@@ -390,26 +390,8 @@ export class DrillDownService {
         return this.buildEntity({ status: 'ready', datasetUrl: null, chartId: this.entity.chartId, mapping: this.entity.mapping, rowCount: 0, source: 'home' });
     }
 
-    private navigationFields(): Pick<DrillDownEntity, 'target' | 'targetPath' | 'atHome' | 'crumbs' | 'canBack' | 'canForward'
-        | 'homeKind' | 'homeRelativePath' | 'homePath' | 'homeCrumbs'> {
-        const target = this.history.current;
-        const home = this.history.home;
-        return {
-            target: { ...target },
-            targetPath: normalizeBabiaPath(toAbsolute(this.boundaryRoot, target.relativePath)),
-            homeKind: home.kind,
-            homeRelativePath: home.relativePath,
-            homePath: normalizeBabiaPath(toAbsolute(this.boundaryRoot, home.relativePath)),
-            homeCrumbs: this.crumbsFor(home),
-            atHome: this.history.atHome,
-            crumbs: this.crumbsFor(target),
-            canBack: this.history.canBack,
-            canForward: this.history.canForward,
-        };
-    }
-
-    private crumbsFor(target: DrillTarget): DrillCrumb[] {
-        return buildCrumbs(target, this.history.home, this.rootLabel);
+    private navigationFields(): DrillNavigation {
+        return navigationOf(this.history, this.boundaryRoot, this.rootLabel);
     }
 
     private buildEntity(fields: {

@@ -21,6 +21,7 @@
       : result.right.source.kind === 'workingCopy' ? 'right'
         : '';
     return sameSources
+      && drillTargetOf(previousResult) === drillTargetOf(result)
       && !!liveSide
       && previousResult[liveSide].itemCount > 0
       && result[liveSide].itemCount > 0;
@@ -135,14 +136,16 @@
 
   // Hands the scene back to the normal charts (raycast + mapping targets)
   // without touching the comparison geometry.
-  function releaseSceneToNormal() {
+  function releaseSceneToNormal(keepSchema) {
+    if (!keepSchema) { syncDrillSchema(false); }
     var config = getConfig();
     var original = restoreOriginalChart() || getTemplateChart(config);
     restoreRaycastInteraction(original);
-    restoreOriginalChartMapping(config);
+    if (keepSchema) { leaveControllerWithoutCharts(); } else { restoreOriginalChartMapping(config); }
   }
 
-  function disposeComparisonGeometry(clearResult) {
+  /** `keepSchema`: another file is drawn next, with the chart the person chose. */
+  function disposeComparisonGeometry(clearResult, keepSchema) {
     state.drawGeneration += 1;
     // Babia leaves a removed chart component subscribed to its data producer,
     // so a discarded comparison chart repaints itself on the next push. Release
@@ -160,7 +163,7 @@
     refs.comparisonChartIds = null;
     refs.renderedRevision = null;
     refs.renderedResult = null;
-    releaseSceneToNormal();
+    releaseSceneToNormal(keepSchema);
     if (clearResult !== false) {
       state.result = null;
       state.payloads = { left: [], right: [] };
@@ -179,10 +182,13 @@
   function releaseComparisonOnLeave() {
     state.loadGeneration += 1;
     state.drawGeneration += 1;
-    if (state.result && refs.comparisonRoot?.isConnected) {
+    if (state.result && refs.comparisonRoot?.isConnected && !state.schemaOverridden) {
       parkComparisonGeometry();
       return;
     }
+    // The functions of a file go with the controller that draws them: they
+    // are read and drawn again on the way back.
+    if (state.schemaOverridden) { state.payloads = { left: [], right: [] }; }
     disposeComparisonGeometry(false);
   }
 
@@ -339,6 +345,8 @@
       state.initialized = false;
     },
     __testing: {
+      // The comparison of one file or folder (drilledComparison.js).
+      drilled: { state: state, syncDrillSchema: syncDrillSchema, comparisonTemplate: comparisonTemplate, drillTargetOf: drillTargetOf },
       buildComparisonBoatsTree: buildComparisonBoatsTree,
       serializeInlineBabiaData: serializeInlineBabiaData,
       selectHistoricalMode: selectHistoricalMode,

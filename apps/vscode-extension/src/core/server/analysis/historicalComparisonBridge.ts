@@ -317,6 +317,7 @@ export class HistoricalComparisonBridge {
                 mode: 'historical-compare',
                 result,
             });
+            this.host.historyDrill?.['historical-compare']?.reset();
             analysisRefreshCoordinator.setSnapshotAvailable(
                 this.host.sessionId,
                 'historical-compare',

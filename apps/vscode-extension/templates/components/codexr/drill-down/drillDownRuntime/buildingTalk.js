@@ -116,9 +116,9 @@
   function talkBuildings() {
     var found = [];
     if (!isNavigableMode()) { return found; }
-    var context = viewContext();
-    PICKABLE_CHART_IDS.forEach(function (id) {
-      var chart = doc()?.getElementById?.(id);
+    tableCharts().forEach(function (tableChart) {
+      var context = viewContext(tableChart.side);
+      var chart = doc()?.getElementById?.(tableChart.id);
       if (!chart?.querySelectorAll || chart.object3D?.visible === false) { return; }
       var elements = chart.querySelectorAll('*');
       for (var index = 0; index < elements.length; index++) {

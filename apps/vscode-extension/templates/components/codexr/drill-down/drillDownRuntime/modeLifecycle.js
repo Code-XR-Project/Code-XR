@@ -37,8 +37,44 @@
       reusedCount: Number(snapshot.reusedCount) || 0,
       source: snapshot.source || null,
       message: String(snapshot.message || ''),
-      startedAt: Number(snapshot.startedAt) || null
+      startedAt: Number(snapshot.startedAt) || null,
+      progress: snapshot.progress && typeof snapshot.progress === 'object' ? snapshot.progress : null
     };
+  }
+
+  function isOtherTarget(previous, next) {
+    return !previous || previous.target.kind !== next.target.kind || previous.target.relativePath !== next.target.relativePath;
+  }
+
+  /** What the bar says goes by the entity that is on the table. */
+  function noteEntityNews(previous, next) {
+    if (!previous || previous.revision !== next.revision) {
+      state.pendingLabel = '';
+      if (next.status !== 'error') { state.lastError = ''; }
+    }
+    if (next.status === 'error') { state.lastError = next.message; }
+    if (isOtherTarget(previous, next)) { closeCard(); closeAllBubbles(); }
+  }
+
+  /** The drill-down of the movie or of the comparison, whose own runtime draws the target. */
+  function applyHistoryState(mode, snapshot) {
+    var next = normalizeEntity(snapshot);
+    if (!next) { return; }
+    var previous = state.historyEntities[mode];
+    state.historyEntities[mode] = next;
+    if (currentMode() !== mode) { return; }
+    noteEntityNews(previous, next);
+    syncBabiaLegends();
+    renderBar();
+  }
+
+  function removeHistoryState(mode) {
+    delete state.historyEntities[mode];
+    if (currentMode() !== mode) { return; }
+    closeCard();
+    closeAllBubbles();
+    syncBabiaLegends();
+    renderBar();
   }
 
   function applySharedState(snapshot) {
@@ -46,13 +82,7 @@
     if (!next) { return; }
     var previous = state.entity;
     state.entity = next;
-    if (!previous || previous.revision !== next.revision) {
-      state.pendingLabel = '';
-      if (next.status !== 'error') { state.lastError = ''; }
-    }
-    if (next.status === 'error') { state.lastError = next.message; }
-    var targetChanged = !previous || previous.target.kind !== next.target.kind || previous.target.relativePath !== next.target.relativePath;
-    if (targetChanged) { closeCard(); closeAllBubbles(); }
+    if (!isHistoryMode(currentMode())) { noteEntityNews(previous, next); }
     if (state.active && next.datasetUrl && next.status !== 'loading') { showDrilledView(); }
     renderBar();
   }
@@ -129,6 +159,17 @@
         }
       }
     });
+    HISTORY_MODES.forEach(function (mode) {
+      connection.registerEntityRuntime?.({
+        entityKind: ENTITY_KIND,
+        entityId: mode,
+        applySharedState: function (snapshot) { applyHistoryState(mode, snapshot); },
+        publishInitialSharedState: function () {},
+        handleCollaborationMessage: function (message) {
+          if (message?.type === 'entity-removed') { removeHistoryState(mode); }
+        }
+      });
+    });
     if (!state.entity) { requestState(0); }
     return true;
   }
@@ -140,7 +181,11 @@
     if (!table || state.tableBound) { return !!state.tableBound; }
     var onChange = function (event) {
       if (event?.detail?.name && event.detail.name !== 'codexr-analysis-table') { return; }
-      if (!isNavigableMode()) { closeCard(); closeAllBubbles(); }
+      var mode = currentMode();
+      // The cards are about the buildings of one table: another analysis has its own.
+      if (!isNavigableMode() || (state.tableMode !== mode && (isHistoryMode(mode) || isHistoryMode(state.tableMode)))) { closeCard(); closeAllBubbles(); }
+      if (state.tableMode !== mode) { state.pendingLabel = ''; state.lastError = ''; }
+      state.tableMode = mode;
       syncBabiaLegends();
       renderBar();
     };
@@ -172,7 +217,7 @@
     return {
       active: state.active,
       mode: currentMode(),
-      entity: state.entity ? Object.assign({}, state.entity) : null,
+      entity: tableEntity() ? Object.assign({}, tableEntity()) : null,
       viewKey: state.viewKey,
       chartBuilt: !!refs.chart,
       // The card in front: the preview, else the last pinned one.
@@ -198,6 +243,8 @@
     home: function () { return send('drilldown-home'); },
     goto: function (relativePath, kind) { return send('drilldown-goto', { relativePath: String(relativePath || ''), kind: kind === 'file' ? 'file' : 'directory' }); },
     closeCard: closeCard,
+    // The movie and the comparison tell when they have drawn a chart: its cards replace Babia's legends.
+    tableChanged: syncBabiaLegends,
     getState: debugSnapshot,
     // #1000: talk to the buildings (buildingTalk.js).
     askBuilding: askBuilding,
@@ -205,6 +252,11 @@
     __testing: {
       MODE: MODE,
       state: state,
+      applyHistoryState: applyHistoryState,
+      removeHistoryState: removeHistoryState,
+      picksByKey: picksByKey,
+      togglePinned: togglePinned,
+      sharedCards: sharedCards,
       refs: refs,
       normalizePath: normalizePath,
       stripNamespace: stripNamespace,

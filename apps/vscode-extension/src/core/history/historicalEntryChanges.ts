@@ -1,4 +1,4 @@
-import { UnifiedAnalysisSession } from '../analysis/session/analysisSession';
+import type { HistoryTarget } from './historicalComparisonModels';
 
 /**
  * What the row of a function says of its file (build_file_payload in
@@ -28,7 +28,7 @@ export function isComparable({ metric, left, right }: { metric: string; left: nu
 export function entriesHaveMetricChanges(
     left: Record<string, unknown>,
     right: Record<string, unknown>,
-    session: UnifiedAnalysisSession,
+    targetType: HistoryTarget['kind'],
 ): boolean {
     const ignored = new Set([
         'comparisonKey',
@@ -53,7 +53,7 @@ export function entriesHaveMetricChanges(
     ]);
     const keys = new Set([...Object.keys(left), ...Object.keys(right)]);
     for (const key of keys) {
-        if (ignored.has(key) || (session.targetType === 'file' && FILE_FACTS_OF_A_FUNCTION.has(key))) {
+        if (ignored.has(key) || (targetType === 'file' && FILE_FACTS_OF_A_FUNCTION.has(key))) {
             continue;
         }
         const leftValue = left[key];
@@ -65,7 +65,7 @@ export function entriesHaveMetricChanges(
             return true;
         }
         if (
-            session.targetType === 'file'
+            targetType === 'file'
             && typeof leftValue === 'string'
             && typeof rightValue === 'string'
             && leftValue !== rightValue

@@ -27,9 +27,26 @@
   // Boats ids its buildings and districts after the tree uids; the hidden
   // classic chart has the same paths, so the drilled tree is namespaced.
   var UID_NAMESPACE = 'drill-down';
-  // The two charts a building can be picked from.
-  var PICKABLE_CHART_IDS = ['chart', CHART_ID];
-  // Modes the bar and the inspector live in.
+  // The analyses whose table is drilled in place: the movie of the project
+  // evolution and the comparison keep their timeline or their two cities, on
+  // the file or folder opened (src/core/drilldown/historyDrillService.ts).
+  // They draw their own charts; the bar, the cards and the loading state are
+  // these. Each has an entity of its own, which a file analysis never gets.
+  var HISTORY_CHARTS = {
+    'project-evolution': [{ id: 'codexrProjectEvolutionChart', side: '' }],
+    'historical-compare': [
+      { id: 'codexrComparisonChartLeft', side: 'left' },
+      { id: 'codexrComparisonChartRight', side: 'right' }
+    ]
+  };
+  var HISTORY_MODES = Object.keys(HISTORY_CHARTS);
+  // What the trees of those charts put before their uids, like UID_NAMESPACE.
+  var UID_NAMESPACES = [UID_NAMESPACE, 'project-evolution', 'codexr-left', 'codexr-right'];
+  // The charts a building can be picked from.
+  var PICKABLE_CHART_IDS = ['chart', CHART_ID].concat(HISTORY_MODES.reduce(function (ids, mode) {
+    return ids.concat(HISTORY_CHARTS[mode].map(function (chart) { return chart.id; }));
+  }, []));
+  // Modes the bar and the inspector live in, with those of HISTORY_CHARTS that have something on the table.
   var NAVIGABLE_MODES = ['single', MODE];
   // babia-boats' legend_scale in those modes: Babia's legends hidden behind the cards (inspectorCard).
   var MUTED_LEGEND_SCALE = 0;
@@ -40,6 +57,8 @@
   // `padding`: inner margin at each end; `crumbsOffset`: where the crumbs
   // start, measured from the padded left edge (after Back, Forward and Home).
   var BAR = { x: 0, y: 0.62, z: -15.6, tilt: -20, width: 5.4, height: 0.72, padding: 0.1, crumbsOffset: 1.62 };
+  // The movie and the comparison have the plate of their commit on that edge: the bar hangs under it.
+  var BAR_UNDER_PLATE = 0.08;
   // `row`: height added per metric or note line; `buttonRow`: per extra row of
   // buttons (a card holds `buttonsPerRow` buttons a row, #591's Add note makes four).
   var CARD = { width: 2.2, height: 0.85, row: 0.17, lift: 0.55, previewPull: 0.35, buttonRow: 0.32, buttonsPerRow: 3 };
@@ -68,6 +87,8 @@
     initialized: false,
     active: false,
     entity: null,
+    // The entities of the analyses in HISTORY_CHARTS, by mode.
+    historyEntities: {},
     viewKey: '',
     viewRevision: 0,
     buildGeneration: 0,
@@ -187,8 +208,31 @@
     return modeState?.mode || 'single';
   }
 
-  function isNavigableMode(mode) {
-    return NAVIGABLE_MODES.indexOf(mode || currentMode()) !== -1;
+  function isHistoryMode(mode) { return HISTORY_MODES.indexOf(mode) !== -1; }
+
+  function isNavigableMode() {
+    var mode = currentMode();
+    return NAVIGABLE_MODES.indexOf(mode) !== -1 || !!state.historyEntities[mode];
+  }
+
+  /** The drill-down of what is on the table: the movie's, the comparison's or the normal analysis'. */
+  function tableEntity() {
+    var mode = currentMode();
+    return isHistoryMode(mode) ? state.historyEntities[mode] || null : state.entity;
+  }
+
+  /** The table follows the target of its entity; on the normal analysis it shows the session's own. */
+  function followsTarget() { return currentMode() !== 'single'; }
+
+  /** The charts on the table: { id, side }. */
+  function tableCharts() {
+    var mode = currentMode();
+    return HISTORY_CHARTS[mode] || [{ id: mode === MODE ? CHART_ID : 'chart', side: '' }];
+  }
+
+  function sideOfChart(chart) {
+    var found = tableCharts().find(function (candidate) { return candidate.id === chart?.id; });
+    return found ? found.side : '';
   }
 
   function send(type, payload) {

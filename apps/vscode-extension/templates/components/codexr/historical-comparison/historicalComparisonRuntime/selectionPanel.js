@@ -314,7 +314,7 @@
     // File-delta dashboard: a heading over four stat cells (Added / Removed /
     // Modified / Unchanged) so it's clear what the counts are: files, or the
     // functions of a file. Values filled in updateMappingCompanion.
-    refs.companionFilesLabel = createText(getConfig()?.targetType === 'file' ? 'Functions (right vs left)' : 'Files (right vs left)', '0 0 0.01', 2.1, '#cbd5e1', 'center', 24);
+    refs.companionFilesLabel = createText(companionRowsTitle(), '0 0 0.01', 2.1, '#cbd5e1', 'center', 24);
     refs.companionRoot.appendChild(refs.companionFilesLabel);
     refs.companionStats = COMPANION_STAT_META.map(function (meta) {
       var cell = buildStatCell(meta.label, meta.color);
@@ -454,6 +454,10 @@
   // axes right now — read live from the mapping-ui (its lastKnownGoodMapping is
   // the mapping the charts actually use), not a stale cache. A confirmed axis
   // change (codexr-mapping-confirmed) also re-triggers this update.
+  function companionRowsTitle() {
+    return getConfig()?.targetType === 'file' ? 'Functions (right vs left)' : 'Files (right vs left)';
+  }
+
   function getLiveMapping() {
     var mappingState = root.CodeXRMappingUiRuntime?.getState?.() || {};
     if (Object.keys(mappingState.lastKnownGoodMapping || {}).length) {
@@ -473,6 +477,7 @@
     refs.companionRightChip?.label.setAttribute('value', chipText(state.result?.right));
 
     state.selectedMapping = getLiveMapping();
+    refs.companionFilesLabel?.setAttribute('value', companionRowsTitle());
     var metrics = state.result
       ? getMappedMetricDeltas(state.selectedMapping, state.payloads).slice(0, COMPANION_METRIC_ROWS)
       : [];

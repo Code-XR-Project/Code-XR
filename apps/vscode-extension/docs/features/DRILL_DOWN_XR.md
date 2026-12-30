@@ -9,6 +9,9 @@ server: no new session, no new server, no page reload, so an immersive
 session survives the jump. A breadcrumb bar climbs back up. Manual test guide:
 `docs/drill-down/test-guide.md` (repository root).
 
+The same cards and bar work on the project evolution and on the historical
+comparison: see [In the movie and the comparison](#in-the-movie-and-the-comparison).
+
 ## Pipeline
 
 ```
@@ -139,6 +142,36 @@ intent. The server switches the room's mode through `analysis-view`, and the
 runtime draws only while its mode is active. A late joiner replays the entity;
 a scene that joined before any jump asks for it with `drilldown-state-request`.
 
+## In the movie and the comparison
+
+On the project evolution and the historical comparison the jump does not leave
+the analysis: the timeline or the two sides stay, and show that file or folder.
+
+| Layer | Where | Notes |
+|---|---|---|
+| Service | `src/core/drilldown/historyDrillService.ts` | One per analysis and room. Same messages, history and boundary checks as `DrillDownService`; `drillDownBridge.ts` sends each message to the one whose analysis is on the table (`historyDrillOf`) |
+| Data | `src/core/history/historyDrill.ts`, `evolutionDrill.ts`, `comparisonDrill.ts` | A folder needs no analysis: it is a cut of the rows that every version already has. A file is analysed in each version it exists in, once per content (`gitFileVersions.ts`), and has the functions of that version |
+| Datasets | `<staticRoot>/drilldown/history/` | The last two of each analysis. Never exported: an export takes the whole movie and the whole comparison |
+| Room entities | `drill-down` with id `project-evolution` or `historical-compare` | The state of the bar. The result itself travels in the entity the analysis already had, with a `drill` field (`HistoryDrillView`: target, `baseRevision`, controller schema) |
+| Scene | `drillDownRuntime/` (cards, bar), `projectEvolutionRuntime/drilledMovie.js`, `historicalComparisonRuntime/drilledComparison.js` | Each analysis draws its own chart. `HISTORY_CHARTS` says which charts the cards are for |
+
+- **What can be opened.** What at least one version has, deleted files
+  included. Versions without it: the movie shows an empty table with
+  *a.ts is not in this version*, the comparison an empty side; the bar says in
+  how many versions it exists.
+- **The movie goes on.** The frame, the speed and who drives it do not change
+  with a jump, up or down. Pressing Play plays the history of that file alone.
+- **Fields.** For a file the controller has the charts and fields of functions,
+  in a context of its own (`project-evolution:file`, `historical-comparison:file`),
+  and gets the ones of the analysis back on the way out.
+- **Cards.** One per building and side. Lines move between versions, so a
+  function is told by its name, and by a count (`sameName`) when a file repeats
+  it. Not by its signature: guests do not receive it.
+- **Leaving.** Each analysis keeps its place while another one is on the table.
+  A new movie or a new comparison starts at the whole project.
+- **No bar** in an analysis of one file, which has nothing to open, nor in an
+  exported copy.
+
 ## Limits
 
 - The inspector needs a chart that hangs `babiaRawData` on its entities:
@@ -156,3 +189,7 @@ a scene that joined before any jump asks for it with `drilldown-state-request`.
   through the real refresh coordinator.
 - `test/analysis/drillDownRuntime.test.cjs`: target resolution, crumb layout,
   status lines, the inspector's actions and the messages they send.
+- `test/analysis/historyDrill.test.cjs` and `historyDrillRuntime.test.cjs`: the
+  movie and the comparison, over a real Git repository and on the page.
+- `test/manual/collaboration-e2e/shared-interactions.cjs evolution history`: the
+  same in three browsers (host, local network, tunnel) and with a late joiner.
