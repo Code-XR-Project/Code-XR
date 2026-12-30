@@ -36,7 +36,7 @@
       lines: [
         'Charts of per-file and per-function metrics (28 languages).',
         'Map lines of code, complexity, functions or parameters.',
-        'The Field Mapping panel picks the metric per dimension.',
+        'Field Mapping: open a tab, then pick what it shows.',
         'Mapping changes apply once you confirm them.',
         'Charts: bars, cylinders, bubbles, pie and more.',
         'Saving a file re-analyzes it and refreshes the charts live.'

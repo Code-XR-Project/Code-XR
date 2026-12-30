@@ -115,13 +115,15 @@
     setEntityInteractionEnabled(view.content, state.visible && state.activePanelView === viewId);
   }
 
+  /** The tabs only change what this page looks at, so a lock leaves them working. */
+  function syncMappingInteraction() {
+    var shown = state.visible && state.activePanelView === 'mapping';
+    setEntityInteractionEnabled(refs.tabsRoot, shown);
+    setEntityInteractionEnabled(refs.rowsRoot, shown && !state.mappingControlsLocked);
+  }
+
   function syncPanelInteractions() {
-    if (refs.rowsRoot) {
-      setEntityInteractionEnabled(refs.rowsRoot, state.visible && state.activePanelView === 'mapping');
-    }
-    if (refs.chartRoot) {
-      setEntityInteractionEnabled(refs.chartRoot, state.visible && state.activePanelView === 'mapping');
-    }
+    syncMappingInteraction();
     var activeCompanion = getActiveMappingCompanion();
     Object.keys(state.mappingCompanions).forEach(function (contextId) {
       var companion = state.mappingCompanions[contextId];
@@ -163,6 +165,8 @@
       // 'side' → width of the right column; 'bottom' → extra panel height.
       width: Math.max(1.5, Number(options.width) || 3),
       height: Math.max(0.4, Number(options.height) || 0.9),
+      // The shortest panel a 'side' companion fits in.
+      minPanelHeight: Number(options.minPanelHeight) || 0,
       // Optional: called with the available column height when the panel is
       // (re)laid out, so a 'side' companion can fill its lateral space.
       layout: typeof options.layout === 'function' ? options.layout : null,
@@ -215,9 +219,11 @@
     if (refs.panelTitle) {
       setPanelTitleText(getMappingPanelTitle());
     }
-    // A bottom companion grows the panel height; a side companion keeps the
-    // height and widens it (handled inside applyPanelHeight).
-    applyPanelHeight(state.mappingPanelHeight + (active && active.placement === 'bottom' ? active.height : 0));
+    // A bottom companion grows the panel height; a side companion widens it
+    // (handled inside applyPanelHeight) and keeps the height if it fits.
+    applyPanelHeight(active && active.placement === 'side'
+      ? Math.max(state.mappingPanelHeight, active.minPanelHeight)
+      : state.mappingPanelHeight + (active ? active.height : 0));
   }
 
   function applyPanelHeight(panelHeight) {
@@ -267,13 +273,13 @@
       refs.scopeBadge.setAttribute('position', '0 ' + (height * 0.5 + 0.74) + ' 0.03');
     }
     if (refs.rowsRoot) {
-      refs.rowsRoot.setAttribute('position', (-0.05 - centreShift) + ' ' + (height * 0.45 - PANEL_LAYOUT.rowsRootHeightOffset) + ' 0.02');
+      refs.rowsRoot.setAttribute('position', (0.15 - centreShift) + ' ' + (height * 0.5 - getOptionsTop()) + ' 0.02');
     }
-    if (refs.chartRoot) {
-      refs.chartRoot.setAttribute('position', (-0.05 - centreShift) + ' ' + (height * 0.45 - PANEL_LAYOUT.chartRootHeightOffset) + ' 0.03');
+    if (refs.tabsRoot) {
+      refs.tabsRoot.setAttribute('position', (0.15 - centreShift) + ' ' + (height * 0.5 - PANEL_LAYOUT.tabsTop) + ' 0.02');
     }
     if (refs.statusText) {
-      refs.statusText.setAttribute('position', (-2.85 - centreShift) + ' ' + (-height * 0.5 + 0.36) + ' 0.03');
+      refs.statusText.setAttribute('position', (-2.7 - centreShift) + ' ' + (-height * 0.5 + PANEL_LAYOUT.statusHeight - 0.08) + ' 0.03');
     }
     if (refs.toggle) {
       // Follows the (possibly widened) right edge of the re-centred panel.
@@ -408,8 +414,8 @@
     if (refs.rowsRoot) {
       refs.rowsRoot.setAttribute('visible', nextViewId === 'mapping');
     }
-    if (refs.chartRoot) {
-      refs.chartRoot.setAttribute('visible', nextViewId === 'mapping');
+    if (refs.tabsRoot) {
+      refs.tabsRoot.setAttribute('visible', nextViewId === 'mapping');
     }
     // updateStatusText owns the status visibility (mapping view only, attr +
     // object3D); re-running it here applies the view switch just stored above.
@@ -586,7 +592,6 @@
       || buildDefaultMappingSnapshot(config);
     // The panel stays as shown or hidden as it was: only the schema changes.
     profile = Object.assign({}, profile, { visible: state.visible });
-    renderChartSelector(config);
     applyMappingRuntimeState(config, profile, 'mapping-ui-schema-' + (schema ? 'override' : 'restore'), { applyToEntities: false });
     syncMappingCompanion();
     followSharedMapping();

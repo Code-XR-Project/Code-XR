@@ -137,6 +137,7 @@ async function runScenario(browser) {
   const chartSwitch = await page.evaluate(() => {
     const runtime = window.CodeXRMappingUiRuntime;
     const before = runtime.getState().chartId;
+    runtime.openMappingTab('chart');
     const buttons = [...document.querySelectorAll('.codexr-mapping-ui-chart-option')];
     const other = buttons.find((el) => el.getAttribute('data-codexr-chart-id') !== before);
     if (!other) { return { before, after: before, clicked: false }; }

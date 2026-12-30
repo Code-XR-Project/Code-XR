@@ -296,6 +296,9 @@
 
 #### Changed
 
+- **Smaller control panel** (#1565): the chart and each dimension are a tab that shows its current value, and only the options of the open one are listed.
+  - Every chart and metric can still be chosen. The panel is about half as tall and keeps its size from tab to tab.
+  - Bigger letters, and metric names that are no longer cut.
 - **Agent Flow opens nearer the table** (#1556): the city and the timeline are read without walking first.
 - **The guide and the Virtual screens panel start folded in Agent Flow** (#1560), each with a Show button. What somebody opens stays open. Virtual screens can be folded in every analysis.
 - **The buttons of the call are above the screen** (#1559), where the MCP planets do not cover them.
@@ -340,6 +343,7 @@
 
 #### Fixed
 
+- **The control panel no longer overlaps the table** (#1564), from any side and in every analysis, also when it is wide.
 - **Two guests who join at the same moment** (#1557) no longer stand on the same place.
 - **Download of cloudflared** (#1555): when it stops half way, the message says so, never an error about streams.
 - **The dependency graph of Code-XR joins each file with the ones it really imports**:
