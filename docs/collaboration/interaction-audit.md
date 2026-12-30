@@ -28,6 +28,7 @@ What is true of each way of travelling, so the tables do not repeat it:
 | Drag to look, wheel, touch look | mouse, touch | Me | presence | A-Frame look-controls; `watchViewerTakeover` in `../common/codexrCommonRuntime/` stops any automatic camera |
 | Same person, second view on their own computer | | Me | presence (own views) | `selfView.js`, [`same-device-views.md`](same-device-views.md) |
 | Pointing (cursor or ray) | all | Everyone sees the ray | presence | `presenceAvatars.js` |
+| Waving goodbye (#1563): no control of its own yet, `client.wave()` | the page | Everyone sees the avatar wave, and the AI waves back on each page | `avatar-wave`, passing: who arrives later does not see it | `avatar/`, `agent-call/`, `src/core/server/collaboration/waves.ts` |
 | Resting the pointer on anything (hover card, highlight, help text) | mouse, lasers | Me | no | each runtime's `mouseenter` handler |
 | Enter or leave VR, AR | headset | Me | no | A-Frame |
 

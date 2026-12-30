@@ -11,6 +11,8 @@
   - Folders are districts with their own colours and their name on the front edge, as in Agent Flow. A folder keeps its colours on both sides of a comparison and along the movie.
   - Babia Boats is still in the list of charts. If it was only the old default, your settings change to the city once.
 - **One scale for both sides of the historical comparison** (#1562): the same number has the same size, height and colour on the left and on the right.
+- **The avatars wave goodbye** (#1563), and the AI on the screen waves back, for everybody in the room.
+  - There is no button for it yet: it is started from the page (`docs/collaboration/waving.md`).
 - **The table warns in Agent Flow** (#1130): its edge turns amber and a sign says why, without blinking or sound.
   - Claude Code waits for your permission or your answer, also when it runs in a terminal.
   - The step on the table is a failed test.
