@@ -722,7 +722,7 @@ test('project evolution builds a chronological Git movie and publishes shared XR
     assert.match(runtime, /function requestBridgeFrame\(frameIndex\)/);
     assert.match(runtime, /project-evolution-apply-frame/);
     assert.match(runtime, /project-evolution-frame-applied/);
-    assert.match(runtime, /chartId === 'boats' \? EVOLUTION_TREE_ID : EVOLUTION_DATA_ID/);
+    assert.match(runtime, /isHierarchicalBoatsChart\(chartId\) \? EVOLUTION_TREE_ID : EVOLUTION_DATA_ID/);
     assert.doesNotMatch(runtime, /function scheduleFrameRenormalization\(\)/);
     assert.match(runtime, /function namespaceEvolutionTreeNodes/);
     assert.match(runtime, /copy\.uid = rawUid\.indexOf\(safeNamespace \+ ':'\)/);

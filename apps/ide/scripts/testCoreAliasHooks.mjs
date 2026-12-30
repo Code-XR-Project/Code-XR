@@ -56,6 +56,11 @@ export async function resolve(specifier, context, nextResolve) {
         if (fs.existsSync(file)) {
             return { url: pathToFileURL(file).href, shortCircuit: true, format: 'module-typescript' };
         }
+        // The layout of the city is a part of a scene runtime that the core runs too (#1567).
+        const script = file.replace(/\.ts$/, '.js');
+        if (fs.existsSync(script)) {
+            return { url: pathToFileURL(script).href, shortCircuit: true, format: 'commonjs' };
+        }
     }
     return nextResolve(specifier, context);
 }

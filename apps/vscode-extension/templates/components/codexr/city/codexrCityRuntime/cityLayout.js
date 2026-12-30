@@ -14,7 +14,8 @@
  */
 (function (root, factory) {
   const api = factory();
-  if (typeof module === 'object' && module.exports) { module.exports = api; }
+  // Written name by name, which is how an ES module finds what it can import from here.
+  if (typeof module === 'object' && module.exports) { module.exports.layoutCity = api.layoutCity; }
   if (root) { root.CodeXRCityLayout = api; }
 })(typeof window !== 'undefined' ? window : null, function () {
 'use strict';
