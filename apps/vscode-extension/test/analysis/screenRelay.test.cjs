@@ -186,7 +186,7 @@ test('#1340 the page that goes on sharing says so when the room had counted it a
     const state = { streamSourceType: 'local', broadcastRole: 'sender', broadcastStatus: 'live', hasAudio: true };
     const refs = { config: { labels: {} }, broadcastState: {}, managerCallbacks: { onStateChange: (shared) => published.push(shared) } };
     const { applySharedScreenState } = part('sharedState', 'applySharedScreenState', {
-        refs, state, normalizeBroadcastState: (broadcast) => ({ ...broadcast }), ensureFaceCameraLoop: nothing, layout: nothing, refreshUi: nothing,
+        refs, state, normalizeBroadcastState: (broadcast) => ({ ...broadcast }), ensureFaceCameraLoop: nothing, placeRoot: nothing, layout: nothing, refreshUi: nothing,
         isFixedContent: () => false, getOwnPeerId: () => 'me', getOwnerPeerId: nothing, getScreenId: () => 'main', getDisplayName: () => 'main', cloneVector: nothing, updateStatus: nothing,
     });
     applySharedScreenState({ broadcast: { active: false, broadcasterPeerId: '' }, hasAudio: false, broadcastStatus: 'idle' });
@@ -222,7 +222,7 @@ test('#1378 a screen that this page moved goes on following after its connection
     const state = { follow: true, followPeerId: 'before', followTransform: { position: 1 }, streamSourceType: 'none' };
     const { applySharedScreenState } = part('sharedState', 'applySharedScreenState', {
         refs: { config: { labels: {} }, broadcastState: {}, managerCallbacks: { onStateChange: (shared) => published.push(shared) } }, state,
-        normalizeBroadcastState: (broadcast) => ({ ...broadcast }), ensureFaceCameraLoop: nothing, layout: nothing, refreshUi: nothing,
+        normalizeBroadcastState: (broadcast) => ({ ...broadcast }), ensureFaceCameraLoop: nothing, placeRoot: nothing, layout: nothing, refreshUi: nothing,
         isFixedContent: () => true, getOwnPeerId: () => me, getOwnerPeerId: nothing, getScreenId: () => 'main', getDisplayName: () => 'main', cloneVector: nothing, updateStatus: nothing,
     });
     me = 'after';

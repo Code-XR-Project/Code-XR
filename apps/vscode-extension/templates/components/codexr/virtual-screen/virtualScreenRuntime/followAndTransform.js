@@ -3,8 +3,33 @@
       if (!refs.root) {
         return;
       }
-      refs.root.setAttribute('position', formatVector(refs.config.anchoredPosition));
-      refs.root.setAttribute('rotation', formatVector(refs.config.anchoredRotation));
+      placeRoot(refs.config.anchoredPosition, refs.config.anchoredRotation);
+    }
+
+    /**
+     * Puts the screen somewhere, at once. A-Frame keeps an attribute for when the
+     * entity has loaded, and until then answers 0 0 0 to whoever asks where it is:
+     * the room kept those zeros for everybody (#1572).
+     */
+    function placeRoot(position, rotation) {
+      const root = refs.root;
+      if (position) {
+        root?.setAttribute('position', formatVector(position));
+      }
+      if (rotation) {
+        root?.setAttribute('rotation', formatVector(rotation));
+      }
+      if (!root?.object3D || root.hasLoaded) {
+        return;
+      }
+      if (position) {
+        root.object3D.position.set(position.x, position.y, position.z);
+      }
+      if (rotation) {
+        // The order of the angles and the units are those of A-Frame's rotation component.
+        const radians = Math.PI / 180;
+        root.object3D.rotation.set(rotation.x * radians, rotation.y * radians, rotation.z * radians, 'YXZ');
+      }
     }
 
     // ── Collision stops ──────────────────────────────────────────────────────

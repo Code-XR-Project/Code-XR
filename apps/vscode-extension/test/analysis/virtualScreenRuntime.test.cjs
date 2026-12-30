@@ -1389,3 +1389,48 @@ test('#1559 the call buttons are above the screen, clear of its header, at any s
     const heights = [...transcript.matchAll(/codexrScreenSound\S* position=\S+ (\S+) /g)].map((match) => Number(match[1]));
     assert.ok(heights.length > 0 && heights.every((y) => y > 0.4), heights.join());
 });
+
+test('#1572 a screen tells the room where it is before its entity has loaded, never 0 0 0', (t) => {
+    const degrees = 180 / Math.PI;
+    const anchored = { x: 0, y: 4.2, z: -22 };
+    const start = (screenId, room) => {
+        const told = [];
+        let created = 0;
+        // The snapshot of the room is already here when the scene loads: the screen speaks as soon as it exists.
+        const client = {
+            connect() {}, sendEntityState: (entity) => told.push(entity),
+            registerEntityRuntime(entity) { if (room) { entity.applySharedState(room); } else { entity.publishInitialSharedState(); } },
+        };
+        globalThis.CodeXRCollaborationRuntime = { getClient: () => client };
+        screenChromeTranscript({ screenId, anchoredPosition: anchored, anchoredRotation: { x: 0, y: 30, z: 0 }, lookAtCameraEnabled: false }, [['touched', (screen) => {
+            if (room) { screen.minimize(); }
+        }]], (win) => {
+            const create = win.document.createElement;
+            win.document.createElement = (tag) => {
+                created += 1;
+                const entity = create(tag);
+                const place = (order) => ({ x: 0, y: 0, z: 0, order, set(x, y, z, turned) { Object.assign(this, { x, y, z, order: turned }); } });
+                entity.hasLoaded = false;
+                Object.assign(entity.object3D, { position: place(), rotation: place('XYZ') });
+                // As A-Frame does: these two are read from the object, and the attribute reaches it when the entity loads.
+                entity.getAttribute = (key) => {
+                    const { position, rotation } = entity.object3D;
+                    if (key === 'position') { return position; }
+                    if (key === 'rotation') { return { x: rotation.x * degrees, y: rotation.y * degrees, z: rotation.z * degrees }; }
+                    return entity.attrs[key];
+                };
+                return entity;
+            };
+        });
+        assert.ok(created > 0 && told.length > 0, 'the screen is there and has spoken');
+        const { position, rotation } = told.at(-1).transform;
+        return { position, turned: Math.round(rotation.y) };
+    };
+    t.after(() => { delete globalThis.CodeXRCollaborationRuntime; });
+
+    assert.deepEqual(start('default'), { position: anchored, turned: 30 });
+    assert.deepEqual(start('codexr-guide'), { position: anchored, turned: 30 });
+    // Moved by somebody of the room: who arrives and touches it leaves it there.
+    const moved = { position: { x: 3, y: 5, z: -8 }, rotation: { x: 0, y: 90, z: 0 } };
+    assert.deepEqual(start('default', { entityKind: 'screen', entityId: 'default', transform: moved }), { position: moved.position, turned: 90 });
+});
