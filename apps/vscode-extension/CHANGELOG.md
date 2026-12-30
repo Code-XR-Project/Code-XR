@@ -343,6 +343,7 @@
 
 #### Fixed
 
+- **The virtual screens no longer open below the floor** (#1572): on a slow start, a page told the room that its screens were at 0 0 0, and everybody who came later got them there.
 - **The control panel no longer overlaps the table** (#1564), from any side and in every analysis, also when it is wide.
 - **Two guests who join at the same moment** (#1557) no longer stand on the same place.
 - **Download of cloudflared** (#1555): when it stops half way, the message says so, never an error about streams.

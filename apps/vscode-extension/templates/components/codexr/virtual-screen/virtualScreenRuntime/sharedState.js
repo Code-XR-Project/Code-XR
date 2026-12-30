@@ -181,12 +181,7 @@
           }
         }
         ensureFaceCameraLoop();
-        if (snapshot.transform?.position) {
-          refs.root?.setAttribute('position', formatVector(snapshot.transform.position));
-        }
-        if (snapshot.transform?.rotation) {
-          refs.root?.setAttribute('rotation', formatVector(snapshot.transform.rotation));
-        }
+        placeRoot(snapshot.transform?.position, snapshot.transform?.rotation);
         if (typeof snapshot.ownerPeerId === 'string' && snapshot.ownerPeerId.trim().length > 0) {
           refs.config.ownerPeerId = snapshot.ownerPeerId.trim();
         }
