@@ -240,7 +240,7 @@
   }
 
   function isHierarchicalChart(chartId) {
-    return chartId === 'boats';
+    return chartId === 'boats' || chartId === 'city';
   }
 
   // Canonical chart construction, injected by the generator as JSON
@@ -275,6 +275,7 @@
       pie: { rotation: '90 0 0', initialScale: '1.5 1.5 1.5', fit: 'uniform', maxHeight: 2, rowBudget: 12, orderBy: 'size', keyBy: ['key'], baseAttributes: { titlePosition: '2.5 0 -3' } },
       donut: { rotation: '90 0 0', initialScale: '1.5 1.5 1.5', fit: 'uniform', maxHeight: 2, rowBudget: 12, orderBy: 'size', keyBy: ['key'], baseAttributes: { titlePosition: '2.5 0 -3' } },
       bubbles: { rotation: '0 0 0', initialScale: '1.5 1.5 1.5', fit: 'uniform', rowBudget: 12, orderBy: 'height', keyBy: ['x_axis', 'z_axis'], surfaceLift: 0.03, baseAttributes: { heightMax: 5, radiusMax: 1.5 } },
+      city: { rotation: '0 0 0', initialScale: '1 1 1', fit: 'self', baseAttributes: { legend_scale: 0.25 } },
       boats: {
         rotation: '0 0 0',
         initialScale: '0.01 0.05 0.01',
@@ -359,6 +360,10 @@
     // Budgeted charts read from the CodeXR-maintained top-N slice instead of
     // the full dataset (chartDataSlice.js); boats keeps its tree source.
     data.from = resolveChartDataSourceId(chartId, source, mappingSnapshot);
+    if (chartId === 'city') {
+      // It has no palette, title or axes to be told about.
+      return Object.assign({}, getChartPresentation(chartId).baseAttributes, data);
+    }
     data.legend = true;
     data.palette = existingData.palette || 'ubuntu';
     data.title = existingData.title || 'Code-XR Analysis';
@@ -635,6 +640,10 @@
     var liveRoots = [];
     var unclaimableLiveComponent = false;
     Object.keys(chartEntity.components || {}).forEach(function (componentName) {
+      if (componentName === COMPONENT_BY_CHART.city) {
+        // Like babia-boats below: its buildings hang from the entity itself.
+        unclaimableLiveComponent = true;
+      }
       if (componentName.indexOf('babia-') !== 0 || componentName === 'babia-queryjson') {
         return;
       }
@@ -749,9 +758,12 @@
     if (ownedSource && ownedSource.data) {
       delete componentData.from;
       componentData.data = ownedSource.data;
-      componentData.field = ownedSource.field || 'uid';
+      if (chartId !== 'city') { componentData.field = ownedSource.field || 'uid'; }
     } else if (ownedSource) {
       delete componentData.data;
+    }
+    if (chartId === 'city' && ownedSource && ownedSource.scaleGroup) {
+      componentData.scaleGroup = ownedSource.scaleGroup;
     }
     return componentData;
   }

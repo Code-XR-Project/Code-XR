@@ -72,7 +72,7 @@ export interface DrillDownEntity {
     readonly rootPath: string;
     /** The dataset of the current target, served by this server; null at home. */
     readonly datasetUrl: string | null;
-    /** Babia chart id the drilled view is drawn with ('boats' by default). */
+    /** Chart id the drilled view is drawn with ('city' by default). */
     readonly chartId: string;
     /** Dimension → field mapping for that chart and target kind. */
     readonly mapping: Readonly<Record<string, string>>;
@@ -81,7 +81,7 @@ export interface DrillDownEntity {
      * the session's; null when the session's own controller fits (home, same kind).
      */
     readonly controllerSchema: DrillControllerSchema | null;
-    /** Path field the boats tree splits ('filePath' for folders, 'treePath' for files). */
+    /** Path field the city's tree splits ('filePath' for folders, 'treePath' for files). */
     readonly treeField: string;
     /** Rows in the current dataset. */
     readonly rowCount: number;

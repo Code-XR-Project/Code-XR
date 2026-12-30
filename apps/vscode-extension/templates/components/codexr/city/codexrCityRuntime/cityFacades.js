@@ -1,4 +1,4 @@
-// == agentFlowRuntime.js | cityFacades (assembled per manifest.json; see COMPONENTS.md) ==
+// == codexrCityRuntime.js | cityFacades (assembled per manifest.json; see COMPONENTS.md) ==
   // The look of the buildings (docs/agent-flow/buildings.md): windows, ledges,
   // rooms behind the glass and the plan of each tower. Everything is computed
   // in the shader from the size of the instance, so there are no textures to
@@ -143,6 +143,17 @@
     return attribute;
   }
 
+  /**
+   * Adds the data of the 'metrics' variant: per building, how many windows it
+   * has (-1 leaves the look's own) and how much it glows (0 is not at all).
+   */
+  function metricsAttribute(T, geometry, values) {
+    var attribute = new T.InstancedBufferAttribute(new Float32Array(Math.max(1, values.length) * 2), 2);
+    values.forEach(function (value, index) { attribute.setXY(index, value.windows, value.glow); });
+    geometry.setAttribute('codexrData', attribute);
+    return attribute;
+  }
+
   function facadeCode(look) { return FACADE_STYLES[look.style] + 8 * FACADE_PLANS[look.plan]; }
 
   /** Writes one instance's look; returns true when it changed. */
@@ -165,16 +176,6 @@
     if (Math.abs(attribute.array[at] - light) < 1e-4) { return; }
     attribute.array[at] = light;
     attribute.needsUpdate = true;
-  }
-
-  /** A refreshed dataset: more or fewer functions may change how a tower steps in. */
-  function refreshLooks(c) {
-    c.looks = c.files.map(buildingLook);
-    c.looks.forEach(function (look, index) {
-      writeFacade(c.facades, index, look, 0, 3, c.facades.array[index * 4 + 3]);
-      writeFacade(c.ghostFacades, index, look, 0, 3, c.ghostFacades.array[index * 4 + 3]);
-      writeFacade(c.roofFacades, index, look, 0, 0, 0);
-    });
   }
 
   // Bends the box into the building's plan. Shared by the walls and the parapet.
@@ -271,7 +272,9 @@
 
   // `wall` comes in with the building's colour (what the agent did to it) and
   // leaves with the facade; `glow` is the light of the windows, `gloss` the glass.
-  var FACADE_MAIN_GLSL = [
+  // With `metrics`, a building whose data counts its windows has exactly those
+  // lit, from the top row down; the others are the look's own, dark.
+  function facadeMainGlsl(metrics) { return [
     'void cxFacade(inout vec3 wall, out vec3 glow, out float gloss) {',
     '  glow = vec3(0.0); gloss = 0.0;',
     '  vec3 state = wall;',
@@ -309,6 +312,17 @@
     '  else if (style > 1.5) { bay = 0.0115; storey = 0.0125; pane = vec4(0.06, 0.94, 0.17, 0.95); tint = 0.42; }',
     '  else if (style > 0.5) { bay = 0.021; storey = 0.0125; pane = vec4(0.03, 0.97, 0.34, 0.86); tint = 0.2; }',
     '  vec2 grid = max(vec2(1.0), floor(vec2(len / bay, tall / storey) + 0.5));',
+    metrics ? [
+      '  float counted = vCxData.x;',
+      '  if (counted > -0.5 && grid.y < 1.5) { ground = 0.0; }',
+      // More to light than windows fit: as many as it takes, as square as the wall allows.
+      '  if (counted > grid.x * (grid.y - ground)) {',
+      '    grid.x = max(1.0, ceil(sqrt(counted * len / max(tall, 1e-4))));',
+      '    grid.y = ceil(counted / grid.x) + ground;',
+      '  }',
+      '  vec2 place = min(floor(vCxWall.xy * grid), grid - 1.0);',
+      '  float counts = step((grid.y - 1.0 - place.y) * grid.x + place.x, counted - 0.5);'
+    ].join('\n') : '',
     // Street level: shop windows twice as wide, under a sign band.
     '  float street = ground * step(vCxWall.y * grid.y, 1.0);',
     '  if (street > 0.5) { grid.x = max(1.0, floor(grid.x * 0.5 + 0.5)); pane = vec4(0.07, 0.93, 0.0, 0.72); tint = 0.1; }',
@@ -350,6 +364,7 @@
     '  float dice = cxHash(vec3(cell, floor(seed * 4096.0) + 3.7 * floor(vCxLook.x)));',
     '  float light = vCxLook.w;',
     '  float lit = mix(light, step(dice, light), each);',
+    metrics ? '  if (counted > -0.5) { lit = counts * (1.0 - street); }' : '',
     '  vec3 ray = normalize(vCxRay);',
     '  float skim = pow(1.0 - clamp(ray.z, 0.0, 1.0), 3.0);',
     '  vec3 pale = mix(vec3(0.035, 0.055, 0.085), vec3(0.30, 0.42, 0.56), clamp(0.10 + 0.6 * skim - 0.30 * ray.y + 0.22 * (dice - 0.5) * each, 0.0, 1.0));',
@@ -365,24 +380,31 @@
     '  glow = lamp * lit * open * (1.0 - 0.5 * shade);',
     '  gloss = open;',
     '}'
-  ].join('\n');
+  ].join('\n'); }
 
   /**
    * Patches a MeshStandardMaterial so it draws facades. Variants: 'alpha' adds
    * the ghosts' own opacity; 'square' draws only the square plans (the round
-   * and cut ones, folded to a point here, have their own mesh).
+   * and cut ones, folded to a point here, have their own mesh); 'metrics' reads
+   * `codexrData` (metricsAttribute): a count of windows and a glow.
    */
   function patchFacadeMaterial(material, detail, variant) {
     var alpha = variant === 'alpha';
     var square = variant === 'square';
+    var metrics = variant === 'metrics';
     material.onBeforeCompile = function (shader) {
       shader.uniforms.codexrDetail = detail;
       shader.vertexShader = FACADE_PLAN_GLSL + '\n' + FACADE_VARYINGS_GLSL + '\n' + (alpha ? 'attribute float codexrAlpha;\nvarying float vCodexrAlpha;\n' : '')
-        + shader.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n' + FACADE_VERTEX_GLSL + (alpha ? '\n  vCodexrAlpha = codexrAlpha;' : '') + (square ? '\n  if (cxPlan > 0.5) { transformed = vec3(0.0); }' : ''));
-      shader.fragmentShader = FACADE_VARYINGS_GLSL + '\n' + (alpha ? 'varying float vCodexrAlpha;\n' : '')
+        + (metrics ? 'attribute vec2 codexrData;\nflat varying vec2 vCxData;\n' : '')
+        + shader.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n' + FACADE_VERTEX_GLSL + (alpha ? '\n  vCodexrAlpha = codexrAlpha;' : '') + (square ? '\n  if (cxPlan > 0.5) { transformed = vec3(0.0); }' : '')
+          // A quarter of the windows on each wall, the odd ones on the first.
+          + (metrics ? '\n  vCxData = vec2(codexrData.x < 0.0 ? -1.0 : floor(codexrData.x / 4.0) + step(codexrWall.y + 0.5, mod(codexrData.x, 4.0)), codexrData.y);' : ''));
+      shader.fragmentShader = FACADE_VARYINGS_GLSL + '\n' + (alpha ? 'varying float vCodexrAlpha;\n' : '') + (metrics ? 'flat varying vec2 vCxData;\n' : '')
         + shader.fragmentShader
-          .replace('#include <common>', '#include <common>\n' + FACADE_FRAGMENT_GLSL + '\n' + FACADE_MAIN_GLSL)
-          .replace('#include <color_fragment>', '#include <color_fragment>\n  vec3 cxGlow; float cxGloss;\n  cxFacade(diffuseColor.rgb, cxGlow, cxGloss);' + (alpha ? '\n  diffuseColor.a *= vCodexrAlpha;' : ''))
+          .replace('#include <common>', '#include <common>\n' + FACADE_FRAGMENT_GLSL + '\n' + facadeMainGlsl(metrics))
+          .replace('#include <color_fragment>', '#include <color_fragment>\n  vec3 cxGlow; float cxGloss; vec3 cxTint = diffuseColor.rgb;\n  cxFacade(diffuseColor.rgb, cxGlow, cxGloss);'
+            // The glow is the building's own colour; behind a lit window it would hide it.
+            + (metrics ? '\n  cxGlow += cxTint * vCxData.y * mix(0.5, 0.08, cxGloss);' : '') + (alpha ? '\n  diffuseColor.a *= vCodexrAlpha;' : ''))
           .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n  roughnessFactor = mix(roughnessFactor, 0.22, cxGloss);')
           .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n  totalEmissiveRadiance += cxGlow;');
     };

@@ -188,14 +188,15 @@
   }
 
   function getDefaultChartId() {
-    // Boats is the mode's identity chart. config().chartId is the chart the
-    // NORMAL analysis scene was created with — preferring it opened the movie
-    // as a pie when the scene was a pie. Fall back to it only when the scene
-    // has no boats template.
+    // The city is the mode's identity chart. config().chartId is the chart the
+    // NORMAL analysis scene was created with: another city than ours is kept,
+    // but preferring it always opened the movie as a pie when the scene was a
+    // pie. Any chart will do only when the scene has no city template.
     var toolingConfig = config();
-    var hasBoats = Array.isArray(toolingConfig.availableCharts)
-      && toolingConfig.availableCharts.some(function (chart) { return chart && chart.id === 'boats'; });
-    return hasBoats ? 'boats' : (toolingConfig.chartId || 'boats');
+    if (isHierarchicalBoatsChart(toolingConfig.chartId)) { return toolingConfig.chartId; }
+    var hasCity = Array.isArray(toolingConfig.availableCharts)
+      && toolingConfig.availableCharts.some(function (chart) { return chart && chart.id === 'city'; });
+    return hasCity ? 'city' : (toolingConfig.chartId || 'city');
   }
 
   function getActiveChartId() {
@@ -298,6 +299,6 @@
   }
 
   function isHierarchicalBoatsChart(chartId, componentName) {
-    return chartId === 'boats'
-      || componentName === 'babia-boats';
+    return chartId === 'boats' || chartId === 'city'
+      || componentName === COMPONENT_BY_CHART.boats || componentName === COMPONENT_BY_CHART.city;
   }

@@ -1,4 +1,5 @@
 import { ChartMetadata } from './chartModels';
+import { CITY_DIMENSIONS } from './cityDimensions';
 import {
     BOATS_BASE_COMPONENT_ATTRIBUTES,
     DEFAULT_BOATS_LEGEND_TEXT,
@@ -418,51 +419,33 @@ export const chartTemplates: ChartMetadata[] = [
         })
     },
 
+    // Code-XR City: the city of Agent Flow over the metrics of an analysis
+    {
+        id: 'city',
+        name: 'Code-XR City',
+        description: 'The city of Agent Flow: a building per file or function, a named district per folder, colored from green (low) to red (high)',
+        category: 'geometric',
+        dimensions: CITY_DIMENSIONS,
+        htmlTemplate: buildChartEntityHtml({
+            comment: 'Code-XR City',
+            chartId: 'city',
+            componentName: 'codexr-code-city',
+            componentBody: `from: tree;
+                                 area: {{AREA_FIELD}};
+                                 height: {{HEIGHT_FIELD}};
+                                 color: {{COLOR_FIELD}};
+                                 windows: {{WINDOWS_FIELD}};
+                                 glow: {{GLOW_FIELD}}`,
+        })
+    },
+
     // Babia Boats Chart Template
     {
         id: 'boats',
         name: 'Babia Boats',
         description: 'BabiaXR boat-shaped hierarchical visualization for area, height, color, and path zones',
         category: 'geometric',
-        dimensions: [
-            {
-                name: 'area',
-                label: 'Area',
-                dataType: 'numeric',
-                valueRule: 'numeric-positive',
-                required: true,
-                description: 'Numeric field used to size the boat area (e.g., parameters, function count)'
-            },
-            {
-                name: 'height',
-                label: 'Height',
-                dataType: 'numeric',
-                valueRule: 'numeric-finite',
-                required: true,
-                description: 'Numeric field used to control boat height (e.g., lines count, complexity)'
-            },
-            {
-                name: 'color',
-                label: 'Color',
-                dataType: 'any',
-                required: true,
-                description: 'Field used for boat color grouping (supports numeric or text values)'
-            },
-            {
-                name: 'windows',
-                label: 'Windows',
-                dataType: 'count',
-                required: false,
-                description: 'Whole-count field drawn as that many windows on the building (BabiaXR 1.5.0); none turns them off'
-            },
-            {
-                name: 'glow',
-                label: 'Glow',
-                dataType: 'ratio',
-                required: false,
-                description: 'Field from 0 to 1 used as the building\'s glow, in its own colour (BabiaXR 1.5.0); none turns it off'
-            }
-        ],
+        dimensions: CITY_DIMENSIONS,
         htmlTemplate: buildChartEntityHtml({
             comment: 'Boats Chart',
             chartId: 'boats',

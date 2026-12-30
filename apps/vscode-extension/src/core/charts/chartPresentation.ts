@@ -84,9 +84,11 @@ export interface ChartPresentationProfile {
      * flat axis labels and/or round geometry) keeps x and z at the same scale
      * value while y follows the height band — independent planar axes left
      * axis labels at raw size and made cylinders/spheres elliptical. Omitted
-     * means the default per-axis containment pipeline.
+     * means the default per-axis containment pipeline. 'self' (the Code-XR
+     * city) lays itself out in metres for the zone it stands in: the table
+     * places it and never scales it.
      */
-    fit?: 'uniform' | 'planar-uniform';
+    fit?: 'uniform' | 'planar-uniform' | 'self';
     /**
      * Maximum data rows the chart can express legibly. Charts with a budget
      * are fed a top-N slice of the dataset by the runtime; charts without one
@@ -210,6 +212,12 @@ export const CHART_PRESENTATION_PROFILES: Record<string, ChartPresentationProfil
         // babia-bubbles has NO defaults for these: without them every bubble
         // is drawn at raw metric scale and the chart towers out of the room.
         baseAttributes: { heightMax: 5, radiusMax: 1.5 },
+    },
+    city: {
+        rotation: '0 0 0',
+        initialScale: '1 1 1',
+        fit: 'self',
+        baseAttributes: { legend_scale: 0.25 },
     },
     boats: {
         rotation: '0 0 0',

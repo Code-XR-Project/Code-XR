@@ -20,7 +20,7 @@ async function installProbes(page) {
         const staleGlyphs = () => {
             let stale = 0;
             document.querySelector('a-scene').object3D.traverse((batch) => {
-                if (batch.name !== 'agentFlowTextBatch' || !batch.visible) { return; }
+                if (batch.name !== 'codexrTextBatch' || !batch.visible) { return; }
                 const drawn = batch.geometry.attributes.uv;
                 let at = 0;
                 batch.parent.traverse((text) => {

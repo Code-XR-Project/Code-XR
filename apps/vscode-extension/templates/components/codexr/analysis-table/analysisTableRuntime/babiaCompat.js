@@ -400,7 +400,7 @@
     var names = Object.keys(components);
     for (var i = 0; i < names.length; i += 1) {
       var name = names[i];
-      if (name.indexOf('babia-') !== 0 || CHART_SOURCE_PRODUCER_COMPONENTS.indexOf(name) !== -1) {
+      if ((name.indexOf('babia-') !== 0 && name !== CODE_CITY_COMPONENT_NAME) || CHART_SOURCE_PRODUCER_COMPONENTS.indexOf(name) !== -1) {
         continue;
       }
       var from = components[name] && components[name].data && components[name].data.from;

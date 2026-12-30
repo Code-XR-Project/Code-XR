@@ -93,7 +93,7 @@
         return false;
       }
 
-      if (resolveChartFitMode(this.el) === 'uniform') {
+      if (isSingleFactorFit(resolveChartFitMode(this.el))) {
         return this.runUniformSteadyStep(source);
       }
 
@@ -241,7 +241,7 @@
       }
 
       var fitMode = resolveChartFitMode(this.el);
-      if (fitMode === 'uniform') {
+      if (isSingleFactorFit(fitMode)) {
         var uniformFit = this.applyUniformFitStep(measurements, source || 'bootstrap-uniform');
         return !!(uniformFit && uniformFit.changed);
       }
@@ -294,7 +294,7 @@
       // Uniform-fit charts never take a y-only correction: the uniform pass
       // (already run by enforceEnvelope via applyBootstrapPlanarFit) owns the
       // height budget without distorting the aspect ratio.
-      if (resolveChartFitMode(this.el) === 'uniform') {
+      if (isSingleFactorFit(resolveChartFitMode(this.el))) {
         return false;
       }
 

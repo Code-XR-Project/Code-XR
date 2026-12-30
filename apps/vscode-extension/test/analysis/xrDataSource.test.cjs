@@ -66,14 +66,15 @@ test('local XR server prevents stale runtime script caching', () => {
     assert.match(server, /headers\.Expires = '0'/);
 });
 
-test('Babia Boats is the default XR file and directory chart while Code-XR Boats remains paused', () => {
+test('the Code-XR city is the default XR file and directory chart, and Babia Boats can still be chosen', () => {
     const config = readProjectFile('src', 'core', 'analysis', 'configuration', 'analysisConfiguration.ts');
     const templateCharts = readProjectFile('src', 'core', 'charts', 'templateCharts.ts');
 
-    assert.match(config, /chartTypeFile: 'boats'/);
-    assert.match(config, /chartTypeDirectory: 'boats'/);
+    assert.match(config, /chartTypeFile: 'city'/);
+    assert.match(config, /chartTypeDirectory: 'city'/);
     assert.doesNotMatch(templateCharts, /id: 'codexr-boats'/);
     assert.match(templateCharts, /id: 'boats'[\s\S]*name: 'Babia Boats'/);
+    assert.match(templateCharts, /id: 'city',\s*name: 'Code-XR City'/);
 });
 
 test('boats base construction is canonical: one object feeds the template, no duplicate remains', () => {
@@ -254,12 +255,12 @@ test('all XR charts share the containment preset', () => {
     assert.match(templateCharts, /export const UNIVERSAL_XR_TABLE_SETTINGS = `enabled: true;[\s\S]*targetWidth: 5\.614;[\s\S]*bootstrapPlanarMaxRatio: \$\{XR_TABLE_BOOTSTRAP_PLANAR_MAX\};[\s\S]*minPlanarOccupancyRatio: \$\{XR_TABLE_STEADY_PLANAR_MIN\};[\s\S]*maxPlanarOccupancyRatio: \$\{XR_TABLE_STEADY_PLANAR_MAX\};[\s\S]*heightBandMinRatio: \$\{XR_TABLE_HEIGHT_BAND_MIN\};[\s\S]*heightBandMaxRatio: \$\{XR_TABLE_HEIGHT_BAND_MAX\};[\s\S]*tableEdgeMargin: 0\.18;[\s\S]*periodicContainmentEnabled: true;[\s\S]*stabilizationStablePasses: 3;[\s\S]*transformTransitionMs: 650;[\s\S]*hardHeightGuardEnabled: true`;/);
 
     // Every template is emitted by the shared entity builder, so the preset
-    // appears once in the source and eight times in the rendered output.
+    // appears once in the source and nine times in the rendered output.
     assert.match(templateCharts, /function buildChartEntityHtml\(/);
     const sourceMatches = templateCharts.match(/codexr-chart-containment="\$\{UNIVERSAL_XR_TABLE_SETTINGS\}"/g) || [];
     assert.equal(sourceMatches.length, 1);
     const { chartTemplates } = require(path.join(projectRoot, 'out', 'core', 'charts', 'templateCharts.js'));
-    assert.equal(chartTemplates.length, 8);
+    assert.equal(chartTemplates.length, 9);
     for (const chart of chartTemplates) {
         assert.ok(chart.htmlTemplate.includes('codexr-chart-containment="enabled: true;'), `${chart.id} carries the containment preset`);
         assert.ok(chart.htmlTemplate.includes(`data-codexr-active-chart-id="${chart.id}"`), `${chart.id} declares its chart id for the fit profiles`);

@@ -73,7 +73,7 @@
     mcp: '#e879f9',
     base: '#526177',
     baseDark: '#3b4759',
-    parapet: '#75839a',
+    parapet: root.CodeXRCityRuntime.PARAPET.color,
     outside: '#5f5b7a',
     deltaUp: '#f87171',
     deltaDown: '#60a5fa',

@@ -138,6 +138,17 @@ test('common tooltip creates the shared visual legend structure and updates cont
     assert.equal(tooltip.root.getAttribute('visible'), false);
 });
 
+test('the rows of a tooltip can give long labels their share of the card', () => {
+    const runtime = loadRuntime().CodeXRCommonRuntime;
+    const tooltip = runtime.createTooltip({ accentColor: '#22d3ee' });
+    runtime.updateTooltip(tooltip, { title: 'a.ts', rows: [{ label: 'Cyclomatic density', value: '0.2' }] }, { x: 0, y: 0, z: 0 },
+        { width: 2, rowLabelShare: 0.6, rowLabelLength: 20, rowValueLength: 8 });
+    const [{ label, value }] = tooltip.rows;
+    assert.equal(label.getAttribute('wrap-count'), 20);
+    assert.equal(value.getAttribute('wrap-count'), 8);
+    assert.ok(label.getAttribute('width') > value.getAttribute('width'));
+});
+
 test('common tooltip supports autosized label-value rows without breaking legacy fields', () => {
     const runtime = loadRuntime().CodeXRCommonRuntime;
     const tooltip = runtime.createTooltip({ accentColor: '#22d3ee', width: 4.5 });

@@ -90,9 +90,11 @@ test('boats chart metadata keeps numeric-only area and height with any-valued co
 
     assert.doesNotMatch(templateCharts, /id: 'codexr-boats'/);
 
-    assert.match(templateCharts, /id: 'boats'[\s\S]*name: 'area'[\s\S]*dataType: 'numeric'/);
-    assert.match(templateCharts, /id: 'boats'[\s\S]*name: 'height'[\s\S]*dataType: 'numeric'/);
-    assert.match(templateCharts, /id: 'boats'[\s\S]*name: 'color'[\s\S]*dataType: 'any'/);
+    assert.match(templateCharts, /id: 'boats'[\s\S]*dimensions: CITY_DIMENSIONS/);
+    const dimensions = fs.readFileSync(path.join(projectRoot, 'src', 'core', 'charts', 'cityDimensions.ts'), 'utf8');
+    assert.match(dimensions, /name: 'area'[\s\S]*dataType: 'numeric'/);
+    assert.match(dimensions, /name: 'height'[\s\S]*dataType: 'numeric'/);
+    assert.match(dimensions, /name: 'color'[\s\S]*dataType: 'any'/);
 
     // The duplicated boats metadata is gone: createChart resolves every chart
     // from the canonical template list.

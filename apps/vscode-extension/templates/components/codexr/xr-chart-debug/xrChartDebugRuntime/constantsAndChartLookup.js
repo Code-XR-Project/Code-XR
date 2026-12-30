@@ -16,7 +16,8 @@
     'babia-pie',
     'babia-doughnut',
     'babia-bubbles',
-    'babia-boats'
+    'babia-boats',
+    'codexr-code-city'
   ];
 
   var CHART_ALIASES = {
@@ -29,7 +30,8 @@
     donut: 'babia-doughnut',
     doughnut: 'babia-doughnut',
     bubbles: 'babia-bubbles',
-    boats: 'babia-boats'
+    boats: 'babia-boats',
+    city: 'codexr-code-city'
   };
 
   var AXIS_COLORS = {
@@ -128,7 +130,7 @@
         charts.push({
           element: el,
           component: componentName,
-          type: componentName.replace('babia-', ''),
+          type: componentName.replace(/^(babia|codexr)-/, ''),
           id: el.id || ''
         });
       }

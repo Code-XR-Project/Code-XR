@@ -28,7 +28,7 @@
       return { chartId: String(controller.chartId), mapping: Object.assign({}, mapping), controllerDriven: true };
     }
     return {
-      chartId: String(entityState?.chartId || 'boats'),
+      chartId: String(entityState?.chartId || 'city'),
       mapping: Object.assign({}, entityState?.mapping || {}),
       controllerDriven: false
     };
@@ -158,7 +158,7 @@
 
   function isHierarchical(chartId) {
     var mapping = root.CodeXRMappingUiRuntime;
-    return typeof mapping?.isHierarchicalChart === 'function' ? mapping.isHierarchicalChart(chartId) : chartId === 'boats';
+    return typeof mapping?.isHierarchicalChart === 'function' ? mapping.isHierarchicalChart(chartId) : ['city', 'boats'].includes(chartId);
   }
 
   /**

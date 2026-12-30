@@ -18,7 +18,8 @@
     donut: 'babia-doughnut',
     pie: 'babia-pie',
     bubbles: 'babia-bubbles',
-    boats: 'babia-boats'
+    boats: 'babia-boats',
+    city: 'codexr-code-city'
   };
 
   // ── Controller contract ─────────────────────────────────────────────

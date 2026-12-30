@@ -33,12 +33,12 @@ The strip on the right, with the files the analysis does not cover, is not a fol
 ## How it is drawn
 
 - `src/core/agent-flow/agentFlowLayout.ts` plans it. The BabiaXR spiral places the blocks, and each district keeps ground round its content, measured in metres: a front strip for the name, the sides and a street. With many folders that ground shrinks, so the buildings keep at least 70 % of the scale they would have without it. A step is 32 mm, or less in deep projects: the whole hill never rises more than 17 cm. The dataset says the step in `plateHeight`; without it, the runtime reads it from the districts.
-- `agentFlowRuntime/cityDistricts.js` draws it: the terraces are one `InstancedMesh` (the kerb is drawn by the shader), the names one text batch and the lit boundary one mesh. A district is a station of the legends, `district:<path>`.
+- `codexrCityRuntime/cityGround.js` draws it, and `agentFlowRuntime/cityDistricts.js` adds the boundary and the card: the terraces are one `InstancedMesh` (the kerb is drawn by the shader), the names one text batch and the lit boundary one mesh. A district is a station of the legends, `district:<path>`.
 
 ## Limits
 
 - Replays saved before this change keep their old plan: they get the colours and the card, with thin steps and few names, since they left no room for them.
 - The files of the project's root folder stand on the base, which is not a district.
-- The classic city (`babia-boats`) is not changed.
+- The other analyses have the same districts since #1567 ([shared-city.md](shared-city.md)).
 
 Tests: `test/analysis/agentFlowDistricts.test.cjs` and `node test/runners/run-agent-flow-harness.cjs --districts`.

@@ -599,6 +599,8 @@ test('per-chart fit strategy and surface lift come from the chart id, with a com
     assert.equal(resolveChartFitMode(makeMetaEntity({ 'data-codexr-active-chart-id': 'pie' })), 'uniform');
     assert.equal(resolveChartFitMode(makeMetaEntity({ 'data-codexr-active-chart-id': 'bubbles' })), 'uniform');
     assert.equal(resolveChartFitMode(makeMetaEntity({ 'data-codexr-active-chart-id': 'cyls' })), 'planar-uniform');
+    // The Code-XR city lays itself out in metres for its zone (#1567).
+    assert.equal(resolveChartFitMode(makeMetaEntity({ 'data-codexr-active-chart-id': 'city' })), 'self');
     assert.equal(resolveChartFitMode(makeMetaEntity({ 'data-codexr-active-chart-id': 'boats' })), 'per-axis');
     // Scenes generated before the chart-id attribute existed: the live babia
     // component identifies the chart.

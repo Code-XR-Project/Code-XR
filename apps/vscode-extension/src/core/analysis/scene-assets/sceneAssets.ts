@@ -49,6 +49,8 @@ const SHARED_SCENE_ASSETS: readonly SceneAsset[] = [
 export const XR_SCENE_ASSETS: readonly SceneAsset[] = [
     ...SHARED_SCENE_ASSETS,
     parts('common', 'codexrCommonRuntime.js'),
+    // The city of every analysis: the chart registers before the scene reads its entities, Agent Flow builds on it.
+    parts('city', 'codexrCityRuntime.js'),
     singleFile(['common'], 'codexrGitRefPickerRuntime.js', 'Code-XR Git ref picker runtime'),
     singleFile(['codexr', 'xr-room'], 'codexrRoomRuntime.js', 'Code-XR room runtime'),
     parts('xr-chart-mapping-ui', 'xrChartMappingUiRuntime.js'),

@@ -661,7 +661,7 @@ test('project evolution builds a chronological Git movie and publishes shared XR
     assert.match(runtime, /state\.nextFrameSeconds = 0;[^}]*clearCountdownStatus\(\);\s*hidePlaybackOverlay\(\);/);
     // Boats is the mode's identity chart; the scene's chartId (the normal
     // analysis' chart) opened the movie as a pie.
-    assert.match(runtime, /hasBoats \? 'boats' : \(toolingConfig\.chartId \|\| 'boats'\)/);
+    assert.match(runtime, /hasCity \? 'city' : \(toolingConfig\.chartId \|\| 'city'\)/);
     // The activate syncs the SELECTOR only — the frame pipeline owns the
     // movie chart's entities.
     assert.match(runtime, /selectChart\(state\.activeChartId, \{ applyToEntities: false \}\)/);

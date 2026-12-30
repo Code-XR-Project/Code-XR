@@ -27,7 +27,7 @@
       rootLabel: String(snapshot.rootLabel || ''),
       rootPath: String(snapshot.rootPath || ''),
       datasetUrl: typeof snapshot.datasetUrl === 'string' && snapshot.datasetUrl ? snapshot.datasetUrl : null,
-      chartId: String(snapshot.chartId || 'boats'),
+      chartId: String(snapshot.chartId || 'city'),
       mapping: snapshot.mapping && typeof snapshot.mapping === 'object' ? snapshot.mapping : {},
       controllerSchema: snapshot.controllerSchema && typeof snapshot.controllerSchema === 'object' && Array.isArray(snapshot.controllerSchema.dimensions)
         ? snapshot.controllerSchema : null,

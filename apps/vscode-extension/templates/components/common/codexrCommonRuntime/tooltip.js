@@ -285,6 +285,7 @@
       setVisible(tooltip.secondary, false);
       const gridTop = half - headerH - .02;
       const cellW = contentW / columns;
+      const labelShare = Number(opts.rowLabelShare) || 0;
       ensureTooltipRows(tooltip, rows.length).forEach(function (row, index) {
         const rowModel = rows[index] || {};
         const r = Math.floor(index / columns);
@@ -297,6 +298,14 @@
         row.value.setAttribute('width', cellW * .52);
         row.label.setAttribute('value', truncateText(rowModel.label, opts.rowLabelLength || 12));
         row.value.setAttribute('value', truncateText(rowModel.value, opts.rowValueLength || 12));
+        if (labelShare > 0) {
+          // Names as long as the fields of an analysis: one line each, in the size of the values.
+          row.label.setAttribute('width', cellW * labelShare);
+          row.label.setAttribute('wrap-count', opts.rowLabelLength || 12);
+          row.value.setAttribute('position', (cellX + cellW * (labelShare + .02)) + ' ' + cellY + ' .019');
+          row.value.setAttribute('width', cellW * (.98 - labelShare));
+          row.value.setAttribute('wrap-count', opts.rowValueLength || 12);
+        }
       });
     } else {
       ensureTooltipRows(tooltip, 0);

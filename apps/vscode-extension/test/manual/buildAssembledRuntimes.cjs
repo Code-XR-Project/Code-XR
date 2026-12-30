@@ -20,6 +20,7 @@ const HARNESS_RUNTIMES = [
     ['project-evolution', 'projectEvolutionRuntime.js'],
     ['virtual-screen', 'virtualScreenRuntime.js'],
     ['guide-screen', 'guideScreenRuntime.js'],
+    ['city', 'codexrCityRuntime.js'],
     ['agent-flow', 'agentFlowRuntime.js'],
     ['forecast', 'forecastRuntime.js'],
     ['futures', 'futuresRuntime.js'],

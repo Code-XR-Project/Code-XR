@@ -174,7 +174,7 @@
   }
 
   function evolutionChartSourceId(chartId) {
-    return chartId === 'boats' ? EVOLUTION_TREE_ID : EVOLUTION_DATA_ID;
+    return isHierarchicalBoatsChart(chartId) ? EVOLUTION_TREE_ID : EVOLUTION_DATA_ID;
   }
 
   function declarativeEvolutionChartOptions(chartId, applyTransform) {
@@ -493,7 +493,7 @@
           0,
           Number(component.duration) || Number(component.data?.dur) || 0
         );
-        var observesFigures = componentName === 'babia-boats';
+        var observesFigures = isHierarchicalBoatsChart('', componentName);
         var producerUpdateObserved = !previousTransition || (
           observesFigures
             ? (

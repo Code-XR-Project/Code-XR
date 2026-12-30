@@ -165,8 +165,8 @@ export const KIT_SETTINGS: readonly KitSetting[] = [
     },
     {
         key: 'chart', group: 'City', title: 'Chart', type: 'string', applies: 'launch',
-        description: `How the files are drawn: boats is the city. ${CITY}`,
-        options: chartTemplates.map((chart) => chart.id), default: 'boats',
+        description: `How the files are drawn: city is the Code-XR city, boats the one of BabiaXR. ${CITY}`,
+        options: chartTemplates.map((chart) => chart.id), default: 'city',
     },
     {
         key: 'height', group: 'City', title: 'Building Height', type: 'string', applies: 'launch',

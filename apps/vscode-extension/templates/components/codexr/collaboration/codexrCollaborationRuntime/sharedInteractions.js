@@ -460,14 +460,14 @@
       };
     }
 
-    // -- Legends BabiaXR pins itself --------------------------------------------
-    // babia-boats keeps a building's legend open after a click. In the modes
+    // -- Legends the charts pin themselves --------------------------------------
+    // A city (ours or babia-boats) keeps a building's legend open after a click. In the modes
     // whose charts show those legends (evolution, historical comparison), the
     // same buildings are opened on everyone's chart. A building's element id is
     // its path from the disk's root, which a guest from another network must
     // not see (guestView.ts) and has rewritten on their own page: what travels
     // is the path below the chart's root. Where Code-XR draws its own
-    // cards over a chart, Babia's are switched off (legend_scale 0).
+    // cards over a chart, the chart's are switched off (legend_scale 0).
     let chartPins = null;
 
     /** An analysis that is not on the table keeps its chart, hidden. */
@@ -480,21 +480,21 @@
       return true;
     }
 
-    /** The charts on the table whose legends BabiaXR shows. */
+    /** The cities on the table that show their own legends. */
     function sharedCharts() {
-      const nodes = getDocument()?.querySelectorAll?.('[babia-boats]');
+      const nodes = getDocument()?.querySelectorAll?.('[codexr-code-city], [babia-boats]');
       return Array.from(nodes || []).map(function (el) {
-        return { el, boats: el.components?.['babia-boats'] };
+        return { el, city: el.components?.['codexr-code-city'] || el.components?.['babia-boats'] };
       }).filter(function (chart) {
-        return chart.el.id && chart.boats?.interactions?.togglePin && chart.boats.boxes?.get
-          && Number(chart.boats.data?.legend_scale ?? 1) !== 0 && onTheTable(chart.el);
+        return chart.el.id && chart.city?.interactions?.togglePin && chart.city.boxes?.get
+          && Number(chart.city.data?.legend_scale ?? 1) !== 0 && onTheTable(chart.el);
       });
     }
 
     /** The folder every box of the chart is in, as its ids write it. */
     function chartRoot(chart) {
       let common = null;
-      chart.boats.boxes.forEach(function (box) {
+      chart.city.boxes.forEach(function (box) {
         const parts = String(box?.id ?? '').split('/');
         if (common === null) {
           common = parts;
@@ -514,7 +514,7 @@
       const byKey = new Map();
       charts.forEach(function (chart) {
         const root = chartRoot(chart);
-        chart.boats.boxes.forEach(function (box) {
+        chart.city.boxes.forEach(function (box) {
           if (box?.id) {
             byKey.set(chart.el.id + '|' + box.id.slice(root.length), { box, chart });
           }
@@ -526,7 +526,7 @@
     function openLegends(charts) {
       let open = 0;
       charts.forEach(function (chart) {
-        chart.boats.boxes.forEach(function (box) { open += box?.alreadyActive ? 1 : 0; });
+        chart.city.boxes.forEach(function (box) { open += box?.alreadyActive ? 1 : 0; });
       });
       return open;
     }
@@ -551,9 +551,9 @@
       boxes.forEach(function (entry, key) {
         const open = wanted.indexOf(key) >= 0;
         if (open && !entry.box.alreadyActive) {
-          entry.chart.boats.interactions.togglePin(entry.box);
+          entry.chart.city.interactions.togglePin(entry.box);
         } else if (!open && entry.box.alreadyActive) {
-          entry.chart.boats.interactions.drop(entry.box);
+          entry.chart.city.interactions.drop(entry.box);
         }
       });
       // A chart still being drawn: tried again until its buildings stand.
@@ -574,12 +574,12 @@
 
     function handleChartClick(event) {
       const target = event?.target;
-      if (!target?.id || !sharedCharts().some(function (chart) { return chart.boats.boxes.get(target.id) === target; })) {
+      if (!target?.id || !sharedCharts().some(function (chart) { return chart.city.boxes.get(target.id) === target; })) {
         return;
       }
       chartBoxes(sharedCharts()).forEach(function (entry, key) {
         if (entry.box === target) {
-          // Babia's own handler ran first (capture phase): this reads what it left.
+          // The chart's own handler ran first (capture phase): this reads what it left.
           chartPins.shareItem(key, target.alreadyActive ? 1 : null);
         }
       });

@@ -48,7 +48,8 @@ function requireAssembledRuntime(componentFolder, outputName) {
 /**
  * Evaluates the shared common runtime inside a vm sandbox, the way every
  * A-Frame scene loads it before the analysis runtimes that call into it
- * (entity creation, scene text, visibility, resource tracking: #844). Call it
+ * (entity creation, scene text, visibility, resource tracking: #844), and the
+ * city runtime after it. Call it
  * after `sandbox.window` is set and before running the consumer. A
  * CodeXRCommonRuntime stub already on the sandbox keeps its own methods on top
  * of the real ones.
@@ -57,6 +58,8 @@ function installCommonRuntime(sandbox) {
     const stub = sandbox.CodeXRCommonRuntime;
     delete sandbox.CodeXRCommonRuntime;
     vm.runInNewContext(readAssembledRuntime('common', 'codexrCommonRuntime.js'), sandbox, { filename: 'codexrCommonRuntime.js' });
+    // The shared city loads right after it in every scene (Agent Flow and the city chart are built on it).
+    vm.runInNewContext(readAssembledRuntime('city', 'codexrCityRuntime.js'), sandbox, { filename: 'codexrCityRuntime.js' });
     if (stub) { sandbox.CodeXRCommonRuntime = Object.assign({}, sandbox.CodeXRCommonRuntime, stub); }
     return sandbox.CodeXRCommonRuntime;
 }

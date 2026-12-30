@@ -22,7 +22,7 @@ const TEMPLATES = path.join(projectRoot, 'templates');
 /** Runtime file -> its component folder (parts, test/helpers/runtimeAssembly.cjs), or its path under templates (one file). */
 const PARTS = {
     'agentFlowRuntime.js': 'agent-flow', 'analysisModeRuntime.js': 'analysis-mode', 'analysisTableRuntime.js': 'analysis-table',
-    'codexrCommonRuntime.js': 'common', 'codexrCollaborationRuntime.js': 'collaboration', 'codexrLogoRuntime.js': 'logo', 'codexrTextFontRuntime.js': 'text-font',
+    'codexrCommonRuntime.js': 'common', 'codexrCityRuntime.js': 'city', 'codexrCollaborationRuntime.js': 'collaboration', 'codexrLogoRuntime.js': 'logo', 'codexrTextFontRuntime.js': 'text-font',
     'codexrVoiceRuntime.js': 'voice', 'dependencyGraphRuntime.js': 'dependency-graph', 'drillDownRuntime.js': 'drill-down',
     'forecastRuntime.js': 'forecast', 'futuresRuntime.js': 'futures', 'guideScreenRuntime.js': 'guide-screen',
     'historicalComparisonRuntime.js': 'historical-comparison', 'projectEvolutionRuntime.js': 'project-evolution',

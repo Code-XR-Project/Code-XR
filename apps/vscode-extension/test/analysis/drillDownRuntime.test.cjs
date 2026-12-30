@@ -141,7 +141,7 @@ test('a shared entity is normalised defensively', () => {
     assert.equal(entity.datasetUrl, null);
     assert.deepEqual({ ...entity.mapping }, {});
     assert.equal(entity.atHome, true);
-    assert.equal(entity.chartId, 'boats');
+    assert.equal(entity.chartId, 'city');
 });
 
 test('the inspector offers Analyze file and Analyze folder, and refuses targets outside the root', () => {
