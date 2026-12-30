@@ -31,5 +31,5 @@ export function layoutCity(
     extra: LayoutInput[] | undefined,
     box: { width: number; depth: number },
     reserveStrip?: boolean,
-    limit?: { sx: number; sz: number } | null,
+    fill?: boolean,
 ): CityLayout;

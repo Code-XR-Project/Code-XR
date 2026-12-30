@@ -347,3 +347,48 @@ test('with less motion asked for, the new city stands at once', () => {
     assert.equal(city.animation, false);
     assert.ok(on('gone.ts').h < 0.001 && on('born.ts').h > 0.02);
 });
+
+// -- Two cities on one table (#1578) --------------------------------------------------
+
+/** A project like the ones that left most of a half empty: two big folders, many files. */
+function project(files) {
+    let seed = 11;
+    const next = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+    return Array.from({ length: files }, (_, i) => ({
+        path: `${i % 2 ? 'src' : 'test'}/m${i % 5}${i % 3 ? `/p${i % 7}` : ''}/f${i}.java`, weight: Math.ceil(5 + 600 * next() ** 3),
+    }));
+}
+
+const reach = (rects, at, size) => Math.max(...rects.map((r) => r[at] + r[size] / 2)) - Math.min(...rects.map((r) => r[at] - r[size] / 2));
+const overlap = (a, b) => Math.abs(a.x - b.x) < (a.w + b.w) / 2 - 1e-6 && Math.abs(a.z - b.z) < (a.d + b.d) / 2 - 1e-6;
+
+test('a filled plan reaches the edges of its box, and nothing overlaps or leaves its folder', () => {
+    const { sandbox } = load();
+    const box = { width: 2.54, depth: 3.02 };
+    for (const count of [1, 7, 60, 350]) {
+        const layout = sandbox.CodeXRCityLayout.layoutCity(project(count), [], box, false, true);
+        const files = [...layout.files].map(([name, rect]) => ({ name, ...rect }));
+        const all = [...files, ...layout.districts];
+        assert.ok(all.every((rect) => inside(rect, box)), `inside with ${count}`);
+        if (count > 7) { assert.ok(reach(all, 'x', 'w') > box.width * 0.95 && reach(all, 'z', 'd') > box.depth * 0.95, `edges with ${count}`); }
+        files.forEach((one, i) => files.slice(i + 1).forEach((other) => assert.ok(!overlap(one, other), `${one.name} and ${other.name}`)));
+        layout.districts.forEach((district) => files.filter((one) => one.name.startsWith(district.path + '/')).forEach((one) => {
+            assert.ok(Math.abs(one.x - district.x) + one.w / 2 <= district.w / 2 + 1e-6 && Math.abs(one.z - district.z) + one.d / 2 <= district.d / 2 + 1e-6, one.name);
+        }));
+    }
+});
+
+test('a much smaller version takes its whole side too, with its buildings at the scale of the other', () => {
+    const { chart } = load({ three: smallThree() });
+    const rows = (files) => tree(...files.map(({ path: name, weight }) => file('.', name.replace(/\//g, '-'), weight, 1)));
+    const files = project(200);
+    const small = chart(rows(files.slice(0, 20)), { scaleGroup: 'comparison' });
+    const large = chart(rows(files), { scaleGroup: 'comparison' });
+    for (const city of [small, large]) {
+        assert.ok(reach(city.city.files, 'x', 'w') > city.city.box.width * 0.8 && reach(city.city.files, 'z', 'd') > city.city.box.depth * 0.8);
+    }
+    small.figures.filter((figure) => !figure.children).forEach((figure) => {
+        const twin = large.boxes.get(figure.id).babiaFigure;
+        assert.ok(Math.abs(figure.width * figure.depth / (twin.width * twin.depth) - 1) < 1e-6 && figure.height === twin.height, figure.name);
+    });
+});

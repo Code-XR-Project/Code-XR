@@ -15,7 +15,7 @@
   var CODE_CITY_COMPONENT = 'codexr-code-city';
   var CONTAINMENT_COMPONENT = 'codexr-chart-containment';
   // The share of its zone a city takes, and how tall its tallest building is.
-  var CITY_FILL = { planar: 0.86, height: 0.34, minHeight: 0.02 };
+  var CITY_FILL = { planar: 0.86, shared: 0.94, height: 0.34, minHeight: 0.02 };
   var PRODUCERS_WAIT_MS = 100;
   // Frames a replaced city outlives its successor's first one: with its last
   // material goes the program, and the new city would compile it again.
@@ -25,9 +25,10 @@
   var scaleGroups = new Map();
 
   /** The box a chart has on its table, from its containment zone. */
-  function cityBoxOf(zone) {
-    var width = Number(zone?.targetWidth) > 0 ? zone.targetWidth * CITY_FILL.planar : CITY_BOX.width;
-    var depth = Number(zone?.targetDepth) > 0 ? zone.targetDepth * CITY_FILL.planar : CITY_BOX.depth;
+  function cityBoxOf(zone, planar) {
+    var share = planar || CITY_FILL.planar;
+    var width = Number(zone?.targetWidth) > 0 ? zone.targetWidth * share : CITY_BOX.width;
+    var depth = Number(zone?.targetDepth) > 0 ? zone.targetDepth * share : CITY_BOX.depth;
     var maxHeight = (Number(zone?.targetHeight) > 0 ? zone.targetHeight : 1.8) * CITY_FILL.height;
     return { width: width, depth: depth, maxHeight: maxHeight, minHeight: CITY_FILL.minHeight };
   }
@@ -157,37 +158,37 @@
         var self = this;
         var members = Array.from(this.group()?.members || [this]).filter(function (member) { return member.domain; });
         var domain = mergeDomains(members.map(function (member) { return member.domain; }));
-        var limit = null;
-        if (members.length > 1) {
-          members.forEach(function (member) {
-            var scale = planCity(member.tree.buildings, member.metrics, domain, cityBoxOf(member.zone()), null).scale;
-            if (scale) { limit = limit ? { sx: Math.min(limit.sx, scale.sx), sz: Math.min(limit.sz, scale.sz) } : scale; }
-          });
-        }
-        var scales = JSON.stringify([domain, limit]);
-        members.forEach(function (member) {
+        var shared = members.length > 1;
+        var plans = members.map(function (member) { return planCity(member.tree.buildings, member.metrics, domain, member.box(), !!member.data.scaleGroup); });
+        var unit = Math.min.apply(null, plans.map(unitSide));
+        var most = Math.max.apply(null, plans.flatMap(function (plan) { return plan.weights; }));
+        var scales = JSON.stringify([domain, unit]);
+        members.forEach(function (member, index) {
           if (member !== self && member.scales === scales) { return; }
           member.scales = scales;
-          member.draw(domain, limit);
+          if (shared) { shareFootprints(plans[index], unit, most); }
+          member.draw(domain, plans[index]);
         });
       },
 
       zone: function () { return this.el.components?.[CONTAINMENT_COMPONENT]?.data || null; },
 
+      /** Half a table is not much: a city that shares it takes more of its zone. */
+      box: function () { return cityBoxOf(this.zone(), this.data.scaleGroup ? CITY_FILL.shared : CITY_FILL.planar); },
+
       zoneChanged: function (event) {
         if (event.target !== this.el || event.detail?.name !== CONTAINMENT_COMPONENT || !this.city) { return; }
-        if (!sameBox(cityBoxOf(this.zone()), this.city.box)) { this.drawGroup(); }
+        if (!sameBox(this.box(), this.city.box)) { this.drawGroup(); }
       },
 
       // -- Drawing -------------------------------------------------------------------
 
-      draw: function (domain, limit) {
+      draw: function (domain, plan) {
         var T = three();
-        var box = cityBoxOf(this.zone());
+        var box = this.box();
         var before = this.city;
         // On a table of another size, what is on screen may stand outside it.
         var seen = before && sameBox(before.box, box) ? this.onScreen() : new Map();
-        var plan = planCity(this.tree.buildings, this.metrics, domain, box, limit);
         var ids = this.lotIds(plan);
         var leaving = Array.from(seen).filter(function (entry) { return !ids.known.has(entry[0]); }).map(function (entry) { return entry[1]; });
         this.city = T ? this.buildCity(T, plan, box, leaving) : null;

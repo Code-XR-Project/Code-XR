@@ -147,12 +147,12 @@
     return metrics.map(function (metric) { return Math.max(1, (metric.area ?? 0) * scale); });
   }
 
-  /** The files of `buildings` laid out in `box`, buildings as the shared city takes them. `limit`: see layoutCity. */
-  function planCity(buildings, metrics, domain, box, limit) {
+  /** The files of `buildings` laid out in `box`, buildings as the shared city takes them. `fill`: see layoutCity. */
+  function planCity(buildings, metrics, domain, box, fill) {
     var weights = footprintWeights(metrics, domain);
     var layout = root.CodeXRCityLayout.layoutCity(buildings.map(function (building, index) {
       return { path: building.path, weight: weights[index] };
-    }), [], box, false, limit);
+    }), [], box, false, fill);
     var files = buildings.map(function (building, index) {
       var rect = layout.files.get(building.path);
       var tall = domain.height > 0 ? metrics[index].height / domain.height : 0;
@@ -162,5 +162,23 @@
         h: box.minHeight + (box.maxHeight - box.minHeight) * tall
       };
     });
-    return { files: files, districts: layout.districts, plateHeight: layout.plateHeight, scale: layout.scale };
+    return { files: files, weights: weights, districts: layout.districts, plateHeight: layout.plateHeight, scale: layout.scale };
+  }
+
+  /** The metres a plan gives to a unit of side: what two cities have to share for the same number to take the same ground. */
+  function unitSide(plan) { return plan.scale ? Math.sqrt(plan.scale.sx * plan.scale.sz) : Infinity; }
+
+  /**
+   * Draws the buildings of a plan with `unit` metres per unit of side and leaves
+   * the terraces as they are: each city takes its whole box, and the one with
+   * less in it has wider streets. `most`: the largest weight of all the cities.
+   */
+  function shareFootprints(plan, unit, most) {
+    if (!plan.scale) { return; }
+    var stretch = Math.sqrt(plan.scale.sx / plan.scale.sz);
+    plan.files.forEach(function (file, index) {
+      var side = root.CodeXRCityLayout.footprintSide(Math.sqrt(plan.weights[index]), Math.sqrt(most)) * unit;
+      file.w = side * stretch;
+      file.d = side / stretch;
+    });
   }

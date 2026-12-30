@@ -21,6 +21,8 @@
   - Nothing leaves the table or bounces, and a second save in the middle of a change does not make it jump.
   - With "Reduce motion", the new city stands at once.
 - **One scale for both sides of the historical comparison** (#1562): the same number has the same size, height and colour on the left and on the right.
+- **Each side of the historical comparison fills its half of the table** (#1578): the folders are arranged for the shape of the half, so the buildings are bigger.
+  - A version much smaller than the other has wider streets. Its buildings stay at the scale of the other side.
 - **The avatars wave goodbye** (#1563), and the AI on the screen waves back, for everybody in the room.
   - There is no button for it yet: it is started from the page (`docs/collaboration/waving.md`).
 - **The table warns in Agent Flow** (#1130): its edge turns amber and a sign says why, without blinking or sound.
