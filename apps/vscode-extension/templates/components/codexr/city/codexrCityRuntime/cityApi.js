@@ -35,6 +35,7 @@
     buildPlates: buildPlates,
     streetNames: streetNames,
     createStreetNames: createStreetNames,
+    transitionAt: transitionAt,
     registerTextBatchComponent: registerTextBatchComponent,
     // The city chart of the analyses.
     CODE_CITY_COMPONENT: CODE_CITY_COMPONENT,

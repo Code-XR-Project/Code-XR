@@ -184,10 +184,11 @@
     mesh.setMatrixAt(index, c.matrix);
   }
 
-  function buildPlates(c) {
+  /** `leaving`: terraces of the city before, drawn after the ones of this one (same shape, no `station`). */
+  function buildPlates(c, leaving) {
     var T = three();
     c.districtTree = keepHues(districtTree(c.districts), c.hues);
-    var plates = groundPlates(c, c.districtTree);
+    var plates = groundPlates(c, c.districtTree).concat(leaving || []);
     var geometry = track(c, new T.BoxGeometry(1, 1, 1));
     geometry.translate(0, 0.5, 0);
     var kerbs = new Float32Array(plates.length * 3);

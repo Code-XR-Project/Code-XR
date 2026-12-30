@@ -46,8 +46,6 @@
     try { return JSON.parse(value); } catch { return []; }
   }
 
-  function lerp(from, to, t) { return from + (to - from) * t; }
-
   function registerCodeCityComponent() {
     var aframe = root.AFRAME;
     if (!aframe?.registerComponent || aframe.components?.[CODE_CITY_COMPONENT]) { return; }
@@ -56,7 +54,7 @@
   }
 
   function codeCityDefinition() {
-    return {
+    return Object.assign({
       schema: {
         data: { type: 'string' },
         from: { type: 'string' },
@@ -187,19 +185,19 @@
         var T = three();
         var box = cityBoxOf(this.zone());
         var before = this.city;
+        // On a table of another size, what is on screen may stand outside it.
+        var seen = before && sameBox(before.box, box) ? this.onScreen() : new Map();
         var plan = planCity(this.tree.buildings, this.metrics, domain, box, limit);
-        this.city = T ? this.buildCity(T, plan, box, domain) : null;
-        this.syncLots(plan, domain);
+        var ids = this.lotIds(plan);
+        var leaving = Array.from(seen).filter(function (entry) { return !ids.known.has(entry[0]); }).map(function (entry) { return entry[1]; });
+        this.city = T ? this.buildCity(T, plan, box, leaving) : null;
+        this.syncLots(plan, domain, ids);
         this.retire(before);
-        if (this.city) {
-          this.animation = this.startFrom(before);
-          this.start_time = Date.now();
-          this.step(this.animation ? 0 : 1);
-        }
+        if (this.city) { this.startFrom(seen, leaving); }
         this.interactions.update();
       },
 
-      buildCity: function (T, plan, box, domain) {
+      buildCity: function (T, plan, box, leaving) {
         var c = {
           files: plan.files, districts: plan.districts, hues: this.group()?.hues || this.hues, outside: plan.files.map(function () { return false; }),
           plateHeight: plan.plateHeight, box: box,
@@ -209,11 +207,13 @@
           facadeDetail: this.facadeDetail, disposables: []
         };
         c.group.name = 'codexrCodeCity';
+        buildPlates(c, leaving.filter(function (lot) { return lot.kerb; }).map(leavingPlate));
+        // The names are written on the new plan, without what is on its way out.
+        c.names = createStreetNames(c, { 'data-codexr-role': 'city street title' });
+        this.addLeaving(c, leaving);
         buildCityBuildings(c, 'metrics');
-        metricsAttribute(T, c.buildings.geometry, this.metrics);
-        this.metrics.forEach(function (metric, index) { c.buildings.setColorAt(index, c.color.set(metricColor(metric.color, domain))); });
+        c.data = metricsAttribute(T, c.buildings.geometry, this.metrics.concat(leaving.filter(function (lot) { return !lot.kerb; }).map(function (lot) { return lot.look; })));
         buildRooftops(c);
-        buildPlates(c);
         c.group.add(c.buildings, c.plates);
         c.group.traverse(function (node) {
           if (!node.isInstancedMesh) { return; }
@@ -222,36 +222,45 @@
           node.raycast = function () {};
           node.userData.codexrNotMeasured = true;
         });
-        c.names = createStreetNames(c, { 'data-codexr-role': 'city street title' });
         if (c.names) { this.el.appendChild(c.names); }
         this.el.object3D.add(c.group);
         return c;
       },
 
-      /** One entity per building and per folder, kept by its id from one drawing to the next. */
-      syncLots: function (plan, domain) {
-        var self = this;
-        var ids = new Set();
+      /** The id of every building and folder of a plan; the same row has the same one in the next drawing. */
+      lotIds: function (plan) {
+        var known = new Set();
         var idOf = function (raw) {
           var base = 'boat-' + String(raw.uid ?? raw.name ?? 'lot');
           var id = base;
-          for (var copy = 2; ids.has(id); copy += 1) { id = base + '--' + copy; }
-          ids.add(id);
+          for (var copy = 2; known.has(id); copy += 1) { id = base + '--' + copy; }
+          known.add(id);
           return id;
         };
+        var folders = this.tree.folders;
+        return {
+          known: known,
+          ground: this.tree.ground ? idOf(this.tree.ground) : null,
+          districts: plan.districts.map(function (district) { return folders.has(district.path) ? idOf(folders.get(district.path)) : null; }),
+          buildings: this.tree.buildings.map(function (building) { return idOf(building.raw); })
+        };
+      },
+
+      /** One entity per building and per folder, kept by its id from one drawing to the next. */
+      syncLots: function (plan, domain, ids) {
+        var self = this;
         var lots = [];
-        if (this.tree.ground) { lots.push({ raw: this.tree.ground, plate: 0, color: DISTRICT.baseColor }); }
-        plan.districts.forEach(function (district) {
-          var folder = self.tree.folders.get(district.path);
+        if (this.tree.ground) { lots.push({ id: ids.ground, raw: this.tree.ground, plate: 0, color: DISTRICT.baseColor }); }
+        plan.districts.forEach(function (district, index) {
           var station = DISTRICT.prefix + district.path;
           var plate = (self.city?.ground || []).findIndex(function (entry) { return entry.station === station; });
-          if (folder) { lots.push({ raw: folder, plate: plate, color: self.city?.ground[plate]?.kerb }); }
+          if (ids.districts[index]) { lots.push({ id: ids.districts[index], raw: self.tree.folders.get(district.path), plate: plate, color: self.city?.ground[plate]?.kerb }); }
         });
         this.tree.buildings.forEach(function (building, index) {
-          lots.push({ raw: building.raw, building: index, color: metricColor(self.metrics[index].color, domain) });
+          lots.push({ id: ids.buildings[index], raw: building.raw, building: index, color: metricColor(self.metrics[index].color, domain) });
         });
         this.lots = lots.map(function (lot) {
-          var id = idOf(lot.raw);
+          var id = lot.id;
           var file = lot.building === undefined ? null : plan.files[lot.building];
           var plate = file ? null : self.city?.ground[lot.plate];
           lot.el = self.lotElement(id);
@@ -265,7 +274,7 @@
           return lot;
         });
         this.boxes.forEach(function (el, id) {
-          if (ids.has(id)) { return; }
+          if (ids.known.has(id)) { return; }
           self.interactions.drop(el);
           self.boxes.delete(id);
           el.remove();
@@ -294,90 +303,6 @@
       outlineGeometry: function () { var box = this.boxGeometry(); return this.once('edges', function (T) { return new T.EdgesGeometry(box); }); },
       outlineMaterial: function () { return this.once('line', function (T) { return new T.LineBasicMaterial({ color: '#f8fafc' }); }); },
 
-      // -- Moving from one dataset to the next -------------------------------------
-
-      /** Remembers where every building and folder was; true when something has to move. */
-      startFrom: function (before) {
-        var last = this.last;
-        var c = this.city;
-        this.last = new Map();
-        var moves = false;
-        this.lots.forEach(function (lot) {
-          var file = lot.building === undefined ? null : c.files[lot.building];
-          var plate = file ? null : c.ground[lot.plate];
-          var to = file
-            ? { x: file.x, z: file.z, w: file.w, d: file.d, y: file.y, h: file.h }
-            : { x: plate.x, z: plate.z, w: plate.w, d: plate.d, y: plate.y0, h: plate.y1 - plate.y0 };
-          // A building that was not there rises from the ground.
-          var from = last?.get(lot.el.id) || (file ? Object.assign({}, to, { h: 0 }) : to);
-          lot.from = from;
-          lot.to = to;
-          this.last.set(lot.el.id, to);
-          moves = moves || Object.keys(to).some(function (key) { return Math.abs(from[key] - to[key]) > 1e-5; });
-        }, this);
-        // The first city stands at once, as babia-boats' does.
-        return !!(before && before.files.length && moves && this.duration > 0);
-      },
-
-      /** Draws the city `t` of the way (0 to 1) from the one before. */
-      step: function (t) {
-        var c = this.city;
-        this.lots.forEach(function (lot) {
-          var from = lot.from;
-          var to = lot.to;
-          var at = { x: lerp(from.x, to.x, t), z: lerp(from.z, to.z, t), w: lerp(from.w, to.w, t), d: lerp(from.d, to.d, t), y: lerp(from.y, to.y, t), h: lerp(from.h, to.h, t) };
-          var fill = 1;
-          if (lot.building !== undefined) {
-            var index = lot.building;
-            fill = FOOTPRINT_FILL;
-            Object.assign(c.files[index], { x: at.x, z: at.z, w: at.w, d: at.d });
-            c.baseY[index] = at.y;
-            c.heights[index] = at.h;
-            var shown = at.h > 0.0005;
-            c.matrix.makeScale(shown ? at.w * fill : 0.00001, shown ? at.h : 0.00001, shown ? at.d * fill : 0.00001);
-            c.matrix.setPosition(at.x, at.y, at.z);
-            c.buildings.setMatrixAt(index, c.matrix);
-            writeCityRoof(c, index, shown);
-          } else {
-            writePlate(c, c.plates, lot.plate, { x: at.x, z: at.z, w: at.w, d: at.d, y0: at.y, y1: at.y + at.h });
-          }
-          var mesh = lot.el.babiaMesh;
-          if (mesh) {
-            mesh.scale.set(at.w * fill, Math.max(0.0005, at.h), at.d * fill);
-            mesh.position.set(at.x, at.y + at.h / 2, at.z);
-          }
-        });
-        [c.buildings, c.roofs, c.plates].forEach(function (mesh) {
-          mesh.instanceMatrix.needsUpdate = true;
-          // three caches the bounds it culls with.
-          mesh.boundingSphere = null;
-          mesh.boundingBox = null;
-        });
-        flushRooftops(c);
-        this.moveNames(t);
-      },
-
-      /** The street names ride on their terraces. */
-      moveNames: function (t) {
-        var c = this.city;
-        if (!c.names) { return; }
-        if (!c.nameLots) {
-          var byStation = new Map(this.lots.filter(function (lot) { return lot.plate !== undefined; })
-            .map(function (lot) { return [c.ground[lot.plate].station, lot]; }));
-          c.nameLots = c.names.codexrStreetNames.map(function (name) { return { name: name, lot: byStation.get(name.station) }; });
-        }
-        c.nameLots.forEach(function (entry) {
-          var from = entry.lot?.from;
-          var to = entry.lot?.to;
-          if (!to || !entry.name.node.object3D) { return; }
-          var back = 1 - t;
-          entry.name.node.object3D.position.set(
-            entry.name.x + back * ((from.x - from.w / 2) - (to.x - to.w / 2)),
-            entry.name.y + back * (from.y - to.y),
-            entry.name.z + back * ((from.z + from.d / 2) - (to.z + to.d / 2)));
-        });
-      },
-
       retire: function (city) {
         if (!city) { return; }
         this.el.object3D.remove(city.group);
@@ -398,6 +323,8 @@
           });
         }
         if (this.animation) {
+          // The change starts with its first frame: building the city takes a moment.
+          this.start_time = this.start_time ?? Date.now();
           var t = Math.min(1, (Date.now() - this.start_time) / this.duration);
           this.step(t);
           this.animation = t < 1;
@@ -432,5 +359,5 @@
         this.retired = [];
         common().disposeTracked(this.shared);
       }
-    };
+    }, codeCityMotion);
   }
