@@ -133,8 +133,9 @@
    */
   function layoutLegends(v) {
     if (!v?.rootEl) { return; }
-    // The wake (turnWake.js) fills the band: with it on, what floats there goes above.
-    var base = wakeShown(v) ? wakeTop(v) + 0.08 : legendAltitude(v);
+    // The wake (turnWake.js) fills the band: with it on, what floats there goes
+    // over the turn being played, and stays under the planets (#1547).
+    var base = wakeShown(v) ? wakeNowTop(v) + 0.08 : legendAltitude(v);
     var right = viewerRight(v);
     v.legendRight = right;
     var placed = [];

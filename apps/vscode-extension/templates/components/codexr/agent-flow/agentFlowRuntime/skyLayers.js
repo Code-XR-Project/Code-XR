@@ -17,8 +17,8 @@
   //              flat puffs between the UFO lane and the legends (#633)
 
   //   wake       the UFO lane + up to 0.98 (turnWake.js, a switch): the turns that
-  //              rise behind the UFOs. With it on, the step label and the
-  //              planets go above it (wakeTop)
+  //              rise behind the UFOs. With it on, the step label goes over
+  //              the turn being played (wakeNowTop) and the planets over it all (wakeTop)
 
   var SKY = { ufoLift: 0.12, cloudLift: 0.21, legendLift: 0.3, planetLift: 0.72 };
 

@@ -1223,7 +1223,7 @@ async function runMcpScenario(browser, port) {
     // hidden by a planet, and no two sky plates overlap.
     await page.evaluate(() => {
         const runtime = window.CodeXRAgentFlowRuntime;
-        const dataset = runtime.__testing.getView().dataset;
+        const dataset = runtime.__testing.getView().dataset.plain;
         const servers = dataset.mcpServers.slice();
         for (let k = servers.length; k < 30; k += 1) {
             servers.push({ index: k, name: `server-with-a-long-name-${k}`, label: `server-with-a-long-name-${k}`, since: 0, calls: 0, tools: [] });
@@ -2839,7 +2839,7 @@ async function runWakeScenario(browser, port) {
         const v = T.getView();
         const top = T.ufoAltitude(v) + T.WAKE.turnHeight + T.WAKE.turnGap * T.WAKE.past;
         return {
-            wake: T.wakeSnapshot(), snapshot: JSON.stringify(T.sceneSnapshot()), top,
+            wake: T.wakeSnapshot(), snapshot: JSON.stringify(T.sceneSnapshot()), top, now: T.ufoAltitude(v) + T.WAKE.turnHeight,
             groups: v.group.children.filter((child) => child.name.startsWith('agentFlowWake-')).length,
             labels: document.querySelectorAll('[data-codexr-role="agent-flow wake-label"]').length,
             tracked: v.disposables.length, trail: v.trail.mesh.visible,
@@ -2848,12 +2848,19 @@ async function runWakeScenario(browser, port) {
         };
     }, [act, arg]);
 
-    const off = await after("runtime.pause(); runtime.setRealTime(false); runtime.seek(20);");
-    assert.equal(off.wake, null, 'off until somebody asks for it');
+    const start = await after("runtime.pause(); runtime.setRealTime(false); runtime.seek(20);");
+    assert.ok(start.wake?.length > 0, 'there from the start');
+    const blast = await after("runtime.setToggle('blast', true);");
+    assert.equal(blast.wake, null, 'the blast radius needs the air for itself');
+    const back20 = await after("runtime.setToggle('blast', false);");
+    assert.deepEqual(back20.wake, start.wake, 'and gives it back');
+    const off = await after("runtime.setToggle('wake', false);");
+    assert.equal(off.wake, null, 'gone when somebody switches it off');
     const on = await after("runtime.setToggle('wake', true);");
     assert.ok(on.wake.length > 0 && on.groups === on.wake.length && on.labels === on.wake.length, 'the turns are in the air, each with its name');
     assert.equal(on.trail, false, 'the wake takes the place of the comet tail');
-    assert.ok(on.step > on.top && Math.min(...on.planets) > on.top, `the step label and the planets are above it: ${JSON.stringify([on.top, on.step, on.planets])}`);
+    assert.ok(on.step > on.now, `the step label is above the turn being played: ${JSON.stringify([on.now, on.step])}`);
+    assert.ok(Math.min(...on.planets) > on.top && Math.min(...on.planets) - on.step > 0.3, `the planets are above it all, and clear of the step label (#611): ${JSON.stringify([on.top, on.step, on.planets])}`);
     // It bobs a little where it hovers.
     assert.ok(Math.abs(on.ufo[1] - off.ufo[1]) < 0.02, 'the UFO keeps its lane');
 
