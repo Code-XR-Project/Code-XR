@@ -144,6 +144,36 @@ async function openAgentFlow() {
   await people.host.evaluate(() => window.CodeXRAgentFlowRuntime.openSource(window.CodeXRAgentFlowRuntime.__testing.state.sources[0].id));
   await everyone('Agent Flow is on every table', () => { const s = window.CodeXRAgentFlowRuntime.getState(); return s.active && s.steps > 0 && s.buildings > 0; }, true);
 }
+/** The panel "City data" (#1573): opened for one, what is chosen in it is for all, and it covers no table. */
+async function cityVariables() {
+  const drawn = () => { const s = window.CodeXRAgentFlowRuntime.getState(); return !s.moving && [s.city.area, s.city.height, s.city.color]; };
+  const open = () => window.CodeXRAgentFlowRuntime.getState().city.open;
+  await press(people.host, 'City data');
+  await everyone('the host opens the panel of the city', open, true, ['host']);
+  await press(people.host, 'Complexity');
+  await everyone('the colours are the complexity for everybody', drawn, ['lines', 'lines', 'complexity']);
+  await press(people.host, 'Area');
+  await press(people.host, 'All the same');
+  await everyone('and every building has the same area', drawn, ['same', 'lines', 'complexity']);
+  await everyone('nobody else has the panel open', open, false, Object.keys(people).filter((name) => name !== 'host'));
+  // At the left of the table the panel is on the other side of the controller.
+  await press(people.lan, 'City data');
+  await quiet();
+  for (const name of ['host', 'lan']) {
+    const over = await people[name].evaluate(() => {
+      const table = document.querySelector('[codexr-analysis-table]').components['codexr-analysis-table'].data;
+      const panel = new window.THREE.Box3().setFromObject(document.querySelector('[data-codexr-role="agent-flow city data"]').object3D);
+      return { from: panel.min.x - table.anchorX, to: panel.max.x - table.anchorX, half: table.width / 2 };
+    });
+    assert.ok(over.from > over.half || over.to < -over.half, `the panel is beside the table for ${name}: ${JSON.stringify(over)}`);
+  }
+  await shoot('agent-flow-city-data');
+  await press(people.host, 'Reset');
+  await everyone('the city is the one of before', drawn, ['lines', 'lines', 'activity']);
+  await press(people.host, 'City data');
+  await press(people.lan, 'City data');
+  await everyone('and the panels are put away', open, false);
+}
 async function agentFlow() {
   await openAgentFlow();
   await people.lan.evaluate(() => window.CodeXRAgentFlowRuntime.seek(15));
@@ -185,6 +215,8 @@ async function agentFlow() {
   const [toggle, was] = await people.host.evaluate(() => Object.entries(window.CodeXRAgentFlowRuntime.getState().toggles)[0]);
   await people.lan.evaluate(([key, on]) => window.CodeXRAgentFlowRuntime.setToggle(key, on), [toggle, !was]);
   await everyone(`the "${toggle}" switch`, `window.CodeXRAgentFlowRuntime.getState().toggles[${JSON.stringify(toggle)}]`, !was);
+
+  await cityVariables();
 
   await carry(people.host, 'reports.py', 'validation.py');
   await everyone('a function in the host\'s hands, over another building', held, ['reports.py', 'validation.py']);

@@ -20,6 +20,9 @@
       language: file?.language || '',
       loc: Math.max(0, toNumber(file?.loc, 0)),
       complexity: toNumber(file?.complexity, 0),
+      // How many functions it has now, and had when the session began; undefined when nobody counted them.
+      functions: Number.isFinite(file?.functions) ? file.functions : undefined,
+      baseFunctions: Number.isFinite(file?.baseFunctions) ? file.baseFunctions : undefined,
       x: toNumber(file?.x, 0),
       z: toNumber(file?.z, 0),
       w: Math.max(0.005, toNumber(file?.w, 0.05)),
@@ -557,7 +560,7 @@
       created: false,
       deleted: false,
       visible: file.existed,
-      height: !file.existed ? 0 : (entry ? heightForLoc(file, entry.baseLoc) : file.h),
+      height: !file.existed ? 0 : (entry || file.heightBy ? heightAt(file, entry?.baseLoc, -Infinity) : file.h),
       // Lines of code at the playhead (the legend shows the history, not the end state).
       loc: !file.existed ? 0 : (entry ? entry.baseLoc : toNumber(file.loc, 0)),
       baseLoc: !file.existed ? 0 : (entry ? entry.baseLoc : toNumber(file.loc, 0)),
@@ -578,7 +581,7 @@
     if (step.kind === 'write') {
       var entry = plan[file.index];
       var written = entry ? writePlanLoc(entry, step.index) : null;
-      fileState.height = entry ? heightForLoc(file, written) : file.h;
+      fileState.height = entry || file.heightBy ? heightAt(file, written, step.seq) : file.h;
       fileState.loc = entry ? Math.round(written) : toNumber(file.loc, 0);
       // Something written to exists: a write after a delete brings the file back.
       fileState.visible = true;

@@ -24,6 +24,7 @@ const { parseCodexRollout } = out('codexRollout.js');
 const { AcpSessionEventMapper } = out('acpSessionEvents.js');
 const { layoutCity } = out('agentFlowLayout.js');
 const { buildAgentFlowDataset, relativeToRoot } = out('agentFlowBuilder.js');
+const { guestDataset } = out('agentFlowGuestView.js');
 const { AgentFlowService, readAnalysisMetrics, readDependencyEdges, openAgentFlowInScenes, replayAgentFlowInScenes, registerAgentFlowController } = out('agentFlowService.js');
 const { PushAgentTraceSource, registerLiveAgentTraceSource, listAgentTraceSources, discoverClaudeCodeSessions, discoverCodexSessions, coveredByLive, hideAgentTraceSessions, onLiveAgentTraceSourcesChanged } = out('agentTraceSources.js');
 // Loaded with the file, as every other module here: the suites share one process, and a later load may be another copy.
@@ -489,6 +490,17 @@ test('relativeToRoot keeps paths inside the root only, on both separator styles'
 });
 
 // ---- builder ----------------------------------------------------------------
+
+test('a file whose functions changed says how many it had, also to a guest: the ground of the city is laid out with them (#1573)', () => {
+    const base = [{ path: 'src/a.ts', loc: 40, functions: 2 }, { path: 'src/b.ts', loc: 20, functions: 5 }];
+    const { dataset } = buildAgentFlowDataset({
+        root: ROOT, session: session(), events: [], baseMetrics: base,
+        currentMetrics: [{ ...base[0], functions: 3 }, base[1]], revision: 1,
+    });
+    const counts = (files) => files.map((entry) => [entry.functions, entry.baseFunctions]);
+    assert.deepEqual(counts(dataset.files), [[3, 2], [5, undefined]]);
+    assert.deepEqual(counts(guestDataset(dataset).files), [[3, 2], [5, undefined]]);
+});
 
 test('the sample session builds the dataset the scene draws: turns, touches, path, deltas, blast radius, metrics', () => {
     const base = sampleBaseMetrics(EXT_ROOT);

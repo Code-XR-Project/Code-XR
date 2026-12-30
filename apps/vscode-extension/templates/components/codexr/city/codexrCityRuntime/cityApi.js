@@ -33,12 +33,15 @@
     districtTree: districtTree,
     groundPlates: groundPlates,
     buildPlates: buildPlates,
+    writePlate: writePlate,
     streetNames: streetNames,
     createStreetNames: createStreetNames,
     registerTextBatchComponent: registerTextBatchComponent,
     // The city chart of the analyses.
     CODE_CITY_COMPONENT: CODE_CITY_COMPONENT,
     metricColor: metricColor,
+    metricDomain: metricDomain,
+    footprintWeights: footprintWeights,
     __testing: {
       batchFragmentFor: batchFragmentFor,
       TEXT_BATCH_FRAGMENT: TEXT_BATCH_FRAGMENT,

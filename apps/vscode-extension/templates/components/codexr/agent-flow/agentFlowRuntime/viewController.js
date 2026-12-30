@@ -65,6 +65,7 @@
     v.rootEl.sceneEl?.removeEventListener?.('enter-vr', v.onEnterVrWarmup);
     destroySceneView(v);
     clearTableAlert(v);
+    v.cityChange = null;
     dropWake(v);
     destroyForecastWeather(v);
     closeAccordionNow(v);
@@ -194,6 +195,7 @@
   /** Re-applies everything that does not move (a toggle changed). */
   function refreshStatic() {
     if (!view?.cityState) { return; }
+    finishCityChange(view);
     applyColors(view, view.cityState);
     updateOverlays(view, view.cityState);
     syncSite(view, view.cityState, workersAt(view.timeline, view.cityState.stepIndex));
@@ -205,6 +207,7 @@
   function renderAt(index, options) {
     if (!view) { return; }
     var v = view;
+    finishCityChange(v, true);
     var cityState = stateAt(v.dataset, index, v.timeline);
     v.cityState = cityState;
     var step = cityState.current;
@@ -222,6 +225,7 @@
           // Same playhead: a refresh that landed mid-hop swapped in a state for the newer data; draw that one.
           var landed = view === v ? v.cityState : null;
           if (landed && landed.stepIndex === cityState.stepIndex) {
+            finishCityChange(v, true);
             var crew = landed === cityState ? workers : workersAt(v.timeline, landed.stepIndex);
             applyHeights(v, landed, true, hopMs * 2.4);
             applyColors(v, landed, true);
@@ -274,7 +278,7 @@
     var frames = 0;
     var moving = function () {
       return (v.workers || []).some(function (worker) { return !!worker?.hop; }) || v.city.isAnimating() || v.city.isFloorAnimating() || wakeMoving(v)
-        || Object.keys(v.city.state.fadeTargets).length > 0 || v.city.rubbleIndexes().length > 0;
+        || Object.keys(v.city.state.fadeTargets).length > 0 || v.city.rubbleIndexes().length > 0 || !!v.cityChange;
     };
     // A few frames at least: the see-through pass runs on its own interval.
     // Frames on the view's own clock, ahead of the scene's: viewClock keeps
@@ -381,6 +385,7 @@
     // clock; after a long sleep a flight just lands.
     var flightDt = Math.min(1000, Math.max(0, Number(delta) || 16));
     var camera = v.rootEl.sceneEl?.camera;
+    guardTick(v, 'cityChange', tickCityChange, dt);
     var heightsMoving = v.city.tick(dt, time || 0);
     // What rides on the roofs (turn rings, delta caps, legend leaders, the
     // step label) follows a growing city at OVERLAY_FOLLOW_MS, plus one last
@@ -388,7 +393,7 @@
     // The floor accordion opening or folding moves them too (#1137): its
     // floors carry the legends' leader ends and its stack lifts the band.
     // accordionMoving is the previous frame's, so the last pass still runs.
-    var overlaysMoving = heightsMoving || !!v.accordionMoving;
+    var overlaysMoving = heightsMoving || !!v.cityChange || !!v.accordionMoving;
     if (overlaysMoving) { v.overlaysDirty = true; }
     var followRoofs = !!v.overlaysDirty && !!v.cityState
       && (!overlaysMoving || Math.abs((time || 0) - (v.overlaysAt || 0)) >= OVERLAY_FOLLOW_MS);
@@ -427,6 +432,7 @@
     faceLegends(v, camera);
     faceRefactorCard(v, camera);
     followViewer(v);
+    guardTick(v, 'cityPanel', tickCityPanel, now);
     // Last: every label has its home for this frame; the placer keeps them readable (#611).
     guardTick(v, 'labels', tickLabels, now, dt);
     pollHover(v, time || 0);

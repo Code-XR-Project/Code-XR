@@ -35,6 +35,7 @@
   var districtTree = cityKit.districtTree;
   var groundPlates = cityKit.groundPlates;
   var buildPlates = cityKit.buildPlates;
+  var writePlate = cityKit.writePlate;
   var streetNames = cityKit.streetNames;
   var createStreetNames = cityKit.createStreetNames;
   var registerTextBatchComponent = cityKit.registerTextBatchComponent;

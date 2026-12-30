@@ -46,7 +46,7 @@ function pick<T extends object, K extends keyof T>(source: T, keys: readonly K[]
 }
 
 const guestFile = (file: AgentFlowFile): AgentFlowFile => pick(file, [
-    'index', 'path', 'name', 'dir', 'language', 'loc', 'complexity', 'functions', 'x', 'z', 'w', 'd', 'h', 'baseY', 'touches',
+    'index', 'path', 'name', 'dir', 'language', 'loc', 'complexity', 'functions', 'baseFunctions', 'x', 'z', 'w', 'd', 'h', 'baseY', 'touches',
     'firstStep', 'lastStep', 'turns', 'created', 'deleted', 'existed', 'outside', 'delta', 'dependents', 'floors',
 ]);
 

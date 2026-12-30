@@ -300,7 +300,7 @@
     var involved = state.toggles.blast ? blastInvolvedSet(v, cityState) : null;
     var dirty = false;
     var paints = [];
-    var context = { focus: focus, unread: unread, involved: involved };
+    var context = { focus: focus, unread: unread, involved: involved, seq: current ? current.seq : -Infinity };
     cityState.files.forEach(function (fileState, index) {
       var paint = buildingPaint(v, fileState, index, context);
       // The heat view speaks in colours only: lights would water them down.
@@ -323,6 +323,7 @@
   function buildingPaint(v, fileState, index, context) {
     var unread = !!context.unread[index];
     var focus = context.focus[index];
+    var variable = cityVariableColor(v.dataset, index, fileState, context.seq);
     var hex;
     if (unread) {
       hex = COLORS.unread;
@@ -331,13 +332,13 @@
     } else if (state.toggles.heat) {
       hex = heatColor(fileState, v.outside[index]);
     } else {
-      hex = replayColor(fileState, v.outside[index], focus);
+      hex = !focus && variable ? variable : replayColor(fileState, v.outside[index], focus);
     }
     var override = unread || focus === 'failed' || state.toggles.heat;
     // Blast radius: everything outside the written files and their
     // dependents steps back so the amber oversight signal carries.
     if (context.involved && !context.involved[index] && !unread) { return { hex: mixHex(hex, '#0b1220', 0.6), override: true }; }
-    return { hex: hex, override: override };
+    return { hex: hex, override: override, variable: variable };
   }
 
   /** Roofs keep what happened to them: cyan read, orange written, green created. */

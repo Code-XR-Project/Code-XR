@@ -4,6 +4,12 @@
 
 #### Added
 
+- **Choose what the city shows in Agent Flow** (#1573): **City data**, in the panel, opens a second panel beside it with what the area, the height and the colour of the buildings are.
+  - Area and height: lines, complexity, functions or dependents. The area can also be the same for all.
+  - Colour: what the AI did (as until now), lines, complexity, functions, dependents or language, with its scale.
+  - The city moves to the new shape without leaving the table, and the playback stays where it was.
+  - Floors, lit windows and the colour of the current step still tell the work of the AI.
+  - Everybody in the room sees the same city.
 - **The Code-XR city in every analysis** (#1567): classic, drill-down, historical comparison and project evolution open with the city of Agent Flow instead of Babia Boats.
   - Same data: area, height, colour, windows and glow keep the metrics they had.
   - Colour goes from green (low) through yellow and orange to red (high). A few extreme files do not paint all the others green, and the lowest quarter of the files is always green (#1570).

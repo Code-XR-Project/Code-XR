@@ -114,6 +114,8 @@
     toggles: { trail: true, wake: false, heat: false, blast: false, rings: false, seeThrough: true, forecast: true },
     // What the table shows (sceneViews.js): the city, or another view of the same session.
     sceneView: 'city',
+    // What the area, the height and the colour of the city are (cityVariables.js).
+    city: { area: 'lines', height: 'lines', color: 'activity' },
     motion: true,
     // Rooms and brick on the facades; off while the frame rate is at its lowest (cityFacades.js).
     facadeDetail: true,

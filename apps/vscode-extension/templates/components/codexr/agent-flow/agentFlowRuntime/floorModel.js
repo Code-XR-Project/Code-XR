@@ -93,16 +93,18 @@
    * colour and whether it is lit (the current step works on it). `buildingHex`
    * is the colour applyColors chose for the whole building; `override` is
    * true when a view (heat, blast radius, a failure) owns that colour, so the
-   * floors only two-tone it.
+   * floors only two-tone it. `variableHex` is the building's colour while the
+   * colours tell a variable of the city (cityVariables.js): every floor that
+   * is not lit has it, whatever was done to it.
    */
-  function floorViewsAt(file, fileState, current, buildingHex, outside, override) {
+  function floorViewsAt(file, fileState, current, buildingHex, outside, override, variableHex) {
     var floors = file.floors || [];
     if (!floors.length) { return []; }
     var seq = current ? current.seq : -Infinity;
     var lit = current && !override ? stepFloorsOf(current, file.index) : null;
     var neutral = baseColor(outside);
     // A step on this file with floor detail lights only its floors; the rest keep their own tint.
-    var restHex = lit ? replayColor(fileState, outside, null) : buildingHex;
+    var restHex = lit ? variableHex || replayColor(fileState, outside, null) : buildingHex;
     var views = [];
     floors.forEach(function (floor, index) {
       if (!floorStands(file, index, seq)) { return; }
@@ -110,7 +112,7 @@
       var born = isLit && current.kind === 'write' && floor.bornStep === current.seq;
       var hex = isLit
         ? (born ? COLORS.created : kindColor(current.kind, current.failed))
-        : (override ? buildingHex : floorRestColor(restHex, fileState?.floors?.[index], neutral));
+        : (override || variableHex ? restHex : floorRestColor(restHex, fileState?.floors?.[index], neutral));
       views.push({ floor: index, name: floor.name, lit: isLit, born: born, kind: isLit ? current.kind : null, color: hex });
     });
     views.forEach(function (entry, rank) { if (!entry.lit) { entry.color = twoTone(entry.color, rank); } });

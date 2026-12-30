@@ -162,6 +162,7 @@
       realTime: playback.realTime,
       followLive: playback.followLive,
       sceneView: state.sceneView,
+      city: Object.assign({}, state.city),
       toggles: Object.assign({}, state.toggles)
     };
   }
@@ -176,6 +177,7 @@
       });
     }
     setSceneView(saved.sceneView);
+    setCityVariables(saved.city);
     state.playback?.setSpeed(saved.speed || 1);
     state.playback?.setRealTime(saved.realTime !== false);
     state.playback?.setFollowLive(saved.followLive !== false);
@@ -227,6 +229,7 @@
       realTime: playback.realTime,
       followLive: playback.followLive,
       sceneView: view ? shownSceneView(view).id : state.sceneView,
+      city: Object.assign({ open: cityPanel.open, tab: cityPanel.tab }, state.dataset?.city || state.city),
       toggles: Object.assign({}, state.toggles),
       motion: state.motion,
       actors: view ? view.timeline.actors.length : 0,
@@ -234,7 +237,7 @@
         var info = view.workerInfo?.[worker.actor];
         return { actor: worker.actor, label: worker.lane.label, active: !!info?.active, kind: info?.active ? info.step.kind : null, stepIndex: info ? info.stepIndex : -1 };
       }) : [],
-      moving: view ? (view.workers || []).some(function (worker) { return !!worker?.hop; }) || view.city.isAnimating() : false,
+      moving: view ? (view.workers || []).some(function (worker) { return !!worker?.hop; }) || view.city.isAnimating() || !!view.cityChange : false,
       seeThrough: view ? {
         style: view.city.getSeeThroughStyle(),
         focus: (view.seeThrough?.focus || []).slice(),
@@ -322,6 +325,8 @@
     requestSources: requestSources,
     openSource: openSource,
     closeSession: closeSession,
+    setCityVariable: setCityVariableByPerson, // cityChange.js
+    toggleCityPanel: toggleCityPanel, // cityPanel.js
     exportMetrics: requestMetricsExport, // #1129, metricsExport.js
     play: playbackCall('play'),
     pause: playbackCall('pause'),
@@ -468,6 +473,11 @@
       ringSpacing: ringSpacing,
       turnsWithName: turnsWithName,
       heightForLoc: heightForLoc,
+      withCityVariables: withCityVariables,
+      citySelection: citySelection,
+      cityVariableUnavailable: cityVariableUnavailable,
+      cityVariableColor: cityVariableColor,
+      cityColorScale: cityColorScale,
       isOutsideFile: isOutsideFile,
       layoutSignature: layoutSignature,
       planLiveUpdate: planLiveUpdate,

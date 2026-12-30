@@ -41,8 +41,8 @@
     Object.keys(plan.shares).forEach(function (key) {
       if (Number(key) < step.index) { previous = Math.max(previous, Number(key)); }
     });
-    var before = file.created && previous < 0 ? 0 : heightForLoc(file, previous < 0 ? plan.baseLoc : writePlanLoc(plan, previous));
-    var after = heightForLoc(file, writePlanLoc(plan, step.index));
+    var before = file.created && previous < 0 ? 0 : heightAt(file, previous < 0 ? plan.baseLoc : writePlanLoc(plan, previous), step.seq - 1);
+    var after = heightAt(file, writePlanLoc(plan, step.index), step.seq);
     return { before: before, after: after };
   }
 

@@ -188,6 +188,8 @@ export interface AgentFlowFile {
     loc: number;
     complexity?: number;
     functions?: number;
+    /** `functions` when the session began; only when it is another number. */
+    baseFunctions?: number;
     /** Footprint centre and size on the table plane, and building height. */
     x: number;
     z: number;
