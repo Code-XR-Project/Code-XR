@@ -2839,7 +2839,7 @@ async function runWakeScenario(browser, port) {
         const v = T.getView();
         const top = T.ufoAltitude(v) + T.WAKE.turnHeight + T.WAKE.turnGap * T.WAKE.past;
         return {
-            wake: T.wakeSnapshot(), snapshot: JSON.stringify(T.sceneSnapshot()), top,
+            wake: T.wakeSnapshot(), snapshot: JSON.stringify(T.sceneSnapshot()), top, now: T.ufoAltitude(v) + T.WAKE.turnHeight,
             groups: v.group.children.filter((child) => child.name.startsWith('agentFlowWake-')).length,
             labels: document.querySelectorAll('[data-codexr-role="agent-flow wake-label"]').length,
             tracked: v.disposables.length, trail: v.trail.mesh.visible,
@@ -2859,7 +2859,8 @@ async function runWakeScenario(browser, port) {
     const on = await after("runtime.setToggle('wake', true);");
     assert.ok(on.wake.length > 0 && on.groups === on.wake.length && on.labels === on.wake.length, 'the turns are in the air, each with its name');
     assert.equal(on.trail, false, 'the wake takes the place of the comet tail');
-    assert.ok(on.step > on.top && Math.min(...on.planets) > on.top, `the step label and the planets are above it: ${JSON.stringify([on.top, on.step, on.planets])}`);
+    assert.ok(on.step > on.now, `the step label is above the turn being played: ${JSON.stringify([on.now, on.step])}`);
+    assert.ok(Math.min(...on.planets) > on.top && Math.min(...on.planets) - on.step > 0.3, `the planets are above it all, and clear of the step label (#611): ${JSON.stringify([on.top, on.step, on.planets])}`);
     // It bobs a little where it hovers.
     assert.ok(Math.abs(on.ufo[1] - off.ufo[1]) < 0.02, 'the UFO keeps its lane');
 

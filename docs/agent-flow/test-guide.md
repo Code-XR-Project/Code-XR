@@ -571,7 +571,7 @@ Design: [wake.md](wake.md).
 2. Press **Play**. The line follows the UFO and what is done rises. When a
    turn ends, its line goes up and the oldest one fades out.
 3. Step back and jump along the timeline: each step always looks the same.
-4. The step label is above the turns and the card of a turn is at the right.
+4. The step label is above the turn being played, below the planets, and the card of a turn is at the right.
 5. View > Metro map: the wake is gone. Back to City: it is there again.
 6. Switch **Blast radius** on: the wake goes, and comes back when it is off.
 7. With two browsers in the room, the switch in one changes the other.

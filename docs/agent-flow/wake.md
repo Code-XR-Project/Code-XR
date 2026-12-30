@@ -21,7 +21,7 @@ Story #1547 (epic #319). The **Wake** switch of the Agent Flow panel draws the t
 
 - Press **Wake** in the panel, or in the Director's bar. It is on at the start; switch it off to see only the city and the comet trail. Everybody in the room sees it change.
 - It follows the playhead: play, step, go back or follow a live session. A position looks the same however it was reached.
-- With it on, the step label and the MCP planets go above it, the card of a turn stands at the right of the city, and the comet trail and the arcs at the end of the session hide (they draw the same moves).
+- With it on, the step label goes above the turn being played, the MCP planets go above everything, the card of a turn stands at the right of the city, and the comet trail and the arcs at the end of the session hide (they draw the same moves).
 - **Blast radius** needs the same air: while it is on, the wake waits, and comes back after it.
 - It belongs to the city. In the metro map it is not there, and the switch is greyed out.
 - Reduced motion: the turns change at once, without the climb.
@@ -32,7 +32,7 @@ Shared runtime, so it is the same in VS Code, the IDE and `/code-xr`, on a scree
 
 - `wakeStops` and `wakeLayers` are the plan, with no drawing: the stops of a turn, and how high and how solid each turn is for a playhead. Both depend only on the playhead.
 - A turn is built once (one tube mesh, one instanced mesh of beads and one of drops) and then only moved, so a long turn costs the same per frame as a short one.
-- `wakeTop` (used by `skyLayers.js`, `legendLayout.js` and `turnSummary.js`) is the height that anything else in the sky must clear.
+- `wakeTop` (used by `skyLayers.js` and `turnSummary.js`) is the height that anything else in the sky must clear. The step label is the exception: it goes at `wakeNowTop`, over the turn being played, because at `wakeTop` it was in the band of the planets and pushed their name plates aside.
 - Checks: `test/analysis/agentFlowWake.test.cjs` (the plan) and `node test/runners/run-agent-flow-harness.cjs --wake` (the real scene).
 
 ## Limits

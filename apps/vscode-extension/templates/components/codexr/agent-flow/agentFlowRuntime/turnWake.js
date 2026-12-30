@@ -92,6 +92,9 @@
   /** The highest the wake can reach: what floats over the city goes above it. */
   function wakeTop(v) { return ufoAltitude(v) + WAKE.turnHeight + WAKE.turnGap * WAKE.past; }
 
+  /** The highest the turn being played can reach: the step label goes right above it. */
+  function wakeNowTop(v) { return ufoAltitude(v) + WAKE.turnHeight; }
+
   // -- Drawing ------------------------------------------------------------------
 
   function wakeMaterial(color) {
