@@ -4,23 +4,21 @@ import { AnalysisConfigurationStorage } from '../analysis/configuration/analysis
 import { UnifiedAnalysisSession } from '../analysis/session/analysisSession';
 import { UnifiedSessionRegistry } from '../analysis/session/sessionRegistry';
 import { decorateDirectoryEntries } from './gitAnalysisShared';
-import { CachedPayload, GitAnalysisSessionContext } from './gitAnalysisSessionContext';
-import { combineMetric } from '../analysis/utils/combinedMetric';
+import { GitAnalysisSessionContext } from './gitAnalysisSessionContext';
 import { JobRunner, JobTicket } from '../analysis/launch/jobRunner';
 import { pythonWorkFolder } from '../analysis/launch/workFolders';
-import { entriesHaveMetricChanges, isComparable } from './historicalEntryChanges';
+import { ComparisonDrill, toDataset } from './comparisonDrill';
+import { buildDelta, modifiedKeysOf } from './comparisonDelta';
 import { describeComparisonStatus } from './historicalComparisonStatus';
 import { GitRepositoryService } from './gitRepositoryService';
 import { GitAnalysisSourceCatalog } from './gitAnalysisEligibility';
 import {
-    ComparisonDataset,
-    ComparisonDeltaSummary,
-    ComparisonSource,
     HistoricalComparisonProgress,
     HistoricalComparisonReferences,
     HistoricalComparisonRequest,
     HistoricalComparisonResult,
     HistoricalComparisonStatus,
+    HistoryTarget,
 } from './historicalComparisonModels';
 import { hostPathsFromContext, privateStorageRoot, type CoreContext } from '../host/hostPaths';
 
@@ -85,6 +83,8 @@ export class HistoricalComparisonService {
     private revision = 0;
     /** Revision of the last comparison that succeeded (what the clients show), for the status route (HIST-13). */
     private lastResultRevision: number | null = null;
+    /** The comparison, whole or on the file or folder the room opened. */
+    public readonly comparison: ComparisonDrill;
     /** Id of the job that is a live refresh of the comparison on screen, not a new pick (HIST-7). */
     private refreshJobId: string | null = null;
     /** Set when the live link gave up after repeated failures (HIST-1); a new comparison clears it. */
@@ -114,6 +114,12 @@ export class HistoricalComparisonService {
             metadataKey: 'comparisonSource',
             missingTarget: 'throw',
             decorate: (payload, current, analyzedTargetPath) => this.decoratePayload(payload, current, analyzedTargetPath),
+        });
+        this.comparison = new ComparisonDrill({
+            staticRoot,
+            readFile: (source, relativePath) => this.analysis.analyzeFileVersion(source, relativePath, this.getSession()),
+            nextRevision: () => ++this.revision,
+            metricFields: (kind) => this.getSelectedMetricFields(kind),
         });
     }
 
@@ -276,11 +282,11 @@ export class HistoricalComparisonService {
         // API accepts raw source ids, so analyzeSource refuses that revision
         // itself (a target-missing exclusion) before any comparison is built.
         const session = this.getSession();
-        const mappings = await this.getSelectedMetricFields(session);
-        const delta = this.buildDelta(
+        const mappings = await this.getSelectedMetricFields(session.targetType);
+        const delta = buildDelta(
             leftPayload.payload,
             rightPayload.payload,
-            session,
+            session.targetType,
             mappings,
         );
         const revision = ++this.revision;
@@ -305,25 +311,26 @@ export class HistoricalComparisonService {
         const result: HistoricalComparisonResult = {
             revision,
             mode: 'historical-compare',
-            left: this.toDataset(leftSource, leftPayload, `/comparison/${leftFileName}`),
-            right: this.toDataset(rightSource, rightPayload, `/comparison/${rightFileName}`),
+            left: toDataset(leftSource, leftPayload, `/comparison/${leftFileName}`),
+            right: toDataset(rightSource, rightPayload, `/comparison/${rightFileName}`),
             delta,
             generatedAt: new Date().toISOString(),
         };
         // Only in the file: the LivePanel lists the items by status, and a large folder has thousands.
-        const modifiedKeys = this.modifiedKeys(leftPayload.payload, rightPayload.payload, session);
+        const modifiedKeys = modifiedKeysOf(leftPayload.payload, rightPayload.payload, session.targetType);
         await fs.promises.writeFile(
             path.join(comparisonDirectory, `revision-${revision}.json`),
             JSON.stringify({ ...result, delta: { ...delta, modifiedKeys } }, null, 2),
             'utf8',
         );
         await this.pruneComparisonRevisions(comparisonDirectory, revision);
+        this.comparison.set({
+            result,
+            versions: [{ source: leftSource, payload: leftPayload }, { source: rightSource, payload: rightPayload }],
+        });
         onProgress?.({ state: 'ready', message: 'Historical comparison ready.', revision });
         return result;
     }
-
-
-
 
     /**
      * Every comparison, and every live refresh on save, writes three files.
@@ -373,90 +380,12 @@ export class HistoricalComparisonService {
         });
     }
 
-    private buildDelta(
-        left: Record<string, unknown>[],
-        right: Record<string, unknown>[],
-        session: UnifiedAnalysisSession,
-        selectedMetrics: string[],
-    ): ComparisonDeltaSummary {
-        const leftByKey = new Map(left.map((entry) => [String(entry.comparisonKey || ''), entry]));
-        const rightByKey = new Map(right.map((entry) => [String(entry.comparisonKey || ''), entry]));
-        let added = 0;
-        let removed = 0;
-        let modified = 0;
-        let unchanged = 0;
-
-        for (const [key, leftEntry] of leftByKey) {
-            const rightEntry = rightByKey.get(key);
-            if (!rightEntry) {
-                removed += 1;
-            } else if (entriesHaveMetricChanges(leftEntry, rightEntry, session)) {
-                modified += 1;
-            } else {
-                unchanged += 1;
-            }
-        }
-        for (const key of rightByKey.keys()) {
-            if (!leftByKey.has(key)) {
-                added += 1;
-            }
-        }
-
-        // The axes of bars, cylinders and pies are names: they have no difference to show.
-        const isText = (metric: string) => {
-            const types = new Set([...left, ...right].map((entry) => typeof entry[metric]));
-            return types.has('string') && !types.has('number');
-        };
-        const metrics = Array.from(new Set(selectedMetrics))
-            .filter((metric) => !isText(metric))
-            .map((metric) => {
-                const leftValue = combineMetric(left, metric) ?? 0;
-                const rightValue = combineMetric(right, metric) ?? 0;
-                return {
-                    metric,
-                    left: leftValue,
-                    right: rightValue,
-                    delta: rightValue - leftValue,
-                };
-            })
-            .filter((metric) => left.length === 0 || right.length === 0 || isComparable(metric));
-        return { added, removed, modified, unchanged, metrics };
-    }
-
-    /** The entries of both sides whose code changed. */
-    private modifiedKeys(
-        left: Record<string, unknown>[],
-        right: Record<string, unknown>[],
-        session: UnifiedAnalysisSession,
-    ): string[] {
-        const leftByKey = new Map(left.map((entry) => [String(entry.comparisonKey || ''), entry]));
-        const rightByKey = new Map(right.map((entry) => [String(entry.comparisonKey || ''), entry]));
-        return [...leftByKey].filter(([key, leftEntry]) => {
-            const rightEntry = rightByKey.get(key);
-            return rightEntry !== undefined && entriesHaveMetricChanges(leftEntry, rightEntry, session);
-        }).map(([key]) => key);
-    }
-
-    private async getSelectedMetricFields(session: UnifiedAnalysisSession): Promise<string[]> {
+    private async getSelectedMetricFields(targetType: HistoryTarget['kind']): Promise<string[]> {
         const storage = AnalysisConfigurationStorage.getInstance(this.context);
-        const mappings = session.targetType === 'file'
+        const mappings = targetType === 'file'
             ? await storage.getDimensionMappingFile()
             : await storage.getDimensionMappingDirectory();
         return Object.values(mappings).filter((value) => typeof value === 'string' && value.length > 0 && value !== 'none'); // 'none': an optional dimension turned off (NO_FIELD)
-    }
-
-    private toDataset(
-        source: ComparisonSource,
-        payload: CachedPayload,
-        url: string,
-    ): ComparisonDataset {
-        return {
-            source,
-            url,
-            itemCount: payload.payload.length,
-            missingTarget: payload.missingTarget,
-            warnings: payload.warnings,
-        };
     }
 
     private getSession(): UnifiedAnalysisSession {

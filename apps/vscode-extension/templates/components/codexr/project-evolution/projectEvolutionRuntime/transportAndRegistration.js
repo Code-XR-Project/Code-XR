@@ -137,11 +137,11 @@
 
   function captureEvolutionState() {
     return {
-      resultRevision: Number(state.result?.revision || 0),
+      resultRevision: movieRevisionOf(state.result),
       frameIndex: state.frameIndex,
       resumePlayback: state.resumePlayback || (state.playing && !state.follows),
       speed: state.speed,
-      activeChartId: state.activeChartId,
+      activeChartId: wholeMovieChartId(),
       timelineMode: state.timelineMode,
       rangeSide: state.rangeSide,
       startSourceId: state.startSourceId,
@@ -165,7 +165,7 @@
       : [];
     if (
       state.result
-      && Number(state.result.revision || 0) === Number(snapshot.resultRevision || 0)
+      && movieRevisionOf(state.result) === Number(snapshot.resultRevision || 0)
     ) {
       state.frameIndex = Math.max(
         0,
@@ -188,6 +188,7 @@
     stop();
     root.CodeXRAnalysisSurfaceRuntime?.preserveModeRoots?.(MODE);
     setNodeVisible(refs.frameNameplate, false);
+    syncDrillSchema(false);
     root.CodeXRMappingUiRuntime?.setMappingControlsEnabled?.(true, '');
     hidePlaybackOverlay();
     // Hand the chart entity targeting back to the scene: while a movie is
@@ -266,6 +267,7 @@
           reason: 'project-evolution-activate',
           mappingContextId: MODE
         }) || root.CodeXRMappingUiRuntime?.showPanelView?.(state.result ? 'mapping' : MODE);
+        syncDrillSchema(true);
         if (!state.references) {
           client()?.sendMessage?.('project-evolution-references-request', {});
         }
@@ -353,6 +355,8 @@
     previousFrame: previousFrameByPerson,
     setSpeed: function (speed) { return movieByPerson(setSpeed, speed); },
     __testing: {
+      // The movie of one file or folder (drilledMovie.js).
+      drilled: { state: state, refs: refs, syncDrillSchema: syncDrillSchema, wholeMovieChartId: wholeMovieChartId, showMissingTarget: showMissingTarget },
       // Health strip (#654).
       healthHudModel: healthHudModel,
       healthOfDataset: healthOfDataset,

@@ -12,6 +12,7 @@
     "declarativePipeline.js",
     "framePlaybackEngine.js",
     "sharedMovie.js",
+    "drilledMovie.js",
     "transportAndRegistration.js"
   ]
 }

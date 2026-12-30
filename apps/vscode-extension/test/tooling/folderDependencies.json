@@ -127,7 +127,8 @@
       "core/host"
     ],
     "core/drilldown": [
-      "core/common"
+      "core/common",
+      "core/history"
     ],
     "core/experiment": [
       "core/agent-flow",

@@ -75,7 +75,8 @@
       return;
     }
     var previousRevision = Number(state.result?.revision || 0);
-    var sameMovie = previousRevision > 0 && previousRevision === Number(shared.result.revision || 0);
+    var sameMovie = previousRevision > 0 && movieRevisionOf(state.result) === movieRevisionOf(shared.result);
+    var sameFrames = previousRevision === Number(shared.result.revision || 0);
     state.result = shared.result;
     state.jobRunning = false;
     state.generating = false;
@@ -85,12 +86,17 @@
     if (!sameMovie) {
       state.frameIndex = 0;
     }
-    if (previousRevision && previousRevision !== Number(shared.result.revision || 0)) {
+    if (previousRevision && !sameFrames) {
       releaseEvolutionVisualization();
     }
     if (!isEvolutionModeActiveOrActivating()) {
       return;
     }
+    if (sameMovie && !sameFrames) {
+      void redrawMovieTarget();
+      return;
+    }
+    syncDrillSchema(true);
     setStatus('Project evolution ready.', 'info');
     // Already in (or entering) evolution: reroute from the selection panel to
     // the movie view and land on the first frame. resolveControllerView picks
@@ -120,6 +126,7 @@
     detachEvolutionNode(refs.evolutionDataSource);
     detachEvolutionNode(refs.evolutionRoot);
     refs.frameNameplate = null;
+    refs.missingTarget = null;
     refs.evolutionRoot = null;
     refs.evolutionDataSource = null;
     refs.evolutionTreeBuilder = null;
@@ -171,6 +178,7 @@
     state.generating = false;
     renderGenerationProgress({ state: 'idle' });
     stop();
+    syncDrillSchema(false);
     state.result = null;
     state.frameIndex = 0;
     state.playbackMappingSnapshot = null;
@@ -211,7 +219,7 @@
   function getActiveMappingForChart(chartId) {
     var mappingState = root.CodeXRMappingUiRuntime?.getState?.() || {};
     var defaultMapping = getDefaultMappingForChart(chartId);
-    var liveMapping = mappingState.mappingContextId === MODE && mappingState.chartId === chartId
+    var liveMapping = mappingState.mappingContextId === evolutionMappingContext() && mappingState.chartId === chartId
       ? (mappingState.lastKnownGoodMapping || mappingState.selectedByDimension || {})
       : {};
     var mapping = Object.assign({}, defaultMapping, liveMapping);
@@ -223,7 +231,7 @@
 
   function syncActiveChartFromMapping() {
     var mappingState = root.CodeXRMappingUiRuntime?.getState?.() || {};
-    if (mappingState.mappingContextId !== MODE || !mappingState.chartId) {
+    if (mappingState.mappingContextId !== evolutionMappingContext() || !mappingState.chartId) {
       return false;
     }
     if (mappingState.chartId === state.activeChartId) {
@@ -271,6 +279,12 @@
           refreshAnomalyHighlight();
         }
         setMappingApplying(false);
+        if (state.redrawQueued) {
+          state.redrawQueued = false;
+          state.mappingChangeQueued = false;
+          void redrawMovieTarget();
+          return;
+        }
         if (state.mappingChangeQueued) {
           state.mappingChangeQueued = false;
           onMappingConfirmed();

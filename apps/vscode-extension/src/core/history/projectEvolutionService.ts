@@ -13,6 +13,7 @@ import {
     GitAnalysisSourceError,
     createGitAnalysisExclusion,
 } from './gitAnalysisEligibility';
+import { EvolutionDrill } from './evolutionDrill';
 import { sampleTimeline } from './gitTimelineSampler';
 import { buildAutomaticTimeline, buildRangeTimeline } from './projectEvolutionTimeline';
 import {
@@ -21,7 +22,6 @@ import {
     listEvolutionRevisions,
     mergeEvolutionSources,
     removeOtherEvolutionRevisions,
-    resolveEvolutionFrame,
     writeEvolutionRevision,
 } from './projectEvolutionArtifacts';
 import {
@@ -63,8 +63,8 @@ export class ProjectEvolutionService {
         timeoutMs: PROJECT_EVOLUTION_JOB_TIMEOUT_MS,
     });
     private revision = 0;
-    /** Frames of the current movie (`revision`), for resolveFrame. */
-    private frameCount = 0;
+    /** The movie, whole or on the file or folder the room opened. */
+    public readonly movie: EvolutionDrill;
 
     public constructor(
         private readonly context: CoreContext,
@@ -85,6 +85,11 @@ export class ProjectEvolutionService {
             metadataKey: 'projectEvolutionSource',
             missingTarget: 'cache-empty',
             decorate: (payload, current, analyzedTargetPath) => this.decoratePayload(payload, current, analyzedTargetPath),
+        });
+        this.movie = new EvolutionDrill({
+            staticRoot,
+            readFile: (source, relativePath) => this.analysis.analyzeFileVersion(source, relativePath, this.getSession()),
+            nextRevision: () => ++this.revision,
         });
     }
 
@@ -185,7 +190,7 @@ export class ProjectEvolutionService {
         // The whole folder, not only the newest revision (EVO-11): an older
         // movie left behind was what a later export shipped.
         await fs.promises.rm(this.resolveEvolutionDirectory(), { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
-        this.frameCount = 0;
+        this.movie.set(null);
     }
 
     /**
@@ -197,7 +202,7 @@ export class ProjectEvolutionService {
         revision: number,
         frameIndex: number,
     ): { revision: number; frameIndex: number; frameUrl: string } {
-        return resolveEvolutionFrame(revision, frameIndex, this.revision, this.frameCount);
+        return this.movie.resolveFrame(revision, frameIndex);
     }
 
     private async executeEvolution(
@@ -351,7 +356,7 @@ export class ProjectEvolutionService {
                 throw new Error('project-evolution-cancelled');
             }
             this.revision = revision;
-            this.frameCount = result.frames.length;
+            this.movie.set({ result, versions: valid });
             await removeOtherEvolutionRevisions(evolutionDirectory, revision).catch(() => undefined);
             return result;
         } catch (error) {

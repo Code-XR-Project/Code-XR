@@ -189,6 +189,7 @@
     render();
     refreshAnomalyHighlight();
     updateFrameNameplate(frame);
+    showMissingTarget(frame);
     updatePlaybackOverlay(frame, state.result.frames.length, state.playing);
   }
 

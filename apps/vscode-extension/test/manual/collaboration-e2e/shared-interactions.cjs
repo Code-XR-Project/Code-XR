@@ -314,16 +314,58 @@ async function evolution() {
   await people.tunnel.evaluate(() => window.CodeXRProjectEvolutionRuntime.previousFrame());
   await everyone('and steps back', movie, [Math.max(0, frames[0] - 1), false]);
   await quiet();
-  const legends = () => [...(document.getElementById('codexrProjectEvolutionChart')?.components['codexr-code-city']?.boxes?.values() || [])].filter((box) => box.alreadyActive).map((box) => box.id.split('/demo-lab').pop());
-  const box = await people.host.evaluate(() => {
-    const boxes = [...document.getElementById('codexrProjectEvolutionChart').components['codexr-code-city'].boxes.values()];
-    const el = boxes.find((candidate) => /reports\.py$/.test(candidate.id)) || boxes.at(-1);
-    el.emit('click', {}, true);
-    return el.id.split('/demo-lab').pop();
-  });
-  await everyone('a building\'s legend the host clicks', legends, [box]);
-  await shoot('evolution-legend');
+  await clickInside(people.host, 'codexrProjectEvolutionChart', 'routes.py');
+  await everyone('a building\'s card the host clicks', labels, ['routes.py']);
+  await shoot('evolution-card');
+  await evolutionOfAFile();
 }
+
+/** What the movie or the comparison shows on this page: its target, and how many buildings each chart has. */
+const jumped = () => {
+  const evolution = window.CodeXRAnalysisModeRuntime.getState().mode === 'project-evolution';
+  const movie = window.CodeXRProjectEvolutionRuntime.getState();
+  if (evolution && (movie.applyingMapping || movie.appliedFrameIndex !== movie.frameIndex)) { return null; }
+  const { result } = evolution ? movie : window.CodeXRHistoricalComparisonRuntime.getState();
+  const ids = evolution ? ['codexrProjectEvolutionChart'] : ['codexrComparisonChartLeft', 'codexrComparisonChartRight'];
+  return [result?.drill?.relativePath || '', ...ids.map((id) => [...(document.getElementById(id)?.components['codexr-code-city']?.boxes?.values() || [])].filter((el) => el.babiaRawData && !el.babiaRawData.children).length)];
+};
+const onlyIn = (path) => (value) => value?.[0] === path && value.slice(1).every((count) => count > 0);
+
+/** The movie and the comparison are opened on their folders and files, as the normal analysis is. */
+async function evolutionOfAFile() {
+  await people.host.evaluate(() => window.CodeXRProjectEvolutionRuntime.seek(2));
+  await everyone('the host goes to a frame that has the file', movie, [2, false]);
+  await quiet();
+  await people.lan.evaluate(() => window.CodeXRDrillDownRuntime.goto('backend/services', 'directory'));
+  await everyone('a guest opens a folder of the movie', jumped, onlyIn('backend/services'));
+  await shoot('evolution-folder');
+  await people.host.evaluate(() => window.CodeXRDrillDownRuntime.goto('backend/services/reports.py', 'file'));
+  await everyone('the host opens a file of the movie', jumped, onlyIn('backend/services/reports.py'));
+  await everyone('on the same frame', movie, [2, false]);
+  await quiet();
+  await clickInside(people.tunnel, 'codexrProjectEvolutionChart', 'report_section_4');
+  await everyone('the card of a function the tunnel guest opens', labels, ['report_section_4']);
+  await shoot('evolution-file');
+  await people.tunnel.evaluate(() => window.CodeXRProjectEvolutionRuntime.seek(0));
+  await everyone('the version without the file is an empty table', jumped, ['backend/services/reports.py', 0]);
+  await everyone('and the card closes with its building', labels, []);
+  await shoot('evolution-file-missing');
+  await people.lan.evaluate(() => window.CodeXRProjectEvolutionRuntime.seek(2));
+  await everyone('until the function is back', labels, ['report_section_4']);
+  await people.tunnel.evaluate(() => window.CodeXRProjectEvolutionRuntime.seek(0));
+  await everyone('and gone again', labels, []);
+  await people.host.evaluate(() => window.CodeXRProjectEvolutionRuntime.togglePlay());
+  await everyone('the movie of the file plays for everyone', movie, ([index, playing]) => playing && index >= 1);
+  await people.lan.evaluate(() => window.CodeXRDrillDownRuntime.home());
+  await everyone('home in the middle of it', jumped, onlyIn(''));
+  await everyone('and the whole movie goes on', movie, ([, playing]) => playing);
+  await people.host.evaluate(() => window.CodeXRProjectEvolutionRuntime.pause());
+}
+const clickInside = (page, chart, name) => page.evaluate(([id, label]) => {
+  const box = [...document.getElementById(id).components['codexr-code-city'].boxes.values()].find((el) => String(el.babiaRawData?.functionName ?? el.babiaRawData?.fileName ?? el.babiaRawData?.name).split('/').pop() === label);
+  if (!box) { throw new Error('no building ' + label); }
+  box.emit('click', {}, true);
+}, [chart, name]);
 
 // ---- Classic city: its nine charts -----------------------------------------
 const chart = () => { const ui = window.CodeXRMappingUiRuntime.getState(); const el = document.getElementById('chart'); return [ui.chartId, [...el.getAttributeNames()].find((name) => /^(codexr-code-city|babia-(bars|barsmap|cyls|cylsmap|doughnut|pie|bubbles|boats))$/.test(name))]; };
@@ -487,7 +529,6 @@ async function drillDown() {
 
 // ---- Historical comparison ---------------------------------------------------
 const compared = () => { const { result } = window.CodeXRHistoricalComparisonRuntime.getState(); const sides = ['Left', 'Right'].map((side) => document.getElementById('codexrComparisonChart' + side)); return result && sides.every((el) => el?.components['codexr-code-city']?.boxes?.size > 3) ? [result.left.source.id, result.right.source.id] : null; };
-const openBoxes = () => ['Left', 'Right'].map((side) => [...(document.getElementById('codexrComparisonChart' + side)?.components['codexr-code-city']?.boxes?.values() || [])].filter((box) => box.alreadyActive).map((box) => String(box.babiaRawData?.name ?? box.id).split('/').pop()).sort());
 const clickSide = (page, side, name) => page.evaluate(([which, file]) => {
   const boxes = [...document.getElementById('codexrComparisonChart' + which).components['codexr-code-city'].boxes.values()];
   const box = boxes.find((el) => String(el.babiaRawData?.name ?? el.id).endsWith(file));
@@ -513,15 +554,35 @@ async function history() {
   await everyone('the comparison is on every table', mode, 'historical-compare');
   await compare(people.lan, 1, 0);
   await clickSide(people.host, 'Left', 'reports.py');
-  await everyone('a legend the host opens on the left', openBoxes, [['reports.py'], []]);
+  await everyone('a card the host opens on the left', labels, ['reports.py']);
   await clickSide(people.tunnel, 'Right', 'validation.py');
-  await everyone('and one of the tunnel guest on the right', openBoxes, [['reports.py'], ['validation.py']]);
+  await everyone('and one of the tunnel guest on the right', labels, ['reports.py', 'validation.py']);
   await shoot('history-legends');
   people.late = await joinLate();
-  await everyone('somebody who joins now sees both', openBoxes, [['reports.py'], ['validation.py']]);
+  await everyone('somebody who joins now sees both', labels, ['reports.py', 'validation.py']);
   await people.late.context().close(); delete people.late;
   await clickSide(people.lan, 'Left', 'reports.py');
-  await everyone('closed by the LAN guest', openBoxes, [[], ['validation.py']]);
+  await everyone('closed by the LAN guest', labels, ['validation.py']);
+  await people.tunnel.evaluate(() => window.CodeXRDrillDownRuntime.goto('backend/services', 'directory'));
+  await everyone('the tunnel guest opens a folder of both sides', jumped, onlyIn('backend/services'));
+  await people.host.evaluate(() => window.CodeXRDrillDownRuntime.goto('backend/services/reports.py', 'file'));
+  await everyone('the host opens a file of both sides', jumped, onlyIn('backend/services/reports.py'));
+  await quiet();
+  await clickInside(people.lan, 'codexrComparisonChartRight', 'report_section_4');
+  await everyone('the card of a function on the right', labels, ['report_section_4']);
+  await shoot('history-file');
+  people.late = await joinLate();
+  await everyone('somebody who joins now sees the same file and card', jumped, onlyIn('backend/services/reports.py'));
+  await people.late.context().close(); delete people.late;
+  await pickChart(people.host, 'cylsmap');
+  const cylinders = () => ['Left', 'Right'].map((side) => !!document.getElementById('codexrComparisonChart' + side)?.components['babia-cylsmap']);
+  await everyone('another chart for the functions', cylinders, [true, true]);
+  await people.host.evaluate(() => window.CodeXRAnalysisModeRuntime.selectModeOption('single'));
+  await everyone('the normal analysis is as it was', chart, ([id]) => id !== 'cylsmap');
+  await people.host.evaluate(() => window.CodeXRAnalysisModeRuntime.selectModeOption('historical-compare'));
+  await everyone('and the comparison comes back on the file, with its chart', cylinders, [true, true]);
+  await people.lan.evaluate(() => window.CodeXRDrillDownRuntime.home());
+  await everyone('home, both whole cities', jumped, onlyIn(''));
 }
 
 // ---- One file ------------------------------------------------------------------
@@ -585,7 +646,6 @@ const cityTable = `(() => { const el = document.getElementById('chart'); const u
 const movieTable = () => { const s = window.CodeXRProjectEvolutionRuntime.getState(); return s.applyingMapping || s.appliedFrameIndex !== s.frameIndex ? `not yet: ${s.appliedFrameIndex} of ${s.frameIndex}, ${s.status}` : [s.frameIndex, s.playing, s.speed]; };
 const onTable = () => { const m = window.CodeXRAnalysisModeRuntime.getState(); const d = window.CodeXRDrillDownRuntime.getState(); return !m.transitioning && [m.mode, d.active ? [d.entity.status, d.entity.target?.relativePath] : null, d.cards.map((card) => card.label).sort()]; };
 /** The legends open on these charts, by their path below the project. */
-const openLegends = (...ids) => `${JSON.stringify(ids)}.map((id) => { const boxes = document.getElementById(id)?.components['codexr-code-city']?.boxes; return boxes?.size ? [...boxes.values()].filter((box) => box.alreadyActive).map((box) => box.id.split('/demo-lab').pop()).sort() : 'not ready'; })`;
 const clickAny = (page, random, root) => page.evaluate(([selector, at]) => {
   const boxes = [...document.querySelectorAll(selector)].flatMap((el) => [...(el.components['codexr-code-city']?.boxes?.values() || [])]).filter((box) => box.babiaRawData && !box.babiaRawData.children);
   boxes[Math.floor(at * boxes.length)].emit('click', {}, true);
@@ -642,12 +702,12 @@ async function crowdTable() {
     speed: (page, random) => page.evaluate((to) => window.CodeXRProjectEvolutionRuntime.setSpeed(to), any(random, [0.5, 1, 2])),
   }, movieTable, { before: () => people.host.evaluate(() => window.CodeXRProjectEvolutionRuntime.pause()) });
 
-  await crowdIn('the legends of the evolution', { legend: (page, random) => clickAny(page, random, '#codexrProjectEvolutionChart') }, openLegends('codexrProjectEvolutionChart'));
+  await crowdIn('the legends of the evolution', { legend: (page, random) => clickAny(page, random, '#codexrProjectEvolutionChart') }, labels);
 
   await people.host.evaluate(() => window.CodeXRHistoricalComparisonRuntime.activate());
   await everyone('the comparison is on every table', mode, 'historical-compare');
   await compare(people.lan, 1, 0);
-  await crowdIn('the legends of a comparison', { legend: (page, random) => clickAny(page, random, any(random, ['#codexrComparisonChartLeft', '#codexrComparisonChartRight'])) }, openLegends('codexrComparisonChartLeft', 'codexrComparisonChartRight'));
+  await crowdIn('the legends of a comparison', { legend: (page, random) => clickAny(page, random, any(random, ['#codexrComparisonChartLeft', '#codexrComparisonChartRight'])) }, labels);
 
   await crowdIn('the guide and its screen', {
     section: (page, random) => page.evaluate((at) => window.CodeXRGuideRuntime.__testing.GUIDE_SECTIONS[at].tab, Math.floor(random() * 5)).then((tab) => press(page, tab)),

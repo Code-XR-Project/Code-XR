@@ -45,6 +45,7 @@
   // rebuild it against the ORIGINAL target, so working copy and materialized
   // commit paint identical quarters), file mode the synthetic treePath.
   function comparisonTreeField(targetType) {
+    if (state.result?.drill?.treeField) { return state.result.drill.treeField; }
     var treeFields = root.CodeXRMappingUiRuntime?.getChartBaseConfig?.()?.treeFields;
     if (targetType === 'directory') {
       return treeFields?.directory || 'filePath';
@@ -306,7 +307,8 @@
    * or another comparison took its place while this one was being drawn.
    */
   async function renderComparison(result, leftPayload, rightPayload) {
-    disposeComparisonGeometry(false);
+    disposeComparisonGeometry(false, !!state.result?.drill?.controllerSchema);
+    syncDrillSchema(true);
     var drawGeneration = state.drawGeneration;
     var isDrawCurrent = function () {
       return drawGeneration === state.drawGeneration && isHistoricalModeActiveOrActivating();
@@ -335,7 +337,8 @@
     } else {
       scene.appendChild(refs.comparisonRoot);
     }
-    var chartComponent = getChartComponentName(original);
+    var template = comparisonTemplate(original);
+    var chartComponent = getChartComponentName(template);
     var leftFrom = 'codexrComparisonDataLeft';
     var rightFrom = 'codexrComparisonDataRight';
     var leftChartOptions = { side: 'left' };
@@ -360,8 +363,8 @@
     if (!isHierarchicalBoatsComponent(chartComponent)) {
       // Each side reads the row-budgeted slice of its own revision, like the
       // classic chart, instead of every raw row (CHARTS-9).
-      leftFrom = await resolveComparisonSliceSource(leftFrom, chartComponent, original);
-      rightFrom = await resolveComparisonSliceSource(rightFrom, chartComponent, original);
+      leftFrom = await resolveComparisonSliceSource(leftFrom, chartComponent, template);
+      rightFrom = await resolveComparisonSliceSource(rightFrom, chartComponent, template);
       if (!isDrawCurrent()) { return false; }
     }
     var zones = root.CodeXRAnalysisTableRuntime?.getAnalysisTableZones?.('historical-compare') || [
@@ -371,7 +374,7 @@
     var activeChartIds = [];
     if (result.left.itemCount > 0) {
       var leftChart = createChartFromTemplate(
-        original,
+        template,
         'codexrComparisonChartLeft',
         leftFrom,
         zones[0],
@@ -385,7 +388,7 @@
     }
     if (result.right.itemCount > 0) {
       var rightChart = createChartFromTemplate(
-        original,
+        template,
         'codexrComparisonChartRight',
         rightFrom,
         zones[1],
@@ -415,6 +418,7 @@
     root.CodeXRMappingUiRuntime.switchMappingContext?.('historical-comparison', {
       reason: 'historical-comparison-ready'
     });
+    root.CodeXRDrillDownRuntime?.tableChanged?.();
     parkOriginalChart(original);
     // Targeted: only the two comparison charts. renormalizeAll would also
     // re-fit charts belonging to other modes (the parked normal one), leaving
@@ -457,6 +461,7 @@
     root.CodeXRMappingUiRuntime?.switchMappingContext?.('historical-comparison', {
       reason: 'historical-comparison-restored'
     });
+    root.CodeXRDrillDownRuntime?.tableChanged?.();
     // The charts were hidden, so any re-fit request made meanwhile was deferred.
     // Honour it now that they are visible again: a no-op when nothing changed
     // (the fit they already have is still valid), a real re-fit if it did.

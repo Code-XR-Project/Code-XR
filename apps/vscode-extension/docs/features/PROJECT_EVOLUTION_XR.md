@@ -31,6 +31,9 @@ versions.
   whether or not it has uncommitted changes.
 - The visualization uses a single chart occupying the normal analysis table,
   not the dual chart layout used by historical comparison.
+- The movie can be opened on one of its files or folders, and goes on there:
+  click a building or a district and press Analyze. See
+  [Drill-down](DRILL_DOWN_XR.md#in-the-movie-and-the-comparison).
 
 ## Playback
 

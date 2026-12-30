@@ -62,6 +62,7 @@
   }
 
   function evolutionTreeField(targetType) {
+    if (state.result?.drill?.treeField) { return state.result.drill.treeField; }
     var treeFields = root.CodeXRMappingUiRuntime?.getChartBaseConfig?.()?.treeFields;
     return targetType === 'directory'
       ? (treeFields?.directory || 'filePath')
@@ -69,7 +70,7 @@
   }
 
   function evolutionChartTitle() {
-    return String(config().analysisTitle || 'Project Evolution');
+    return String(state.result?.drill?.relativePath || config().analysisTitle || 'Project Evolution');
   }
 
   function serializeEvolutionComponentData(data) {
@@ -376,6 +377,7 @@
     root.CodeXRMappingUiRuntime?.setChartEntityIds?.([chart.id], {
       renormalize: false
     });
+    root.CodeXRDrillDownRuntime?.tableChanged?.();
     return {
       chartId: chartId,
       componentName: componentName,

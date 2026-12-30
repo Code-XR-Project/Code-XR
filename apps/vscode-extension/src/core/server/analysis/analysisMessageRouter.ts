@@ -10,7 +10,7 @@ import { DependencyGraphBridge } from './dependencyGraphBridge';
 import { HistoricalComparisonBridge } from './historicalComparisonBridge';
 import { ProjectEvolutionBridge } from './projectEvolutionBridge';
 import { AgentFlowBridge } from './agentFlowBridge';
-import { DrillDownBridge } from './drillDownBridge';
+import { DrillDownBridge, historyDrillOf } from './drillDownBridge';
 import { ForecastBridge } from './forecastBridge';
 import { FuturesBridge } from './futuresBridge';
 import { ANALYSIS_TYPES, AnalysisSnapshotProbe } from '../../analysis/launch/analysisTypes';
@@ -68,7 +68,10 @@ export class AnalysisMessageRouter {
         private readonly room: AnalysisRouterRoomHooks,
     ) {
         this.agentFlow = new AgentFlowBridge(host);
-        this.drillDown = new DrillDownBridge(() => host.drillDown.service);
+        this.drillDown = new DrillDownBridge(
+            () => host.drillDown.service,
+            () => historyDrillOf(host.historyDrill, host.getAnalysisViewState?.()?.mode),
+        );
         this.forecast = new ForecastBridge(() => host.forecast.service, () => host.forecast.reason);
         this.futures = new FuturesBridge(() => host.futures.service, () => host.futures.reason);
     }

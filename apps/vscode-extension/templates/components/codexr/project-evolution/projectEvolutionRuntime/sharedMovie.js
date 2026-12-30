@@ -102,7 +102,7 @@
     if (!runtimeClient.createSharedPlayback || sharedMovie) { return; }
     sharedMovie = runtimeClient.createSharedPlayback({
       facet: 'project-evolution:playback',
-      context: function () { return state.result ? 'movie@' + state.result.revision : null; },
+      context: function () { return state.result ? 'movie@' + movieRevisionOf(state.result) : null; },
       read: readSharedMovie,
       apply: applySharedMovie,
       strayed: sharedMovieStrayed,

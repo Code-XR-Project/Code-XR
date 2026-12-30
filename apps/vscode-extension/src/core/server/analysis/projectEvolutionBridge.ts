@@ -76,8 +76,13 @@ export class ProjectEvolutionBridge {
         }
         const viewAtStart = this.host.getAnalysisViewState();
         try {
+            const drill = this.host.historyDrill?.['project-evolution'];
+            drill?.clear();
             await this.projectEvolutionService.clearGeneratedMovie();
             messageContext.removeSharedEntity('project-evolution', 'main');
+            if (drill) {
+                messageContext.removeSharedEntity('drill-down', 'project-evolution');
+            }
             if (this.host.hasSession) {
                 analysisRefreshCoordinator.setSnapshotAvailable(
                     this.host.sessionId,
@@ -233,6 +238,7 @@ export class ProjectEvolutionBridge {
                 mode: 'project-evolution',
                 result,
             });
+            this.host.historyDrill?.['project-evolution']?.reset();
             analysisRefreshCoordinator.setSnapshotAvailable(
                 this.host.sessionId,
                 'project-evolution',

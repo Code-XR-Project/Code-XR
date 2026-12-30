@@ -222,16 +222,16 @@ test('S12 HIST-4/HIST-10: the client decides against the mounted result, keeps a
 
 test('a comparison has no metric of a text field: the file names of a bar chart have no difference', async () => {
     await withFakeVscode(createFakeVscode(), async ({ requireOut }) => {
-        const { HistoricalComparisonService } = requireOut('core/history/historicalComparisonService.js');
+        const { buildDelta } = requireOut('core/history/comparisonDelta.js');
         const row = (fileName, codeLines) => ({ comparisonKey: fileName, fileName, language: 'Java', codeLines });
-        const { metrics, modified } = HistoricalComparisonService.prototype.buildDelta.call(
-            {}, [row('A.java', 3)], [row('A.java', 5)], { targetType: 'directory' }, ['fileName', 'codeLines', 'language'],
+        const { metrics, modified } = buildDelta(
+            [row('A.java', 3)], [row('A.java', 5)], 'directory', ['fileName', 'codeLines', 'language'],
         );
         assert.equal(modified, 1);
         assert.deepEqual(metrics, [{ metric: 'codeLines', left: 3, right: 5, delta: 2 }]);
         // A revision has no git heat: nothing to compare with that of the working copy.
-        const heat = HistoricalComparisonService.prototype.buildDelta.call(
-            {}, [{ ...row('A.java', 3), heat: 0 }], [{ ...row('A.java', 3), heat: 1 }], { targetType: 'directory' }, ['codeLines', 'heat'],
+        const heat = buildDelta(
+            [{ ...row('A.java', 3), heat: 0 }], [{ ...row('A.java', 3), heat: 1 }], 'directory', ['codeLines', 'heat'],
         );
         assert.deepEqual(heat.metrics.map(({ metric }) => metric), ['codeLines']);
     });
@@ -240,12 +240,13 @@ test('a comparison has no metric of a text field: the file names of a bar chart 
 test('two functions whose names differ in their capitals are two functions in a comparison, live and exported', async () => {
     await withFakeVscode(createFakeVscode(), async ({ requireOut }) => {
         const { HistoricalComparisonService } = requireOut('core/history/historicalComparisonService.js');
+        const { buildDelta } = requireOut('core/history/comparisonDelta.js');
         const { decorateRevisionPayload } = requireOut('core/export/gitRevisionExportCore.js');
         const session = { targetType: 'file', targetPath: '/p/client.go' };
         const row = (functionName, complexity) => ({ functionName, parameters: 1, complexity });
         const live = (rows) => HistoricalComparisonService.prototype.decoratePayload.call({}, rows, session, session.targetPath);
-        const { added, removed, modified, unchanged } = HistoricalComparisonService.prototype.buildDelta.call(
-            {}, live([row('Get', 4), row('get', 1)]), live([row('Get', 9), row('get', 1)]), session, ['complexity'],
+        const { added, removed, modified, unchanged } = buildDelta(
+            live([row('Get', 4), row('get', 1)]), live([row('Get', 9), row('get', 1)]), 'file', ['complexity'],
         );
         assert.deepEqual({ added, removed, modified, unchanged }, { added: 0, removed: 0, modified: 1, unchanged: 1 });
         const exported = decorateRevisionPayload([row('Get', 4), row('get', 1)], 'file', session.targetPath, session.targetPath);

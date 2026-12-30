@@ -379,6 +379,8 @@
           geometryState: 'empty',
           reason: 'no-data',
           message: 'No files to show for this mapping.',
+          // The analysis has a sign of its own over the empty table (drilledMovie.js).
+          explained: this.el?.getAttribute?.('data-codexr-empty-explained') === 'true',
           details: { phase: this.renderPhase }
         };
       }

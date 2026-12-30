@@ -72,6 +72,10 @@ The panel prevents selecting the same source on both sides. Commits are
 shown in pages of five, with hash, date and abbreviated message. Branches and
 tags use compact rows and `LIVE`, `BRANCH`, `TAG` and `COMMIT` badges.
 
+Both sides can be opened together on one file or folder: click a building or a
+district of either one and press Analyze. See
+[Drill-down](DRILL_DOWN_XR.md#in-the-movie-and-the-comparison).
+
 ## Evolution of the XR table
 
 The previous implementation used a pedestal component that mixed decorative

@@ -17,6 +17,7 @@ import {
     ComparisonSource,
     GitAnalysisExclusion,
     ProjectEvolutionResult,
+    HistoryDrillView,
 } from './historicalComparisonModels';
 
 export interface EvolutionFrameInput {
@@ -24,12 +25,14 @@ export interface EvolutionFrameInput {
     source: ComparisonSource;
 }
 
-/** Phase 4: a fresh revision folder with dataN.json per frame and the manifest. */
+/** Phase 4: a fresh revision folder with dataN.json per frame and the manifest, served under `urlFolder`. */
 export async function writeEvolutionRevision(
     revision: number,
     revisionDirectory: string,
     valid: EvolutionFrameInput[],
     excludedSources: GitAnalysisExclusion[],
+    urlFolder = `/evolution/revision-${revision}`,
+    drill?: HistoryDrillView,
 ): Promise<ProjectEvolutionResult> {
     await fs.promises.rm(revisionDirectory, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
     await fs.promises.mkdir(revisionDirectory, { recursive: true });
@@ -47,9 +50,9 @@ export async function writeEvolutionRevision(
             source: entry.source,
             label: entry.source.label,
             date: extractSourceDate(entry.source) || '',
-            url: `/evolution/revision-${revision}/${fileName}`,
+            url: `${urlFolder}/${fileName}`,
             itemCount: entry.payload.payload.length,
-            missingTarget: false,
+            missingTarget: entry.payload.missingTarget,
             warnings: entry.payload.warnings,
         });
     }
@@ -59,14 +62,15 @@ export async function writeEvolutionRevision(
         mode: 'project-evolution',
         frames,
         generatedAt: new Date().toISOString(),
-        manifestUrl: `/evolution/revision-${revision}/manifest.json`,
+        manifestUrl: `${urlFolder}/manifest.json`,
         excludedSources,
         // Detected here, once, from the payloads just written (#622): the scene
         // only draws them, so there is a single implementation.
         anomalies: detectEvolutionAnomalies(valid.map((entry) => ({
             commit: entry.source.kind === 'gitRef' ? entry.source.commitSha : entry.source.label,
             rows: entry.payload.payload,
-        }))),
+        }))).filter(({ frameIndex }) => !comesOrGoes(valid, frameIndex)),
+        ...(drill ? { drill } : {}),
     };
     await fs.promises.writeFile(
         path.join(revisionDirectory, 'manifest.json'),
@@ -74,6 +78,11 @@ export async function writeEvolutionRevision(
         'utf8',
     );
     return result;
+}
+
+/** A file or folder of a drilled movie that starts or stops existing is no unusual change of its code. */
+function comesOrGoes(frames: EvolutionFrameInput[], index: number): boolean {
+    return frames[index].payload.missingTarget || frames[index - 1]?.payload.missingTarget === true;
 }
 
 /** The YYYY-MM-DD a Git source's description starts with, if any. */
@@ -97,25 +106,29 @@ export function evolutionDirectoryOf(staticRootPath: string): string {
  * Validates a frame of the current movie and returns its own URL. No file is
  * copied (EVO-5): each frame is an immutable `dataN.json`, so players seeking
  * at once can no longer race on a shared bridge file.
+ *
+ * `revisions` are the numbers the movie has been shown under: a page may ask
+ * for a frame just before it hears that the room is on one of its files. The
+ * answer is the same frame of what is on the table now.
  */
 export function resolveEvolutionFrame(
     revision: number,
     frameIndex: number,
-    currentRevision: number,
-    frameCount: number,
+    shown: Pick<ProjectEvolutionResult, 'revision' | 'frames'> | null,
+    revisions: ReadonlySet<number>,
 ): { revision: number; frameIndex: number; frameUrl: string } {
     const safeRevision = Math.floor(Number(revision));
     const safeFrameIndex = Math.floor(Number(frameIndex));
-    if (!Number.isFinite(safeRevision) || safeRevision < 1 || safeRevision !== currentRevision) {
+    if (!shown || !Number.isFinite(safeRevision) || !revisions.has(safeRevision)) {
         throw new Error('project-evolution-invalid-revision');
     }
-    if (!Number.isFinite(safeFrameIndex) || safeFrameIndex < 0 || safeFrameIndex >= frameCount) {
+    if (!Number.isFinite(safeFrameIndex) || safeFrameIndex < 0 || safeFrameIndex >= shown.frames.length) {
         throw new Error('project-evolution-invalid-frame');
     }
     return {
-        revision: safeRevision,
+        revision: shown.revision,
         frameIndex: safeFrameIndex,
-        frameUrl: `/evolution/revision-${safeRevision}/data${safeFrameIndex + 1}.json`,
+        frameUrl: shown.frames[safeFrameIndex].url,
     };
 }
 

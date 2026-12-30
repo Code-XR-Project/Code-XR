@@ -146,6 +146,11 @@
     if (!document || !config) {
       return [];
     }
+    // Rows of another kind are on their way to the table (setSchemaOverride):
+    // the chart of the scene, found below, cannot draw them.
+    if (state.schemaOverride && !state.chartEntityIdsOverride?.length) {
+      return [];
+    }
     var ids = getConfiguredChartEntityIds(config);
     var componentName = getChartComponentName(config);
     var directMatches = ids

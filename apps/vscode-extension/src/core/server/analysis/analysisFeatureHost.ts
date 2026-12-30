@@ -13,6 +13,7 @@ import { analysisUpdateEvents } from '../../analysis/refresh/analysisUpdateEvent
 import { DependencyGraphService } from '../../dependencies/dependencyGraphService';
 import { AGENT_FLOW_NOT_ATTACHED, agentFlowAvailability, linkAgentFlowForecast, releaseAgentFlow, wireAgentFlow, type AgentFlowWiringInput } from './agentFlowHostWiring';
 import { DRILL_DOWN_NOT_ATTACHED, drillDownAvailability, releaseDrillDown, wireDrillDown } from './drillDownHostWiring';
+import { HISTORY_DRILL_NOT_ATTACHED, releaseHistoryDrill, wireHistoryDrill } from './historyDrillHostWiring';
 import { FUTURES_NOT_ATTACHED, type FuturesSlot, futuresAvailability, releaseFutures, wireFutures } from './futuresHostWiring';
 import { FORECAST_NOT_ATTACHED, type ForecastSlot, type ForecastWiringInput, forecastAvailability, releaseForecast, wireForecast } from './forecastHostWiring';
 import { AnalysisSourceChangeBatch, AnalysisViewState, AnalysisViewMode, analysisRefreshCoordinator } from '../../analysis/refresh/analysisRefreshCoordinator';
@@ -64,6 +65,8 @@ export class AnalysisFeatureHost {
     public gitAnalysisSourceCatalog: GitAnalysisSourceCatalog | null = null;
     public agentFlow = AGENT_FLOW_NOT_ATTACHED;
     public drillDown = DRILL_DOWN_NOT_ATTACHED;
+    /** The jumps inside the movie and inside the comparison. */
+    public historyDrill = HISTORY_DRILL_NOT_ATTACHED;
     public forecast = FORECAST_NOT_ATTACHED;
     public futures = FUTURES_NOT_ATTACHED;
 
@@ -169,6 +172,15 @@ export class AnalysisFeatureHost {
                 activate: async (mode) => {
                     await this.activateAnalysisViewMode(mode, mode === 'single' ? 'single.mapping' : 'drill-down');
                 },
+            });
+
+            this.historyDrill = wireHistoryDrill({
+                enabled: capabilities.drillDown,
+                session,
+                context: this.config.extensionContext,
+                evolution: this.projectEvolutionService?.movie ?? null,
+                comparison: this.historicalComparisonService?.comparison ?? null,
+                publish: (entity) => this.hooks.getRoom()?.upsertServerEntity(this.hooks.getRoomId(), entity),
             });
 
             this.forecast = this.wireForecastFeature(capabilities.forecast, session, this.config.analysisSessionId, this.config.staticRoot);
@@ -493,12 +505,18 @@ export class AnalysisFeatureHost {
             });
             this.historicalRefreshFailures = 0;
             if (result) {
-                this.hooks.getRoom()?.upsertServerEntity(this.hooks.getRoomId(), {
-                    entityKind: 'historical-comparison',
-                    entityId: 'main',
-                    mode: 'historical-compare',
-                    result,
-                });
+                const drill = this.historyDrill['historical-compare'];
+                if (drill) {
+                    // The room may be inside a file of the comparison: it stays there, with the new code.
+                    await drill.refresh();
+                } else {
+                    this.hooks.getRoom()?.upsertServerEntity(this.hooks.getRoomId(), {
+                        entityKind: 'historical-comparison',
+                        entityId: 'main',
+                        mode: 'historical-compare',
+                        result,
+                    });
+                }
                 this.notifyLivePanelHistoricalUpdated(result.revision);
             }
         } catch (error) {
@@ -607,6 +625,7 @@ export class AnalysisFeatureHost {
         this.dependencyGraphService = null;
         this.agentFlow = releaseAgentFlow(this.agentFlow);
         this.drillDown = releaseDrillDown(this.drillDown);
+        this.historyDrill = releaseHistoryDrill(this.historyDrill);
         this.forecast = releaseForecast(this.forecast);
         this.futures = releaseFutures(this.futures);
     }

@@ -102,6 +102,8 @@ export interface HistoricalComparisonResult {
     right: ComparisonDataset;
     delta: ComparisonDeltaSummary;
     generatedAt: string;
+    /** Set while the comparison shows one file or folder of its target. */
+    drill?: HistoryDrillView;
 }
 
 export interface HistoricalComparisonReferences {
@@ -197,6 +199,8 @@ export interface ProjectEvolutionResult {
      * when the movie is written. Optional: movies from older versions have none.
      */
     anomalies?: EvolutionAnomaly[];
+    /** Set while the movie shows one file or folder of its target. */
+    drill?: HistoryDrillView;
 }
 
 export interface ProjectEvolutionReferences extends Omit<HistoricalComparisonReferences, 'activeRequest'> {
@@ -237,4 +241,23 @@ export function buildBabiaStyleFilePath(originalTargetPath: string, relativePath
     prefix = prefix.replace(/\/+/g, '/').replace(/\/+$/, '');
     const suffix = String(relativePath || '').replace(/^\/+/, '');
     return `${prefix}/${suffix}`.replace(/\/+/g, '/');
+}
+
+/** One file or folder inside the analysed folder: relative, with forward slashes. */
+export interface HistoryTarget {
+    readonly kind: 'directory' | 'file';
+    readonly relativePath: string;
+}
+
+/**
+ * What the result of a Git analysis says when it shows one file or folder of
+ * the movie or the comparison instead of its whole target (historyDrill.ts).
+ */
+export interface HistoryDrillView extends HistoryTarget {
+    /** Path field the city's tree splits: 'drillPath' for a folder, 'treePath' for a file. */
+    readonly treeField: string;
+    /** Revision of the whole movie or comparison this one comes from. */
+    readonly baseRevision: number;
+    /** The controller's charts and fields for the functions of a file; null for a folder. */
+    readonly controllerSchema: object | null;
 }

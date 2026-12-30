@@ -2,7 +2,7 @@
  * The historical comparison computes its Added / Removed / Modified / Unchanged
  * summary in two places:
  *
- *  - in the extension, HistoricalComparisonService.buildDelta (TypeScript), for
+ *  - in the extension, buildDelta of comparisonDelta.ts (TypeScript), for
  *    a live scene that has git and the analyzer behind it;
  *  - in the browser, buildOfflineDelta (historicalComparisonRuntime), for a
  *    self-contained export, where there is no extension left to ask.
@@ -37,23 +37,18 @@ const { readSource } = require(path.join(projectRoot, 'test', 'helpers', 'source
 // == Where the two implementations live ==
 // A refactor that moves either side retargets THIS block and nothing below it.
 
-const EXTENSION_MODULE = 'core/history/historicalComparisonService.js';
+const EXTENSION_MODULE = 'core/history/comparisonDelta.js';
 const EXTENSION_SOURCE = 'src/core/history/historicalEntryChanges.ts';
 const runtimeSource = readAssembledRuntime('historical-comparison', 'historicalComparisonRuntime.js');
 
 function loadExtensionDelta(requireOut) {
-    const { HistoricalComparisonService } = requireOut(EXTENSION_MODULE);
-    // buildDelta is private, but it only reads its arguments and two sibling
-    // helpers, so a bare prototype instance runs the real code without a
-    // session registry, git or Python behind it.
-    const service = Object.create(HistoricalComparisonService.prototype);
+    const { buildDelta } = requireOut(EXTENSION_MODULE);
     assert.equal(
-        typeof service.buildDelta,
+        typeof buildDelta,
         'function',
         'the extension-side delta moved: retarget loadExtensionDelta() to its new home, do not drop the parity',
     );
-    return (left, right, targetType, selectedMetrics = []) =>
-        service.buildDelta(left, right, { targetType }, selectedMetrics);
+    return (left, right, targetType, selectedMetrics = []) => buildDelta(left, right, targetType, selectedMetrics);
 }
 
 function loadBrowserDelta() {

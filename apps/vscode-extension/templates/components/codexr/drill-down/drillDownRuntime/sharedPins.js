@@ -8,7 +8,9 @@
   /** A target as the room knows it: { key, item }. */
   function sharedCardOf(target) {
     var path = target.relativePath === null || target.relativePath === undefined ? target.path : target.relativePath;
-    return { key: target.type + ':' + path + ':' + (target.line || ''), item: { type: target.type, path: path, line: target.line || null } };
+    var item = { type: target.type, path: path, line: target.line || null };
+    if (target.versioned) { item.mark = targetMark(target); }
+    return { key: target.type + ':' + path + ':' + targetMark(target), item: item };
   }
 
   function sharedCards() {
@@ -28,23 +30,25 @@
     return [currentMode(), context.viewKind, where === null ? '' : where, client()?.tableEpoch?.() || 0].join('|');
   }
 
-  /** The buildings and districts of the chart on the table, by the key of their card. */
+  /** The buildings and districts of the charts on the table, by the key of their card. */
   function picksByKey() {
-    var id = currentMode() === MODE ? CHART_ID : 'chart';
-    var chart = doc()?.getElementById?.(id);
     var picks = {};
-    var context = viewContext();
-    var visit = function (element) {
-      if (element.babiaRawData) {
-        var target = targetFromRaw(element.babiaRawData, context);
-        if (target) {
-          var key = sharedCardOf(target).key;
-          if (!picks[key]) { picks[key] = { element: element, picked: { element: element, raw: element.babiaRawData }, chart: chart, target: target }; }
+    tableCharts().forEach(function (tableChart) {
+      var chart = doc()?.getElementById?.(tableChart.id);
+      if (!chart) { return; }
+      var context = viewContext(tableChart.side);
+      var visit = function (element) {
+        if (element.babiaRawData) {
+          var target = targetFromRaw(element.babiaRawData, context);
+          if (target) {
+            var key = sharedCardOf(target).key;
+            if (!picks[key]) { picks[key] = { element: element, picked: { element: element, raw: element.babiaRawData }, chart: chart, target: target }; }
+          }
         }
-      }
-      Array.prototype.forEach.call(element.children || [], visit);
-    };
-    if (chart) { visit(chart); }
+        Array.prototype.forEach.call(element.children || [], visit);
+      };
+      visit(chart);
+    });
     return picks;
   }
 

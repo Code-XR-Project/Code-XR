@@ -199,6 +199,7 @@
     // readable and auditable as the generated Single analysis.
     buildDeclarativeTreeEntity: buildDeclarativeTreeEntity,
     buildDeclarativeChartEntity: buildDeclarativeChartEntity,
+    buildDeclarativeChartComponentData: buildDeclarativeChartComponentData,
     configureDeclarativeChartEntity: configureDeclarativeChartEntity,
     prepareChartDataSlice: prepareChartDataSlice,
     serializeDeclarativeComponentData: serializeDeclarativeComponentData,

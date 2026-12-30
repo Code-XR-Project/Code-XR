@@ -374,6 +374,51 @@ export class GitRepositoryService {
         await fs.promises.rm(sourceDirectory, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
     }
 
+    /**
+     * The content id of one file of the target (a path relative to it) in a
+     * commit, or null when the commit has no such file. Two commits with the
+     * same id have the same content.
+     */
+    public async findFileBlob(commitSha: string, relativePath: string): Promise<string | null> {
+        if (!this.isCommitSha(commitSha)) {
+            throw new Error('invalid-comparison-commit');
+        }
+        const repositoryRoot = await this.resolveRepositoryRoot();
+        const target = this.resolveTargetRelativePath(repositoryRoot);
+        const filePath = target === '.' ? relativePath : `${target}/${relativePath}`;
+        const listing = await this.runGitBuffer(repositoryRoot, ['ls-tree', '-z', commitSha, '--', filePath]);
+        // Regular files only (100644, 100755): a link has no functions of its own.
+        const match = /^100\d{3} blob ([0-9a-f]+)\t/.exec(listing.toString('utf8'));
+        return match ? match[1] : null;
+    }
+
+    /** Writes one version of a file under the snapshot folder with its own name, and returns its path. */
+    public async writeFileBlob(blobSha: string, fileName: string): Promise<string> {
+        const folder = this.fileBlobFolder(blobSha);
+        const destination = path.join(folder, path.basename(fileName));
+        const repositoryRoot = await this.resolveRepositoryRoot();
+        const size = Number((await this.runGit(repositoryRoot, ['cat-file', '-s', blobSha])).stdout.trim());
+        if (!Number.isFinite(size) || size > MAX_SINGLE_FILE_BYTES) {
+            throw new Error('comparison-file-too-large');
+        }
+        const content = await this.runGitBuffer(repositoryRoot, ['cat-file', 'blob', blobSha]);
+        await fs.promises.mkdir(folder, { recursive: true });
+        await fs.promises.writeFile(destination, content);
+        return destination;
+    }
+
+    /** Deletes what writeFileBlob wrote. */
+    public async releaseFileBlob(blobSha: string): Promise<void> {
+        await fs.promises.rm(this.fileBlobFolder(blobSha), { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+    }
+
+    private fileBlobFolder(blobSha: string): string {
+        if (!this.isCommitSha(blobSha)) {
+            throw new Error('invalid-git-blob');
+        }
+        return path.join(this.snapshotRoot, `f-${blobSha.slice(0, 12)}`);
+    }
+
     public async dispose(): Promise<void> {
         await fs.promises.rm(this.snapshotRoot, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
     }

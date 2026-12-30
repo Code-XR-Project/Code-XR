@@ -19,6 +19,8 @@
     unavailableReason: 'Checking Git history availability...',
     selected: { left: 'working-copy', right: '' },
     result: null,
+    // The controller has the charts and fields of a file's functions (drilledComparison.js).
+    schemaOverridden: false,
     payloads: { left: [], right: [] },
     selectedMapping: {},
     status: '',
@@ -64,7 +66,10 @@
       return null;
     }
     try {
-      return JSON.parse(script.textContent || '{}');
+      return Object.assign(
+        JSON.parse(script.textContent || '{}'),
+        state.schemaOverridden ? state.result?.drill?.controllerSchema : null
+      );
     } catch {
       return null;
     }

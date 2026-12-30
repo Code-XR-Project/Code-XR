@@ -52,12 +52,22 @@ Each step says what to do and what you should see. About 10 minutes.
 2. Drill in one tab: the other follows (same table, same bar).
 3. A tab opened later joins on the drilled view.
 
-## 6. From the editor
+## 6. In the movie and the comparison
+
+1. Analyses > **Project evolution**, and generate the movie. The bar appears under the table's front edge, below the name of the commit.
+2. Click a building: its card has **Analyze file** and **Analyze folder**. Press **Analyze folder**: the same frame shows that folder only, and Play goes on from there.
+3. Click a building and press **Analyze file**: the functions of that file, as they were in that commit. Play it from the start: the functions appear and grow. In the commits before the file existed, a sign says *<file> is not in this version*.
+4. `<`, `>`, the crumbs and **Home** work as in the classic analysis. Home gives the whole movie back, on the same frame.
+5. Analyses > **Historical comparison**, and compare two commits. Click a building on either side and press **Analyze file**: both sides show its functions, each in its version.
+6. Pick another chart in the controller, go to the classic analysis and come back: the comparison is still on the file, with that chart, and the classic city is as it was.
+7. With a second person in the room, both see every jump and every pinned card.
+
+## 7. From the editor
 
 1. With the scene running, right-click a folder or a file in the Explorer (or in an editor) and choose **Code-XR: Analyze in XR Scene**.
 2. The scene switches to it. With no running scene that holds the path, VS Code says so.
 
-## 7. Refusals
+## 8. Refusals
 
 1. In a scene exported to a folder (offline copy), pressing Analyze shows *Drill-down needs the live Code-XR session* on the bar.
 2. A target outside the workspace is greyed out on the card (*Outside <project>*).

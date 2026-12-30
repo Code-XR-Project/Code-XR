@@ -12,7 +12,8 @@ import {
 } from './gitAnalysisEligibility';
 import { buildAnalyzerCacheKey } from './gitAnalysisShared';
 import { GitRepositoryService } from './gitRepositoryService';
-import { ComparisonSource, GitAnalysisExclusionCode } from './historicalComparisonModels';
+import { GitFileVersions } from './gitFileVersions';
+import { ComparisonSource, GitAnalysisExclusionCode, buildBabiaStyleFilePath } from './historicalComparisonModels';
 import { withRepositorySizes } from './workingCopySizes';
 import type { CoreContext } from '../host/hostPaths';
 
@@ -81,6 +82,7 @@ export class GitAnalysisSessionContext {
     /** Analyses running now, by cache key: one per commit, however many sources name it. */
     private readonly inFlight = new Map<string, Promise<CachedPayload>>();
     private readonly ownsSourceCatalog: boolean;
+    private readonly fileVersions: GitFileVersions;
     /** Test seam: the per-revision watchdog. */
     public revisionTimeoutMs = REVISION_ANALYSIS_TIMEOUT_MS;
 
@@ -93,6 +95,7 @@ export class GitAnalysisSessionContext {
         private readonly policy: GitRevisionAnalysisPolicy,
     ) {
         this.ownsSourceCatalog = !sourceCatalog;
+        this.fileVersions = new GitFileVersions(gitService, (filePath) => this.analyzeFunctions(filePath));
         this.sourceCatalog = sourceCatalog ?? new GitAnalysisSourceCatalog(
             session.targetType,
             session.isDeep === true,
@@ -136,6 +139,45 @@ export class GitAnalysisSessionContext {
             if (this.inFlight.get(cacheKey) === run) {
                 this.inFlight.delete(cacheKey);
             }
+        }
+    }
+
+    /**
+     * The functions of one file of the target in a source, as its own file
+     * analysis has them, decorated like the rows of this mode. Read by
+     * content: the versions that a commit did not touch are analysed once.
+     */
+    public async analyzeFileVersion(
+        source: ComparisonSource,
+        relativePath: string,
+        session: UnifiedAnalysisSession,
+    ): Promise<CachedPayload> {
+        const filePath = path.join(session.targetPath, ...relativePath.split('/'));
+        const version = await this.fileVersions.read(source, relativePath, filePath);
+        // The path of the file in the project, not of the copy that was read.
+        const shownPath = buildBabiaStyleFilePath(session.targetPath, relativePath);
+        const fileSession: UnifiedAnalysisSession = { ...session, targetType: 'file', targetPath: filePath, targetName: path.basename(filePath) };
+        return {
+            payload: this.policy.decorate(version.rows, fileSession, filePath).map((row) => ({ ...row, filePath: shownPath })),
+            missingTarget: version.missing,
+            warnings: [],
+        };
+    }
+
+    /** The file analysis of one path, stopped with its job or after the time of a revision. */
+    private async analyzeFunctions(filePath: string): Promise<Record<string, unknown>[]> {
+        const watchdog = withTimeout(currentLaunchSignal(), this.revisionTimeoutMs, 'revision-timeout');
+        // ExecutePython only reads these four fields; this is not a registered session.
+        const fileSession = { analysisMode: 'XR', targetType: 'file', targetPath: filePath, isDeep: false } as unknown as UnifiedAnalysisSession;
+        try {
+            const rows = await runWithLaunchSignal(watchdog.signal, () =>
+                new ExecutePython(this.extensionContext).executeAnalysis(fileSession, { silent: true }));
+            if (!Array.isArray(rows)) {
+                throw new Error('The analysis returned no rows.');
+            }
+            return rows as Record<string, unknown>[];
+        } finally {
+            watchdog.dispose();
         }
     }
 
@@ -339,5 +381,6 @@ export class GitAnalysisSessionContext {
             await this.sourceCatalog.dispose();
         }
         this.cache.clear();
+        this.fileVersions.clear();
     }
 }

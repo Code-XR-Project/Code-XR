@@ -588,7 +588,7 @@ test('mapping UI exposes live chart switching with chart-specific defaults', () 
     assert.match(runtimeSource, /data-codexr-chart-id/);
     assert.match(runtimeSource, /function selectChart\(chartId, options\)/);
     assert.match(runtimeSource, /state\.mappingControlsLocked && !\(options && options\.forceWhenLocked === true\)/);
-    assert.match(runtimeSource, /state\.activeMappingContextId === 'project-evolution'/);
+    assert.match(runtimeSource, /analysisContextId\(\) === 'project-evolution'/);
     assert.match(runtimeSource, /var applyToEntities = requestedEntityApply && !delegatedEntityApply/);
     assert.match(runtimeSource, /chartId: getActiveChartId\(getConfig\(\)\)/);
 });

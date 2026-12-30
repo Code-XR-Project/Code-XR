@@ -178,6 +178,7 @@
         message: 'No chart detected'
       };
     }
+    if (status.empty && status.explained) { return { level: 'ok', reason: 'empty-explained', message: '' }; }
     if (status.empty) {
       return {
         level: 'warning',
