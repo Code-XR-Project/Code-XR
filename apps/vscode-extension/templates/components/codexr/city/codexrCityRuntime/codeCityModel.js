@@ -12,8 +12,10 @@
     // Every whole number up to here is exact in the shader.
     maxWindows: 16777216,
     maxGlow: 1.5,
-    // The share of the buildings whose number the ramp is spread over: with one
-    // file far above the rest, all the others would be the same green.
+    // The shares of the buildings where the ramp starts and ends. With one file far
+    // above the rest, all the others would be the same green; with a few files
+    // that have nothing to measure (a 0), the best of the others would be yellow.
+    colorFrom: 0.25,
     colorShare: 0.95
   };
   // Low to high: green, yellow, orange, red.
@@ -108,9 +110,11 @@
     if (numbers.length) {
       numbers.sort(function (a, b) { return a - b; });
       var last = numbers.length - 1;
-      domain.colorMin = numbers[0];
+      domain.colorMin = numbers[Math.floor(last * CODE_CITY.colorFrom)];
       domain.colorMax = numbers[Math.ceil(last * CODE_CITY.colorShare)];
+      // Almost all the same number: what tells the others apart is above it, or below.
       if (domain.colorMax === domain.colorMin) { domain.colorMax = numbers[last]; }
+      if (domain.colorMax === domain.colorMin) { domain.colorMin = numbers[0]; }
     }
     return domain;
   }

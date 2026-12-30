@@ -6,7 +6,7 @@
 
 - **The Code-XR city in every analysis** (#1567): classic, drill-down, historical comparison and project evolution open with the city of Agent Flow instead of Babia Boats.
   - Same data: area, height, colour, windows and glow keep the metrics they had.
-  - Colour goes from green (low) through yellow and orange to red (high). A few extreme files do not paint all the others green.
+  - Colour goes from green (low) through yellow and orange to red (high). A few extreme files do not paint all the others green, and the lowest quarter of the files is always green (#1570).
   - The windows metric lights that many windows of the building.
   - Folders are districts with their own colours and their name on the front edge, as in Agent Flow. A folder keeps its colours on both sides of a comparison and along the movie.
   - Babia Boats is still in the list of charts. If it was only the old default, your settings change to the city once.
