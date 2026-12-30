@@ -4,6 +4,8 @@
 
 #### Added
 
+- **The avatars wave goodbye** (#1563), and the AI on the screen waves back, for everybody in the room.
+  - There is no button for it yet: it is started from the page (`docs/collaboration/waving.md`).
 - **The table warns in Agent Flow** (#1130): its edge turns amber and a sign says why, without blinking or sound.
   - Claude Code waits for your permission or your answer, also when it runs in a terminal.
   - The step on the table is a failed test.

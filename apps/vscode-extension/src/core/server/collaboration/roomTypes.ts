@@ -96,6 +96,8 @@ export interface CollaborationPeer {
     voiceAllowance?: { frames: number; at: number };
     /** When its person last used this page: of several views, only that one says where they are. */
     activeAt?: number;
+    /** When its person last waved (waves.ts). */
+    wavedAt?: number;
 }
 
 export interface CollaborationRoomState {

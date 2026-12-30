@@ -75,6 +75,13 @@ says them to everybody in the room.
   make the voice say anything else. A greeting is not played on a page whose
   microphone is open, and only in one of the tabs of a browser.
 
+## The goodbye (#1563)
+
+When somebody in the room waves, the AI waves back, and so do the sub-agents that
+are out: the avatars' own goodbye, about three seconds, with the hand inside the
+picture. One that is already waving goes on. With reduced motion it stays still.
+How to start it: [`../collaboration/waving.md`](../collaboration/waving.md).
+
 ## Settings (#1168)
 
 Shared by the extension, the IDE and `/code-xr config`; an open scene follows a

@@ -207,13 +207,27 @@ test('#1200 the words of a greeting are for the call: they show with it and the 
     assert.equal(state.faces[0].greeted, false);
 });
 
+test('#1563 when somebody waves, every face on the panel waves back, and one that is waving goes on', () => {
+    const page = greetedPage();
+    const { meet, state } = page.runtime.__testing;
+    meet();
+    const face = (running) => ({ ...fakeFace(), greeted: true, gesture: 'hello', wave: { isRunning: () => running } });
+    const [main, helper, busy] = [face(false), face(false), face(true)];
+    state.tiles = [{ face: main }, { face: null }, { face: helper }, { face: busy }];
+    page.heard['avatar-wave']({ peerId: 'peer-2' });
+    assert.equal(main.greeted, true, 'no call on this page');
+    state.active = true;
+    page.heard['avatar-wave']({ peerId: 'peer-2' });
+    assert.deepEqual([main, helper, busy].map((each) => [each.greeted, each.gesture]), [[false, 'goodbye'], [false, 'goodbye'], [true, 'hello']]);
+});
+
 test('destroy lets go of the room, and a page that mounts again hears the greetings (XR-B4)', () => {
     const page = greetedPage();
     const { meet } = page.runtime.__testing;
     meet();
     assert.ok(page.heard['agent-greeting']);
     page.runtime.destroy();
-    assert.equal(page.heard['agent-greeting'], undefined);
+    assert.deepEqual(Object.keys(page.heard), []);
     meet();
     assert.ok(page.heard['agent-greeting']);
 });

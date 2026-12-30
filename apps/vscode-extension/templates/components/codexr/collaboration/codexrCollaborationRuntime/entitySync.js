@@ -94,6 +94,10 @@
           removeParticipant(message.payload?.peerId);
           removeRemotePresence(message.payload?.peerId);
           return;
+        case 'avatar-wave':
+          shared.remoteAvatars.get(message.peerId)?.components?.['codexr-avatar']?.wave?.();
+          emitMessage('avatar-wave', message);
+          return;
         default:
           emitMessage(message.type, message);
           return;
