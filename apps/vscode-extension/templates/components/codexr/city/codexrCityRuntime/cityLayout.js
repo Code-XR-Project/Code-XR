@@ -176,20 +176,109 @@ function byWeight(a, b) {
   return b.weight - a.weight || (a.key < b.key ? -1 : a.key > b.key ? 1 : 0);
 }
 
+/**
+ * The widths tried for a block are steps of one ladder for every city, and a
+ * plan is only left for one clearly better: a file that grows a little does not
+ * move the others.
+ */
+const PACK_STEP = 1.1;
+const PACK_TRIES = [0, 1, 2, 3, 4];
+const CLEARLY_BETTER = 0.95;
+/** The shapes (width over depth) tried for the folders inside another. */
+const PACK_SHAPES = [1, 0.6, 1.65];
+
+/** Lays `boxes`, in their order, each as far back as it fits in `width` (then as far left). */
+function pack(boxes, width) {
+  // The front edge of what is placed: runs of { x, w, at }.
+  let edge = [{ x: 0, w: width, at: 0 }];
+  let depth = 0;
+  let used = 0;
+  const placed = boxes.map((box) => {
+    let best = null;
+    for (let first = 0; first < edge.length && edge[first].x + box.w <= width + 1e-9; first += 1) {
+      let at = 0;
+      let run = first;
+      for (; run < edge.length && edge[run].x < edge[first].x + box.w - 1e-9; run += 1) {
+        at = Math.max(at, edge[run].at);
+      }
+      if (!best || at < best.at - 1e-9) {
+        best = { x: edge[first].x, at };
+      }
+    }
+    const end = best.x + box.w;
+    const rest = edge.flatMap((run) => [
+      { x: run.x, w: Math.min(run.x + run.w, best.x) - run.x, at: run.at },
+      { x: Math.max(run.x, end), w: run.x + run.w - Math.max(run.x, end), at: run.at },
+    ]).filter((run) => run.w > 1e-9);
+    edge = [...rest, { x: best.x, w: box.w, at: best.at + box.d }].sort((a, b) => a.x - b.x);
+    depth = Math.max(depth, best.at + box.d);
+    used = Math.max(used, end);
+    return { x: best.x + box.w / 2, y: -(best.at + box.d / 2) };
+  });
+  return { placed, left: 0, right: used, up: 0, down: -depth };
+}
+
+/** The first plan, unless another is clearly smaller; `size` measures one. */
+function clearlySmallest(plans, size) {
+  const least = Math.min(...plans.map(size));
+  return plans.find((plan) => size(plan) * CLEARLY_BETTER <= least);
+}
+
+/** `boxes` packed in the width, of a few (`tries`: which steps), that fits best in a shape of `aspect` (width over depth). */
+function bestPack(boxes, aspect, tries) {
+  const area = boxes.reduce((sum, box) => sum + box.w * box.d, 0);
+  const widest = Math.max(...boxes.map((box) => box.w));
+  const first = Math.ceil(Math.log(Math.sqrt(area * aspect)) / Math.log(PACK_STEP));
+  const plans = tries.map((step) => ({ ...pack(boxes, Math.max(widest, PACK_STEP ** (first + step))), step }));
+  return clearlySmallest(plans, (plan) => Math.max((plan.right - plan.left) / aspect, plan.up - plan.down));
+}
+
+/**
+ * layoutBoats for a box that has to be filled: every folder takes the shape,
+ * of a few, that leaves the least ground empty in the one it is in. `chosen`
+ * keeps what was, for the passes that only settle the ground.
+ */
+function layoutFilled(node, groundOf, aspect, chosen, known = new Map()) {
+  const key = `${node.path}:${aspect}`;
+  if (!known.has(key)) {
+    const before = chosen.get(key);
+    const shapes = before ? [before.shape] : (node.dirs.size ? PACK_SHAPES : [1]);
+    const plans = shapes.map((shape) => {
+      let step = 0;
+      const arrange = (boxes) => {
+        const plan = bestPack(boxes, aspect, before ? [before.step] : PACK_TRIES);
+        step = plan.step;
+        return plan;
+      };
+      const plan = layoutNode(node, groundOf, (dir) => layoutFilled(dir, groundOf, shape, chosen, known), arrange);
+      return { ...plan, shape, step };
+    });
+    const best = clearlySmallest(plans, (plan) => Math.max(plan.w / aspect, plan.d));
+    known.set(key, best);
+    chosen.set(key, { shape: best.shape, step: best.step });
+  }
+  return known.get(key);
+}
+
 function layoutBoats(node, groundOf) {
+  return layoutNode(node, groundOf, (dir) => layoutBoats(dir, groundOf), spiral);
+}
+
+/** One folder: its subfolders laid out by `layoutDir` and, with its files, placed by `arrange`. */
+function layoutNode(node, groundOf, layoutDir, arrange) {
   const entries = [
     ...[...node.dirs.values()].map((dir) => ({ weight: dir.weight, key: dir.path, dir, file: null })),
     ...node.files.map((file) => ({ weight: file.weight, key: file.path, dir: null, file })),
   ].sort(byWeight);
   const laid = entries.map((entry) => {
     if (entry.dir) {
-      const child = layoutBoats(entry.dir, groundOf);
+      const child = layoutDir(entry.dir);
       return { entry, box: { w: child.w, d: child.d }, child, side: 0 };
     }
     const side = Math.sqrt(Math.max(1, entry.weight));
     return { entry, box: { w: side, d: side }, child: null, side };
   });
-  const result = spiral(laid.map((item) => item.box));
+  const result = arrange(laid.map((item) => item.box));
   const ground = node.depth > 0 ? groundOf(node.depth) : NO_GROUND;
   const cx = (result.left + result.right) / 2;
   // The front (the viewer's side, down in babia's plan) is wider than the back.
@@ -220,7 +309,7 @@ function centred(rect, box) {
 }
 
 /** babia's autoscale: x and z are fitted on their own, within a bounded stretch. */
-function fitScale(cityRect, plan, limit) {
+function fitScale(cityRect, plan) {
   let sx = cityRect.w / Math.max(plan.w, 1e-9);
   let sz = cityRect.d / Math.max(plan.d, 1e-9);
   if (sx > sz * MAX_STRETCH) {
@@ -228,11 +317,6 @@ function fitScale(cityRect, plan, limit) {
   }
   if (sz > sx * MAX_STRETCH) {
     sz = sx * MAX_STRETCH;
-  }
-  // Two cities compared side by side are drawn at the same scale: the smaller of theirs.
-  if (limit) {
-    sx = Math.min(sx, limit.sx);
-    sz = Math.min(sz, limit.sz);
   }
   return { sx, sz };
 }
@@ -274,9 +358,12 @@ function groundAt(size, sx, sz) {
  * the scale it is measured with, so a few passes settle it; when it would
  * take too much from the buildings, it is tried smaller.
  */
-function planWithGround(tree, cityRect, limit) {
-  const bare = layoutBoats(tree, () => NO_GROUND);
-  const full = fitScale(cityRect, bare, limit);
+function planWithGround(tree, cityRect, fill) {
+  const aspect = cityRect.w / cityRect.d;
+  const chosen = new Map();
+  const lay = (groundOf) => (fill ? layoutFilled(tree, groundOf, aspect, chosen) : layoutBoats(tree, groundOf));
+  const bare = lay(() => NO_GROUND);
+  const full = fitScale(cityRect, bare);
   const meanSide = Math.sqrt((cityRect.w * cityRect.d) / Math.max(1, countDistricts(tree)));
   let size = Math.min(1, meanSide * STRIP_PER_SIDE);
   for (; size > 0.02; size *= 0.7) {
@@ -285,8 +372,8 @@ function planWithGround(tree, cityRect, limit) {
     let plan = bare;
     for (let pass = 0; pass < 5; pass += 1) {
       ground = groundAt(size, sx, sz);
-      plan = layoutBoats(tree, ground);
-      ({ sx, sz } = fitScale(cityRect, plan, limit));
+      plan = lay(ground);
+      ({ sx, sz } = fitScale(cityRect, plan));
     }
     if (Math.sqrt(sx * sz) >= Math.sqrt(full.sx * full.sz) * MIN_BUILDING_SCALE) {
       return { plan, sx, sz, ground };
@@ -295,16 +382,21 @@ function planWithGround(tree, cityRect, limit) {
   return { plan: bare, ...full, ground: () => NO_GROUND };
 }
 
+/** The side a building of a cell takes, the gap to its neighbours left out; `maxSide`: the largest cell of the city. */
+function footprintSide(side, maxSide) {
+  const gap = Math.max(1.5, maxSide * 0.06) * 0.35;
+  return Math.max(side - gap, side * 0.55);
+}
+
 /** The analysed files as the boats city inside `cityRect`, written into `files` and `districts`; returns the rise of a level. */
-function layoutBaseCity(base, cityRect, box, files, districts, limit) {
+function layoutBaseCity(base, cityRect, box, files, districts, fill) {
   const tree = buildTree(base);
   const maxSide = Math.sqrt(Math.max(1, ...base.map((file) => file.weight)));
-  const { plan, sx, sz, ground } = planWithGround(tree, cityRect, limit);
+  const { plan, sx, sz, ground } = planWithGround(tree, cityRect, fill);
   const plateHeight = plateHeightFor(deepestLevel(tree));
   // babia units -> table metres, centred in the city rect (corner coordinates).
   const originX = cityRect.x + cityRect.w / 2;
   const originZ = cityRect.z + cityRect.d / 2;
-  const gap = Math.max(1.5, maxSide * 0.06) * 0.35;
   const place = (laid, dir, cx, cy) => {
     if (dir.depth > 0) {
       // The block includes the street round it: the terrace stands inside.
@@ -324,7 +416,7 @@ function layoutBaseCity(base, cityRect, box, files, districts, limit) {
         place(child.node, child.dir, x, y);
       }
       else if (child.file) {
-        const side = Math.max(child.side - gap, child.side * 0.55);
+        const side = footprintSide(child.side, maxSide);
         files.set(child.file.path, {
           ...centred({ x: originX + (x - side / 2) * sx, z: originZ - (y + side / 2) * sz, w: side * sx, d: side * sz }, box),
           y: dir.depth * plateHeight,
@@ -375,9 +467,10 @@ function layoutExtraStrip(extra, stripRect, box, files, plateHeight) {
 /**
  * Lays out `base` (the analysed files) in the city and `extra` (files outside
  * the analysis) in the strip on the right. Rects are returned centred on the
- * table origin, in metres. `limit` caps the scale (metres per unit on x and z).
+ * table origin, in metres. `fill` leaves the spiral where another order of the
+ * blocks takes more of the box.
  */
-function layoutCity(base, extra, box, reserveStrip, limit) {
+function layoutCity(base, extra, box, reserveStrip, fill) {
   extra = extra || [];
   const files = new Map();
   const districts = [];
@@ -387,7 +480,7 @@ function layoutCity(base, extra, box, reserveStrip, limit) {
   let plateHeight = LEVEL_RISE;
   let scale = null;
   if (base.length > 0 && cityRect.w > 0) {
-    ({ plateHeight, scale } = layoutBaseCity(base, cityRect, box, files, districts, limit));
+    ({ plateHeight, scale } = layoutBaseCity(base, cityRect, box, files, districts, fill));
   }
   let extraStrip = null;
   if (hasExtra && (extra.length > 0 || base.length > 0)) {
@@ -396,5 +489,5 @@ function layoutCity(base, extra, box, reserveStrip, limit) {
   return { files, districts, extraStrip, plateHeight, scale, basePaths: base.map((file) => file.path) };
 }
 
-return { layoutCity };
+return { layoutCity, footprintSide };
 });

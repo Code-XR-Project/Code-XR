@@ -21,6 +21,8 @@ Issue #1567. The city that Agent Flow draws is a component of its own, and it is
 
 - A city fills the zone of its table and is never stretched, so a height always reads the same in one scene.
 - Both sides of a comparison share one scale (#1562): the same number has the same ground, height and colour on both.
+- Each side of a comparison takes its whole half of the table (#1578). Its folders are packed for the shape of that half instead of following the spiral, which left more than half of it empty on some projects.
+- When one version is much smaller than the other, its terraces take the whole half and its streets are wider: the size of a terrace is not compared between the sides, the size of a building is.
 - A folder keeps its colours on both sides of a comparison and from one commit of the movie to the next. In the movie each commit has its own scale of numbers, as before.
 
 ## When the data changes
