@@ -58,6 +58,8 @@ Two launch configs in `.vscode/launch.json`:
 1. **"Run CodeXR Extension"** (primary): launches an Extension Development Host with an **isolated copy** of the extension staged under `.vscode-test/dev-extension`, with separate user-data and extensions dirs. preLaunchTask: `CodeXR: compile:dev-host`. Use this for realistic, isolated testing.
 2. **"Run CodeXR Extension (workspace direct)"**: loads `${workspaceFolder}` directly as the extension. preLaunchTask: `CodeXR: compile`. Faster, less isolated.
 
+With a headset, without having one: `node test/manual/collaboration-e2e/vr.cjs` (15 kinds of headset and controller, five analyses), `vr-voice.cjs` and `vr-room.cjs` drive the real room through an emulated WebXR headset (`HEADSET=<profile>`; see that folder's README). One at a time: they share their ports.
+
 Manual validation flow for a change: F5 → open a workspace with source files → right-click a file/folder → "Code-XR: Analysis" submenu → run the relevant mode (LivePanel / XR / DOM) → for XR, the browser opens the generated scene from a local server; check the Active Servers tree section. Debug APIs available in the browser console are documented in `docs/xr-testing/XR_DEBUG_COMMANDS.md`.
 
 ## Test layout

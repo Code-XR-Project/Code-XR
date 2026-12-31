@@ -12,9 +12,9 @@
   'use strict';
 
   // Immersive-entry adapter for CodeXR scenes: small, independent jobs
-  // on the component. Two more parts follow this one: headsetStance.js (where
-  // the person stands once the session gives their real pose) and
-  // headsetSticks.js (the page-level patches of aframe-extras' gamepad
+  // on the component. Three more parts follow this one: headsetStance.js (where
+  // the person stands once the session gives their real pose),
+  // headsetHeight.js (going up and down there) and headsetSticks.js (the page-level patches of aframe-extras' gamepad
   // locomotion).
   //
   // 1. Fly automatically in VR and AR. Desktop stays ground-based (WASD via
@@ -299,7 +299,10 @@
       after: ['movement-controls'],
 
       tick: function (time, delta) {
-        if (this.stance) { followStance(this); }
+        if (this.stance) {
+          climb(this, delta);
+          followStance(this);
+        }
         const vertical = this.vertical;
         if (!vertical || vertical.up === vertical.down) {
           return;

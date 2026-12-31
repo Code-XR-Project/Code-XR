@@ -86,6 +86,7 @@
       head: null,
       space: sceneEl.renderer?.xr?.getReferenceSpace?.() || null,
       ring: null,
+      climb: null,
     };
     stance.heading = stance.goal.yaw;
     component.stance = stance;
@@ -106,6 +107,7 @@
     component.stance = null;
     stance.space?.removeEventListener?.('reset', stance.onReset);
     component.el.sceneEl?.removeEventListener?.('click', stance.onClick);
+    stance.climb?.panel.remove();
     if (stance.ring) {
       stance.ring.parent?.remove(stance.ring);
       stance.ring.geometry.dispose();

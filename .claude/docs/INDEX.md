@@ -50,6 +50,7 @@
 | `docs/features/PROJECT_EVOLUTION_XR.md` | EN | Project Evolution "movie" mode |
 | `docs/features/CLOUDFLARE_REMOTE_ACCESS.md` | ES | Quick Tunnel remote access: flow, limits, authorization layer |
 | `docs/xr-testing/XR_DEBUG_COMMANDS.md` | EN | Browser-console debug APIs for generated XR scenes |
+| `docs/xr-testing/VR_INTERACTIONS.md` | EN | Every interaction of the room with a headset on, and how each was checked (emulated headset, #1583-#1586) |
 | `THIRD_PARTY_NOTICES.md` | EN | Third-party licenses; what is and isn't bundled |
 | `templates/components/COMPONENTS.md` | EN | Inventory + load order of browser-side component runtimes |
 | `test/README.md` | EN | Test suite layout and commands |

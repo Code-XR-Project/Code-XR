@@ -206,3 +206,41 @@ test('a gamepad of the desk is left to aframe-extras', () => {
     const controls = { system: { controllers: [] }, getGamepad: () => pad([0, 0, 0, 1]) };
     assert.equal(sticks.readStick(controls, 1, target(), { claimed: () => false }), null);
 });
+
+test('two controllers go up and down with the right stick, everybody else with two buttons', () => {
+    const { stickOf } = partOf('immersive-rig/codexrImmersiveRigRuntime/headsetSticks.js', ['stickOf'], { registerComponent() {} });
+    const made = [];
+    const createElement = () => ({
+        attributes: {}, object3D: { visible: true, position: { set() {} }, rotation: { set() {} } }, appendChild() {},
+        setAttribute(name, value) { this.attributes[name] = value; },
+        addEventListener(type, press) { made.push({ way: this.attributes['data-codexr-climb'], press }); },
+    });
+    const { climb } = partOf('immersive-rig/codexrImmersiveRigRuntime/headsetHeight.js', ['climb'], {
+        stickOf, root: { addEventListener() {}, document: { createElement } },
+    });
+    const person = (sources, y = 0, inAR = false) => ({
+        data: { maxY: 40 }, stance: { lift: 0, head: { x: 0, y: 1.6, z: 0 }, heading: 0, climb: null, inAR },
+        el: { sceneEl: { systems: { 'tracked-controls': { controllers: sources } } }, object3D: { position: { y }, rotation: { y: 0 } }, appendChild() {} },
+    });
+    const held = (handedness, axes, pressed) => ({ handedness, gamepad: pad(axes, pressed) });
+    const height = (sources, y) => { const who = person(sources, y); climb(who, 100); return Math.round(who.el.object3D.position.y * 1000) / 1000; };
+    const left = held('left', [0, 0, 0, 0]);
+    assert.equal(height([left, held('right', [0, 0, 0, -1])], 1), 1.15, 'forward is up');
+    assert.equal(height([left, held('right', [0, 0, 0, 1])], 1), 0.85);
+    assert.equal(height([left, held('right', [0, 0, 0, 1])], 0), 0, 'never under the floor');
+    assert.equal(height([left, held('right', [0, 0, 0.9, -0.5])], 1), 1, 'turning is not going up');
+    assert.equal(height([left, held('right', [0, -1])], 1), 1, 'a pad only touched');
+    assert.equal(height([left, held('right', [0, -1], [2])], 1), 1.15, 'and pressed');
+    assert.equal(made.length, 0);
+    assert.equal(height([held('right', [0, 0, 0, -1])], 1), 1, 'one alone walks with it');
+    assert.deepEqual(made.map((one) => one.way), ['up', 'down']);
+    made.length = 0;
+    const barehanded = person([]);
+    climb(barehanded, 100);
+    const [up, down] = made;
+    up.press(); assert.equal(barehanded.el.object3D.position.y, 0.5);
+    down.press(); down.press(); assert.equal(barehanded.el.object3D.position.y, 0);
+    made.length = 0;
+    climb(person([], 0, true), 100);
+    assert.equal(made.length, 0, 'in AR the room is the real one');
+});

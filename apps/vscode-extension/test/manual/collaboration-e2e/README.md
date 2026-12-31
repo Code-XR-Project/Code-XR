@@ -37,6 +37,11 @@ Logs go to `$TMPDIR` (`codexr-e2e-server.log`, `codexr-e2e-proxy.log`, `codexr-e
 | `room-load.cjs` | How many people a room holds (#1269): the server's processor time and the delay of a position with 5, 20 and 40 people, or as many as you say. Needs no browser: `node test/manual/collaboration-e2e/room-load.cjs [people...] [--seconds 6] [--stuck]`. |
 | `reconnect-and-kick.cjs` | Host and a tunnel guest: a minute of silence through a tunnel that closes idle sockets at 40 s, a host reload, a tunnel drop, then the host removes the guest. |
 
+| `headset.cjs` | A headset for any of these pages: IWER, Meta's WebXR emulator, with a real session, two views and the controllers of `DEVICES`, bare hands, or look and pinch. A-Frame learns the shape of the controllers from cdn.aframe.io; without that address, `CODEXR_CONTROLLER_MODELS` is a copy of `controllers/` of [aframevr/assets](https://github.com/aframevr/assets). |
+| `vr.cjs` | The room with a headset on (#1583, #1584): `node test/manual/collaboration-e2e/vr.cjs [devices [device...] \| rooms [mode...]]`. Every kind of headset enters, points, presses, grips, walks, turns and leaves; then the laser goes over every button and legend it can reach in each analysis. Needs no voice models. About eight minutes. Ends with `EVERY HEADSET WORKS`. |
+| `vr-room.cjs` | Everything a person does with the room, with a headset on (#1586): `node test/manual/collaboration-e2e/vr-room.cjs [room] [people] [city] [graph] [evolution] [agent-flow]`. Each step presses the real control with the laser and reads what it did, also in the page of a guest. `HEADSET` is another of `DEVICES`. The list is `docs/xr-testing/VR_INTERACTIONS.md`. Needs no voice models. About five minutes. Ends with `THE ROOM WORKS WITH A HEADSET`. |
+| `vr-voice.cjs` | Voice with a headset on (#1585): `node test/manual/collaboration-e2e/vr-voice.cjs [device...]`. Mute and unmute with the controller and with the button of the room, heard by a guest; "Code XR", push-to-talk, and the answer of the AI in the headset. Needs `CODEXR_SPEECH_MODELS` with both models. About 75 seconds each headset. Ends with `EVERY HEADSET TALKS`. |
+
 ## Expected output
 
 `screen-share.cjs`: every client `"status":"live"` with `"audio":true`; the guests show `videoDecoders: 1`, `audioDecoders: 1`, `audioCfg: 1` and growing `videoOut`/`audioOut`. Low frame counts on a small machine are CPU, not a fault.
@@ -70,4 +75,4 @@ The names are random; what matters is that they and the roles do not change acro
 
 ## What it cannot do
 
-Two real NATs, a real `trycloudflare.com` tunnel, a headset and real ears. Those are in `docs/collaboration/audit/manual-test-guide.md`.
+Two real NATs, a real `trycloudflare.com` tunnel, a physical headset and real ears. Those are in `docs/collaboration/audit/manual-test-guide.md`.

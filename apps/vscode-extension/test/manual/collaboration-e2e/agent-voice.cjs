@@ -113,11 +113,11 @@ async function run(mailbox, reopenLan, click) {
   await until('the host can talk to the chat', () => people.host.evaluate(() => window.CodeXRVoiceRuntime.getState().available));
   await until('the guests can hear it, and only that', async () => (await Promise.all([people.lan, people.tunnel].map((page) => page.evaluate(() => {
     const s = window.CodeXRVoiceRuntime.getState();
-    return s.hears && !s.available && window.CodeXRVirtualScreenRuntime.getState().soundRow.join() === 'Mute sound,,';
+    return s.hears && !s.available && window.CodeXRVirtualScreenRuntime.getState().soundRow.join() === ',Mute sound,,';
   })))).every(Boolean));
-  await until('the host has the sound, the language and the chat under the screen', async () => (await row(people.host)).join() === 'Mute sound,EN,Claude Code · codexr-demo-lab');
+  await until('the host has the sound (the microphone is for a headset), the language and the chat under the screen', async () => (await row(people.host)).join() === ',Mute sound,EN,Claude Code · codexr-demo-lab');
   await pressScreen(people.host, 'codexrScreenLanguage');
-  assert.deepEqual([(await row(people.host))[1], await people.host.evaluate(() => window.CodeXRVoiceRuntime.getState().lang)], ['ES', 'es']);
+  assert.deepEqual([(await row(people.host))[2], await people.host.evaluate(() => window.CodeXRVoiceRuntime.getState().lang)], ['ES', 'es']);
   await pressScreen(people.host, 'codexrScreenLanguage');
   await people.host.evaluate(() => window.CodeXRAnalysisModeRuntime.selectModeOption('agent-flow'));
   await until('everybody is in Agent Flow', async () => (await Promise.all(Object.values(people).map((page) => page.evaluate(() => { const s = window.CodeXRAnalysisModeRuntime.getState(); return !s.transitioning && s.mode === 'agent-flow'; })))).every(Boolean));

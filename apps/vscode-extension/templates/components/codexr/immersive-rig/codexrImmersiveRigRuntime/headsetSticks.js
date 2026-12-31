@@ -53,6 +53,14 @@
     };
   }
 
+  /** Where the stick is, or the thumb on a pressed pad (a controller with no stick). */
+  function stickOf(gamepad) {
+    const axes = gamepad.axes || [];
+    const pad = axes.length < 4;
+    const held = !pad || !!gamepad.buttons?.[2]?.pressed;
+    return { x: held ? axes[pad ? 0 : 2] || 0 : 0, y: held ? axes[pad ? 1 : 3] || 0 : 0 };
+  }
+
   /**
    * The same two roles with any controller. aframe-extras reads axes 2 and 3,
    * where a stick is: a controller with only a pad (Vive wands, Vive Focus,
@@ -71,16 +79,13 @@
     if (source.hand || gate.claimed(source.handedness)) {
       return target.set(0, 0);
     }
-    const axes = gamepad.axes || [];
-    const pad = axes.length < 4;
-    const held = !pad || !!gamepad.buttons?.[2]?.pressed;
-    const x = held ? axes[pad ? 0 : 2] || 0 : 0;
-    const y = held ? axes[pad ? 1 : 3] || 0 : 0;
+    const { x, y } = stickOf(gamepad);
     const alone = sources.filter(function (one) { return !!one?.gamepad && !one.hand; }).length === 1;
     if (index === 1) {
       return alone ? target.set(0, Math.abs(y) >= Math.abs(x) ? y : 0) : target.set(x, y);
     }
-    return target.set(!alone || Math.abs(x) > Math.abs(y) ? x : 0, 0);
+    // Up and down on it is something else: walking, or going up (headsetHeight.js).
+    return target.set(Math.abs(x) > Math.abs(y) ? x : 0, 0);
   }
 
   // The stick turns the rig about its own origin, and inside a headset the
