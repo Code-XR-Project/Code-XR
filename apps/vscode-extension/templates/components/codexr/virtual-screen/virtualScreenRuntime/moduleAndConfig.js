@@ -122,6 +122,8 @@
       sharedBy: 'is sharing this screen.',
       someone: 'Another participant',
       audioUnlock: 'Enable Audio',
+      micMute: 'Mute mic',
+      micUnmute: 'Unmute mic',
       soundMute: 'Mute sound',
       soundUnmute: 'Unmute sound',
       soundMissing: 'Get voice',
@@ -147,6 +149,7 @@
   // `lift`: from the screen's edge to their middle, clear of the title, its buttons and the corners. Width of each in metres, and its text's width and wrap (smaller for the chat's name).
   const SOUND_ROW = {
     height: 0.4, gap: 0.12, lift: 0.46,
+    mic: { width: 1.4, text: 2.4, wrap: 18 },
     sound: { width: 1.6, text: 2.4, wrap: 18 },
     language: { width: 0.6, text: 2.4, wrap: 18 },
     chat: { width: 2.36, text: 2.4, wrap: 28 },
@@ -402,6 +405,7 @@
       idleNotice: '',
       idleLaidOut: false,
       audioUnlockButton: null,
+      micButton: null,
       soundButton: null,
       // #1196: the language and the chat of the voice, beside it.
       languageButton: null,

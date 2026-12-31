@@ -35,7 +35,8 @@
       refs.chromeHideTimer = setTimer(function () {
         refs.chromeHideTimer = null;
         hideChromeNow();
-      }, 220);
+      // Who looks and pinches has nothing under the pointer until they press: they need the time to press again.
+      }, getScene()?.components?.['codexr-pointer-policy']?.input?.hovers() === false ? 6000 : 220);
     }
 
     function wireChromeVisibility(entity) {
@@ -184,6 +185,7 @@
       refs.audioUnlockButton = createButton('codexrEnableAudio', refs.config.labels.audioUnlock, 1.52, 0.34, 2.6, 18);
       if (!isFixedContent(refs.config)) {
         const rowButton = (id, size) => createButton(id, '', size.width, SOUND_ROW.height, size.text, size.wrap);
+        refs.micButton = rowButton('codexrScreenMic', SOUND_ROW.mic);
         refs.soundButton = rowButton('codexrScreenSound', SOUND_ROW.sound);
         refs.languageButton = rowButton('codexrScreenLanguage', SOUND_ROW.language);
         refs.chatButton = rowButton('codexrScreenChat', SOUND_ROW.chat);
@@ -223,7 +225,7 @@
       }
       refs.root.appendChild(refs.infoOverlay);
       refs.root.appendChild(refs.audioUnlockButton);
-      [refs.soundButton, refs.languageButton, refs.chatButton].filter(Boolean).forEach((button) => refs.root.appendChild(button));
+      [refs.micButton, refs.soundButton, refs.languageButton, refs.chatButton].filter(Boolean).forEach((button) => refs.root.appendChild(button));
       Object.values(refs.headerButtons).forEach((button) => refs.root.appendChild(button));
       Object.values(refs.cornerHandles).forEach((handle) => refs.root.appendChild(handle));
       Object.values(refs.edgeHandles).forEach((handle) => refs.root.appendChild(handle));
@@ -250,6 +252,7 @@
         refs.shareButton,
         refs.joinButton,
         refs.audioUnlockButton,
+        refs.micButton,
         refs.soundButton,
         refs.languageButton,
         refs.chatButton,

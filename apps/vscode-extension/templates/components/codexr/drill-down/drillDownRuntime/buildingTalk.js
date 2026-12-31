@@ -33,7 +33,7 @@
     en: {
       ask: 'Ask', askTitle: 'Ask {name}', thinking: 'Thinking...', refining: 'Refining the answer with your AI...', basedOn: 'Based on:',
       local: 'Local answer from the facts (no network)', ai: 'AI answer ({provider}), checked against the facts', unsupported: 'Dropped citations with no fact: {ids}',
-      speakOn: 'Read aloud: on', speakOff: 'Read aloud: off', aiOn: 'My AI: on', aiOff: 'My AI: off', askMore: 'Ask...', hintVr: 'Hold Y or B and ask me, or pick a question.',
+      speakOn: 'Read aloud: on', speakOff: 'Read aloud: off', aiOn: 'My AI: on', aiOff: 'My AI: off', askMore: 'Ask...', hintVr: 'Hold Y, B or the mic to ask, or pick a question.',
       placeholder: 'Why are you so complex?', send: 'Ask', cancel: 'Close', useAi: 'Answer with my AI (Claude Code, else VS Code\'s model)',
       consent: 'Your AI gets the question and this file\'s facts (metrics, dates, author names, commit subjects), never its code. The AI provider is an online service.',
       allow: 'Allow', notNow: 'Not now', noLocalVoice: 'No voice for this language is installed on this device, so the answer is not read aloud.',
@@ -44,7 +44,7 @@
     es: {
       ask: 'Preguntar', askTitle: 'Pregunta a {name}', thinking: 'Pensando...', refining: 'Mejorando la respuesta con tu IA...', basedOn: 'Se basa en:',
       local: 'Respuesta local a partir de los datos (sin red)', ai: 'Respuesta de la IA ({provider}), comprobada con los datos', unsupported: 'Citas sin dato, descartadas: {ids}',
-      speakOn: 'Leer en voz alta: sí', speakOff: 'Leer en voz alta: no', aiOn: 'Mi IA: sí', aiOff: 'Mi IA: no', askMore: 'Preguntar...', hintVr: 'Mantén Y o B y pregúntame, o elige una pregunta.',
+      speakOn: 'Leer en voz alta: sí', speakOff: 'Leer en voz alta: no', aiOn: 'Mi IA: sí', aiOff: 'Mi IA: no', askMore: 'Preguntar...', hintVr: 'Mantén Y, B o el micro, o elige una pregunta.',
       placeholder: '¿Por qué eres tan complejo?', send: 'Preguntar', cancel: 'Cerrar', useAi: 'Responder con mi IA (Claude Code, o el modelo de VS Code)',
       consent: 'Tu IA recibe la pregunta y los datos de este fichero (métricas, fechas, nombres de autores, asuntos de commits), nunca su código. El proveedor de IA es un servicio en línea.',
       allow: 'Permitir', notNow: 'Ahora no', noLocalVoice: 'Este equipo no tiene instalada una voz para este idioma, así que la respuesta no se lee en voz alta.',

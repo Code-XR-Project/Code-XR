@@ -48,7 +48,7 @@
       title: 'Chat', you: 'You', someone: 'Somebody', typed: 'In the chat', ai: 'AI',
       empty: 'What you say or type to {agent}, and its answers, stay here.',
       emptyGuest: 'What is said to the AI, and its answers, will show here.',
-      talk: 'Hold V to talk, / to type', talkVr: 'Hold Y or B to talk',
+      talk: 'Hold V to talk, / to type', talkVr: 'Hold Y, B or the mic button to talk',
       listening: 'Listening', transcribing: 'Finishing', sending: 'Sending',
       working: '{agent} is working\u2026', next: 'Next ({count})'
     },
@@ -56,7 +56,7 @@
       title: 'Chat', you: 'T\u00fa', someone: 'Alguien', typed: 'En el chat', ai: 'IA',
       empty: 'Aqu\u00ed queda lo que le dices o escribes a {agent} y lo que te responde.',
       emptyGuest: 'Aqu\u00ed se ver\u00e1 lo que se le diga a la IA y lo que responda.',
-      talk: 'Mant\u00e9n V para hablar, / para escribir', talkVr: 'Mant\u00e9n Y o B para hablar',
+      talk: 'Mant\u00e9n V para hablar, / para escribir', talkVr: 'Mant\u00e9n Y, B o el micr\u00f3fono para hablar',
       listening: 'Escuchando', transcribing: 'Terminando', sending: 'Enviando',
       working: '{agent} est\u00e1 trabajando\u2026', next: 'Siguiente ({count})'
     }

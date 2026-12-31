@@ -58,8 +58,8 @@
     idle: { color: '#94a3b8', en: '', es: '' }
   };
   let HINTS = {
-    en: { call: 'Say "Code XR" to talk', talk: 'Hold V to talk', talkVr: 'Hold Y or B to talk', offline: 'Not connected', choose: 'Choose a chat to talk', muted: 'Muted for you' },
-    es: { call: 'Di "Code XR" para hablar', talk: 'Mantén V para hablar', talkVr: 'Mantén Y o B para hablar', offline: 'Sin conexión', choose: 'Elige un chat para hablar', muted: 'Silenciado para ti' }
+    en: { call: 'Say "Code XR" to talk', talk: 'Hold V to talk', talkVr: 'Hold Y, B or the mic to talk', offline: 'Not connected', choose: 'Choose a chat to talk', muted: 'Muted for you' },
+    es: { call: 'Di "Code XR" para hablar', talk: 'Mantén V para hablar', talkVr: 'Mantén Y, B o el micro para hablar', offline: 'Sin conexión', choose: 'Elige un chat para hablar', muted: 'Silenciado para ti' }
   };
   // What a sub-agent is doing, by the kind of its step.
   let ACTIONS = {

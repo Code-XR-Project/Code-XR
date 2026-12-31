@@ -247,7 +247,8 @@
     // ---- Above the screen: its sound (#1191), and the voice's language and chat (#1196) ----
     // One button mutes what sounds in this screen: what somebody else shares,
     // and on the main one the voice of the AI (codexrVoiceRuntime registers it
-    // with setSoundSource). It sends nothing to the room.
+    // with setSoundSource). It sends nothing to the room. In a headset the
+    // microphone is beside it, for whoever has no button for it in their hand.
 
     /** What can sound here now, each as whether it is muted. */
     function getSounds() {
@@ -282,7 +283,9 @@
       const labels = refs.config.labels;
       const sound = source?.missing?.() ? labels.soundMissing : isSoundMuted() ? labels.soundUnmute : labels.soundMute;
       const chat = source?.chat?.() || '';
+      const mic = source?.microphone?.() || '';
       return [
+        [refs.micButton, mic && (mic === 'open' ? labels.micMute : labels.micUnmute)],
         [refs.soundButton, getSounds().length ? sound : ''],
         [refs.languageButton, source?.language?.() || ''],
         [refs.chatButton, chat && fitNamedLabel('', chat, SOUND_ROW.chat.text, SOUND_ROW.chat.wrap, SOUND_ROW.chat.width - 0.16)],
@@ -297,10 +300,13 @@
       const minimized = isMinimized();
       const height = minimized ? refs.config.minimizedHeight : state.screenWidth / refs.config.aspectRatio;
       let left = -(minimized ? refs.config.minimizedWidth : state.screenWidth) / 2;
-      getSoundRow().forEach(([button, label]) => {
+      const row = getSoundRow();
+      // The other three fill the width of the screen: the microphone, which only a headset shows, goes before them.
+      if (row[0][1]) { left -= SOUND_ROW.mic.width + SOUND_ROW.gap; }
+      row.forEach(([button, label]) => {
         setInteractive(button, !!label);
         button.__codexrGlyph = label;
-        const muted = button === refs.soundButton && isSoundMuted();
+        const muted = (button === refs.soundButton && isSoundMuted()) || (button === refs.micButton && label === refs.config.labels.micUnmute);
         setButtonStyle(button, label ? 0.9 : 0.0, muted ? '#DC2626' : '#0F172A', '#F8FAFC');
         if (label) {
           const width = Number(button.getAttribute('width'));
