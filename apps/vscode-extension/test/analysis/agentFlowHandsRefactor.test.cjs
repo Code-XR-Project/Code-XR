@@ -153,3 +153,32 @@ test('the markers of the room keep only well-formed entries', () => {
     fresh.applyRefactorMarkers({});
     assert.equal(fresh.refactorSnapshot().markers.length, 0);
 });
+
+test('a carried floor always has a place: on the table, or in the air where the ray passes over it (#1590)', () => {
+    const near = (point, want) => ['x', 'y', 'z'].forEach((axis, i) => assert.ok(Math.abs(point[axis] - want[i]) < 1e-9, `${axis}: ${point[axis]}`));
+    const from = { x: 0, y: 0.4, z: 5 };
+    const towards = (y, z) => { const length = Math.hypot(y - from.y, z - from.z); return { origin: from, direction: { x: 0, y: (y - from.y) / length, z: (z - from.z) / length } }; };
+    near(api.carriedPoint(towards(0, 1), 3, 0), [0, 0, 1]);
+    // Level, up, and down but past the table: as far along the ray as it was.
+    near(api.carriedPoint(towards(0.4, 0), 3, 0), [0, 0.4, 2]);
+    near(api.carriedPoint(towards(3.4, 1), 5, 0), [0, 3.4, 1]);
+    const past = api.carriedPoint(towards(0, -20), 5, 0);
+    assert.ok(past.y > 0 && past.z > -0.01, JSON.stringify(past));
+});
+
+test('where a carried floor is counts as told once the room took it (#1590)', () => {
+    const end = runtimeSource.lastIndexOf('})(typeof window');
+    const sandbox = { console, Date, Math, JSON, setTimeout() { return 1; }, clearTimeout() {} };
+    sandbox.window = sandbox;
+    installCommonRuntime(sandbox);
+    vm.runInNewContext(`${runtimeSource.slice(0, end)}\nroot.__inside = { tellCarry, shared };\n${runtimeSource.slice(end)}`, sandbox);
+    const { tellCarry, shared } = sandbox.__inside;
+    const answers = [false, true, true];
+    let asked = 0;
+    shared.carry = { tick() { asked += 1; return answers.shift(); } };
+    const view = { files, refactor: { carry: { file: 0, floor: 1, target: -1, at: { x: 0, y: 0, z: 0 } } } };
+    tellCarry(view);
+    tellCarry(view);
+    tellCarry(view);
+    assert.equal(asked, 2, 'refused, said again at once, and then nothing new to say');
+});

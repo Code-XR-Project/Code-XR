@@ -267,9 +267,10 @@
     var carry = v.refactor.carry;
     var since = Date.now() - (carry.toldAt || 0);
     if (since < CARRY.movingMs || (said === carry.told && since < CARRY.stillMs)) { return; }
+    // Not taken while the pick-up itself is on its way: said again on the next frame.
+    if (!shared.carry?.tick(value)) { return; }
     carry.toldAt = Date.now();
     carry.told = said;
-    shared.carry?.tick(value);
   }
 
   function applySharedCarry(entry) {
