@@ -90,6 +90,19 @@
     return { x: x, y: position.y, z: position.z };
   }
 
+  /**
+   * `y` raised until the lowest edge of the panel is above the tabletop, so
+   * the table never hides part of it: a line between two points above the
+   * tabletop, the eye (or a hand) and a button, does not cross it (#1588).
+   */
+  function clearOfTabletop(config, y) {
+    var table = getDoc()?.querySelector?.('[codexr-analysis-table]')?.components?.['codexr-analysis-table']?.data;
+    var height = Number(refs.panelBorder?.getAttribute('height')) || 0;
+    if (!table || !isFinite(table.anchorY) || !height) { return y; }
+    var tilt = parseRotation(config.panelRotation).x * Math.PI / 180;
+    return Math.max(y, table.anchorY + height * 0.5 * getPanelScale() * Math.cos(tilt));
+  }
+
   function buildAdaptiveCorners(config) {
     if (!config || !config.adaptiveCorner) {
       return [];
@@ -233,7 +246,7 @@
 
     var targetPosition = {
       x: corner.x + (towardCameraX / magnitude) * safeForwardOffset,
-      y: corner.y + safeLift,
+      y: clearOfTabletop(config, corner.y + safeLift),
       z: corner.z + (towardCameraZ / magnitude) * safeForwardOffset
     };
 

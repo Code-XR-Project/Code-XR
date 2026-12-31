@@ -267,6 +267,7 @@
       getSliceEntityId: getSliceEntityId,
       syncActiveChartDataSlice: syncActiveChartDataSlice,
       clearOfTable: clearOfTable,
+      clearOfTabletop: clearOfTabletop,
       getGridButtonWidth: getGridButtonWidth,
       getOptionLabelWrapCount: getOptionLabelWrapCount,
       getGridButtonX: getGridButtonX
