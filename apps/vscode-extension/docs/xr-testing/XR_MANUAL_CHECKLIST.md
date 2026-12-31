@@ -15,14 +15,20 @@ view** — those are your references for everything below.
 
 | # | What to do | Expected result |
 |---|---|---|
-| 1.1 | Enter VR (Enter XR / VR button) | You appear **in the same spot and at the same height** as on desktop: standing, table below eye level. Not floating over the room, not at floor level |
+| 1.1 | Enter VR (Enter XR / VR button) without having walked, looking anywhere | You appear **in front of the table and facing it**, a little nearer than on desktop and at your own height. Having walked first, you stay where you were. Not floating over the room, not at floor level |
 | 1.2 | Look around | The whole room is still there (walls, ceiling, environment): VR hides nothing. **No white ring/dot** floats in front of your eyes |
 | 1.3 | **Left** stick forward | Smooth movement toward where you look |
 | 1.4 | Look up + left stick forward | You **fly** (rise); looking down, you descend |
 | 1.5 | **Right** stick left/right | Smooth turn, without moving you |
 | 1.6 | Aim a controller at a chart and pull the **trigger** | The ray leaves **straight toward where the controller points** and the click responds (legend/action). Repeat with the other hand: the laser **switches hands** and only **one** laser is lit |
 | 1.7 | Grab a screen by its **edge** (trigger held) and use the **stick of that same hand** | Forward **pushes it away**, back **pulls it closer** (it stops before reaching your face), left/right **slides it sideways**; diagonals combine. While grabbing, that stick **does not move you** and the other hand keeps walking/turning; the laser does not switch hands even if you use the other one |
-| 1.8 | Exit VR | You return **exactly** to the desktop spot and height, however far you flew |
+| 1.8 | Sit down before you enter | The table is seen **from above**, as standing. Stand up: the height is your own again |
+| 1.9 | Take two steps in your real room, turn round and recenter the headset | You face the table again, on the floor |
+| 1.10 | Press **Y or B**, then the button **Mute mic** above the shared screen | Each press mutes or unmutes you, and the People panel says so. Kept pressed, your AI chat gets what you say |
+| 1.11 | Put the controllers down and use your **hands** | Each hand has a laser, a pinch clicks, and a pinch on the floor takes you to the blue ring |
+| 1.12 | On **Apple Vision Pro**: look at a button, a building and the floor, and pinch | Each gets the press. A building keeps its card after the pinch |
+| 1.13 | Push the **right** stick forward, then back. Then put one controller down and press **Up** and **Down**, at your right, low | You go up and down without turning, never under the floor |
+| 1.14 | Exit VR | You return **exactly** to the desktop spot and height, however far you flew |
 
 ## 2. AR
 

@@ -4,6 +4,22 @@
 
 #### Added
 
+- **Any headset, any controller** (#1583): Meta Quest, Valve, HTC, HP, Pico, Samsung, Magic Leap and controllers Code-XR has never heard of.
+  - The laser leaves from where the headset says the hand points, also without internet.
+  - The grip, the sticks, the pads and the microphone button work the same on all of them. One controller is enough to walk and turn.
+  - Bare hands: a laser from each hand, pinch to press, pinch the floor to go there.
+  - Apple Vision Pro: look and pinch.
+- **You start in front of the table in VR** (#1584), at your own height and facing it, wherever you are in your real room and whichever way you look.
+  - Nearer than before, to read the panels.
+  - If you sit, you see the table as if you stood. If you recenter the headset, you face the table again.
+  - The sticks do not take you under the floor, and turning does not move you.
+- **Go up and down in VR** (#1586), as E and Q do on a desktop: the right stick forward and back.
+  - With one controller, bare hands or Vision Pro, two buttons at your side.
+- **Every press reaches its button** (#1586): in the evolution, a folded row of the list of anomalies could take the press meant for Generate movie.
+- **Microphone button in the room** (#1585): above the shared screen, only in a headset. Press it to mute or unmute yourself, keep it pressed to talk to the AI.
+  - For hands, Vision Pro and controllers with no Y or B button.
+  - Letting go of a piece of the city with Y or B no longer opens the microphone.
+
 - **Open files and folders in the project evolution and the historical comparison** (#1581): click a building or a district and press Analyze, as in the classic analysis.
   - The movie stays on its commit and goes on playing, now with that folder or with the functions of that file.
   - The comparison shows both versions of the file or folder, side by side.

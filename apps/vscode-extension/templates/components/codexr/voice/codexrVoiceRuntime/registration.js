@@ -1,7 +1,8 @@
 // == codexrVoiceRuntime.js | registration (assembled per manifest.json; see COMPONENTS.md) ==
-  // Wiring. The microphone button (or M, or a short press of Y/B on a controller
-  // in a headset) mutes and unmutes: open, the others in the room hear the person
-  // (#367, roomVoice.js) and "Code XR" gives the AI a prompt (#1227,
+  // Wiring. The microphone button (or M or, in a headset, a short press of the
+  // upper face button of a controller or of the button above the shared screen)
+  // mutes and unmutes: open, the others in the room hear the person (#367,
+  // roomVoice.js) and "Code XR" gives the AI a prompt (#1227,
   // spokenPrompt.js). Held (or V held), the words go to the AI alone:
   // push-to-talk. Beside them the typed box ("/"), the local speech-to-text
   // (#687, #1175: one model, the same in every browser, its download offered
@@ -11,8 +12,10 @@
 
   var LANG_KEY = 'codexr:voice:lang';
   var HOLD_TO_TALK_MS = 300;
+  // A pinch of the fingers takes longer than a click.
+  var HOLD_IN_HEADSET_MS = 500;
   var HISTORY_LIMIT = 20;
-  var CONTROLLER_BUTTONS = [['leftController', 'ybutton'], ['rightController', 'bbutton']];
+  var CONTROLLERS = ['leftController', 'rightController'];
   // #714: the host's defaults (codeXR.voice.* in VS Code, Settings > Voice in
   // the Code-XR IDE), written into the scene by the core as JSON. Missing or
   // malformed values are the defaults, so a page without it behaves as before.
@@ -460,6 +463,12 @@
    */
   var SCREEN_CONTROLS = {
     present: voicePresent,
+    // Bare hands, a pinch and some controllers have no button for it. On the page it is the microphone button's.
+    microphone: function () {
+      if (!isImmersive() || !voice.room || (!voice.agent && voice.room.alone())) { return ''; }
+      return microphoneOpen() ? 'open' : 'muted';
+    },
+    pressMicrophone: function (down) { if (down) { onControllerDown(); } else { onControllerUp(); } },
     muted: function () { return !voice.speaker.enabled(); },
     setMuted: function (muted) {
       setReadAloud(!muted);
@@ -639,6 +648,7 @@
 
   function refreshMicrophone() {
     if (voice.room) { voice.hud?.setMicrophone(microphoneOpen() ? 'open' : 'muted', !voice.room.alone(), callable()); }
+    refreshScreenSound();
   }
 
   function onModelReady() {
@@ -767,14 +777,32 @@
 
   var controllerHold = null;
 
-  /** Y or B: a short press mutes and unmutes; kept pressed, it talks to the AI. */
+  /**
+   * The upper face button of either hand (Y and B on a Touch), by its place in
+   * the WebXR gamepad and not by its name: A-Frame names it on some controllers
+   * only. A controller with a single face button (Index) uses that one.
+   */
+  function isTalkButton(controller, event) {
+    var buttons = controller.components?.['tracked-controls']?.controller?.gamepad?.buttons || [];
+    return event.detail?.id === (buttons.length > 5 ? 5 : 4);
+  }
+
+  /** That button, or the one above the shared screen: a short press mutes and unmutes; kept pressed, it talks to the AI. */
   function onControllerDown() {
-    if (!voice.listener?.supported) {
-      showVrNotice('vrUnsupported', 4000);
-      return;
-    }
+    if (controllerHold || voice.holding) { return; }
     voice.room?.wake();
-    controllerHold = root.setTimeout(function () { controllerHold = null; voice.holding = true; startListening(); }, HOLD_TO_TALK_MS);
+    controllerHold = root.setTimeout(function () {
+      // A guest has no AI to talk to: however long the press, it is a click.
+      if (!voice.agents.length) { return; }
+      controllerHold = null;
+      if (!voice.listener?.supported) { showVrNotice('vrUnsupported', 4000); return; }
+      if (!voice.agent) { showVrNotice('vrOpen', 4000, null, voice.hud.text('agentChooseHint')); return; }
+      voice.holding = true;
+      // As on the page: the answer being read stops, and is not heard as part of the question.
+      silenceReading();
+      voice.speaker?.prime();
+      startListening();
+    }, HOLD_IN_HEADSET_MS);
   }
 
   function onControllerUp() {
@@ -795,10 +823,13 @@
       return;
     }
     var ready = function () {
-      CONTROLLER_BUTTONS.forEach(function (entry) {
-        var controller = doc.getElementById(entry[0]);
-        controller?.addEventListener(entry[1] + 'down', onControllerDown);
-        controller?.addEventListener(entry[1] + 'up', onControllerUp);
+      CONTROLLERS.forEach(function (id) {
+        var controller = doc.getElementById(id);
+        controller?.addEventListener('buttondown', function (event) {
+          // With a piece of the city in the hand, the button lets go of it (handsRefactor.js) and opens no microphone.
+          if (isTalkButton(controller, event) && !root.CodeXRAgentFlowRuntime?.refactoring?.()) { onControllerDown(); }
+        });
+        controller?.addEventListener('buttonup', function (event) { if (isTalkButton(controller, event)) { onControllerUp(); } });
       });
     };
     if (scene.hasLoaded) { ready(); } else { scene.addEventListener('loaded', ready, { once: true }); }
@@ -806,8 +837,9 @@
       voice.hud.setImmersive(true);
       voice.sign.immersiveChanged();
       unlockSound();
+      refreshScreenSound();
     });
-    scene.addEventListener('exit-vr', function () { voice.hud.setImmersive(false); });
+    scene.addEventListener('exit-vr', function () { voice.hud.setImmersive(false); refreshScreenSound(); });
   }
 
   // ---- The speech model (#687, #1175) ------------------------------------------

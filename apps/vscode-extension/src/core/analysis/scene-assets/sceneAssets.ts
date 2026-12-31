@@ -41,8 +41,8 @@ const SHARED_SCENE_ASSETS: readonly SceneAsset[] = [
     COLLABORATION_RUNTIME,
     parts('virtual-screen', 'virtualScreenRuntime.js'),
     singleFile(['codexr', 'virtual-screen'], 'codexrMultiScreenManagerRuntime.js', 'Virtual screen manager runtime'),
-    singleFile(['codexr', 'pointer-policy'], 'codexrPointerPolicyRuntime.js', 'Code-XR pointer-policy runtime'),
-    singleFile(['codexr', 'immersive-rig'], 'codexrImmersiveRigRuntime.js', 'Code-XR immersive-rig runtime'),
+    parts('pointer-policy', 'codexrPointerPolicyRuntime.js'),
+    parts('immersive-rig', 'codexrImmersiveRigRuntime.js'),
 ];
 
 /** The runtimes of the XR scene, for a file and for a directory. A new runtime is a row here and a tag in xr-visualization.html. */

@@ -110,4 +110,4 @@ function writeChat(work, demo, id) {
   fs.mkdirSync(dir, { recursive: true });
   fs.writeFileSync(path.join(dir, id + '.jsonl'), records.map((record, index) => JSON.stringify({ sessionId: id, cwd: demo, uuid: 'u' + index, timestamp: new Date(Date.now() - 60000 + index * 1500).toISOString(), ...record })).join('\n') + '\n');
 }
-module.exports = { sleep, until, tapLoudspeakers, writeChat, launch, watch, ctl, host, tunnelGuest, lanGuest, enterAs, TUNNEL, LOCAL, LAN_HOST };
+module.exports = { sleep, until, routeLibs, tapLoudspeakers, writeChat, launch, watch, ctl, host, tunnelGuest, lanGuest, enterAs, TUNNEL, LOCAL, LAN_HOST };

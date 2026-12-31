@@ -47,6 +47,8 @@
         syncRemoteAudioPlayback(state.stream);
         showChrome();
       });
+      refs.micButton?.addEventListener('mousedown', function () { refs.soundSource?.pressMicrophone?.(true); });
+      refs.micButton?.addEventListener('mouseup', function () { refs.soundSource?.pressMicrophone?.(false); });
       refs.soundButton?.addEventListener('click', pressSoundButton);
       refs.languageButton?.addEventListener('click', function () { refs.soundSource?.nextLanguage?.(); });
       refs.chatButton?.addEventListener('click', function () { refs.soundSource?.nextChat?.(); });

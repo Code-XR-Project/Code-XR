@@ -1,8 +1,8 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
+const { readAssembledRuntime } = require('../helpers/runtimeAssembly.cjs');
 
 const projectRoot = path.resolve(__dirname, '..', '..');
 const runtimePath = path.join(
@@ -13,7 +13,7 @@ const runtimePath = path.join(
     'immersive-rig',
     'codexrImmersiveRigRuntime.js',
 );
-const runtimeSource = fs.readFileSync(runtimePath, 'utf8');
+const runtimeSource = readAssembledRuntime('immersive-rig', 'codexrImmersiveRigRuntime.js');
 
 // Minimal three.js-shaped vector/euler stand-ins: the component only uses
 // clone/copy/set and direct x/y/z access.

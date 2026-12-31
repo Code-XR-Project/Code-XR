@@ -27,13 +27,14 @@ const PARTS = {
     'forecastRuntime.js': 'forecast', 'futuresRuntime.js': 'futures', 'guideScreenRuntime.js': 'guide-screen',
     'historicalComparisonRuntime.js': 'historical-comparison', 'projectEvolutionRuntime.js': 'project-evolution',
     'virtualScreenRuntime.js': 'virtual-screen', 'xrChartDebugRuntime.js': 'xr-chart-debug', 'xrChartMappingUiRuntime.js': 'xr-chart-mapping-ui',
+    'codexrPointerPolicyRuntime.js': 'pointer-policy', 'codexrImmersiveRigRuntime.js': 'immersive-rig',
 };
 const ONE_FILE = {
     'codexrAgentCallRuntime.js': 'components/codexr/agent-call', 'codexrAgentChatRuntime.js': 'components/codexr/agent-chat',
     'codexrPeoplePanelRuntime.js': 'components/codexr/people-panel', 'codexrAvatarRuntime.js': 'components/codexr/avatar',
     'codexrDebugRuntime.js': 'components/codexr/debug',
-    'codexrGitRefPickerRuntime.js': 'components/common', 'codexrImmersiveRigRuntime.js': 'components/codexr/immersive-rig',
-    'codexrMultiScreenManagerRuntime.js': 'components/codexr/virtual-screen', 'codexrPointerPolicyRuntime.js': 'components/codexr/pointer-policy',
+    'codexrGitRefPickerRuntime.js': 'components/common',
+    'codexrMultiScreenManagerRuntime.js': 'components/codexr/virtual-screen',
     'codexrRoomRuntime.js': 'components/codexr/xr-room', 'dependencyVisualBudgetRuntime.js': 'components/codexr/dependency-visual-budget',
     'renderBudgetRuntime.js': 'components/codexr/render-budget', 'guide.html': 'guide',
 };

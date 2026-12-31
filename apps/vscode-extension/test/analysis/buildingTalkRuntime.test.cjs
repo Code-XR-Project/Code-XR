@@ -236,7 +236,7 @@ test('headset: Ask opens no box; the bubble offers the questions and the buildin
     const t = runtime.__testing;
     t.cardActions(target(t), [], null).actions.find((action) => action.label === 'Ask').run();
     assert.equal(page.document.getElementById('codexr-building-talk-box'), null);
-    assert.deepEqual(page.texts('building-talk answer'), ['Hold Y or B and ask me, or pick a question.']);
+    assert.deepEqual(page.texts('building-talk answer'), ['Hold Y, B or the mic to ask, or pick a question.']);
     const labels = page.find('building-talk chip').map((node) => node.attributes['data-codexr-talk-label']);
     assert.deepEqual(labels, ['Why are you so complex?', 'Who knows you?', 'How have you changed?', 'My AI: off', 'Read aloud: off'], 'no typed box in a headset');
     assert.equal(runtime.talk.isArmed(), true);

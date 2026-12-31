@@ -344,6 +344,8 @@
     setDirector: function (enabled) { return setDirector(enabled, 'user'); },
     toggleDirector: toggleDirector,
     getState: debugSnapshot,
+    // Y and B let go of what is carried or close its card: they are not the microphone's then (codexrVoiceRuntime).
+    refactoring: function () { return !!(view?.refactor?.carry || view?.refactor?.open); },
     representedChat: representedChat,
     // #541: read by "Show in scene" (analysis-table sceneHighlight.js).
     highlightEntities: function () { return highlightEntitiesOf(view); },

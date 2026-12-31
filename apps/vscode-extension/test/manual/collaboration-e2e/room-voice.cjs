@@ -1,5 +1,5 @@
 'use strict';
-/* global window, document, navigator -- evaluated in the browser pages through Playwright */
+/* global window, document -- evaluated in the browser pages through Playwright */
 // #367, #1227: the people of a room talk to each other, and the host gives the AI a prompt by saying "Code XR". The
 // host, a guest on the LAN and one through the stand-in tunnel; each page's microphone hears a real voice (Code-XR's
 // own, made here) and, when asked, what its own loudspeakers play, with none of the echo cancelling of a real browser.
@@ -10,7 +10,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs'); const os = require('node:os'); const path = require('node:path');
 const { launch, host, lanGuest, tunnelGuest, sleep, until, tapLoudspeakers, ctl } = require('./lib.cjs');
 const { openers, stopEverything } = require('./openers.cjs');
-const { openChat, voiceModule } = require('./voiceScene.cjs');
+const { openChat, voiceModule, hearingMicrophone, wav } = require('./voiceScene.cjs');
 const { emulateHeadset, exitHeadset } = require('../../helpers/headsetEmulation.cjs');
 
 const work = fs.mkdtempSync(path.join(os.tmpdir(), 'codexr-room-voice-'));
@@ -26,89 +26,6 @@ const LINES = {
 const logs = [];
 const people = {};
 const lines = {};
-
-/** A microphone that hears what it is told: `__mic.say(line)`, and `__mic.echo(gain)`, its own loudspeakers a fifth of a second later. */
-function hearingMicrophone() {
-  let context = null;
-  let room = null;
-  let echo = null;
-  const speakers = new Set();
-  const connect = window.AudioNode.prototype.connect;
-  const listenTo = (stream) => { if (context) { connect.call(context.createMediaStreamSource(stream), echo); } };
-  window.AudioNode.prototype.connect = function (to, ...rest) {
-    if (to === this.context.destination) {
-      const copy = this.context.createMediaStreamDestination();
-      connect.call(this, copy);
-      speakers.add(copy.stream);
-      listenTo(copy.stream);
-    }
-    return connect.call(this, to, ...rest);
-  };
-  const ready = () => {
-    if (context) { return; }
-    context = new window.AudioContext();
-    room = context.createGain();
-    echo = context.createDelay(1);
-    echo.delayTime.value = 0.2;
-    window.__mic.echoGain = context.createGain();
-    window.__mic.echoGain.gain.value = 0;
-    connect.call(connect.call(echo, window.__mic.echoGain), room);
-    speakers.forEach(listenTo);
-  };
-  window.__mic = {
-    /** Gives `to` what this page's loudspeakers play, a tenth of a second at a time. */
-    loudspeakers(to) {
-      ready();
-      const tap = context.createScriptProcessor(4096, 1, 1);
-      tap.onaudioprocess = (event) => { to(Array.from(event.inputBuffer.getChannelData(0), (sample) => Math.round(sample * 32767)), context.sampleRate); };
-      speakers.forEach((stream) => { connect.call(context.createMediaStreamSource(stream), tap); });
-      connect.call(tap, context.destination);
-    },
-    /** What another device of the same real room plays, into this microphone. */
-    hears(samples, rate, gain) {
-      ready();
-      const buffer = context.createBuffer(1, samples.length, rate);
-      buffer.getChannelData(0).set(samples.map((sample) => sample / 32767 * gain));
-      const source = context.createBufferSource();
-      source.buffer = buffer;
-      connect.call(source, room);
-      window.__mic.heardTo = Math.max(window.__mic.heardTo || 0, context.currentTime + 0.05);
-      source.start(window.__mic.heardTo);
-      window.__mic.heardTo += buffer.duration;
-    },
-    async say(url) {
-      ready();
-      const audio = await context.decodeAudioData(await (await window.fetch(url)).arrayBuffer());
-      const samples = audio.getChannelData(0);
-      const source = context.createBufferSource();
-      source.buffer = audio;
-      connect.call(source, room);
-      source.start();
-      window.__saidAt = Date.now() + samples.findIndex((sample) => Math.abs(sample) > 0.05) / audio.sampleRate * 1000;
-      return new Promise((resolve) => { source.onended = resolve; });
-    },
-    echo(gain) { ready(); window.__mic.echoGain.gain.value = gain; },
-  };
-  navigator.mediaDevices.getUserMedia = async () => {
-    ready();
-    const out = context.createMediaStreamDestination();
-    connect.call(room, out);
-    return out.stream;
-  };
-  // When this page began to sound, since somebody set it to 0.
-  window.setInterval(() => { if (window.__level > 0.01) { window.__soundedAt ||= Date.now(); } }, 10);
-}
-
-/** 16-bit mono WAV as a data: address. */
-function wav({ audio, sampleRate }) {
-  const samples = voiceModule('speechProtocol.js').float32ToPcm16(audio);
-  const header = Buffer.alloc(44);
-  header.write('RIFF', 0); header.writeUInt32LE(36 + samples.length, 4); header.write('WAVEfmt ', 8);
-  header.writeUInt32LE(16, 16); header.writeUInt16LE(1, 20); header.writeUInt16LE(1, 22);
-  header.writeUInt32LE(sampleRate, 24); header.writeUInt32LE(sampleRate * 2, 28); header.writeUInt16LE(2, 32); header.writeUInt16LE(16, 34);
-  header.write('data', 36); header.writeUInt32LE(samples.length, 40);
-  return 'data:audio/wav;base64,' + Buffer.concat([header, Buffer.from(samples)]).toString('base64');
-}
 
 async function browser() {
   const made = await launch();

@@ -104,7 +104,7 @@ for (const [name, html] of [['file', fileTemplate], ['dom', domTemplate]]) {
 }
 
 // Rig adapter: AR recenter (x/z only) in the analysis scene, none in DOM.
-assert.match(fileTemplate, /codexr-immersive-rig="arX: 0\.07; arZ: -14\.7"/);
+assert.match(fileTemplate, /codexr-immersive-rig="arX: 0\.07; arZ: -14\.7; vrZ: -13\.1"/);
 assert.match(domTemplate, /codexr-immersive-rig="arRecenter: false"/);
 
 // AR fill light: the environment parents its lights under the entity hidden

@@ -87,10 +87,8 @@ test('VR caption: at most two parts of two lines each, and the plane holds them'
 test('every VR notice timer clears only its own notice, never a newer one', () => {
     const notices = [];
     voice.__testing.setHudForTests({ setVrNotice: (key) => notices.push(key) });
-    // No microphone capture on this page: the 4 s "unsupported" notice.
-    voice.__testing.setListenerForTests({ supported: false });
     timers.length = 0;
-    voice.__testing.onControllerDown();
+    voice.__testing.showVrNotice('vrUnsupported', 4000);
     const unsupportedTimer = timers.find((entry) => entry.ms === 4000);
     assert.ok(unsupportedTimer, 'the unsupported notice arms its 4 s timer');
     assert.deepEqual(notices, ['vrUnsupported']);

@@ -1,0 +1,9 @@
+{
+  "output": "codexrImmersiveRigRuntime.js",
+  "parts": [
+    "immersiveRig.js",
+    "headsetStance.js",
+    "headsetHeight.js",
+    "headsetSticks.js"
+  ]
+}

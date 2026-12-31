@@ -543,11 +543,14 @@ Code-XR provides comprehensive analysis for 28 code languages, plus HTML DOM vis
 ### VR Controllers (optional)
 The standard VR scheme, driven by A-Frame's native controls:
 - **Left thumbstick**: Move fluidly, toward where you are looking. In VR and AR you fly: look up and push forward to rise over the city, look down to descend
-- **Right thumbstick**: Turn smoothly
+- **Right thumbstick**: Turn smoothly, and in VR and AR go up and down (forward and back)
 - **Trigger**: Point and click, with either hand; the pointer follows whichever controller you last used
-- **Gaze**: Before any controller connects, a reticle lets you point with your head
+- **Y or B**: Mute or unmute yourself; hold it to talk to your AI chat. The microphone button above the shared screen does the same
+- **Bare hands**: Each hand has a laser. Pinch to click, and pinch the floor to go there
+- **Apple Vision Pro**: Look at something and pinch
+- **Gaze**: Before any controller connects, you point with your head
 
-> Controller support is implemented through standard A-Frame/WebXR bindings, but this release has not been validated on physical headset hardware. See [Feedback](#support-feedback--community) below.
+> It is tested on emulated headsets with the controllers of Meta, Valve, HTC, HP, Microsoft, Pico, Samsung and Magic Leap, but this release has not been validated on physical headset hardware. See [Feedback](#support-feedback--community) below.
 
 ## Managing Active Analyses
 

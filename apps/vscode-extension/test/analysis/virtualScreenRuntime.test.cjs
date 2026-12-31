@@ -966,8 +966,9 @@ const foreignBroadcast = {
 // and number of writes).
 // #1191 re-recorded: only the writes of the new sound button were added.
 // #1460 re-recorded: only the places of the header buttons changed (same writes, same order).
+// The microphone button of a headset re-recorded: only its own writes were added.
 const SCREEN_CHROME_CHARACTERIZATION = {
-    broadcast: [3201, '2ea2a6f69edd762fe08f7c98d7fcdd8b4ee0ba4179176e9431adf0a5b7a285ca'],
+    broadcast: [3450, 'e0d6a409eaf57cbbb29ddef5ac2e68d2b5c0d1f0f52a3eeeab3930e810fc3598'],
     fixed: [972, '97c1cabd5983eb3f5099a88070ee3ef00974781271562a5f6d54f2e6b894cbbc'],
 };
 
@@ -1204,24 +1205,28 @@ test('#1228 a panel at each edge: its own state, and only an open one keeps the 
     assert.deepEqual(seen, [[true, true, false, true], [true, true, true, true], [true, false, true, false], [false, false, false, false]]);
 });
 
-test('#1196 the row under the screen: sound, language and chat, each only while it has something to do', () => {
-    const voice = { muted: false, missing: false, language: '', chat: '', offered: 0 };
+test('#1196 the row above the screen: microphone (in a headset), sound, language and chat, each only while it has something to do', () => {
+    const voice = { muted: false, missing: false, language: '', chat: '', microphone: '', offered: 0 };
     const rows = [];
     const look = (screen) => rows.push(screen.refreshSound().getState().soundRow);
     screenChromeTranscript({ screenId: 'default' }, [
         ['a guest', (screen) => {
-            screen.setSoundSource({ present: () => true, muted: () => voice.muted, setMuted: (muted) => { voice.muted = muted; }, missing: () => voice.missing, language: () => voice.language, chat: () => voice.chat });
+            screen.setSoundSource({ present: () => true, muted: () => voice.muted, setMuted: (muted) => { voice.muted = muted; }, missing: () => voice.missing, language: () => voice.language, chat: () => voice.chat, microphone: () => voice.microphone });
             look(screen);
         }],
         ['whoever talks to the chat', (screen) => { Object.assign(voice, { language: 'ES', chat: 'Claude Code · demo' }); look(screen); }],
         ['muted, folded away', (screen) => { screen.setSoundMuted(true); screen.minimize(); look(screen); }],
         ['without the voice on this computer', (screen) => { Object.assign(voice, { muted: false, missing: true }); look(screen); }],
+        ['in a headset, muted', (screen) => { Object.assign(voice, { missing: false, microphone: 'muted' }); look(screen); }],
+        ['in a headset, heard', (screen) => { voice.microphone = 'open'; look(screen); }],
     ]);
     assert.deepEqual(rows, [
-        ['Mute sound', '', ''],
-        ['Mute sound', 'ES', 'Claude Code · demo'],
-        ['Unmute sound', 'ES', 'Claude Code · demo'],
-        ['Get voice', 'ES', 'Claude Code · demo'],
+        ['', 'Mute sound', '', ''],
+        ['', 'Mute sound', 'ES', 'Claude Code · demo'],
+        ['', 'Unmute sound', 'ES', 'Claude Code · demo'],
+        ['', 'Get voice', 'ES', 'Claude Code · demo'],
+        ['Unmute mic', 'Mute sound', 'ES', 'Claude Code · demo'],
+        ['Mute mic', 'Mute sound', 'ES', 'Claude Code · demo'],
     ]);
 });
 

@@ -22,8 +22,6 @@ const SINGLE_FILES = [
     ['codexrDebugRuntime.js', 'components/codexr/debug', 'Code-XR debug runtime'],
     ['codexrGitRefPickerRuntime.js', 'components/common', 'Code-XR Git ref picker runtime'],
     ['dependencyVisualBudgetRuntime.js', 'components/codexr/dependency-visual-budget', 'Dependency visual budget runtime'],
-    ['codexrImmersiveRigRuntime.js', 'components/codexr/immersive-rig', 'Code-XR immersive-rig runtime'],
-    ['codexrPointerPolicyRuntime.js', 'components/codexr/pointer-policy', 'Code-XR pointer-policy runtime'],
     ['renderBudgetRuntime.js', 'components/codexr/render-budget', 'Render budget runtime'],
     ['codexrAgentCallRuntime.js', 'components/codexr/agent-call', 'Code-XR agent call runtime'],
     ['codexrAgentChatRuntime.js', 'components/codexr/agent-chat', 'Code-XR agent chat runtime'],
