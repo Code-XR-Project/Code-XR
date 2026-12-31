@@ -756,6 +756,7 @@
     "components/codexr/historical-comparison/historicalComparisonRuntime/offlineGitData.js",
     "components/codexr/historical-comparison/historicalComparisonRuntime/selectionPanel.js",
     "components/codexr/historical-comparison/historicalComparisonRuntime/stateAndInteractionGuards.js",
+    "components/codexr/immersive-rig/codexrImmersiveRigRuntime/headsetHeight.js",
     "components/codexr/immersive-rig/codexrImmersiveRigRuntime/headsetStance.js",
     "components/codexr/immersive-rig/codexrImmersiveRigRuntime/headsetSticks.js",
     "components/codexr/immersive-rig/codexrImmersiveRigRuntime/immersiveRig.js",

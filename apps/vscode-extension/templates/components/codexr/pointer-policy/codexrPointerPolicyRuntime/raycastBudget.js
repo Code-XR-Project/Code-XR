@@ -10,7 +10,7 @@
   //
   // This patches the raycaster component once, for every scene that loads
   // this runtime, with two rules that change WHEN a check runs, never what it
-  // finds:
+  // finds (what it finds changes only in skipHiddenControls, below):
   //   - a ray that moved is re-tested at most every `movingIntervalMs` (about
   //     every other frame at 60-90 Hz: hover follows the hand or the mouse);
   //   - a ray that did not move is re-tested every `idleIntervalMs`, which
@@ -211,6 +211,35 @@
     return true;
   }
 
+  /** A control that is not drawn, itself or the panel it is in. */
+  function isHiddenControl(el) {
+    if (!el?.hasAttribute?.('data-codexr-interactive')) { return false; }
+    for (let object = el.object3D; object; object = object.parent) {
+      if (!object.visible) { return true; }
+    }
+    return false;
+  }
+
+  /**
+   * three and A-Frame also hit what is not drawn, so a folded row lying where
+   * a button is could take its press. Only controls: some hit areas are hidden
+   * on purpose.
+   */
+  function skipHiddenControls(raycaster) {
+    if (!raycaster || raycaster.codexrSkipsHidden) { return; }
+    raycaster.codexrSkipsHidden = true;
+    const intersectObjects = raycaster.intersectObjects;
+    raycaster.intersectObjects = function () {
+      const hits = intersectObjects.apply(this, arguments);
+      let kept = 0;
+      for (let index = 0; index < hits.length; index += 1) {
+        if (!isHiddenControl(hits[index].object.el)) { hits[kept] = hits[index]; kept += 1; }
+      }
+      hits.length = kept;
+      return hits;
+    };
+  }
+
   function installRaycastBudget(AFRAME) {
     installInstancedRaycast(AFRAME && AFRAME.THREE);
     const component = AFRAME && AFRAME.components && AFRAME.components.raycaster;
@@ -223,9 +252,15 @@
     const originalUpdate = proto.update;
     const originalAddEventListeners = proto.addEventListeners;
     const originalRemove = proto.remove;
+    const originalCheck = proto.checkIntersections;
     const live = new Set();
 
     proto.codexrRaycastBudget = true;
+
+    proto.checkIntersections = function () {
+      skipHiddenControls(this.raycaster);
+      originalCheck.call(this);
+    };
 
     proto.tock = function (time) {
       const data = this.data;
@@ -348,6 +383,7 @@
     install: installRaycastBudget,
     installInstancedRaycast: installInstancedRaycast,
     raySphereMiss: raySphereMiss,
+    skipHiddenControls: skipHiddenControls,
     /** Checks run and skipped by each live pointer, for the harnesses. */
     stats: function () {
       const out = [];

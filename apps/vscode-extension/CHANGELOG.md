@@ -15,6 +15,7 @@
   - The sticks do not take you under the floor, and turning does not move you.
 - **Go up and down in VR** (#1586), as E and Q do on a desktop: the right stick forward and back.
   - With one controller, bare hands or Vision Pro, two buttons at your side.
+- **Every press reaches its button** (#1586): in the evolution, a folded row of the list of anomalies could take the press meant for Generate movie.
 - **Microphone button in the room** (#1585): above the shared screen, only in a headset. Press it to mute or unmute yourself, keep it pressed to talk to the AI.
   - For hands, Vision Pro and controllers with no Y or B button.
   - Letting go of a piece of the city with Y or B no longer opens the microphone.

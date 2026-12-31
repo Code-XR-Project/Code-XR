@@ -316,7 +316,16 @@ async function agentFlow() {
       if (grip === 'trigger' && await read(me, flow, 'pin')) { await vr.click('right'); }
     }
     await both('in the hand', held, true);
-    for (const point of points.slice().reverse()) { await vr.hand('right', point); await me.waitForTimeout(400); if (await read(me, () => { const { carrying } = window.CodeXRAgentFlowRuntime.__testing.refactorSnapshot(); return carrying?.target >= 0 && carrying.target !== carrying.file; })) { break; } }
+    // Over the other buildings, until one can take it (the same language, not deleted).
+    const others = await read(me, () => {
+      const view = window.CodeXRAgentFlowRuntime.__testing.getView();
+      const { carrying } = window.CodeXRAgentFlowRuntime.__testing.refactorSnapshot();
+      return view.files.map((file, index) => index).filter((index) => index !== carrying.file && !view.files[index].deleted)
+        .map((index) => { const base = view.city.getBuildingBase(index); const { x, y, z } = view.buildingsEl.object3D.localToWorld(new window.AFRAME.THREE.Vector3(base.x, base.y, base.z)); return { x, y: y + 0.05, z }; });
+    });
+    const taken = () => window.CodeXRAgentFlowRuntime.__testing.refactorSnapshot().carrying?.target >= 0;
+    for (const point of others) { await vr.hand('right', point); await me.waitForTimeout(400); if (await read(me, taken)) { break; } }
+    assert.ok(await read(me, taken), 'a building that takes it');
     await vr.picture(path.join(shots, 'vr-room-carried.png'));
     await vr.release('right', grip);
     await becomes('its card', me, card, true);

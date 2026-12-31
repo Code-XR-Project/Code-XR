@@ -9,6 +9,8 @@ What a person can do in the room, how it is done inside a headset, and how it wa
 - **Pressed**: the press reaches the button through the same path; its effect is checked on a desktop only (`shared-interactions.cjs`).
 - **Desktop only**: there is no way to do it inside a headset, for the reason given.
 
+The steps of `vr-room.cjs` were done four times: with Quest controllers, Index controllers, bare hands, and look and pinch (Vision Pro).
+
 Nothing here was tried on a physical headset: see the end.
 
 ## Moving and looking
@@ -105,7 +107,7 @@ Nothing here was tried on a physical headset: see the end.
 | City data: area, height, colour, Reset | Its panel | Done |
 | Wake, heat, rings | Switches | Done |
 | Metro map and city | Switch | Done |
-| Take a floor to another building | Grip and carry. Hands and Vision Pro: hold the pinch | Done with the grip |
+| Take a floor to another building | Grip and carry. Hands and Vision Pro: hold the pinch | Done: Quest, Index, hands, Vision Pro |
 | Its card: Cancel | The card | Done |
 | Send it to the AI | The card | Desktop only so far |
 | Director camera, recording, export | Desktop only: nobody else may move the eyes of who wears a headset, and a file is of no use there | |

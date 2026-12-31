@@ -264,19 +264,20 @@ function headset(page) {
   return self;
 }
 
-/** In the page: one point of each thing on the table that the right hand sees, the largest first. */
+/** In the page: one point of each thing on the table that the right hand sees (on Vision Pro, the eyes), the largest first. */
 function thingsOnTheTable() {
   const { THREE } = window.AFRAME;
   const { raycaster } = document.getElementById('rightController').components;
   raycaster.refreshObjects();
-  const from = new THREE.Vector3().setFromMatrixPosition(document.querySelector('a-scene').renderer.xr.getCamera().matrixWorld).add(new THREE.Vector3(0.22, -0.4, -0.35));
+  const from = new THREE.Vector3().setFromMatrixPosition(document.querySelector('a-scene').renderer.xr.getCamera().matrixWorld);
+  if (window.__headset.kind !== 'vision-pro') { from.add(new THREE.Vector3(0.22, -0.4, -0.35)); }
   const ray = new THREE.Raycaster(from, new THREE.Vector3(), 0, 40);
-  ray.camera = document.querySelector('a-scene').camera; // labels that always face the person ask for it
+  ray.camera = document.querySelector('a-scene').camera; // sprites ask for it
   const found = new Map();
   for (let x = -3; x <= 3; x += 0.1) {
     for (let y = 0.95; y <= 2.4; y += 0.08) {
       ray.set(from, new THREE.Vector3(x, y, -18).sub(from).normalize());
-      const hit = ray.intersectObjects(raycaster.objects, true).find((one) => { for (let up = one.object; up; up = up.parent) { if (!up.visible) { return false; } } return one.object.type !== 'Line'; });
+      const hit = ray.intersectObjects(raycaster.objects, true).find((one) => { for (let up = one.object; up; up = up.parent) { if (!up.visible) { return false; } } return one.object.isMesh; });
       if (!hit || hit.point.z < -20.2 || Math.abs(hit.point.x) > 3.2 || hit.object.el?.hasAttribute('data-codexr-room-part')) { continue; }
       const key = hit.object.uuid + '#' + hit.instanceId;
       const thing = found.get(key) || { seen: 0 };

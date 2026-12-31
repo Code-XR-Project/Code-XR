@@ -165,3 +165,19 @@ test('the instanced filter only skips instances whose sphere the ray misses', ()
     assert.equal(budget.raySphereMiss(0, 0, 0, 0, 0, -1, 0, 0, 0.3, 0.5), false, 'the origin inside the sphere');
     assert.equal(budget.raySphereMiss(0, 0, 0, 0, 0, -1, 0.01, 0, -5, 0), true, 'a hidden (zero-scale) instance off the ray');
 });
+
+test('a control that is not drawn does not take the press of what is under it (#1586)', () => {
+    const { fake } = load();
+    const control = (visible, parentVisible, interactive = true) => ({ object: { el: { object3D: { visible, parent: { visible: parentVisible, parent: null } }, hasAttribute: () => interactive } } });
+    const folded = control(false, true);
+    const inFoldedPanel = control(true, false);
+    const hitArea = control(false, true, false);
+    const drawn = control(true, true);
+    const pointer = raycasterInstance(fake);
+    pointer.raycaster.intersectObjects = (_objects, _deep, found) => { found.push(folded, inFoldedPanel, hitArea, drawn); return found; };
+    pointer.checkIntersections();
+    pointer.checkIntersections();
+    const found = [];
+    pointer.raycaster.intersectObjects([], true, found);
+    assert.deepEqual(found, [hitArea, drawn]);
+});
