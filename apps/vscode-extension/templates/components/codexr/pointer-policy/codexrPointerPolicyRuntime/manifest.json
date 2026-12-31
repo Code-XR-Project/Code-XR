@@ -1,0 +1,8 @@
+{
+  "output": "codexrPointerPolicyRuntime.js",
+  "parts": [
+    "pointerPolicy.js",
+    "headsetInput.js",
+    "raycastBudget.js"
+  ]
+}

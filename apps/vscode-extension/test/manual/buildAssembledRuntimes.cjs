@@ -27,6 +27,8 @@ const HARNESS_RUNTIMES = [
     ['drill-down', 'drillDownRuntime.js'],
     ['voice', 'codexrVoiceRuntime.js'],
     ['text-font', 'codexrTextFontRuntime.js'],
+    ['pointer-policy', 'codexrPointerPolicyRuntime.js'],
+    ['immersive-rig', 'codexrImmersiveRigRuntime.js'],
     ['common', 'codexrCommonRuntime.js'],
     ['common', 'codexrGitRefPickerRuntime.js'],
 ];

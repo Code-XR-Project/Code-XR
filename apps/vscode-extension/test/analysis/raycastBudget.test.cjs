@@ -4,12 +4,12 @@
 // reads, and instanced meshes skip instances the ray cannot reach.
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
+const { readAssembledRuntime } = require('../helpers/runtimeAssembly.cjs');
 
 const runtimePath = path.resolve(__dirname, '..', '..', 'templates', 'components', 'codexr', 'pointer-policy', 'codexrPointerPolicyRuntime.js');
-const runtimeSource = fs.readFileSync(runtimePath, 'utf8');
+const runtimeSource = readAssembledRuntime('pointer-policy', 'codexrPointerPolicyRuntime.js');
 
 /** A stand-in for A-Frame's raycaster component: just the members the patch touches. */
 function fakeAframe() {

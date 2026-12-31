@@ -3,6 +3,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
+const { readAssembledRuntime } = require('../helpers/runtimeAssembly.cjs');
 
 const projectRoot = path.resolve(__dirname, '..', '..');
 const runtimePath = path.join(
@@ -13,7 +14,7 @@ const runtimePath = path.join(
     'pointer-policy',
     'codexrPointerPolicyRuntime.js',
 );
-const runtimeSource = fs.readFileSync(runtimePath, 'utf8');
+const runtimeSource = readAssembledRuntime('pointer-policy', 'codexrPointerPolicyRuntime.js');
 
 function mockEntity(id) {
     return {

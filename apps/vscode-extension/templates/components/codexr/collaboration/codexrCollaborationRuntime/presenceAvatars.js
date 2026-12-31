@@ -23,9 +23,15 @@
       };
     }
 
+    /** A bare hand, or a controller A-Frame does not know: codexr-pointer-policy moves it. */
+    function isPointingHand(controller) {
+      const input = getScene()?.components?.['codexr-pointer-policy']?.input;
+      return !!input?.points && input.points(controller?.id === 'leftController' ? 'left' : 'right');
+    }
+
     function isControllerPresent(controller) {
       const trackedControls = controller?.components?.['tracked-controls'];
-      return trackedControls?.controllerPresent === true || !!trackedControls?.controller;
+      return trackedControls?.controllerPresent === true || !!trackedControls?.controller || isPointingHand(controller);
     }
 
     function getTrackedControllerPose(selector) {

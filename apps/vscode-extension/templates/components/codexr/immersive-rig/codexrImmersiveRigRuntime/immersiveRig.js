@@ -12,9 +12,10 @@
   'use strict';
 
   // Immersive-entry adapter for CodeXR scenes: small, independent jobs
-  // on the component, plus two page-level compatibility patches for
-  // aframe-extras' gamepad locomotion (the IWER connected-flag shim and the
-  // per-hand stick gate `CodeXRStickGateRuntime`, both below).
+  // on the component. Two more parts follow this one: headsetStance.js (where
+  // the person stands once the session gives their real pose) and
+  // headsetSticks.js (the page-level patches of aframe-extras' gamepad
+  // locomotion).
   //
   // 1. Fly automatically in VR and AR. Desktop stays ground-based (WASD via
   //    movement-controls' own keyboard behaviour); entering any immersive
@@ -35,7 +36,9 @@
   //    wall. Entering AR moves the rig to (arX, arZ) facing it (`local-floor`
   //    orients -Z to wherever the user is looking when the session starts, so
   //    yaw 0 means "in front of me"); exiting restores the exact desktop
-  //    pose via job 2. VR is untouched: the whole room is the point there.
+  //    pose via job 2. VR keeps the desktop place of whoever has walked, and
+  //    opens at `vrZ` for who has not: a panel read well on a monitor from
+  //    there is half a degree tall inside a headset.
   //
   // 4. Floor-align the rig — but ONLY for a real WebXR session. Eye height
   //    lives on the rig (desktop needs it there: the camera sits at the rig
@@ -58,10 +61,8 @@
   //      simulated enter    rig 1.75 + camera 0 (no pose)  = 1.75
   //      real session       rig 0    + device pose (~1.6)  = the user's own
   //
-  //    Known edge (documented, not coded around): a device that only offers
-  //    the `local` reference space would deliver a pose of y ≈ 0 and the user
-  //    would enter at floor level. Quest and the WebXR emulator both provide
-  //    `local-floor`, which A-Frame requests by default.
+  //    A person who sits, or a device with no floor of its own, is lifted
+  //    from there to a standing eye height (headsetStance.js).
   //
   // 5. Vertical flight on a desktop screen (#679). movement-controls keeps
   //    the desktop rig on its own plane (fly: false), so anything that lifts
@@ -76,92 +77,6 @@
   //    #1557). The scene may choose another place while it opens (nearer the
   //    table in Agent Flow, beside who is already there for a guest):
   //    `placeArrival` moves the rig there, and never somebody who has walked.
-
-  // Per-hand locomotion gate. While a controller is doing something that
-  // OWNS its thumbstick (today: dragging a virtual screen, where the stick
-  // pushes and pulls the grabbed screen), that hand's stick must not also
-  // walk or turn the user. aframe-extras polls the gamepads directly every
-  // tick — events cannot intercept it — so the claim is honoured inside the
-  // getJoystick patch below. The other hand keeps its role: aframe-extras'
-  // fixed scheme reads MOVEMENT from the LEFT gamepad and ROTATION from the
-  // RIGHT one, so a claim only silences its own hand's function.
-  function ensureStickGate(root) {
-    if (!root.CodeXRStickGateRuntime) {
-      const claims = { left: false, right: false };
-      root.CodeXRStickGateRuntime = {
-        claim: function (hand) {
-          if (hand === 'left' || hand === 'right') { claims[hand] = true; }
-        },
-        release: function (hand) {
-          if (hand === 'left' || hand === 'right') { claims[hand] = false; }
-        },
-        claimed: function (hand) {
-          return claims[hand] === true;
-        },
-      };
-    }
-    return root.CodeXRStickGateRuntime;
-  }
-
-  function gamepadControlsPrototype(AFRAME) {
-    const record = AFRAME.components && AFRAME.components['gamepad-controls'];
-    return record
-      ? (record.Component ? record.Component.prototype : record.prototype)
-      : null;
-  }
-
-  function patchGamepadControlsJoystick(AFRAME, gate) {
-    const proto = gamepadControlsPrototype(AFRAME);
-    if (!proto || typeof proto.getJoystick !== 'function'
-      || proto.__codexrStickGateApplied) {
-      return;
-    }
-    proto.__codexrStickGateApplied = true;
-    const original = proto.getJoystick;
-    // aframe-extras' fixed joystick roles: 1 = MOVEMENT (left gamepad),
-    // 2 = ROTATION (right gamepad). Everything that moves the rig funnels
-    // through getJoystick, so zeroing here covers isVelocityActive,
-    // isRotationActive and getVelocityDelta at once.
-    proto.getJoystick = function (index, target) {
-      if ((index === 1 && gate.claimed('left'))
-        || (index === 2 && gate.claimed('right'))) {
-        return target.set(0, 0);
-      }
-      return original.call(this, index, target);
-    };
-  }
-
-  // aframe-extras' gamepad-controls (the stick path of movement-controls)
-  // gates ALL stick input on `gamepad.connected`. Per the WebXR Gamepads
-  // Module, the gamepad of an input source the session lists is connected by
-  // definition — but Meta's Immersive Web Emulator (IWER) initialises its
-  // Gamepad with `connected: false` and only syncs the flag inside the
-  // XRTrackedInput `connected` SETTER, which nothing invokes on session
-  // start. Result: trigger and laser work (A-Frame's tracked-controls never
-  // reads the flag) while both sticks are silently dead in the emulator.
-  // Trusting the session's input list — exactly what the spec promises —
-  // makes the same build work on the emulator and on real headsets alike.
-  function patchGamepadControlsConnected(AFRAME) {
-    const proto = gamepadControlsPrototype(AFRAME);
-    if (!proto || typeof proto.isConnected !== 'function'
-      || proto.__codexrTrustsSessionInputs) {
-      return;
-    }
-    proto.__codexrTrustsSessionInputs = true;
-    const original = proto.isConnected;
-    proto.isConnected = function () {
-      if (original.call(this)) {
-        return true;
-      }
-      const controllers = (this.system && this.system.controllers) || [];
-      for (let i = 0; i < controllers.length; i++) {
-        if (controllers[i] && controllers[i].gamepad) {
-          return true;
-        }
-      }
-      return false;
-    };
-  }
 
   // Both components below follow the scene's immersive session the same way:
   // bind onEnterVR/onExitVR to the component once, then (un)subscribe them to
@@ -346,12 +261,16 @@
 
     patchGamepadControlsConnected(AFRAME);
     patchGamepadControlsJoystick(AFRAME, ensureStickGate(root));
+    patchGamepadControlsTurn(AFRAME);
     registerArFillLight(AFRAME);
 
     AFRAME.registerComponent('codexr-immersive-rig', {
       schema: {
         arX: { type: 'number', default: 0 },
         arZ: { type: 'number', default: 0 },
+        // Where VR opens for who has not walked on the desktop screen; the
+        // table is towards -Z, so an arrival that is already nearer stays.
+        vrZ: { type: 'number', default: NaN },
         arRecenter: { type: 'boolean', default: true },
         autoFly: { type: 'boolean', default: true },
         verticalKeys: { type: 'boolean', default: true },
@@ -363,6 +282,7 @@
       init: function () {
         this.savedPose = null;
         this.savedFly = null;
+        this.stance = null;
         this.vertical = { up: false, down: false };
         const start = this.el.object3D?.position;
         this.arrival = { x: start?.x ?? 0, z: start?.z ?? 0 };
@@ -373,9 +293,13 @@
       remove: function () {
         unbindImmersiveSessionLifecycle(this);
         unbindVerticalKeys(this);
+        endStance(this);
       },
 
+      after: ['movement-controls'],
+
       tick: function (time, delta) {
+        if (this.stance) { followStance(this); }
         const vertical = this.vertical;
         if (!vertical || vertical.up === vertical.down) {
           return;
@@ -401,7 +325,8 @@
         // Guard against a second enter-vr without an exit in between (headset
         // visibility blips re-fire it): saved state must stay whatever it was
         // BEFORE entering, never an already-adapted one.
-        if (!this.savedPose) {
+        const entering = !this.savedPose;
+        if (entering) {
           this.savedPose = {
             position: object3D.position.clone(),
             rotation: object3D.rotation.clone(),
@@ -414,17 +339,19 @@
           this.el.setAttribute('movement-controls', 'fly', true);
         }
 
-        // Idempotent, so a re-fired enter-vr is harmless.
-        if (inAR && this.data.arRecenter) {
-          object3D.position.set(this.data.arX, object3D.position.y, this.data.arZ);
-          object3D.rotation.set(0, 0, 0);
+        // Once per entry: whoever has walked since stays where they are.
+        const spot = entering ? entrySpot(this, inAR) : null;
+        if (spot) {
+          object3D.position.set(spot.x, object3D.position.y, spot.z);
+          object3D.rotation.set(0, spot.yaw, 0);
         }
 
         // Real WebXR session: the device pose supplies the eye height, so the
         // rig must stop supplying it too (see job 4 in the header). Simulated
         // entries have no sceneEl.xrSession and keep the desktop height.
-        if (sceneEl.xrSession) {
+        if (sceneEl.xrSession && !this.stance) {
           object3D.position.y = 0;
+          beginStance(this, spot, inAR);
         }
       },
 
@@ -458,11 +385,13 @@
           return;
         }
         this.savedPose = null;
+        endStance(this);
         this.onEnterVR();
       },
 
       onExitVR: function () {
         const object3D = this.el.object3D;
+        endStance(this);
 
         if (this.savedFly !== null) {
           this.el.setAttribute('movement-controls', 'fly', this.savedFly);
@@ -477,12 +406,3 @@
       },
     });
   }
-
-  if (root.AFRAME) {
-    registerComponent(root.AFRAME);
-  } else {
-    root.addEventListener('load', function () {
-      registerComponent(root.AFRAME);
-    });
-  }
-});

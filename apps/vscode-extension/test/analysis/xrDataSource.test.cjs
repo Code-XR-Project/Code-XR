@@ -204,7 +204,7 @@ test('XR template includes local Code-XR room component while preserving configu
     // enter-vr/exit-vr untouched, in the browser, the emulator or a headset.
     assert.match(
         template,
-        /<a-entity id="rig" movement-controls="fly: false" position="0\.07 1\.75 -10\.75"\s+codexr-immersive-rig="arX: 0\.07; arZ: -14\.7">/,
+        /<a-entity id="rig" movement-controls="fly: false" position="0\.07 1\.75 -10\.75"\s+codexr-immersive-rig="arX: 0\.07; arZ: -14\.7; vrZ: -13\.1">/,
     );
     assert.match(template, /<a-entity id="head" camera position="0 0 0" look-controls>/);
     assert.match(template, /src="\.\/codexrImmersiveRigRuntime\.js(?:\?v=\$\{nonce\})?"/);
