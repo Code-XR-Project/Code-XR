@@ -535,6 +535,9 @@ test('scene templates declare the policy, the pointer ids and the gaze cursor', 
         // The gaze cursor starts disabled and hover-only (no fuse clicks).
         assert.match(template, /id="gazeCursor"[\s\S]*?cursor="rayOrigin: entity; fuse: false"[\s\S]*?enabled: false/);
         assert.match(template, /codexrPointerPolicyRuntime\.js/);
+        // These ask the headset for bare hands: without them the page gets none (#1588).
+        assert.match(template, /hand-tracking-controls="hand: left/);
+        assert.match(template, /hand-tracking-controls="hand: right/);
     });
 
     // babia-camera created a duplicate mouse cursor + hand raycasters.

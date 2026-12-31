@@ -154,6 +154,9 @@
                  point at an angle to the grip). See the analysis template. -->
             <a-entity id="leftController" laser-controls="hand: left"></a-entity>
             <a-entity id="rightController" laser-controls="hand: right"></a-entity>
+            <!-- A headset only gives bare hands to a page that asks for them, which these do (#1588). -->
+            <a-entity id="leftHand" hand-tracking-controls="hand: left; modelColor: #cbd5e1"></a-entity>
+            <a-entity id="rightHand" hand-tracking-controls="hand: right; modelColor: #cbd5e1"></a-entity>
 
             <a-entity
                 id="mouseCursor"

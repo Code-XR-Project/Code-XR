@@ -279,8 +279,32 @@
     });
   }
 
+  /** What the panel says. The buttons read the rest from the state when pressed. */
+  function controlsKey() {
+    var snapshot = state.snapshot;
+    return JSON.stringify([
+      state.availability, state.unavailableReason, smellState.enabled,
+      root.CodeXRRenderBudgetRuntime?.getSnapshot?.().quality,
+      root.CodeXRDependencyVisualBudgetRuntime?.getSnapshot?.(),
+      snapshot && [
+        snapshot.scope, snapshot.layout, snapshot.showExternal, snapshot.mapping,
+        snapshot.relationFilters, snapshot.edgeEncoding, snapshot.flowSize, snapshot.flowSpeed
+      ]
+    ]);
+  }
+
   function renderControls() {
     if (!refs.controls) { return; }
+    // A press that finds its button replaced between down and up is lost, and
+    // the answer of the server to one press comes while the next is under way.
+    var key = controlsKey();
+    if (key === refs.controlsKey && refs.controls.firstChild) {
+      if (state.snapshot) {
+        setStatus(state.loadError || state.renderBudgetNotice || state.snapshot.message || '', !!state.loadError);
+      }
+      return;
+    }
+    refs.controlsKey = key;
     while (refs.controls.firstChild) { refs.controls.removeChild(refs.controls.firstChild); }
     if (!state.snapshot) {
       refs.controls.appendChild(text(

@@ -6,13 +6,14 @@
 //   node test/manual/collaboration-e2e/vr-room.cjs [section...]        (SECTIONS below)
 // $HEADSET is one of headset.cjs's DEVICES. $CODEXR_CONTROLLER_MODELS: see headset.cjs. Screenshots: $SHARED_SHOT_DIR.
 const assert = require('node:assert/strict');
+const { execFileSync } = require('node:child_process');
 const fs = require('node:fs'); const os = require('node:os'); const path = require('node:path');
-const { pathToFileURL } = require('node:url');
-const { launch, lanGuest, routeLibs, watch, writeChat, LOCAL } = require('./lib.cjs');
+const { launch, lanGuest, routeLibs, watch, ctl, LOCAL } = require('./lib.cjs');
 const { openers, stopEverything } = require('./openers.cjs');
 const { wearHeadset, headset, thingsOnTheTable, buttonSaying } = require('./headset.cjs');
+const { openChat } = require('./voiceScene.cjs');
+const rest = require('./vr-room-rest.cjs');
 
-const REPO = path.resolve(__dirname, '..', '..', '..', '..', '..');
 const device = process.env.HEADSET || 'meta-quest-touch-plus';
 const work = fs.mkdtempSync(path.join(os.tmpdir(), 'codexr-vr-room-'));
 const demo = path.join(work, 'demo-lab');
@@ -184,8 +185,10 @@ async function city() {
     await press('Add note');
     await both('its mark', () => document.querySelectorAll('[data-codexr-role="scene-note marker"]').length, (count) => count === 1);
     await vr.picture(path.join(shots, 'vr-room-note.png'));
-    await me.evaluate(() => { window.__opened = 0; const kit = window.CodeXRCommonRuntime; const { askHost } = kit; kit.askHost = (...args) => { window.__opened += 1; return askHost.apply(kit, args); }; });
     await press('Open in editor');
+    const opened = async () => (await ctl('/opened')).length;
+    for (const end = Date.now() + 8000; !await opened() && Date.now() < end;) { await me.waitForTimeout(200); }
+    assert.ok(await opened(), 'its file is opened on the computer');
     await press('X');
     await both('closed', cards, []);
   });
@@ -199,7 +202,7 @@ async function graph() {
     await vr.picture(path.join(shots, 'vr-room-analyses.png'));
     await press('dependency-graph', (id) => document.querySelector(`[data-codexr-mode-option="${id}"], [data-codexr-analysis-option="${id}"]`) || [...document.querySelectorAll('.babiaxraycasterclass')].find((el) => /dependency/i.test([el, ...el.querySelectorAll('*')].map((one) => one.getAttribute('value') || one.getAttribute('text')?.value || '').join(' ')) && el.object3D.visible));
     await both('the graph', mode, 'dependency-graph');
-    await me.waitForFunction(() => window.CodeXRDependencyGraphRuntime.getState().active === true, null, { timeout: 40000 });
+    await me.waitForFunction(() => window.CodeXRDependencyGraphRuntime.getState().active === true, null, { timeout: 40000, polling: 300 });
     await me.waitForTimeout(4000);
   });
   const component = () => [...document.querySelectorAll('*')].map((el) => el.components?.['codexr-dependency-graph']).find(Boolean);
@@ -222,7 +225,7 @@ async function evolution() {
   const movie = () => { const s = window.CodeXRProjectEvolutionRuntime.getState(); return [s.frameIndex, s.playing, s.speed]; };
   await step('the movie of the project is made and played', async () => {
     await me.evaluate(() => window.CodeXRAnalysisModeRuntime.selectModeOption('project-evolution'));
-    await me.waitForFunction(() => window.CodeXRProjectEvolutionRuntime.getState().references?.sources?.length > 1 || document.querySelector('a-scene').textContent !== null, null, { timeout: 30000 });
+    await me.waitForFunction(() => window.CodeXRProjectEvolutionRuntime.getState().references?.sources?.length > 1 || document.querySelector('a-scene').textContent !== null, null, { timeout: 30000, polling: 300 });
     await me.waitForTimeout(5000);
     await press('Generate movie');
     await both('its frames', () => window.CodeXRProjectEvolutionRuntime.getState().result?.frames?.length ?? 0, (count) => count > 2);
@@ -301,9 +304,9 @@ async function agentFlow() {
       await both(`${label} back`, flow, was, `toggles.${key}`);
     }
   });
-  await step('a floor is taken with the grip, carried and let go', async () => {
+  const card = () => !!window.CodeXRAgentFlowRuntime.__testing.refactorSnapshot().card;
+  const carry = async () => {
     const held = () => { const s = window.CodeXRAgentFlowRuntime.__testing.refactorSnapshot(); return !!(s.carrying || s.ghost); };
-    const card = () => !!window.CodeXRAgentFlowRuntime.__testing.refactorSnapshot().card;
     const points = await table();
     const grip = device === 'hands' || device === 'vision-pro' ? 'trigger' : 'squeeze';
     for (const point of points) {
@@ -329,8 +332,23 @@ async function agentFlow() {
     await vr.picture(path.join(shots, 'vr-room-carried.png'));
     await vr.release('right', grip);
     await becomes('its card', me, card, true);
+  };
+  await step('a floor is taken with the grip, carried and let go', async () => {
+    await carry();
     await press('Cancel');
     await becomes('cancelled', me, card, false);
+  });
+  await step('a floor is sent to the AI', async () => {
+    const markers = () => window.CodeXRAgentFlowRuntime.__testing.refactorSnapshot().markers.length;
+    await carry();
+    const name = await read(me, () => window.CodeXRAgentFlowRuntime.__testing.refactorSnapshot().card.proposal.source.name);
+    await vr.picture(path.join(shots, 'vr-room-send.png'));
+    await press('Send to agent');
+    await becomes('sent', me, () => window.CodeXRAgentFlowRuntime.__testing.refactorSnapshot().card?.status ?? 'sent', 'sent');
+    await both('marked for everybody', markers, 1);
+    const { prompt } = await ctl('/refactors?take=1');
+    assert.ok(prompt.includes(name), prompt);
+    await both('and taken away with it', markers, 0);
   });
   await step('the metro map, a station and the city again', async () => {
     await press('Metro map');
@@ -350,16 +368,37 @@ async function agentFlow() {
   });
 }
 
-const SECTIONS = { room, people, city, graph, evolution, 'agent-flow': agentFlow };
+const CHATS = ['shared-demo', 'second-chat'].map((id, index) => ({ id, kind: 'claude-code', label: `Claude Code · ${index ? 'other' : 'codexr-demo-lab'}`, root: demo }));
+const kit = {
+  step, press, pressPerson, both, becomes, read, table, pointAt, shots, logs, device, chats: CHATS,
+  get me() { return me; }, get guest() { return guest; }, get vr() { return vr; }, scene: null, mailbox: null,
+};
+const { dom, screens, ...more } = rest(kit);
+// The panel of the screens is folded away while Agent Flow is on the table, so they come before.
+const SECTIONS = { room, screens, people, city, graph, evolution, 'agent-flow': agentFlow, ...more, dom };
+const PAGE = '<!DOCTYPE html>\n<html><head><title>Demo</title></head><body>\n<header><h1>Library</h1><nav><a href="#a">Books</a><a href="#b">Loans</a></nav></header>\n<main><section id="a"><h2>Books</h2><ul><li>One</li><li>Two</li></ul></section><section id="b"><p>None</p></section></main>\n</body></html>\n';
 
-(async () => {
-  fs.mkdirSync(shots, { recursive: true });
-  const { createDemoLab } = await import(pathToFileURL(path.join(REPO, 'acceptance', 'fixtures', 'createDemoLab.mjs')).href);
-  createDemoLab(demo, { force: true });
-  writeChat(work, demo, 'shared-demo');
+/** Eight more commits, one of them unusual: a big file among small changes. */
+function busierHistory() {
+  // A minute apart: commits of the same second come in any order.
+  const start = Date.now();
+  const git = (nth, ...args) => execFileSync('git', ['-c', 'user.name=Demo', '-c', 'user.email=demo@example.com', ...args], {
+    cwd: demo, stdio: 'ignore', env: { ...process.env, GIT_COMMITTER_DATE: new Date(start + nth * 60000).toISOString() },
+  });
+  for (let nth = 1; nth <= 8; nth += 1) {
+    const body = Array.from({ length: nth === 5 ? 240 : 2 }, (_, line) => `    if value > ${line}:\n        value -= 1\n`).join('');
+    fs.appendFileSync(path.join(demo, 'history.py'), `def step_${nth}(value):\n${body}    return value\n\n\n`);
+    git(nth, 'add', 'history.py');
+    git(nth, 'commit', '-m', `History, step ${nth}`);
+  }
+}
+
+/** Opens one kind of scene with the headset on, a guest at a desktop in it, and does its sections. */
+async function session(kind, sections) {
+  const scene = await openers.extension({ target: kind === 'dom' ? path.join(demo, 'page.html') : demo, kind, folder: demo, work });
+  const browsers = await Promise.all([launch(), launch()]);
   try {
-    const scene = await openers.extension({ target: demo, kind: 'directory-deep', folder: demo, work });
-    const browsers = await Promise.all([launch(), launch()]);
+    kit.scene = scene;
     const context = await browsers[0].newContext({ ignoreHTTPSErrors: true, viewport: { width: 760, height: 400 } });
     await routeLibs(context);
     await wearHeadset(context, { device });
@@ -369,19 +408,39 @@ const SECTIONS = { room, people, city, graph, evolution, 'agent-flow': agentFlow
     guest = await lanGuest(browsers[1], logs, 'lan', scene.lan);
     await guest.setViewportSize({ width: 320, height: 200 });
     for (const page of [me, guest]) {
-      await page.waitForFunction(() => document.querySelector('a-scene')?.hasLoaded && document.querySelector('.codexr-mapping-ui-tab') && window.CodeXRCollaborationRuntime?.getClient?.()?.getState?.().participants.length === 2, null, { timeout: 60000 });
+      await page.waitForFunction((what) => document.querySelector('a-scene')?.hasLoaded && document.querySelector(what) && window.CodeXRCollaborationRuntime?.getClient?.()?.getState?.().participants.length === 2, kind === 'dom' ? '#htmlDOM a-box' : '.codexr-mapping-ui-tab', { timeout: 60000 });
     }
     await me.waitForTimeout(2000);
     vr = headset(me);
     await vr.enter();
-    const chosen = process.argv.slice(2);
-    for (const name of chosen.length ? chosen : Object.keys(SECTIONS)) {
+    for (const name of sections) {
       const since = performance.now();
       await SECTIONS[name]();
       console.log(`== ${name}: ${Math.round((performance.now() - since) / 1000)} s`);
     }
     await vr.exit();
+  } finally {
+    await Promise.all(browsers.map((browser) => browser.close()));
+    await scene.stop();
+  }
+}
+
+(async () => {
+  fs.mkdirSync(shots, { recursive: true });
+  const { mailbox, close } = await openChat({ work, demo, home: path.join(work, 'home'), chat: CHATS[0] });
+  kit.mailbox = mailbox;
+  const beat = setInterval(() => { void mailbox.announce(CHATS[1]); }, 10000);
+  await mailbox.announce(CHATS[1]);
+  fs.writeFileSync(path.join(demo, 'page.html'), PAGE);
+  busierHistory();
+  const chosen = process.argv.length > 2 ? process.argv.slice(2) : Object.keys(SECTIONS);
+  try {
+    for (const [kind, sections] of [['directory-deep', chosen.filter((name) => name !== 'dom')], ['dom', chosen.filter((name) => name === 'dom')]]) {
+      if (sections.length) { await session(kind, sections); }
+    }
   } catch (error) { failures.push(error.stack); }
+  close();
+  clearInterval(beat);
   stopEverything();
   fs.writeFileSync(path.join(work, 'pages.log'), logs.join('\n'));
   const errors = [...new Set(logs.filter((entry) => /PAGEERROR/.test(entry)))];
