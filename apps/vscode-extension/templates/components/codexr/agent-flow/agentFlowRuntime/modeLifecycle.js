@@ -437,6 +437,7 @@
       pickFromIntersection: pickFromIntersection,
       REFACTOR: REFACTOR,
       refactorSlotAt: refactorSlotAt,
+      carriedPoint: carriedPoint,
       buildRefactorProposal: buildRefactorProposal,
       refactorCardModel: refactorCardModel,
       createRefactorGesture: createRefactorGesture,

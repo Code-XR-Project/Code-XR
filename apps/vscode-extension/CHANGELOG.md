@@ -18,6 +18,7 @@
 - **Every press reaches its button** (#1586): in the evolution, a folded row of the list of anomalies could take the press meant for Generate movie.
 - **The table no longer hides the controls** (#1588): the controller panel stands above it, so every button can be reached from where you enter, with a laser or a mouse.
 - **Bare hands also work in the visualization of a web page** (#1588): point and pinch, as in the other analyses.
+- **A floor you carry is always seen** (#1590): in Agent Flow it disappeared, for you and for the others, when the laser or the mouse passed over the buildings. Now it stays in the air.
 - **No press is lost in the dependency graph** (#1588): pressing two switches quickly could miss the second one.
 - **Microphone button in the room** (#1585): above the shared screen, only in a headset. Press it to mute or unmute yourself, keep it pressed to talk to the AI.
   - For hands, Vision Pro and controllers with no Y or B button.

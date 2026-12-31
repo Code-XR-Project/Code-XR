@@ -1,7 +1,7 @@
 # Every interaction of the room, with a headset on
 
 What a person can do in the room, how it is done inside a headset, and how it was checked. The list starts from
-`docs/collaboration/interaction-audit.md` (at the repository root), with what was added since. Issues: #1583, #1584, #1585, #1586, #1588.
+`docs/collaboration/interaction-audit.md` (at the repository root), with what was added since. Issues: #1583, #1584, #1585, #1586, #1588, #1590.
 
 **Checked with** an emulated headset (Meta's IWER runtime, a real WebXR session in Chromium), 31 December 2026:
 
@@ -106,7 +106,7 @@ Nothing here was tried on a physical headset: see the end.
 | City data: area, height, colour, Reset | Its panel | Done |
 | Wake, heat, rings | Switches | Done |
 | Metro map and city | Switch | Done |
-| Take a floor to another building | Grip and carry. Hands and Vision Pro: hold the pinch | Done: Quest, Index, hands, Vision Pro |
+| Take a floor to another building | Grip and carry, over the table or in the air. Hands and Vision Pro: hold the pinch | Done: Quest, Index, hands, Vision Pro |
 | Its card: Cancel | The card | Done |
 | Send it to the AI | The card | Done: the request reaches the editor, and the mark is seen by all |
 | Director camera, recording, export | Desktop only: nobody else may move the eyes of who wears a headset, and a file is of no use there | |

@@ -305,10 +305,10 @@ async function agentFlow() {
     }
   });
   const card = () => !!window.CodeXRAgentFlowRuntime.__testing.refactorSnapshot().card;
-  const carry = async () => {
+  const grip = device === 'hands' || device === 'vision-pro' ? 'trigger' : 'squeeze';
+  const pickUp = async () => {
     const held = () => { const s = window.CodeXRAgentFlowRuntime.__testing.refactorSnapshot(); return !!(s.carrying || s.ghost); };
     const points = await table();
-    const grip = device === 'hands' || device === 'vision-pro' ? 'trigger' : 'squeeze';
     for (const point of points) {
       await vr.hand('right', point);
       await vr.press('right', grip);
@@ -319,6 +319,9 @@ async function agentFlow() {
       if (grip === 'trigger' && await read(me, flow, 'pin')) { await vr.click('right'); }
     }
     await both('in the hand', held, true);
+  };
+  const carry = async () => {
+    await pickUp();
     // Over the other buildings, until one can take it (the same language, not deleted).
     const others = await read(me, () => {
       const view = window.CodeXRAgentFlowRuntime.__testing.getView();
@@ -333,6 +336,18 @@ async function agentFlow() {
     await vr.release('right', grip);
     await becomes('its card', me, card, true);
   };
+  await step('a carried floor is seen in the air too', async () => {
+    // Where it is on the table, for who carries it and for who sees it.
+    const height = () => { const { refactor } = window.CodeXRAgentFlowRuntime.__testing.getView(); return refactor.visuals?.ghost.visible ? refactor.carry?.at?.y ?? refactor.seen?.to?.[1] ?? null : null; };
+    await pickUp();
+    const before = await read(me, height);
+    const eyes = await vr.eyes();
+    await vr.hand('right', { x: eyes.x, y: eyes.y + 2, z: eyes.z - 5 });
+    await both('higher', height, (y) => y !== null && y > before + 0.5);
+    await vr.release('right', grip);
+    await both('put back', () => { const { carrying, ghost } = window.CodeXRAgentFlowRuntime.__testing.refactorSnapshot(); return !!carrying || ghost; }, false);
+    assert.equal(await read(me, card), false, 'let go in the air, nothing is asked');
+  });
   await step('a floor is taken with the grip, carried and let go', async () => {
     await carry();
     await press('Cancel');

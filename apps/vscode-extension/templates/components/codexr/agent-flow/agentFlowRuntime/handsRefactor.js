@@ -32,6 +32,8 @@
     // A pinch this close (metres, world) to a floor's box grabs it.
     pinchReach: 0.06,
     ghostOpacity: 0.55,
+    // How far past the city a carried floor still lies on the table, table-local units.
+    tableMargin: 0.3,
     ghostScale: 0.82,
     barHeight: 0.006,
     cardLift: 0.3,
@@ -326,16 +328,29 @@
     return object.worldToLocal(worldPoint.clone ? worldPoint.clone() : new (three().Vector3)(worldPoint.x, worldPoint.y, worldPoint.z));
   }
 
-  /** Where a ray with no building under it meets the table (the plane at the source's foot), table-local. */
-  function rayOnTable(v, pointerEl, footY) {
-    var T = three();
+  /** A pointer's ray in table-local units: { origin, direction (unit) }, or null. */
+  function localRay(v, pointerEl) {
     var ray = pointerEl?.components?.raycaster?.raycaster?.ray;
     var object = refactorObject(v);
-    if (!T || !ray || !object) { return null; }
-    var inverse = new T.Matrix4().copy(object.matrixWorld).invert();
-    var local = ray.clone().applyMatrix4(inverse);
-    var plane = new T.Plane(new T.Vector3(0, 1, 0), -footY);
-    return local.intersectPlane(plane, new T.Vector3());
+    if (!three() || !ray || !object) { return null; }
+    object.updateWorldMatrix?.(true, false);
+    return ray.clone().applyMatrix4(new (three().Matrix4)().copy(object.matrixWorld).invert());
+  }
+
+  /**
+   * Where a carried floor is when the ray meets no building: on the table (the
+   * plane at the source's foot) or, when the ray passes over it or beside it,
+   * in the air as far along the ray as it was last. It always is somewhere:
+   * without a place nobody would see it, neither who carries it nor the others
+   * (#1590).
+   */
+  function carriedPoint(ray, reach, footY) {
+    var from = ray.origin;
+    var to = ray.direction;
+    var at = function (distance) { return { x: from.x + to.x * distance, y: from.y + to.y * distance, z: from.z + to.z * distance }; };
+    var table = to.y < 0 && from.y > footY ? at((footY - from.y) / to.y) : null;
+    var onTable = table && Math.abs(table.x) <= CITY.width / 2 + REFACTOR.tableMargin && Math.abs(table.z) <= CITY.depth / 2 + REFACTOR.tableMargin;
+    return onTable ? table : at(reach);
   }
 
   /** The building whose footprint holds a table-local point (and not far above its roof), or -1. */
@@ -820,7 +835,9 @@
       local = r.carry.local;
     } else {
       var hit = pickUnder(v, r.carry.pointer?.el);
-      local = hit ? toLocal(v, hit.point) : rayOnTable(v, r.carry.pointer?.el, v.city.getBuildingBase(r.carry.file).y);
+      var ray = localRay(v, r.carry.pointer?.el);
+      local = hit ? toLocal(v, hit.point) : (ray ? carriedPoint(ray, r.carry.reach || CITY.depth, v.city.getBuildingBase(r.carry.file).y) : r.carry.at);
+      if (hit && ray && local) { r.carry.reach = Math.hypot(local.x - ray.origin.x, local.y - ray.origin.y, local.z - ray.origin.z); }
       hitFile = hit ? hit.file : -1;
     }
     updateCarry(v, r.carry, local, hitFile);
